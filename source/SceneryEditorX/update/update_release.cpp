@@ -421,6 +421,19 @@ namespace SceneryEditorX::Update
 		return !left.empty() && left == origin(b);
 	}
 
+	bool IsSameHostReference(const std::string_view location)
+	{
+		if (location.starts_with("//"))
+			return false;	// "//host/...": another host, on the same scheme
+		for (const char c : location)
+		{
+			if (c == '\\' || static_cast<unsigned char>(c) < 0x20 || c == 0x7f)
+				return false;
+		}
+		const size_t end = location.find_first_of(":/?#");
+		return end == std::string_view::npos || location[end] != ':';
+	}
+
 	bool IsCheckDue(const std::int64_t lastCheck, const std::int64_t now, const std::int64_t interval)
 	{
 		if (lastCheck <= 0 || now < lastCheck)

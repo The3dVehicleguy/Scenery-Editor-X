@@ -152,6 +152,14 @@ namespace SceneryEditorX::Update
 	bool SameOrigin(std::string_view a, std::string_view b);
 
 	/**
+	 * @brief Whether a redirect's Location is a reference on the request's own host: no scheme and no "//" authority
+	 * (RFC 3986 section 4.2), such as "/a", "a/b", "../a", "?x" or "#y". Not when a ':' comes before any '/', '?' or '#'
+	 * (a scheme, as in "https:..."; a relative path's first segment can't hold one), nor with a backslash or a control
+	 * character (some clients read "\" as "/"): those go through IsAllowedRedirect instead.
+	 */
+	bool IsSameHostReference(std::string_view location);
+
+	/**
 	 * @brief Whether the automatic check is due: never checked (lastCheck 0), the clock went back past the last
 	 * check, or interval seconds have passed since it.
 	 */

@@ -208,8 +208,9 @@ namespace SceneryEditorX::Update
 				target.remove_prefix(1);
 			while (!target.empty() && (target.back() == '\r' || target.back() == '\n' || target.back() == ' ' || target.back() == '\t'))
 				target.remove_suffix(1);
-			if (target.empty() || (target.front() == '/' && !target.starts_with("//")))
-				return bytes;	// Relative: the same host
+			// Relative ("/a", "a/b", "?x"): the same host, which HttpGet checks again on the URL the transfer ends at
+			if (target.empty() || IsSameHostReference(target))
+				return bytes;
 			const std::string absolute = target.starts_with("//") ? "https:" + std::string(target) : std::string(target);
 			if (IsAllowedRedirect(absolute, check->testServer))
 				return bytes;
@@ -712,8 +713,10 @@ namespace SceneryEditorX::Update
 
 		/**
 		 * @brief The file a setup downloads into (<setup>.part). On Windows it is held for the whole download: others may
-		 * read it but not write, rename or delete it, and MoveTo gives it its final name through the same handle, so
-		 * nothing can change or swap it between the download and the name the lock (HashAndLock) then opens. Elsewhere a
+		 * read it but not write, rename or delete it, and MoveTo gives it its final name through the same handle, so it
+		 * can't be changed or swapped while it downloads or as it's renamed. MoveTo then closes it, and HashAndLock opens
+		 * the final name again: in between, another program could replace that file, but the hash is taken through the
+		 * lock HashAndLock holds until the setup runs, so a replaced file doesn't match and is never run. Elsewhere a
 		 * plain file and rename (those builds don't run setups).
 		 */
 		class PartialDownload
