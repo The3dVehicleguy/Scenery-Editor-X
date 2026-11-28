@@ -1227,11 +1227,8 @@ namespace SceneryEditorX
 				world.localTimeHours = std::clamp(std::strtod(args[++i].c_str(), nullptr), 0.0, 24.0); // local time in hours (alias of --env-time)
 				clockSet = true;
 			}
-			else if (ParseEnvironmentFlag(args[i], args[i + 1], world))
-			{
-				clockSet |= args[i] == "--env-date" || args[i] == "--env-time" || args[i] == "--env-utc-offset";
+			else if (ParseEnvironmentFlag(args[i], args[i + 1], world, clockSet))
 				++i;
-			}
 			else if (args[i] == "--xp-position")
 			{
 				// "x,y,z" in meters (+X east, +Y up, +Z south)
@@ -1253,6 +1250,7 @@ namespace SceneryEditorX
 		// What the viewport starts in: the built-in startup scene (no settings file changes it), or the scenario and flags'
 		const Environment::EnvironmentState &state = startup.GetState();
 		const Environment::EnvironmentDerived &derived = startup.GetDerived();
+		m_LoggedUtcOffset = state.utcOffsetHours;	// UpdateEnvironment logs the offset's moves from here
 		const auto clock = [](const double hours)
 		{
 			const int minutes = static_cast<int>(std::lround(hours * 60.0)) % 1440;
@@ -1269,9 +1267,10 @@ namespace SceneryEditorX
 			state.followAirport && startup.IsClockFollowingPlace() ? "; the airport's local time follows its longitude" : "");
 	}
 
-	bool EditorLayer::ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state)
+	bool EditorLayer::ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state, bool &clockSet)
 	{
-		// --env-* flags (plan TASK-017): the world environment at startup
+		// --env-* flags (plan TASK-017): the world environment at startup. A flag for the date, time or UTC offset sets
+		// clockSet, even at the startup values: the clock stays as given when an airport opens.
 		const auto number = [&value](double &out)
 		{
 			char *end = nullptr;
@@ -1283,16 +1282,19 @@ namespace SceneryEditorX
 		{
 			if (!Environment::ParseIsoDate(value, state.year, state.month, state.day))
 				EDITOR_ERROR_TAG("Environment", "--env-date wants YYYY-MM-DD, not '{}'", value);
+			clockSet = true;
 			return true;
 		}
 		if (flag == "--env-time")
 		{
 			if (!Environment::ParseClockTime(value, state.localTimeHours))
 				EDITOR_ERROR_TAG("Environment", "--env-time wants HH:MM, not '{}'", value);
+			clockSet = true;
 			return true;
 		}
 		if (flag == "--env-utc-offset" && number(x))
 		{
+			clockSet = true;
 			state.utcOffsetHours = static_cast<float>(std::clamp(x, -14.0, 14.0));
 			return true;
 		}
