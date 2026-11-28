@@ -61,6 +61,8 @@ namespace SceneryEditorX::Update
 	/**
 	 * @brief The public keys a release may be signed with, as OpenSSH public key lines. A rotation adds the new key
 	 * here first (a release later), then signs with it, and removes the old key once no supported build needs it.
+	 * The signing key's public line is also RELEASE_PUBLIC_KEY in .github/workflows/release.yml: keep the two equal
+	 * (the workflow refuses to sign with a key that isn't there).
 	 */
 	inline constexpr std::array<std::string_view, 1> RELEASE_SIGNING_KEYS = {
 		"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF5aU7RwYLDxnx0j9KASOUwjCiMGNEPWgHhIGSc3+jRx SceneryEditorX-Release",

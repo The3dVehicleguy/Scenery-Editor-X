@@ -15,7 +15,8 @@ versions.
   `SHA256SUMS.txt.sig`, and the editor checks that signature against the public keys built into it before it takes the
   setup's SHA-256 from the listing. GitHub's digest must agree but is no longer enough on its own, so someone who can
   change a release's files but doesn't hold the key can't get a setup installed. A missing or bad signature stops the
-  download with a message saying why. The key, the environment and how to rotate the key are in `docs/RELEASING.md`.
+  download with a message saying why. Releases published before this change carry no signature, so editors with it
+  can't install them (only newer releases are offered anyway). The key, the environment and how to rotate the key are in `docs/RELEASING.md`.
   For developers: `SceneryEditorX/update/update_signature.*` (standard library only, SSHSIG parsing and verification,
   covered by `UpdateTests` with fixtures from throwaway `ssh-keygen` keys), Ed25519 and SHA-512 from Monocypher 4.0.2
   vendored in `dependency/monocypher` (CC0 / BSD-2), and `--update-test-key <key.pub>` to trust a throwaway key on a

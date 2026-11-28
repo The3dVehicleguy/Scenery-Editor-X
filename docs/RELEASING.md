@@ -155,6 +155,11 @@ says why). So whoever can change a release's files but doesn't hold the key can'
 truncated or swapped download fails the SHA-256 as before. Requests may only be redirected to GitHub (`github.com`,
 `api.github.com`, `*.githubusercontent.com` apart from the hosts serving what any user publishes).
 
+Releases published before signing (up to 0.2.140.641) have no `.sig`: an editor with this check refuses them, which
+only matters for installing an old version, and that is done by hand. A listing names each setup with its version,
+and the editor looks up the file whose name carries the release tag's version, so an older signed listing attached to
+a newer release doesn't list that release's setup and is refused too.
+
 What it doesn't cover: the setup itself isn't code-signed (no Authenticode certificate yet), so Windows SmartScreen may
 warn about it, and a setup downloaded by hand is checked only by whoever compares it with the signed listing:
 
