@@ -1193,7 +1193,7 @@ namespace SceneryEditorX
 				ToolsSelfTest::EnableGizmoTests(args[i] == "--gizmo-showcase"); // only the gizmo checks, dragged with a scripted mouse (then held for screenshots)
 			}
 			else if (i + 1 >= args.size())
-				break;
+				break;	// Every branch below reads a value, args[i + 1] (or args[++i]): this guard keeps it in range
 			else if (args[i] == "--xp-object")
 				m_StartupObjectFiles.push_back(args[++i]);
 			else if (args[i] == "--ao-quality")
