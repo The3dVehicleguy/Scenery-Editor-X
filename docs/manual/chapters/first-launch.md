@@ -9,7 +9,10 @@ When you start the editor it:
 1. **Checks Vulkan.** If the graphics driver can't run Vulkan 1.3, a message explains what's missing before anything else opens (see [Checking Vulkan](installing.md#checking-vulkan)).
 2. **Sets up its folders.** Settings go in `%APPDATA%\SceneryEditorX`, caches and recovery data in `%LOCALAPPDATA%\SceneryEditorX`. If an older test build kept files somewhere else, they are moved once, never overwriting anything. [Where Scenery Editor X keeps files](file-locations.md) has the full list.
 3. **Finds X-Plane** and starts indexing its libraries and airports in the background.
-4. **Opens the workspace** with the last panel layout you used.
+4. **Opens the workspace** with the last panel layout you used. The viewport always starts on a clear summer morning:
+   10:00 on July 15, with no clouds or rain, the season set to automatic. Until an airport or project opens, the place is
+   Greenwich, where that's 10:00 UTC. Your settings files don't change this; [Time, weather and the X-Plane 12 look](environment.md#when-the-editor-starts)
+   explains what does.
 5. **Shows the [Project Hub](projects.md#the-project-hub)**, once the keymap question below is answered: your recent
    projects, a new airport project, or an airport cloned from the Scenery Gateway. Untick **Show at startup** in it to
    start on an empty workspace instead.

@@ -68,7 +68,10 @@ namespace SceneryEditorX::Environment
 		[[nodiscard]] const EnvironmentDerived &GetDerived() const { return m_Derived; }
 		[[nodiscard]] uint64_t GetVersion() const { return m_Version; }
 
-		/* @brief Replaces the state; re-derives and bumps the version when it changed. */
+		/**
+		 * @brief Replaces the state; re-derives and bumps the version when it changed. A new date, time or UTC offset stops
+		 * the clock following the place (SetClockFollowsPlace).
+		 */
 		void SetState(const EnvironmentState &state);
 
 		/* @brief Edits the state in place: Edit([](EnvironmentState &s) { s.visibilityM = 800.0f; }). */
@@ -80,8 +83,20 @@ namespace SceneryEditorX::Environment
 			SetState(state);
 		}
 
-		/* @brief The place, from an airport's datum, when the state follows the airport. */
+		/**
+		 * @brief The place, from an airport's datum, when the state follows the airport. While the clock follows the place
+		 * the UTC offset comes along (SolarUtcOffsetHours of the longitude), so the local time stays.
+		 */
 		void SetAirportLocation(double latitudeDeg, double longitudeDeg, float elevationM);
+
+		/**
+		 * @brief Whether a new airport place brings its own UTC offset (issue 109). On from the start, so the startup
+		 * clock (10:00 local) is a morning at whatever airport or project opens first, not 10:00 UTC (night in the
+		 * Americas). Any new date, time or UTC offset turns it off (the ENVIRONMENT panel, a project's saved world, the
+		 * --env-* time flags), and so does ApplyScenario: from then on the place moves and the clock stays. Not saved.
+		 */
+		void SetClockFollowsPlace(bool follows) { m_ClockFollowsPlace = follows; }
+		[[nodiscard]] bool IsClockFollowingPlace() const { return m_ClockFollowsPlace; }
 
 		/* @brief The camera's altitude above sea level (for the high-altitude and orbit sky classes). */
 		void SetObserverAltitude(float altitudeMslM);
@@ -117,9 +132,11 @@ namespace SceneryEditorX::Environment
 		[[nodiscard]] Snapshot GetSnapshot() const;
 
 	private:
+		void Apply(const EnvironmentState &state);
 		void Rederive();
 
 		EnvironmentState m_State;
+		bool m_ClockFollowsPlace = true;			// SetClockFollowsPlace()
 		EnvironmentDerived m_Derived;
 		SkyConditionTable m_SkyTable;
 		SurfaceWeatherIntegrator m_Integrator;

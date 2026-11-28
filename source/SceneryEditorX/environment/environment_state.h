@@ -65,6 +65,10 @@ namespace SceneryEditorX::Environment
 	/**
 	 * @brief The world the viewport shows: date and time, place, weather, surface and season (plan TASK-010). What X-Plane
 	 * keeps in its time, location and sim/weather/region datarefs; one copy per editor, saved with the project.
+	 *
+	 * The defaults are the scene every launch starts in (issue 109), whatever the user's settings files hold: a clear
+	 * summer morning, 10:00 UTC on July 15 at Greenwich, so a first launch is in daylight. Only a project's saved world,
+	 * a scenario or the --env-* flags start elsewhere.
 	 */
 	struct EnvironmentState
 	{
@@ -72,13 +76,13 @@ namespace SceneryEditorX::Environment
 		int year = 2026;
 		int month = 7;
 		int day = 15;
-		double localTimeHours = 12.0;
+		double localTimeHours = 10.0;
 		float utcOffsetHours = 0.0f;
 
 		// Place (the open airport's datum by default)
-		double latitudeDeg = 47.449889;		// KSEA until an airport opens
-		double longitudeDeg = -122.311778;
-		float elevationM = 132.0f;
+		double latitudeDeg = 51.4779;		// Greenwich (the Royal Observatory) until an airport opens
+		double longitudeDeg = -0.0015;
+		float elevationM = 46.0f;
 		bool followAirport = true;			// Take the place from the open airport
 
 		// Weather
@@ -140,6 +144,12 @@ namespace SceneryEditorX::Environment
 
 	/* @brief UTC date and hours for a local date and time (handles the day crossing). */
 	void LocalToUtc(const EnvironmentState &state, int &year, int &month, int &day, double &utcHours);
+
+	/**
+	 * @brief The whole-hour UTC offset of a longitude's mean solar time (longitude / 15, rounded): local time at this
+	 * offset keeps the sun where the clock suggests (10:00 is mid-morning anywhere). Not a time zone: no borders, no DST.
+	 */
+	float SolarUtcOffsetHours(double longitudeDeg);
 
 	/**
 	 * @brief Derives everything from a state. The surface comes from the friction state unless an integrated one is

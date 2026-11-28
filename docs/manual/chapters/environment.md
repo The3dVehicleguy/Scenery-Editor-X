@@ -22,6 +22,27 @@ The renderer follows X-Plane 12's frame step by step and is calibrated against X
 
 ## Date, time and place
 
+### When the editor starts
+
+Every launch starts in the same scene, whatever is in your settings files: a clear summer morning, **10:00 on July 15**. There are no clouds or rain, the runways are dry, visibility is 40 km and the season is on automatic.
+
+- **Before an airport or project opens**, the place is Greenwich, London (51.4779° N, 0.0015° W), with a UTC offset of 0. The local time is 10:00 UTC.
+- **When the first airport or project opens**, the place moves there, and so does the UTC offset (see the table below). The airport still opens at 10:00 local time, in daylight, with that place's season for July. Opening KSEA, for example, sets the offset to −8, so 10:00 local is 18:00 UTC.
+
+The offset used is the airport's *solar* offset: its longitude divided by 15, rounded to a whole hour. It follows the sun, not the local time zone, so there's no daylight saving time and no time-zone borders.
+
+The offset stops following airports once anything sets the clock:
+
+| Sets the clock | What happens after |
+|---|---|
+| Changing the date, local time or UTC offset in ENVIRONMENT (or the time of day in SCENE SETTINGS) | Your time stays when another airport opens. |
+| Opening a project saved with its own time and weather | The project's time stays, as saved. |
+| `--env-date`, `--env-time`, `--xp-time`, `--env-utc-offset` or `--env-scenario` on the command line | The time given stays, with a UTC offset of 0 unless one is given. |
+
+Changing the weather, the season or the place doesn't count.
+
+### The ENVIRONMENT panel
+
 Open the **ENVIRONMENT** panel.
 
 ### PRESETS
@@ -35,7 +56,7 @@ One click sets the weather: **Clear**, **Hazy**, **Foggy**, **Overcast**, **Rain
 - **Place:** tick **Use the airport's location** to take the latitude, longitude and elevation from the open airport's reference point, or type a **Latitude**, **Longitude** and **Elevation**.
 
 > [!TIP]
-> The UTC offset isn't taken from the place: it starts at 0, which makes *Local time* the time in London. For an airport elsewhere, set the offset to its local time zone (for example −7 for Portland in summer, +1 for Paris in winter), or the sun will be where it is at that hour in UTC. The **UTC** read-out under SUN & MOON shows what the editor is using.
+> The UTC offset follows the airport only until something sets the clock (see [When the editor starts](#when-the-editor-starts)), and it's a solar offset, not the time zone. To match an X-Plane screenshot or a real time zone, set the offset yourself (for example −7 for Portland in summer, +1 for Paris in winter). The **UTC** read-out under SUN & MOON shows what the editor is using.
 
 ### SUN & MOON
 

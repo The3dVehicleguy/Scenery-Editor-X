@@ -1810,6 +1810,14 @@ msgid "Falls as snow below 0 C"
 msgstr "0 C 未満では雪として降ります"
 
 #: source/Editor/panels/environment_panel.cpp
+msgid "Follows the airport's longitude, so an airport opens at the same local time, until you set the date, time or offset"
+msgstr ""
+
+#: source/Editor/panels/environment_panel.cpp
+msgid "Hours the local time is ahead of UTC"
+msgstr ""
+
+#: source/Editor/panels/environment_panel.cpp
 msgid "Local time"
 msgstr "現地時刻"
 

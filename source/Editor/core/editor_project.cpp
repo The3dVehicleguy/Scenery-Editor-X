@@ -810,9 +810,14 @@ namespace SceneryEditorX::EditorProjects
 			LoadIntoScene(context);
 			AddRecent(path);
 
-			// The world the project was last viewed in (date, time, weather); the place follows its airport
+			// The world the project was last viewed in (date, time, weather); the place follows its airport, the clock stays
+			// as saved for the rest of the session. A project without one keeps the clock as it is: the startup clock (which
+			// takes the airport's local time) only while nothing has set it yet, else the last one set (World::SetClockFollowsPlace).
 			if (const std::optional<Environment::EnvironmentState> &environment = document.GetProject().environment)
+			{
 				Environment::Get().SetState(*environment);
+				Environment::Get().SetClockFollowsPlace(false);
+			}
 			state.environmentVersion = Environment::Get().GetVersion();
 
 			const SceneryProject &project = document.GetProject();
