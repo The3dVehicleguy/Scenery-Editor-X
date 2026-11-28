@@ -339,6 +339,23 @@ TEST_CASE("A relative redirect stays on the same origin", "[update][url]")
 	CHECK_FALSE(SameOrigin("://x", "://x"));
 }
 
+TEST_CASE("Relative redirect addresses stay on the request's host", "[update][url]")
+{
+	for (const char *relative : { "/a/b", "a/b", "setup.exe", "../files/setup.exe", "./a", "?x=1", "#y", "setup.exe?x=1",
+		"a/b:c", "a?b:c", "a#b:c", "" })
+	{
+		CAPTURE(relative);
+		CHECK(IsSameHostReference(relative));
+	}
+	for (const char *elsewhere : { "//evil.example/a", "https://evil.example/a", "HTTPS://evil.example", "http:evil.example",
+		"https:/evil.example", "javascript:alert(1)", "evil.example:443/a", "C:/a", "\\\\evil.example/a", "/\\evil.example/a",
+		"a\\b", "a\tb", "a\nb", "a\x7f" })
+	{
+		CAPTURE(elsewhere);
+		CHECK_FALSE(IsSameHostReference(elsewhere));
+	}
+}
+
 TEST_CASE("Requests are only redirected to GitHub", "[update][url]")
 {
 	for (const char *ok : { "https://github.com/x/y/releases/download/v1/a.exe", "https://api.github.com/repos/x/y/releases/latest",
