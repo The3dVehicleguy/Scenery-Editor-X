@@ -144,6 +144,9 @@ namespace SceneryEditorX
 		const bool locked = EditorVisibility::IsLockedSelf(target);
 		const bool lockedByParent = !locked && EditorVisibility::IsLockedByParent(entityId);
 
+		// Under the row's own ID (the one its tree node and context menu use), or every row's eye and lock would share one
+		// ImGui ID per column (issues 114, 115)
+		ImGui::PushID(reinterpret_cast<void *>(static_cast<uintptr_t>(entityId)));
 		for (int column = 1; column <= 2; ++column)
 		{
 			const bool eye = column == 1;
@@ -201,6 +204,7 @@ namespace SceneryEditorX
 					EditorUI::ItemTooltip(own ? Text("Unlock") : inherited ? Text("Locked with a row above it") : Text("Lock: can't be picked in the viewport, moved or edited"));
 			}
 		}
+		ImGui::PopID();
 	}
 
 	void OutlinerPanel::OnUIRender(bool &isOpen)
