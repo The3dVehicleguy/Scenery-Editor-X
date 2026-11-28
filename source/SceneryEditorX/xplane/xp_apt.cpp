@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include "xp_apt.h"
+#include "xp_sign.h"
 #include "xp_text.h"
 #include <algorithm>
 #include <cmath>
@@ -1702,6 +1703,12 @@ namespace SceneryEditorX::XPlane
 			checkCoordinate("Sign " + sign.text, sign.latitude, sign.longitude);
 			if (sign.text.empty())
 				problem("Sign without text");
+			else
+			{
+				for (const SignError &error : ParseSignText(sign.text).errors)
+					problem("Sign " + sign.text + ": " + error.message
+						+ " (column " + std::to_string(error.column + 1) + ")");
+			}
 			if (sign.size < 1 || sign.size > 5)
 				problem("Sign " + sign.text + ": unknown size code " + std::to_string(sign.size));
 		}
