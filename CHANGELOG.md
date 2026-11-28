@@ -5,7 +5,7 @@ descriptions and the git history. Versions are `SEDX_VERSION_STRING` in `source/
 change set (so running builds can be told apart), not only at a release: entries in one section can name different
 versions.
 
-## Unreleased
+## 0.2.147.648 - 2026-11-28
 
 Added
 
