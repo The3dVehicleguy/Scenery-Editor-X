@@ -148,6 +148,11 @@ versions.
 
 ### Fixed
 
+- Hovering the eye or lock icon on an OUTLINER row no longer opens Dear ImGui's red "Programmer error: N visible items
+  with conflicting ID!" popup (issues #114 and #115). Every row's eye button had the same ImGui ID, and so did every
+  row's lock button, because `OutlinerPanel::DrawToggles` scoped the two buttons by their column only. They now sit
+  under the row's entity ID. The tools self-test checks it (`OutlinerIds`): the scripted mouse goes down the eye, lock
+  and name columns, and ImGui's ID conflict check must find nothing. (0.2.148.649)
 - Where runways cross, the more important runway's markings now go on straight through the intersection and the other
   runway's stop at its edges, like real paint (issue #99; ICAO Annex 14 5.2.1.3). They used to blend: at KGON, 15/33's
   centerline and edge stripes ran across 5/23's touchdown markings. Every runway's markings were drawn over every
