@@ -5,13 +5,12 @@ descriptions and the git history. Versions are `SEDX_VERSION_STRING` in `source/
 change set (so running builds can be told apart), not only at a release: entries in one section can name different
 versions.
 
-## Unreleased
+## Release v0.2.147.648
 
 ### Added
 
 - **Signed releases** (0.2.141.642). The editor now installs an update only when the release's `SHA256SUMS.txt` is
-  signed with Scenery Editor X's Ed25519 release key: the release workflow signs it (`ssh-keygen -Y sign -n
-  scenery-editor-x-release`, key in the `release` environment's secret `SCENERY_EDITOR_X_RELEASE`) and publishes
+  signed with Scenery Editor X's Ed25519 release key: the release workflow signs it (`ssh-keygen -Y sign -n scenery-editor-x-release`, key in the `release` environment's secret `SCENERY_EDITOR_X_RELEASE`) and publishes
   `SHA256SUMS.txt.sig`, and the editor checks that signature against the public keys built into it before it takes the
   setup's SHA-256 from the listing. GitHub's digest must agree but is no longer enough on its own, so someone who can
   change a release's files but doesn't hold the key can't get a setup installed. A missing or bad signature stops the
@@ -21,8 +20,7 @@ versions.
   covered by `UpdateTests` with fixtures from throwaway `ssh-keygen` keys), Ed25519 and SHA-512 from Monocypher 4.0.2
   vendored in `dependency/monocypher` (CC0 / BSD-2), and `--update-test-key <key.pub>` to trust a throwaway key on a
   local test server.
-
-- **Update check and release pipeline** (0.2.128.629; review follow-up 0.2.129.630: a 404 from GitHub keeps an update found before, the client's thread is joined at exit; 0.2.130.631: setups named with a three-part version are found, the update thread can't start after shutdown, and on Windows the checked setup stays locked against changes until it runs, so it isn't hashed again on the main thread; 0.2.131.632: only a test server on this computer may use plain http or serve its own downloads, older system libcurl versions build, and a draft release for the tag stops the publish; 0.2.132.633: redirects only to https, download URLs exactly <tag>/<file>, old setups cleaned up whatever their letter case, and the startup's cached answer never replaces a downloaded update or a check that is running; 0.2.133.634: with unsaved project changes, Install asks before it closes the editor, and small downloads (the release, checksum listings) time out after 30 s; 0.2.134.635: requests are only redirected to GitHub's hosts, and pre-releases are never offered; 0.2.135.636: a local test server may redirect to its own address, and Cancel stops the checksum of a large setup; 0.2.136.637: a checksum listing that can't be used is logged, and the release build checks LunarG's signature on every Vulkan SDK file it ships; 0.2.137.638: redirects to GitHub's user-content hosts (raw, gist, uploaded images) are refused, and Check for Updates pressed while the startup check reads its cache runs once that ends; 0.2.138.639: a setup downloads into a file nothing else may change, which is renamed into place through that same handle, over an older file instead of after deleting it, and the unit-test workflow compiles the update client on Linux, macOS and Windows; 0.2.139.640: a test server must be at the address 127.0.0.1 or [::1], not the name localhost; 0.2.140.641: the startup check goes straight on from its cached answer, the download's progress ignores GitHub's redirect, and where each request ended is checked against the same rule as its redirects; 0.2.147.648: a redirect to a relative address without a leading slash, such as `files/setup.exe`, is followed on the same host instead of refused). Release builds restore prebuilt vcpkg packages from the new `vcpkg-packages.yml` workflow (artifact `vcpkg-x64-windows`, rebuilt when `vcpkg.json` or the vcpkg submodule changes and every week) instead of compiling the ports for every tag; `spec/spec-process-cicd-vcpkg-packages.md` is its contract. A few seconds after it starts, at most once a day, the editor
+- **Update check and release pipeline** (0.2.128.629; review follow-up 0.2.129.630: a 404 from GitHub keeps an update found before, the client's thread is joined at exit; 0.2.130.631: setups named with a three-part version are found, the update thread can't start after shutdown, and on Windows the checked setup stays locked against changes until it runs, so it isn't hashed again on the main thread; 0.2.131.632: only a test server on this computer may use plain http or serve its own downloads, older system libcurl versions build, and a draft release for the tag stops the publish; 0.2.132.633: redirects only to https, download URLs exactly <tag></tag>/<file></file>, old setups cleaned up whatever their letter case, and the startup's cached answer never replaces a downloaded update or a check that is running; 0.2.133.634: with unsaved project changes, Install asks before it closes the editor, and small downloads (the release, checksum listings) time out after 30 s; 0.2.134.635: requests are only redirected to GitHub's hosts, and pre-releases are never offered; 0.2.135.636: a local test server may redirect to its own address, and Cancel stops the checksum of a large setup; 0.2.136.637: a checksum listing that can't be used is logged, and the release build checks LunarG's signature on every Vulkan SDK file it ships; 0.2.137.638: redirects to GitHub's user-content hosts (raw, gist, uploaded images) are refused, and Check for Updates pressed while the startup check reads its cache runs once that ends; 0.2.138.639: a setup downloads into a file nothing else may change, which is renamed into place through that same handle, over an older file instead of after deleting it, and the unit-test workflow compiles the update client on Linux, macOS and Windows; 0.2.139.640: a test server must be at the address 127.0.0.1 or [::1], not the name localhost; 0.2.140.641: the startup check goes straight on from its cached answer, the download's progress ignores GitHub's redirect, and where each request ended is checked against the same rule as its redirects; 0.2.147.648: a redirect to a relative address without a leading slash, such as `files/setup.exe`, is followed on the same host instead of refused). Release builds restore prebuilt vcpkg packages from the new `vcpkg-packages.yml` workflow (artifact `vcpkg-x64-windows`, rebuilt when `vcpkg.json` or the vcpkg submodule changes and every week) instead of compiling the ports for every tag; `spec/spec-process-cicd-vcpkg-packages.md` is its contract. A few seconds after it starts, at most once a day, the editor
   asks GitHub whether a newer release of Scenery Editor X is out (**Edit › Preferences… › Updates** turns that off;
   **Help › Check for Updates…** and the About box ask at any time). When one is, the **Software Update** window opens
   once the startup windows are closed, with the release notes: on Windows, **Download and Install** downloads the
@@ -41,7 +39,6 @@ versions.
   `.github/workflows/README.md`. For developers: `SceneryEditorX/update/` (`update_release.*`, standard library only,
   covered by the new `UpdateTests` suite; `update_client.*`, libcurl), `utils/sha256.*`, `Editor/core/editor_updates.*`;
   `unit-tests.yml` can be called by other workflows and runs on `release` as well.
-
 - **Hide, isolate and lock** (0.2.120.621, issue #104; review follow-ups 0.2.121.622, 0.2.122.623, 0.2.123.624, 0.2.124.625, 0.2.125.626, 0.2.126.627, 0.2.127.628). Each OUTLINER row has an eye and a lock toggle on its left;
   a drag down either column sets every row it crosses, as one undo step, and a hidden or locked row covers what is
   below it (shown with a dimmed icon). Hiding is view-only: hidden things aren't drawn, hovered, picked, box-selected
@@ -64,7 +61,6 @@ versions.
   `Scene::ParentChanged`; the renderer, GPU scene, lights and framing read it; `Entity::SetParent` now also takes the
   entity off its old parent's child list), `ProjectFile::ProjectViewState`
   (covered in `ProjectFormatTests`) and `Editor/core/editor_visibility.*`.
-
 - **Project Hub** (0.2.113.614). The editor starts on a window for choosing what to work on (after the first-launch
   keymap question; **File › Project Hub…** or <kbd>Ctrl+Shift+O</kbd> brings it back, and **Show at startup** turns
   the startup part off): **Recent Projects** (searchable, opened with a double-click, missing files marked and removable,
@@ -83,17 +79,14 @@ versions.
   Quitting while a clone is written stops it at its next tile or file instead of waiting for it; a clone that fails or
   is stopped removes only the files and folders it made, and a submission with a file named like another's folder is
   refused before anything is written (0.2.119.620).
-  The AIRPORTS panel's Gateway tab gains **Clone as Project…**. Command line: `--project-hub
-  [recent|new|gateway]`, `--gateway-clone "<scenery id>[;folder]"`. For developers: `ProjectFile::ImportDsfItems`
+  The AIRPORTS panel's Gateway tab gains **Clone as Project…**. Command line: `--project-hub [recent|new|gateway]`, `--gateway-clone "<scenery id>[;folder]"`. For developers: `ProjectFile::ImportDsfItems`
   (a DSF's placements as project items, the inverse of `BuildProjectDsf`, polygons top of the hierarchy first),
   `XPlane::AppendDsf` (a pack's tiles read as one DSF), `project/gateway_clone.*` (standard library only) and
   `XPlane::SearchGatewayAirports` (the Gateway search the AIRPORTS panel and the hub share), covered by
   `DsfImportTests.cpp` and `GatewayCloneTests.cpp` in `ProjectFormatTests` and a search case in `AirportTests.cpp`.
-
 - **Interface languages** (0.2.90.591). The editor can show its menus, panels and messages in other languages:
   **Edit › Preferences › Interface** (or **Help › Language...**) switches at once, without a restart, and
-  `ui.language = "system"` in `settings.cfg` (the new default) follows the operating system's languages; `--language
-  <tag>` picks one for a run. German and Japanese ship as machine-drafted catalogs for native speakers to review;
+  `ui.language = "system"` in `settings.cfg` (the new default) follows the operating system's languages; `--language <tag>` picks one for a run. German and Japanese ship as machine-drafted catalogs for native speakers to review;
   translations are made on Hosted Weblate (`docs/localization-translator-guide.md`). Chinese, Japanese and Korean use
   the system's regional font, merged into the UI fonts when chosen (the first one that has the language's characters,
   checked in its character map, 0.2.91.592). Translated widgets keep their English IDs, so the
@@ -107,7 +100,6 @@ versions.
   (`docs/localization-system-documentation.md`). The `EditorUI` helpers translate their text, which covers most panel
   labels and tooltips; the remaining direct ImGui literals are listed in `tools/i18n/lint_baseline.txt` and converted
   area by area.
-
 - Windows setup: **Settings › Apps › Installed apps › Scenery Editor X › Modify** (Control Panel's **Change**) opens
   setup's Update / Repair / Uninstall page, so the editor can be repaired without the setup file it was installed from.
   Setup keeps a copy of itself in the install folder for that (`setup\SceneryEditorX-Setup.exe`); Settings offered only
