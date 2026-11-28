@@ -44,8 +44,9 @@ feature branches ──PR──▶ dev ──PR──▶ release ──tag v0.2.
    - **Windows installer** builds the Release editor and its NSIS setup, starts the staged editor with
      `--check-vulkan` to prove its files load, and writes the setup's SHA-256.
    - **Publish the release** runs only when all of the above passed: it checks the files against their SHA-256 and
-     creates the release, marked latest, with `SceneryEditorX-<version>-Alpha-Setup.exe`, its `.sha256` and
-     `SHA256SUMS.txt`.
+     signs `SHA256SUMS.txt` with the release key (environment `release`, see
+     [Release signatures](#release-signatures)) and creates the release, marked latest, with
+     `SceneryEditorX-<version>-Alpha-Setup.exe`, its `.sha256`, `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`.
 5. **Check the release page.** Editors that check at startup offer the release within a day.
 
 ### When it fails
@@ -123,8 +124,9 @@ The update check ([`source/SceneryEditorX/update/`](../source/SceneryEditorX/upd
 - **Don't mark releases as pre-releases or drafts.** GitHub leaves those out of "latest", and editors wouldn't see them.
 - **Keep the setup's name** `SceneryEditorX-<version>-<channel>-Setup.exe`, with the tag's version: that's how the
   editor finds it. It downloads only files of this repository's releases (`https://github.com/<repo>/releases/download/…`)
-  and checks them against GitHub's own SHA-256 of the file, else against `<setup>.sha256` or `SHA256SUMS.txt`; a
-  release without either can't be installed from the editor.
+  and installs a setup only when `SHA256SUMS.txt` lists it and `SHA256SUMS.txt.sig` is a valid signature of that
+  listing by the release key ([Release signatures](#release-signatures)); a release without them can't be installed
+  from the editor.
 - A fork builds with `-DSEDX_UPDATE_REPOSITORY="owner/name"` (a compile definition) to follow its own releases.
 
 To try the update window without publishing anything, serve a JSON file shaped like GitHub's answer on this
@@ -133,18 +135,73 @@ at `127.0.0.1` or `[::1]` (addresses: not `localhost`, which the hosts file deci
 own downloads; any other `--update-url` must use `https`, and downloads still come only from this repository's releases.
 [`source/Tests/update_tests/UpdateTests.cpp`](../source/Tests/update_tests/UpdateTests.cpp) has an example of the JSON.
 
-### What the SHA-256 check proves
+### Release signatures
 
-The editor checks a downloaded setup against the SHA-256 published with the same GitHub release: GitHub's own
-`digest` of the file, else `<setup>.sha256` or `SHA256SUMS.txt`. That catches a damaged, truncated or swapped download,
-but it can't tell a release made by this workflow from one made by someone who got write access to the repository:
-whoever can replace the setup can replace the checksum files too, and GitHub's digest simply describes whatever file was
-uploaded. Requests may only be redirected to GitHub (`github.com`, `api.github.com`, `*.githubusercontent.com` apart from the hosts serving what any user publishes), which
-keeps downloads on GitHub's hosts but doesn't change this. The setup isn't
-code-signed (no Authenticode certificate yet), so nothing else vouches for it either, and Windows SmartScreen may warn
-about it. What protects users is who can publish: keep write access to the repository small, restrict who can push
-`v*` tags, and consider the `release` environment approval below. Signing the setup and having the editor check the
-signature before it runs it would close this gap.
+Every release's `SHA256SUMS.txt` is signed by the *publish* job with the repository's Ed25519 release key, and the
+signature is published with it as `SHA256SUMS.txt.sig`:
+
+```sh
+ssh-keygen -Y sign -f release_key -n scenery-editor-x-release -O hashalg=sha512 SHA256SUMS.txt
+```
+
+The editor installs a setup only after it has downloaded `SHA256SUMS.txt` and `SHA256SUMS.txt.sig`, checked that the
+signature is an OpenSSH signature (SSHSIG) for the namespace `scenery-editor-x-release` made by one of the public keys
+built into it (`RELEASE_SIGNING_KEYS` in
+[`update_signature.h`](../source/SceneryEditorX/update/update_signature.h); Ed25519 and SHA-512 from the vendored
+[Monocypher](../dependency/monocypher) 4.0.2), and found the setup in that signed listing. The setup's SHA-256 comes only
+from there: GitHub's own `digest` must agree, but on its own it is no longer enough, and `<setup>.sha256` isn't used. A
+release without a signature, with a bad one or with one by a key the editor doesn't know isn't installed (the window
+says why). So whoever can change a release's files but doesn't hold the key can't get anything installed; a damaged,
+truncated or swapped download fails the SHA-256 as before. Requests may only be redirected to GitHub (`github.com`,
+`api.github.com`, `*.githubusercontent.com` apart from the hosts serving what any user publishes).
+
+Releases published before signing (up to 0.2.140.641) have no `.sig`: an editor with this check refuses them, which
+only matters for installing an old version, and that is done by hand. A listing names each setup with its version,
+and the editor looks up the file whose name carries the release tag's version, so an older signed listing attached to
+a newer release doesn't list that release's setup and is refused too.
+
+What it doesn't cover: the setup itself isn't code-signed (no Authenticode certificate yet), so Windows SmartScreen may
+warn about it, and a setup downloaded by hand is checked only by whoever compares it with the signed listing:
+
+```sh
+echo "release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF5aU7RwYLDxnx0j9KASOUwjCiMGNEPWgHhIGSc3+jRx" > allowed_signers
+ssh-keygen -Y verify -f allowed_signers -I release -n scenery-editor-x-release -s SHA256SUMS.txt.sig < SHA256SUMS.txt
+sha256sum --check --ignore-missing SHA256SUMS.txt
+```
+
+#### The key and the `release` environment
+
+- The private key is the secret **`SCENERY_EDITOR_X_RELEASE`** (the whole OpenSSH private key file, no passphrase) of
+  the GitHub environment **`release`**, and only the *publish* job (`environment: release`) can read it. The job writes
+  it to a private temporary file, checks that its public half is the key the editor trusts (`RELEASE_PUBLIC_KEY` in
+  the workflow), signs, verifies the signature with `ssh-keygen -Y verify`, and deletes the file. It is never printed.
+- **Environment settings (recommended):** deployment refs limited to the `v*` tags (no branches: only a tagged,
+  gated release needs the key), and the maintainers as **required reviewers**, so every publish waits for an approval
+  and nobody can sign with a workflow change on some branch.
+- Keep an offline copy of the private key (a password manager or an encrypted drive). GitHub never shows a secret
+  again: without a copy, a lost secret means a rotation.
+- Make a key with `ssh-keygen -t ed25519 -N "" -C SceneryEditorX-Release -f release_key` on a trusted computer, paste
+  `release_key` into the secret, put `release_key.pub` in `RELEASE_SIGNING_KEYS` and in the workflow's
+  `RELEASE_PUBLIC_KEY`, and delete the local private file once it is stored safely.
+
+#### Rotating the key
+
+Editors trust only the keys built into them, so a new key must reach users before it signs anything:
+
+1. Make the new key (above). Add its public line to `RELEASE_SIGNING_KEYS` next to the old one and release that
+   version, still signed with the old key.
+2. Once that release is out (and users had time to update), replace the secret with the new private key and
+   `RELEASE_PUBLIC_KEY` with the new public key. Releases from then on are signed with the new key; editors with both
+   keys accept them.
+3. Remove the old key from `RELEASE_SIGNING_KEYS` in a later release.
+
+Editors older than step 1 can't verify releases signed with the new key: their users install one release by hand.
+**If the key leaks**, remove it from `RELEASE_SIGNING_KEYS` and the secret at once and release with a new key as
+soon as possible; editors still trusting the leaked key are at risk until they update, so say so in the release notes.
+
+To try signatures with the mock server, make a throwaway key (never the release key), sign the mock's
+`SHA256SUMS.txt` with it, and start the editor with `--update-test-key <key.pub>` besides `--update-url`; the extra
+key is accepted only together with a test server on `127.0.0.1` or `[::1]`.
 
 ## Repository settings
 
@@ -160,8 +217,9 @@ Set once by a repository administrator (the workflow can't change them):
 - **Who can push release tags (recommended).** A tag ruleset on `refs/tags/v*` that restricts creation, update and
   deletion to maintainers keeps anyone else with write access from starting the workflow. The gate checks every tag
   anyway, so a stray tag can't publish, but it would still run the build.
-- **Approval before publishing (optional).** Create an environment named `release` with required reviewers and add
-  `environment: release` to the *publish* job: the workflow then waits for an approval before it creates the release.
+- **The `release` environment.** The *publish* job runs in it (`environment: release`) and it holds the signing key
+  (secret `SCENERY_EDITOR_X_RELEASE`). Limit its deployment refs to the `v*` tags and add the maintainers as required
+  reviewers: the workflow then waits for an approval before it signs and creates the release.
 - **Actions.** The repository allows only GitHub's own actions and a few listed ones; the release workflow uses only
-  `actions/*`. It needs no secrets: the publish job and the drafts check (which runs nothing from the repository) use the
-  workflow's own token with `contents: write`.
+  `actions/*`. Its only secret is the signing key in the `release` environment; the publish job and the drafts check (which
+  runs nothing from the repository) use the workflow's own token with `contents: write`.
