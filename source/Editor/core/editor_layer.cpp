@@ -1382,7 +1382,8 @@ namespace SceneryEditorX
 		}
 
 		// The startup clock took a new place's offset (Environment::World::SetClockFollowsPlace: here or as the airport
-		// loaded, SceneAirports sets the place first): once per place. Any other new offset stops the following.
+		// loaded, SceneAirports sets the place first): logged when the offset changes, so a next place with the same
+		// offset logs nothing. Any other new offset stops the following.
 		const Environment::EnvironmentState &state = world.GetState();
 		if (world.IsClockFollowingPlace() && state.utcOffsetHours != m_LoggedUtcOffset)
 		{
