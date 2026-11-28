@@ -45,7 +45,8 @@
  *
  * A release is published by .github/workflows/release.yml for a tag "v<SEDX_VERSION_STRING>" on the `release`
  * branch. Its files are SceneryEditorX-<version>-<channel>-Setup.exe, the same name with ".sha256" added (one
- * sha256sum line), and SHA256SUMS.txt (every file).
+ * sha256sum line), SHA256SUMS.txt (every file) and SHA256SUMS.txt.sig, the release key's signature of that listing
+ * (update_signature.h): the setup's SHA-256 is taken only from a listing whose signature is valid.
  */
 namespace SceneryEditorX::Update
 {

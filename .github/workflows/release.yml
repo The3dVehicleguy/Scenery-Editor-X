@@ -233,6 +233,9 @@ jobs:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && needs.gate.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # The release signing key (secret SCENERY_EDITOR_X_RELEASE) lives in this environment only: its deployment rules
+    # decide which refs (v* tags) and reviewers may reach it. docs/RELEASING.md
+    environment: release
     permissions:
       contents: write             # Creates the release; the tag exists already
     concurrency:
@@ -259,6 +262,41 @@ jobs:
           sha256sum --check --strict "SceneryEditorX-${VERSION}-${INSTALLER_CHANNEL}-Setup.exe.sha256"
           ls -l
 
+      # Editors install a setup only when SHA256SUMS.txt carries a valid signature by a key built into them
+      # (source/SceneryEditorX/update/update_signature.h), so changing a release's files afterwards isn't enough to
+      # get anything installed. The key never leaves this step: written to a private temporary file, used, deleted.
+      - name: Sign SHA256SUMS.txt
+        working-directory: dist
+        env:
+          RELEASE_KEY: ${{ secrets.SCENERY_EDITOR_X_RELEASE }}
+          # Must be one of RELEASE_SIGNING_KEYS in update_signature.h: a key the editor doesn't know signs nothing
+          RELEASE_PUBLIC_KEY: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIF5aU7RwYLDxnx0j9KASOUwjCiMGNEPWgHhIGSc3+jRx
+          NAMESPACE: scenery-editor-x-release
+        run: |
+          set -euo pipefail
+          if [ -z "${RELEASE_KEY}" ]; then
+            echo "::error title=Signing::The release environment has no SCENERY_EDITOR_X_RELEASE secret"
+            exit 1
+          fi
+          keydir=$(mktemp -d)
+          trap 'rm -rf "${keydir}"' EXIT
+          chmod 700 "${keydir}"
+          ( umask 077; printf '%s\n' "${RELEASE_KEY}" | tr -d '\r' > "${keydir}/release_key" )
+          unset RELEASE_KEY
+          # The key's public half must be the one the editor trusts
+          derived=$(ssh-keygen -y -f "${keydir}/release_key" | cut -d' ' -f1-2)
+          if [ "${derived}" != "${RELEASE_PUBLIC_KEY}" ]; then
+            echo "::error title=Signing::SCENERY_EDITOR_X_RELEASE isn't the key in RELEASE_SIGNING_KEYS (public key ${derived})"
+            exit 1
+          fi
+          rm -f SHA256SUMS.txt.sig
+          ssh-keygen -q -Y sign -f "${keydir}/release_key" -n "${NAMESPACE}" -O hashalg=sha512 SHA256SUMS.txt
+          rm -f "${keydir}/release_key"
+          # Checked as the editor will: the signature, the namespace, the public key
+          echo "release ${RELEASE_PUBLIC_KEY}" > "${keydir}/allowed_signers"
+          ssh-keygen -Y verify -f "${keydir}/allowed_signers" -I release -n "${NAMESPACE}" -s SHA256SUMS.txt.sig < SHA256SUMS.txt
+          ls -l SHA256SUMS.txt SHA256SUMS.txt.sig
+
       - name: Release notes
         run: |
           {
@@ -266,7 +304,7 @@ jobs:
             echo
             echo "---"
             echo
-            echo "**Windows:** run \`SceneryEditorX-${VERSION}-${INSTALLER_CHANNEL}-Setup.exe\`; it updates an installed copy in place. Its SHA-256 is in \`SHA256SUMS.txt\`."
+            echo "**Windows:** run \`SceneryEditorX-${VERSION}-${INSTALLER_CHANNEL}-Setup.exe\`; it updates an installed copy in place. Its SHA-256 is in \`SHA256SUMS.txt\`, signed with the release key (\`SHA256SUMS.txt.sig\`, see docs/RELEASING.md)."
             echo "Installed editors find this release by themselves (once a day at startup, or Help > Check for Updates)."
           } > "${RUNNER_TEMP}/notes.md"
 

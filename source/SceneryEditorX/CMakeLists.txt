@@ -72,6 +72,10 @@ FILE(GLOB XPLANE_FILES CONFIGURE_DEPENDS "xplane/*.h" "xplane/*.hpp" "xplane/*.c
 FILE(GLOB ENVIRONMENT_FILES CONFIGURE_DEPENDS "environment/*.h" "environment/*.hpp" "environment/*.cpp")
 FILE(GLOB I18N_FILES CONFIGURE_DEPENDS "i18n/*.h" "i18n/*.hpp" "i18n/*.cpp")	# Translation core (standard library only)
 FILE(GLOB UPDATE_FILES CONFIGURE_DEPENDS "update/*.h" "update/*.hpp" "update/*.cpp")	# Update check (GitHub releases)
+SET(MONOCYPHER_FILES	# Ed25519 + SHA-512 for release signatures (update_signature.cpp); vendored, CC0 / BSD-2
+	${CMAKE_SOURCE_DIR}/dependency/monocypher/monocypher.c
+	${CMAKE_SOURCE_DIR}/dependency/monocypher/monocypher-ed25519.c
+)
 
 FILE(GLOB UTILS_ROOT LIST_DIRECTORIES false CONFIGURE_DEPENDS "utils/*.cpp" "utils/*.h" "utils/*.hpp")
 FILE(GLOB UTILS_CONVERSIONS "utils/conversions/*.cpp" "utils/conversions/*.h" "utils/conversions/*.hpp")
@@ -130,6 +134,7 @@ ADD_LIBRARY(AppCore
 	${ENVIRONMENT_FILES}
 	${I18N_FILES}
 	${UPDATE_FILES}
+	${MONOCYPHER_FILES}
 	${SLANG_SHADERS}
 
 	# --------------------------------
@@ -340,6 +345,7 @@ TARGET_INCLUDE_DIRECTORIES(AppCore
 	${CMAKE_SOURCE_DIR}/source
 	${CMAKE_SOURCE_DIR}/dependency
 	${CMAKE_SOURCE_DIR}/dependency/freetype
+	${CMAKE_SOURCE_DIR}/dependency/monocypher
 	${CMAKE_SOURCE_DIR}/dependency/entt/src
 	${CMAKE_SOURCE_DIR}/dependency/taskflow
 	${CMAKE_SOURCE_DIR}/dependency/ktx/include

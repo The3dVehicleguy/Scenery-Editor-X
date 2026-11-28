@@ -155,8 +155,11 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   and the SHA-256 that checks a downloaded installer (`utils/sha256.*`): versions parsed from `SEDX_VERSION_STRING` and
   `v<version>` release tags and compared part by part, GitHub's release JSON (null fields, digests), which file is the
   Windows setup, sha256sum listings, trusted download URLs (only the repository's release files), the once-a-day
-  schedule, skipped versions, release notes as plain text, and the FIPS 180-4 test vectors. Standard library plus
-  `dependency/json`, fully green. The network side (`update/update_client.*`, libcurl) is part of the editor build.
+  schedule, skipped versions, release notes as plain text, the FIPS 180-4 test vectors, and release signatures
+  (`SignatureTests.cpp`: `update/update_signature.*` OpenSSH Ed25519 keys and `ssh-keygen -Y sign` SSHSIG signatures of
+  SHA256SUMS.txt, made with throwaway keys; tampered messages and signatures, wrong namespace, wrong key, malformed
+  blobs). Standard library plus `dependency/json` and the vendored C files `dependency/monocypher/monocypher.c` +
+  `monocypher-ed25519.c` (Ed25519, SHA-512), fully green. The network side (`update/update_client.*`, libcurl) is part of the editor build.
 
 The other suites are **not** Linux-buildable as written: `MemoryAllocatorTests` links `vulkan-1` and needs the Vulkan
 SDK; `VulkanSmokeTests` (opt-in via `SEDX_ENABLE_VULKAN_SMOKE_TESTS`) needs the full engine.
@@ -310,8 +313,11 @@ g++ -std=c++20 -O2 -pthread -Wall -Wextra $INCS source/Tests/i18n_tests/*.cpp so
 ./build_linux_tests/I18nTests
 
 # 9. UpdateTests (fully green)
-g++ -std=c++20 -O2 -pthread -Wall -Wextra $INCS source/Tests/update_tests/*.cpp \
-    source/SceneryEditorX/update/update_release.cpp source/SceneryEditorX/utils/sha256.cpp $LIBS \
+gcc -O2 -c dependency/monocypher/monocypher.c -o build_linux_tests/monocypher.o
+gcc -O2 -c dependency/monocypher/monocypher-ed25519.c -o build_linux_tests/monocypher-ed25519.o
+g++ -std=c++20 -O2 -pthread -Wall -Wextra $INCS -Idependency/monocypher source/Tests/update_tests/*.cpp \
+    source/SceneryEditorX/update/update_release.cpp source/SceneryEditorX/update/update_signature.cpp \
+    source/SceneryEditorX/utils/sha256.cpp build_linux_tests/monocypher.o build_linux_tests/monocypher-ed25519.o $LIBS \
     -o build_linux_tests/UpdateTests
 ./build_linux_tests/UpdateTests
 ```

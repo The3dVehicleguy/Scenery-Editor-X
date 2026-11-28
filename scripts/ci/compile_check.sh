@@ -42,7 +42,7 @@ for src in $SOURCES; do
 	echo "  c++ $src"
 	# CXX may hold a launcher ("ccache g++"); PLATFORM_FLAGS is empty or one flag
 	# shellcheck disable=SC2086
-	if ! $CXX -std=c++20 -O2 -Wall -Wextra -pthread $PLATFORM_FLAGS -Iscripts/ci/stubs -Isource -Idependency/json/include \
+	if ! $CXX -std=c++20 -O2 -Wall -Wextra -pthread $PLATFORM_FLAGS -Iscripts/ci/stubs -Isource -Idependency/json/include -Idependency/monocypher \
 		-c "$src" -o "$obj"; then
 		echo "FAILED to compile $src"
 		status=1

@@ -83,7 +83,7 @@ esac
 CXX_BASE="-std=c++20 -O2 -pthread $PLATFORM_FLAGS"
 EXTRA_CXXFLAGS=${SEDX_TEST_CXXFLAGS:-}
 export SEDX_TEST_CXXFLAGS="$EXTRA_CXXFLAGS"
-INCS="-I$CATCH/src -I$CATCH_BUILD/generated-includes -Isource -Idependency/json/include"
+INCS="-I$CATCH/src -I$CATCH_BUILD/generated-includes -Isource -Idependency/json/include -Idependency/monocypher"
 
 # @brief The compiler flags of a flag set: std (most suites), ref (RefTests), settings (SettingsTest) or libconfig (C).
 flags_for()
@@ -179,16 +179,18 @@ suite_sources()
 		I18nTests)
 			echo std source/Tests/i18n_tests/*.cpp $SE/i18n/*.cpp ;;
 		UpdateTests)
-			echo std source/Tests/update_tests/*.cpp $SE/update/update_release.cpp $SE/utils/sha256.cpp ;;
+			echo std source/Tests/update_tests/*.cpp $SE/update/update_release.cpp $SE/update/update_signature.cpp $SE/utils/sha256.cpp ;;
 	esac
 }
 
-# @brief The C sources a suite needs besides its C++ ones (libconfig for SettingsTest).
+# @brief The C sources a suite needs besides its C++ ones (libconfig for SettingsTest, Monocypher for UpdateTests).
 suite_c_sources()
 {
 	case "$1" in
 		SettingsTest)
 			for f in grammar libconfig scanctx scanner strbuf strvec util wincompat; do echo "$LC/$f.c"; done ;;
+		UpdateTests)
+			echo dependency/monocypher/monocypher.c dependency/monocypher/monocypher-ed25519.c ;;
 	esac
 }
 
