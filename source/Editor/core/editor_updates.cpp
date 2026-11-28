@@ -37,10 +37,12 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <fstream>
 #include <string>
 #include <Editor/settings/editor_preferences.h>
 #include <SceneryEditorX/core/application/application.h>
 #include <SceneryEditorX/filesystem/file_system.h>
+#include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/i18n/tr.h>
 #include <SceneryEditorX/renderer/font/font_awesome.h>
 #include <SceneryEditorX/renderer/ui/i18n_imgui.h>
@@ -431,6 +433,15 @@ namespace SceneryEditorX::EditorUpdates
 				{
 					options.latestReleaseUrl = args[++i];
 					options.testServer = true;
+				}
+				else if (arg == "--update-test-key" && i + 1 < args.size())
+				{
+					// An OpenSSH .pub file whose key also signs releases on the test server (--update-url) only
+					std::ifstream file(VFS::FromUtf8(args[++i]));
+					std::string line;
+					while (std::getline(file, line))
+						if (!line.empty())
+							options.testSigningKeys.push_back(line);
 				}
 				else if (arg == "--project")
 					++i;	// Explorer opening a project file: an ordinary start

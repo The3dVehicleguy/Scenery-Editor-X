@@ -40,12 +40,13 @@ namespace SceneryEditorX::EditorUpdates
 	 * A few seconds after startup the editor asks GitHub, at most once a day, whether a newer release is out (Edit >
 	 * Preferences > Updates turns that off). When one is, the Software Update window opens once the startup windows
 	 * are closed, with the release notes and, on Windows, Download and Install: the setup is downloaded, checked
-	 * against the SHA-256 the release publishes, and run once the editor closes. Elsewhere it links to the release
+	 * against the SHA-256 in the release's signed SHA256SUMS.txt, and run once the editor closes. Elsewhere it links to the release
 	 * page. The status bar shows an available update until it's installed or skipped.
 	 *
 	 * Command line: --no-update-check (no check at startup), --check-updates (check now, even in a scripted run, and
 	 * show the window), --update-url <url> (read the newest release from a test server instead of GitHub; only one on this
-	 * computer may use http and serve its own downloads),
+	 * computer may use http and serve its own downloads), --update-test-key <file.pub> (with --update-url only: an
+	 * OpenSSH Ed25519 public key that may also sign the test server's releases),
 	 * --update-download (download the update a check finds, as Download and Install does; for testing).
 	 * Runs started with other flags (self-tests, captures, scripted exports) don't check, apart from --project
 	 * (opening a project file from Explorer).

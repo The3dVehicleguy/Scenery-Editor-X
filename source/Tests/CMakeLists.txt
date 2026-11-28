@@ -309,11 +309,15 @@ FILE(GLOB UPDATE_TEST_SOURCES CONFIGURE_DEPENDS
 ADD_EXECUTABLE(UpdateTests
     ${UPDATE_TEST_SOURCES}
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/update/update_release.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/update/update_signature.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/utils/sha256.cpp
+    ${CMAKE_SOURCE_DIR}/dependency/monocypher/monocypher.c
+    ${CMAKE_SOURCE_DIR}/dependency/monocypher/monocypher-ed25519.c
 )
 
 TARGET_INCLUDE_DIRECTORIES(UpdateTests PRIVATE
     ${CMAKE_SOURCE_DIR}/source
+    ${CMAKE_SOURCE_DIR}/dependency/monocypher
 )
 
 TARGET_LINK_LIBRARIES(UpdateTests PRIVATE

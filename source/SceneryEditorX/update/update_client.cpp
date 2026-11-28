@@ -632,46 +632,82 @@ namespace SceneryEditorX::Update
 			return IsReleaseDownloadUrl(url, REPOSITORY) || (testServer && IsLoopbackUrl(url));
 		}
 
+		/* @brief The keys release signatures are checked against: RELEASE_SIGNING_KEYS, plus a test server's keys. */
+		std::vector<Ed25519PublicKey> TrustedSigningKeys()
+		{
+			std::vector<Ed25519PublicKey> keys = ReleaseSigningKeys();
+			std::scoped_lock lock(S().mutex);
+			if (S().options.testServer)
+				for (const std::string &line : S().options.testSigningKeys)
+					if (std::optional<Ed25519PublicKey> key = ParseSshEd25519PublicKey(line))
+						keys.push_back(std::move(*key));
+			return keys;
+		}
+
 		/**
-		 * @brief The SHA-256 the release publishes for a file: GitHub's digest, else <file>.sha256, else SHA256SUMS.txt.
-		 * Empty when there is none (error says why) or the download was cancelled while a listing was read (cancelled).
+		 * @brief A small release file (a checksum listing or its signature) as text. False, with error set (or cancelled),
+		 * when the release has none, it isn't one of the repository's release files, or it can't be read.
+		 */
+		bool ReadReleaseText(const Release &release, const std::string_view name, const bool testServer, std::string &body,
+			std::string &error, bool &cancelled)
+		{
+			const ReleaseAsset *asset = FindAsset(release, name);
+			if (!asset)
+			{
+				error = "the release has no " + std::string(name);
+				return false;
+			}
+			if (!IsTrustedDownload(asset->downloadUrl, testServer))
+			{
+				error = std::string(name) + " isn't a release file of " + REPOSITORY + ": " + asset->downloadUrl;
+				return false;
+			}
+			HttpResult result;
+			if (!GetText(asset->downloadUrl, false, MAX_CHECKSUM_BYTES, testServer, body, result))
+			{
+				cancelled = result.cancelled;
+				error = "could not read " + std::string(name) + ": " + (result.transferred ? DescribeStatus(result.status, false) : result.error);
+				return false;
+			}
+			return true;
+		}
+
+		/**
+		 * @brief The SHA-256 a setup must have: from the release's SHA256SUMS.txt, and only once its signature
+		 * (SHA256SUMS.txt.sig) is valid for a trusted release key (update_signature.h). GitHub's digest, which anyone who
+		 * can replace the release's files can replace with them, must agree but is never enough on its own. Empty when
+		 * there is no valid signature or listing (error says why, and the setup isn't installed) or the download was
+		 * cancelled while a listing was read (cancelled).
 		 */
 		std::string ExpectedSha256(const Release &release, const ReleaseAsset &file, const bool testServer, std::string &error, bool &cancelled)
 		{
 			cancelled = false;
-			if (!file.sha256.empty())
-				return file.sha256;
-
-			for (const std::string &name : { file.name + ".sha256", std::string("SHA256SUMS.txt") })
+			std::string listing, signature;
+			if (!ReadReleaseText(release, SIGNED_LISTING_NAME, testServer, listing, error, cancelled) ||
+				!ReadReleaseText(release, SIGNED_LISTING_SIGNATURE_NAME, testServer, signature, error, cancelled))
 			{
-				const ReleaseAsset *listing = FindAsset(release, name);
-				if (!listing)
-					continue;
-				// Each listing that can't be used says why in the log before the next one is tried
-				if (!IsTrustedDownload(listing->downloadUrl, testServer))
-				{
-					SEDX_CORE_WARN_TAG(LOG_TAG, "{} isn't a release file of {}: not used for the setup's SHA-256", listing->downloadUrl, REPOSITORY);
-					continue;
-				}
-				std::string body;
-				HttpResult result;
-				if (!GetText(listing->downloadUrl, false, MAX_CHECKSUM_BYTES, testServer, body, result))
-				{
-					if (result.cancelled)
-					{
-						cancelled = true;
-						return {};
-					}
-					SEDX_CORE_WARN_TAG(LOG_TAG, "Could not read {} for the setup's SHA-256: {}", name,
-						result.transferred ? DescribeStatus(result.status, false) : result.error);
-					continue;
-				}
-				if (std::string hash = FindChecksum(body, file.name); !hash.empty())
-					return hash;
-				SEDX_CORE_WARN_TAG(LOG_TAG, "{} doesn't list {}", name, file.name);
+				if (!cancelled)
+					error = "the release isn't signed (" + error + "), so it isn't installed";
+				return {};
 			}
-			error = "the release publishes no SHA-256 for " + file.name + ", so the download can't be checked";
-			return {};
+
+			SignatureCheck check = SignatureCheck::Malformed;
+			std::string hash = SignedChecksum(listing, signature, file.name, TrustedSigningKeys(), check, error);
+			if (hash.empty())
+			{
+				SEDX_CORE_WARN_TAG(LOG_TAG, "{} of release {}: {}", SIGNED_LISTING_SIGNATURE_NAME, release.tag, error);
+				error = check == SignatureCheck::Valid ? error + ", so the download can't be checked"
+					: "the release's signature can't be trusted (" + error + "), so it isn't installed";
+				return {};
+			}
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{} of release {} is signed with a release key", SIGNED_LISTING_NAME, release.tag);
+			if (!file.sha256.empty() && file.sha256 != hash)
+			{
+				SEDX_CORE_WARN_TAG(LOG_TAG, "{}: GitHub's digest {}, the signed listing {}", file.name, file.sha256, hash);
+				error = "GitHub's SHA-256 of " + file.name + " differs from the signed listing's, so it isn't installed";
+				return {};
+			}
+			return hash;
 		}
 
 		/**
@@ -993,9 +1029,12 @@ namespace SceneryEditorX::Update
 		if (accepted.testServer && !IsLoopbackUrl(accepted.latestReleaseUrl))
 		{
 			accepted.testServer = false;
+			accepted.testSigningKeys.clear();
 			SEDX_CORE_WARN_TAG(LOG_TAG, "{} isn't at 127.0.0.1 or [::1]: it must use https, and only {}'s release files are downloaded",
 				accepted.latestReleaseUrl, REPOSITORY);
 		}
+		if (!accepted.testServer)
+			accepted.testSigningKeys.clear();	// Only a test server on this computer may bring its own signing keys
 		{
 			std::scoped_lock lock(s.mutex);
 			s.options = accepted;
@@ -1014,7 +1053,8 @@ namespace SceneryEditorX::Update
 		s.curlReady.store(true);
 		RemoveOldDownloads();
 		if (accepted.testServer)
-			SEDX_CORE_WARN_TAG(LOG_TAG, "Update checks use a test server: {}", accepted.latestReleaseUrl);
+			SEDX_CORE_WARN_TAG(LOG_TAG, "Update checks use a test server: {} ({} extra signing key(s))", accepted.latestReleaseUrl,
+				accepted.testSigningKeys.size());
 		s.initialized.store(true);	// Last: nothing starts before libcurl is ready
 	}
 

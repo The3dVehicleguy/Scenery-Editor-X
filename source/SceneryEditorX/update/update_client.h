@@ -30,10 +30,12 @@
  */
 #pragma once
 #include "update_release.h"
+#include "update_signature.h"
 #include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <vector>
 
 // -------------------------------------------------------
 
@@ -85,12 +87,17 @@ namespace SceneryEditorX::Update
 		bool testServer = false;
 		/* @brief The version the user chose to skip ("" for none); automatic checks don't offer it. */
 		std::string skippedVersion;
+		/**
+		 * @brief OpenSSH public key lines also trusted for release signatures (--update-test-key). Only with a test
+		 * server on this computer: for any other server they are dropped, and only RELEASE_SIGNING_KEYS count.
+		 */
+		std::vector<std::string> testSigningKeys;
 	};
 
 	/**
 	 * @class UpdateClient
 	 * @brief Checks GitHub for a newer Scenery Editor X release and, on Windows, downloads its setup and checks it
-	 * against the SHA-256 the release publishes. Work runs on a thread of its own, one request at a time; the main
+	 * against the SHA-256 the release's signed SHA256SUMS.txt gives it (update_signature.h). Work runs on a thread of its own, one request at a time; the main
 	 * thread reads GetStatus() each frame. The last answer is kept in cache:/updates so a start within a day of the
 	 * last check offers what it found without asking GitHub again.
 	 */

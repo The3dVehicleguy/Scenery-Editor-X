@@ -72,6 +72,14 @@ FILE(GLOB XPLANE_FILES CONFIGURE_DEPENDS "xplane/*.h" "xplane/*.hpp" "xplane/*.c
 FILE(GLOB ENVIRONMENT_FILES CONFIGURE_DEPENDS "environment/*.h" "environment/*.hpp" "environment/*.cpp")
 FILE(GLOB I18N_FILES CONFIGURE_DEPENDS "i18n/*.h" "i18n/*.hpp" "i18n/*.cpp")	# Translation core (standard library only)
 FILE(GLOB UPDATE_FILES CONFIGURE_DEPENDS "update/*.h" "update/*.hpp" "update/*.cpp")	# Update check (GitHub releases)
+# Ed25519 + SHA-512 for release signatures (update/update_signature.cpp): Monocypher, vendored (CC0 / BSD-2). A library
+# of its own: C sources in AppCore would give its precompiled header a C variant, which can't include the C++ one.
+ADD_LIBRARY(Monocypher STATIC
+	${CMAKE_SOURCE_DIR}/dependency/monocypher/monocypher.c
+	${CMAKE_SOURCE_DIR}/dependency/monocypher/monocypher-ed25519.c
+)
+TARGET_INCLUDE_DIRECTORIES(Monocypher PUBLIC ${CMAKE_SOURCE_DIR}/dependency/monocypher)
+SET_TARGET_PROPERTIES(Monocypher PROPERTIES FOLDER "Dependencies")
 
 FILE(GLOB UTILS_ROOT LIST_DIRECTORIES false CONFIGURE_DEPENDS "utils/*.cpp" "utils/*.h" "utils/*.hpp")
 FILE(GLOB UTILS_CONVERSIONS "utils/conversions/*.cpp" "utils/conversions/*.h" "utils/conversions/*.hpp")
@@ -356,6 +364,7 @@ TARGET_INCLUDE_DIRECTORIES(AppCore
 
 TARGET_LINK_LIBRARIES(AppCore
 	PRIVATE
+		Monocypher
 		nlohmann_json::nlohmann_json
 		spdlog::spdlog_header_only
 		CURL::libcurl

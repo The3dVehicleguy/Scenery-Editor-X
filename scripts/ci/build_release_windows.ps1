@@ -13,8 +13,9 @@
       4. Packages it with installer\windows\Build-Installer.ps1 (LunarG's Vulkan Runtime included when the SDK has it).
       5. Starts the staged editor with --check-vulkan: any of its answers (Vulkan present, missing, too old) shows the
          staged files load; a missing or broken DLL stops the build.
-      6. Writes <setup>.sha256 and SHA256SUMS.txt (sha256sum format) beside the setup. The editor's update check
-         verifies its download against them (or GitHub's own digest of the file).
+      6. Writes <setup>.sha256 and SHA256SUMS.txt (sha256sum format) beside the setup. The release workflow signs
+         SHA256SUMS.txt with the release key; the editor's update check trusts a setup's SHA-256 only from that signed
+         listing (docs/RELEASING.md, Release signatures).
 
     Under GitHub Actions the setup's path and the version go to $GITHUB_OUTPUT (installer, version).
 
