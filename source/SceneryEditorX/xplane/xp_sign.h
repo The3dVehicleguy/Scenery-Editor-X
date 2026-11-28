@@ -45,8 +45,8 @@ namespace SceneryEditorX::XPlane
 	 * Outside braces every character is a glyph. A "{...}" group holds comma separated items: a directive (@Y yellow,
 	 * @R red, @L location, @B distance remaining, @@ switch to the back side), a multi-character glyph (^u ^d ^l ^r
 	 * ^lu ^ru ^ld ^rd r1 r2 r3 no-entry critical safety hazard, comma for a ","), a "|" divider or a string of single
-	 * characters. The colour is modal: it carries across glyphs and across the side switch. Fixed glyphs (hazard, safety,
-	 * critical, no-entry) have a colour of their own.
+	 * characters. The colour is modal: it carries across glyphs and across the side switch. Fixed glyphs (hazard,
+	 * safety, critical, no-entry) have a colour of their own.
 	 *
 	 * This header only depends on the standard library so sign text can be unit tested without the engine.
 	 */
@@ -89,12 +89,58 @@ namespace SceneryEditorX::XPlane
 		SignSide back;
 		std::vector<SignError> errors;
 
-		/* @brief True when the text parsed without errors and at least one side has glyphs (a back-only sign is valid). */
+		/* @brief True when the text parsed without errors and a side has glyphs (a back-only sign is valid). */
 		[[nodiscard]] bool IsValid() const;
 	};
 
 	/* @brief Parses the text of an airport sign. Never throws; problems are collected in SignText::errors. */
 	SignText ParseSignText(std::string_view text);
+
+	/* @brief The size of a sign's face and housing in metres (sign sizes 1 to 5 of apt.dat row 20). */
+	struct SignDimensions
+	{
+		float faceHeight = 0.0f;					/* Height of the legend face (the 120 px of an atlas band) */
+		float faceBottom = 0.0f;					/* Height of the bottom of the face above the ground */
+		float depth = 0.0f;							/* Thickness of the housing, front to back */
+	};
+
+	/* @brief The dimensions of a sign size (1 to 5); any other code takes the dimensions of size 2. */
+	SignDimensions GetSignDimensions(int sizeCode);
+
+	/* @brief A rectangle of X-Plane's sign atlas (taxi.dds) in texture coordinates; t counts up from the bottom. */
+	struct SignAtlasRect
+	{
+		float s0 = 0.0f, t0 = 0.0f, s1 = 0.0f, t1 = 0.0f;	/* s0 < s1 and t0 < t1 */
+	};
+
+	/* @brief One textured quad of a sign face, from x0 to x1 along the face (metres, viewer's left to right). */
+	struct SignQuad
+	{
+		float x0 = 0.0f;
+		float x1 = 0.0f;
+		SignAtlasRect uv;
+	};
+
+	/* @brief The quads of one face of a sign, left to right; they cover 0..width over the full face height. */
+	struct SignFaceLayout
+	{
+		std::vector<SignQuad> quads;
+	};
+
+	/* @brief A laid out sign: both faces share the width of the longer side (the shorter one is centred). */
+	struct SignLayout
+	{
+		SignFaceLayout front;
+		SignFaceLayout back;
+		float width = 0.0f;							/* Metres; 0 when the text is not a valid sign */
+		SignDimensions dimensions;
+	};
+
+	/* @brief Lays a parsed sign out with X-Plane's glyph cells; no quads and width 0 when !text.IsValid(). */
+	SignLayout LayoutSign(const SignText &text, int sizeCode);
+
+	/* @brief The atlas rectangle of the housing art (top, bottom, ends and legs). */
+	SignAtlasRect GetSignHousingRect();
 
 }
 
