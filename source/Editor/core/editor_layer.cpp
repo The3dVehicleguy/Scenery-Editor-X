@@ -1266,7 +1266,7 @@ namespace SceneryEditorX
 			clock(state.localTimeHours), state.utcOffsetHours, clock(derived.utcHours), state.latitudeDeg, state.longitudeDeg,
 			state.followAirport ? " until an airport opens" : "", derived.sun.apparentElevationDeg, derived.daylight * 100.0f,
 			state.visibilityM / 1000.0f, cloudLayers, state.rainPercent * 100.0f, Environment::GetSeasonName(derived.season.season),
-			startup.IsClockFollowingPlace() ? "; the airport's local time follows its longitude" : "");
+			state.followAirport && startup.IsClockFollowingPlace() ? "; the airport's local time follows its longitude" : "");
 	}
 
 	bool EditorLayer::ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state)
