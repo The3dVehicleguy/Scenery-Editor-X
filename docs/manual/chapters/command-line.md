@@ -65,6 +65,8 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--env-season` | `spr`, `sum`, `fal`, `win` or `auto` |
 | `--xp-lights-on` | Lights and lit textures on in daylight |
 
+Without these options the editor starts at 10:00 local time on July 15, in clear weather, and an airport it opens keeps 10:00 local time (see [When the editor starts](environment.md#when-the-editor-starts)). `--env-date`, `--env-time`, `--xp-time` or `--env-utc-offset` fixes the clock instead: the time stays as given when an airport opens, and the UTC offset stays 0 unless `--env-utc-offset` sets it.
+
 ### Comparison scenarios
 
 | Option | Effect |
