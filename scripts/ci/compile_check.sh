@@ -35,6 +35,14 @@ mkdir -p "$OUT"
 
 SOURCES="source/SceneryEditorX/update/update_client.cpp"
 
+# The workflow signs with RELEASE_PUBLIC_KEY's key; editors trust RELEASE_SIGNING_KEYS: the first must be among the second
+release_key=$(sed -n 's/^ *RELEASE_PUBLIC_KEY: *//p' .github/workflows/release.yml | tr -d '')
+if [ -z "$release_key" ] || ! grep -qF "\"$release_key " source/SceneryEditorX/update/update_signature.h; then
+	echo "RELEASE_PUBLIC_KEY in release.yml ($release_key) isn't in RELEASE_SIGNING_KEYS (update_signature.h)"
+	exit 1
+fi
+echo "Release key: RELEASE_PUBLIC_KEY is one of RELEASE_SIGNING_KEYS"
+
 echo "Compile check on $PLATFORM with $CXX"
 status=0
 for src in $SOURCES; do

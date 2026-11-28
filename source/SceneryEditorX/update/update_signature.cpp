@@ -31,6 +31,14 @@
 #include "update_signature.h"
 #include "update_release.h"
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
 #include <SceneryEditorX/utils/sha256.h>
 #include <monocypher-ed25519.h>
 
