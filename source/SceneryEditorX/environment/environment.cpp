@@ -45,6 +45,15 @@ namespace SceneryEditorX::Environment
 
 	void World::SetState(const EnvironmentState &state)
 	{
+		// Someone set the clock: from now on it stays when the place moves
+		if (state.year != m_State.year || state.month != m_State.month || state.day != m_State.day ||
+			state.localTimeHours != m_State.localTimeHours || state.utcOffsetHours != m_State.utcOffsetHours)
+			m_ClockFollowsPlace = false;
+		Apply(state);
+	}
+
+	void World::Apply(const EnvironmentState &state)
+	{
 		if (state == m_State)
 			return;
 		const bool surfaceModeChanged = state.integrateSurface != m_State.integrateSurface || state.runwayFriction != m_State.runwayFriction;
@@ -58,12 +67,13 @@ namespace SceneryEditorX::Environment
 	{
 		if (!m_State.followAirport)
 			return;
-		Edit([&](EnvironmentState &s)
-		{
-			s.latitudeDeg = latitudeDeg;
-			s.longitudeDeg = longitudeDeg;
-			s.elevationM = elevationM;
-		});
+		EnvironmentState state = m_State;
+		state.latitudeDeg = latitudeDeg;
+		state.longitudeDeg = longitudeDeg;
+		state.elevationM = elevationM;
+		if (m_ClockFollowsPlace)
+			state.utcOffsetHours = SolarUtcOffsetHours(longitudeDeg);	// The same local time at the new place
+		Apply(state);	// Not SetState: the place's own offset doesn't count as setting the clock
 	}
 
 	void World::SetObserverAltitude(const float altitudeMslM)
@@ -90,6 +100,7 @@ namespace SceneryEditorX::Environment
 
 	void World::ApplyScenario(const ParityScenario &scenario)
 	{
+		m_ClockFollowsPlace = false;	// The scenario's UTC offset holds at its airport, even when it matches the startup clock
 		SetSceneryDate(scenario.sceneryDate);
 		Edit([&](EnvironmentState &s)
 		{

@@ -6,7 +6,8 @@
 #
 #   bash scripts/ci/build_unit_tests.sh [--no-run] [Suite ...]
 #
-# Suites: ConversionTests RefTests XPlaneFormatTests ProjectFormatTests EnvironmentTests SettingsTest I18nTests (default: all).
+# Suites: ConversionTests RefTests XPlaneFormatTests ProjectFormatTests EnvironmentTests SettingsTest I18nTests UpdateTests
+# (default: all).
 # Fetch the submodules first (they use SSH URLs):
 #   git -c url."https://github.com/".insteadOf="git@github.com:" submodule update --init --depth 1 \
 #       dependency/json dependency/Catch2 dependency/libconfig
@@ -82,7 +83,7 @@ esac
 CXX_BASE="-std=c++20 -O2 -pthread $PLATFORM_FLAGS"
 EXTRA_CXXFLAGS=${SEDX_TEST_CXXFLAGS:-}
 export SEDX_TEST_CXXFLAGS="$EXTRA_CXXFLAGS"
-INCS="-I$CATCH/src -I$CATCH_BUILD/generated-includes -Isource -Idependency/json/include"
+INCS="-I$CATCH/src -I$CATCH_BUILD/generated-includes -Isource -Idependency/json/include -Idependency/monocypher"
 
 # @brief The compiler flags of a flag set: std (most suites), ref (RefTests), settings (SettingsTest) or libconfig (C).
 flags_for()
@@ -116,7 +117,7 @@ if [ "${1:-}" = --compile-one ]; then
 	exit 0
 fi
 
-ALL_SUITES="ConversionTests RefTests XPlaneFormatTests ProjectFormatTests EnvironmentTests SettingsTest I18nTests"
+ALL_SUITES="ConversionTests RefTests XPlaneFormatTests ProjectFormatTests EnvironmentTests SettingsTest I18nTests UpdateTests"
 RUN=1
 SUITES=""
 for arg in "$@"; do
@@ -177,15 +178,19 @@ suite_sources()
 				$SE/settings/config_file.cpp $SE/filesystem/vfs.cpp $LC/libconfigcpp.cc ;;
 		I18nTests)
 			echo std source/Tests/i18n_tests/*.cpp $SE/i18n/*.cpp ;;
+		UpdateTests)
+			echo std source/Tests/update_tests/*.cpp $SE/update/update_release.cpp $SE/update/update_signature.cpp $SE/utils/sha256.cpp ;;
 	esac
 }
 
-# @brief The C sources a suite needs besides its C++ ones (libconfig for SettingsTest).
+# @brief The C sources a suite needs besides its C++ ones (libconfig for SettingsTest, Monocypher for UpdateTests).
 suite_c_sources()
 {
 	case "$1" in
 		SettingsTest)
 			for f in grammar libconfig scanctx scanner strbuf strvec util wincompat; do echo "$LC/$f.c"; done ;;
+		UpdateTests)
+			echo dependency/monocypher/monocypher.c dependency/monocypher/monocypher-ed25519.c ;;
 	esac
 }
 

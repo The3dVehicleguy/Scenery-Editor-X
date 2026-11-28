@@ -105,8 +105,11 @@ namespace SceneryEditorX
 		void DeleteSelectedEntity();
 		void ReadStartupObjects();
 		void PlaceStartupObjects();
-		/* @brief One --env-* flag with its value into the startup environment; false when the flag isn't one. */
-		static bool ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state);
+		/**
+		 * @brief One --env-* flag with its value into the startup environment; false when the flag isn't one. clockSet
+		 * becomes true for a flag that sets the date, time or UTC offset (the clock then stays when an airport opens).
+		 */
+		static bool ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state, bool &clockSet);
 		static void LoadEnvironmentTables();
 		/* @brief Per frame: the world environment's place, observer altitude and time-dependent surface. */
 		void UpdateEnvironment();
@@ -135,6 +138,7 @@ namespace SceneryEditorX
 		// --xp-time <hours> and --xp-lights-on set the dataref environment (night lighting), --xp-position x,y,z moves them
 		std::vector<std::string> m_StartupObjectFiles;
 		std::vector<std::string> m_StartupAssets;
+		float m_LoggedUtcOffset = 0.0f;				// The world's UTC offset last frame, from ReadStartupObjects on (UpdateEnvironment logs the startup clock's moves)
 		bool m_HasStartupPosition = false;			// --xp-position x,y,z: where the startup objects go (default: origin)
 		float m_StartupPosition[3] = { 0.0f, 0.0f, 0.0f };
 

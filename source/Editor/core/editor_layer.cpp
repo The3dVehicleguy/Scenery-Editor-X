@@ -39,6 +39,8 @@
 #include "editor_scene.h"
 #include "editor_selection.h"
 #include "editor_tools.h"
+#include "editor_updates.h"
+#include "editor_visibility.h"
 #include "editor_welcome.h"
 #include "project_dialogs.h"
 #include "project_hub.h"
@@ -69,7 +71,9 @@
 #include <Editor/settings/editor_settings.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <format>
 #include <type_traits>
 #if defined(_MSC_VER) && defined(_DEBUG)
 #include <crtdbg.h>
@@ -299,12 +303,14 @@ namespace SceneryEditorX
 		ViewportMenus::RegisterCommands();
 		FacadeTool::RegisterCommands();
 		FacadeAuthoring::RegisterCommands();
+		EditorVisibility::RegisterCommands();	// After FacadeTool's: its item.lock covers every kind of target
 		BuildMainMenus();
 		// The viewports drive the camera (keymaps, several viewports): the engine camera reads no input of its own
 		Camera::SetInputExternal(true);
 		EditorCamera::CaptureHome();
 		EditorCamera::ReadCommandLine();
 		EditorWelcome::Init();
+		EditorUpdates::Init();	// The update check at startup (at most once a day) and Help > Check for Updates
 		UpdateWindowTitle();
 
 		if (!ImGui::GetCurrentContext())
@@ -327,6 +333,7 @@ namespace SceneryEditorX
 		// The UI layer (an overlay) detaches first, so ImGui is already gone here: no ImGui calls.
 		Camera::SetInputEnabled(true);
 		Camera::SetInputExternal(false);
+		EditorUpdates::Shutdown();	// Stops a check or download in progress
 		EditorSettingsSerializer::Shutdown();	// The tools' snapping and gizmo options, when they changed
 		m_PanelManager.reset();
 		AssetThumbnails::Shutdown();	// Before the renderer frees the device: the thumbnail atlas is on the GPU
@@ -441,8 +448,11 @@ namespace SceneryEditorX
 
 		// Selection: follow what other panels selected last frame, drop what rebuilds removed
 		EditorSelection::Sync(&m_Context);
+		// Hide, isolate and lock: applied to the entities the rebuilds above made, before anything draws or picks
+		EditorVisibility::Tick(&m_Context);
 
 		HandleShortcuts();
+		EditorUpdates::Tick();	// The startup update check, and its window once the startup modals are closed
 
 		// Order matters: each side bar shrinks the viewport work area the dockspace then fills.
 		DrawMenuBar();
@@ -521,6 +531,7 @@ namespace SceneryEditorX
 		}
 
 		DrawAboutPopup();
+		EditorUpdates::Draw();	// Software Update
 		EditorWelcome::Draw();	// First-launch keymap choice and Edit > Preferences
 		DrawDebugWindows();
 		EditorAirports::DrawModals(&m_Context);
@@ -542,6 +553,7 @@ namespace SceneryEditorX
 		{
 			if (ImGui::MenuItem(TrL("About Scenery Editor X")))
 				m_ShowAbout = true;
+			EditorUpdates::DrawMenuItems();
 			if (ImGui::MenuItem(TrL("Choose a Navigation Keymap...")))
 				EditorWelcome::OpenWelcome();
 			if (ImGui::MenuItem(TrL("Controls && Shortcuts...")))
@@ -590,9 +602,10 @@ namespace SceneryEditorX
 		if (ImGui::MenuItem(EditorUI::IconLabel(SEDX_ICON_CROSSHAIRS, "Frame Selection").c_str(), "F", false, !EditorSelection::IsEmpty()))
 			EditorTools::FrameSelection();
 		ImGui::Separator();
+		EditorVisibility::DrawMenuItems(&m_Context);
+		ImGui::Separator();
 		EditorCommands::MenuItem("item.hide", &m_Context);
 		EditorCommands::MenuItem("item.unhide_all", &m_Context);
-		EditorCommands::MenuItem("item.lock", &m_Context);
 		ImGui::Separator();
 		for (int t = 0; t < static_cast<int>(EditorTools::Tool::Count); ++t)
 		{
@@ -612,6 +625,8 @@ namespace SceneryEditorX
 			if (const uint64_t created = EditorScene::CreateEmpty("Empty Entity"); created != 0)
 				EditorSelection::Select(&m_Context, EditorSelection::Target::ForEntity(created));
 		}
+		ImGui::Separator();
+		EditorVisibility::DrawMenuItems(&m_Context);
 	}
 
 	void EditorLayer::DrawXPlaneMenu()
@@ -830,6 +845,9 @@ namespace SceneryEditorX
 			ImGui::SameLine(0.0f, 20.0f * dpi);
 			EditorXPlane::DrawObjectLoadProgress(260.0f * dpi);
 
+			// An update found or downloading (click: Software Update)
+			EditorUpdates::DrawStatusBarItem(20.0f * dpi);
+
 			// Right: frame time, GPU memory, version
 			// GPU memory walks every allocation; twice a second is plenty for a status readout.
 			static GPUMemoryStats s_Memory;
@@ -1032,6 +1050,12 @@ namespace SceneryEditorX
 			ImGui::Spacing();
 			ImGui::TextDisabled("Dear ImGui %s (docking)", IMGUI_VERSION);
 			ImGui::Spacing();
+			if (ImGui::Button(TrL("Check for Updates...##About")))
+			{
+				EditorUpdates::CheckNow();
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SameLine();
 			if (ImGui::Button("Close", ImVec2(120.0f * ImGui::GetStyle().FontScaleDpi, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
 				ImGui::CloseCurrentPopup();
 			ImGui::EndPopup();
@@ -1068,6 +1092,9 @@ namespace SceneryEditorX
 		// Camera: numpad views, Home, and the keymap's own keys (over the viewport)
 		EditorCamera::HandleShortcuts(&m_Context);
 
+		// Hide / show / isolate (the keymap's keys, wherever the keyboard isn't typing)
+		EditorVisibility::HandleShortcuts(&m_Context);
+
 		// The open project (which saves its airport too), else the open airport
 		if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_N, ImGuiInputFlags_RouteGlobal))
 			EditorProjects::NewProject(&m_Context);
@@ -1097,6 +1124,7 @@ namespace SceneryEditorX
 
 	void EditorLayer::ReadStartupObjects()
 	{
+		m_LoggedUtcOffset = Environment::Get().GetState().utcOffsetHours;	// UpdateEnvironment logs the offset's moves from here
 		const PlatformContext *platform = Application::Get().GetPlatformContext();
 		if (!platform)
 			return;
@@ -1104,6 +1132,7 @@ namespace SceneryEditorX
 		const std::vector<std::string> &args = platform->GetCommandLineArgs();
 		XPlane::DatarefEnvironment &environment = XPlane::Datarefs::GetEnvironment();
 		Environment::EnvironmentState world = Environment::Get().GetState();
+		bool clockSet = false;	// A time flag: the clock stays as given when an airport opens, even at the startup values
 		for (size_t i = 0; i < args.size(); ++i)
 		{
 			if (args[i] == "--xp-lights-on")
@@ -1165,7 +1194,7 @@ namespace SceneryEditorX
 				ToolsSelfTest::EnableGizmoTests(args[i] == "--gizmo-showcase"); // only the gizmo checks, dragged with a scripted mouse (then held for screenshots)
 			}
 			else if (i + 1 >= args.size())
-				break;
+				break;	// Every branch below reads a value, args[i + 1] (or args[++i]): this guard keeps it in range
 			else if (args[i] == "--xp-object")
 				m_StartupObjectFiles.push_back(args[++i]);
 			else if (args[i] == "--ao-quality")
@@ -1195,8 +1224,11 @@ namespace SceneryEditorX
 			else if (args[i] == "--xp-asset")
 				m_StartupAssets.push_back(args[++i]);
 			else if (args[i] == "--xp-time")
+			{
 				world.localTimeHours = std::clamp(std::strtod(args[++i].c_str(), nullptr), 0.0, 24.0); // local time in hours (alias of --env-time)
-			else if (ParseEnvironmentFlag(args[i], args[i + 1], world))
+				clockSet = true;
+			}
+			else if (ParseEnvironmentFlag(args[i], args[i + 1], world, clockSet))
 				++i;
 			else if (args[i] == "--xp-position")
 			{
@@ -1211,12 +1243,35 @@ namespace SceneryEditorX
 				m_HasStartupPosition = true;
 			}
 		}
-		Environment::Get().SetState(world);
+		Environment::World &startup = Environment::Get();
+		startup.SetState(world);
+		if (clockSet)
+			startup.SetClockFollowsPlace(false);
+
+		// What the viewport starts in: the built-in startup scene (no settings file changes it), or the scenario and flags'
+		const Environment::EnvironmentState &state = startup.GetState();
+		const Environment::EnvironmentDerived &derived = startup.GetDerived();
+		m_LoggedUtcOffset = state.utcOffsetHours;	// UpdateEnvironment logs the offset's moves from here
+		const auto clock = [](const double hours)
+		{
+			const int minutes = static_cast<int>(std::lround(hours * 60.0)) % 1440;
+			return std::format("{:02}:{:02}", minutes / 60, minutes % 60);
+		};
+		int cloudLayers = 0;
+		for (const Environment::CloudLayer &layer : state.clouds)
+			cloudLayers += layer.coverage > 0.0f ? 1 : 0;
+		EDITOR_INFO_TAG("Environment", "Startup world: {:04}-{:02}-{:02} {} local (UTC{:+.1f}) = {} UTC at {:.4f}, {:.4f}{}; sun {:.1f} deg up, "
+			"daylight {:.0f}%; visibility {:.0f} km, {} cloud layers, rain {:.0f}%; season {}{}", state.year, state.month, state.day,
+			clock(state.localTimeHours), state.utcOffsetHours, clock(derived.utcHours), state.latitudeDeg, state.longitudeDeg,
+			state.followAirport ? " until an airport opens" : "", derived.sun.apparentElevationDeg, derived.daylight * 100.0f,
+			state.visibilityM / 1000.0f, cloudLayers, state.rainPercent * 100.0f, Environment::GetSeasonName(derived.season.season),
+			state.followAirport && startup.IsClockFollowingPlace() ? "; the airport's local time follows its longitude" : "");
 	}
 
-	bool EditorLayer::ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state)
+	bool EditorLayer::ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state, bool &clockSet)
 	{
-		// --env-* flags (plan TASK-017): the world environment at startup
+		// --env-* flags (plan TASK-017): the world environment at startup. A valid date, time or UTC offset sets clockSet,
+		// even at the startup values: the clock stays as given when an airport opens. An invalid one is reported and left out.
 		const auto number = [&value](double &out)
 		{
 			char *end = nullptr;
@@ -1226,19 +1281,33 @@ namespace SceneryEditorX
 		double x = 0.0;
 		if (flag == "--env-date")
 		{
-			if (!Environment::ParseIsoDate(value, state.year, state.month, state.day))
+			if (Environment::ParseIsoDate(value, state.year, state.month, state.day))
+				clockSet = true;
+			else
 				EDITOR_ERROR_TAG("Environment", "--env-date wants YYYY-MM-DD, not '{}'", value);
 			return true;
 		}
 		if (flag == "--env-time")
 		{
-			if (!Environment::ParseClockTime(value, state.localTimeHours))
+			double hours = 0.0;	// ParseClockTime writes before its range check ("25:00" fails with 25 written)
+			if (Environment::ParseClockTime(value, hours))
+			{
+				state.localTimeHours = hours;
+				clockSet = true;
+			}
+			else
 				EDITOR_ERROR_TAG("Environment", "--env-time wants HH:MM, not '{}'", value);
 			return true;
 		}
-		if (flag == "--env-utc-offset" && number(x))
+		if (flag == "--env-utc-offset")
 		{
-			state.utcOffsetHours = static_cast<float>(std::clamp(x, -14.0, 14.0));
+			if (number(x))
+			{
+				state.utcOffsetHours = static_cast<float>(std::clamp(x, -14.0, 14.0));
+				clockSet = true;
+			}
+			else
+				EDITOR_ERROR_TAG("Environment", "--env-utc-offset wants hours (-14 to 14), not '{}'", value);
 			return true;
 		}
 		if (flag == "--env-latlon")
@@ -1325,6 +1394,20 @@ namespace SceneryEditorX
 					world.SetAirportLocation(latitude, longitude, static_cast<float>(project->GetProject().datum.valid ? project->GetProject().datum.elevation : world.GetState().elevationM));
 			}
 		}
+
+		// The startup clock took a new place's offset (Environment::World::SetClockFollowsPlace: here or as the airport
+		// loaded, SceneAirports sets the place first): logged when the offset changes, so a next place with the same
+		// offset logs nothing. Any other new offset stops the following.
+		const Environment::EnvironmentState &state = world.GetState();
+		if (world.IsClockFollowingPlace() && state.utcOffsetHours != m_LoggedUtcOffset)
+		{
+			const int local = static_cast<int>(std::lround(state.localTimeHours * 60.0)) % 1440;
+			const int utc = static_cast<int>(std::lround(world.GetDerived().utcHours * 60.0)) % 1440;
+			EDITOR_INFO_TAG("Environment", "{:02}:{:02} local at {:.4f}, {:.4f}: UTC offset {:+.1f} from its longitude ({:02}:{:02} UTC), sun {:.1f} deg up",
+				local / 60, local % 60, state.latitudeDeg, state.longitudeDeg, state.utcOffsetHours, utc / 60, utc % 60,
+				world.GetDerived().sun.apparentElevationDeg);
+		}
+		m_LoggedUtcOffset = state.utcOffsetHours;
 
 		if (const Camera *camera = EditorCamera::Get())
 			world.SetObserverAltitude(camera->GetEyePosition().y + world.GetState().elevationM);

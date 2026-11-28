@@ -101,6 +101,12 @@ namespace SceneryEditorX::Environment
 			AddDays(year, month, day, shift);
 	}
 
+	float SolarUtcOffsetHours(const double longitudeDeg)
+	{
+		// lround, not round: no -0 offset just west of Greenwich
+		return static_cast<float>(std::lround(std::clamp(longitudeDeg, -180.0, 180.0) / 15.0));
+	}
+
 	EnvironmentDerived Derive(const EnvironmentState &state, const float observerAltitudeMslM, const SkyConditionTable *table, const SurfaceWeather *integratedSurface,
 		const DsfSeasonRanges *seasonRanges)
 	{
