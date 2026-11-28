@@ -5,9 +5,9 @@ descriptions and the git history. Versions are `SEDX_VERSION_STRING` in `source/
 change set (so running builds can be told apart), not only at a release: entries in one section can name different
 versions.
 
-## Release v0.2.147.648
+## Unreleased
 
-### Added
+Added
 
 - **Signed releases** (0.2.141.642). The editor now installs an update only when the release's `SHA256SUMS.txt` is
   signed with Scenery Editor X's Ed25519 release key: the release workflow signs it (`ssh-keygen -Y sign -n scenery-editor-x-release`, key in the `release` environment's secret `SCENERY_EDITOR_X_RELEASE`) and publishes
