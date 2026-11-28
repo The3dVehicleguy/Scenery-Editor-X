@@ -700,6 +700,126 @@ TEST_CASE("Environment: the world versions its changes and takes scenarios", "[e
 	CHECK(world.GetDerived().surface.wetness < wet);
 }
 
+TEST_CASE("Environment: the startup scene is a clear summer morning at Greenwich", "[environment][state][startup]")
+{
+	// Issue 109: what every launch starts in, until a project, a scenario or a flag says otherwise
+	const EnvironmentState state;
+	CHECK((state.year == 2026 && state.month == 7 && state.day == 15));
+	CHECK(state.localTimeHours == Approx(10.0));
+	CHECK(state.utcOffsetHours == 0.0f);
+	CHECK(state.latitudeDeg == Approx(51.4779));
+	CHECK(state.longitudeDeg == Approx(-0.0015));
+	CHECK(state.followAirport);
+	CHECK(state.season == SeasonOverride::Auto);
+
+	const EnvironmentDerived derived = Derive(state);
+	CHECK(derived.utcHours == Approx(10.0));
+	CHECK(derived.sun.apparentElevationDeg > 45.0);		// Mid-morning: about 51 degrees up, in the south-east
+	CHECK(derived.sun.azimuthDeg > 90.0);
+	CHECK(derived.sun.azimuthDeg < 180.0);
+	CHECK(derived.daylight == Approx(1.0f));
+	CHECK(derived.nightFactor == 0.0f);
+	CHECK(derived.season.season == Season::Summer);
+	CHECK(derived.scenerySeason.season == Season::Summer);
+
+	// Clear: no cloud layer, rain, snow or wet runway, and the visibility of the clean sky class
+	for (const CloudLayer &layer : state.clouds)
+		CHECK(layer.coverage == 0.0f);
+	CHECK(state.rainPercent == 0.0f);
+	CHECK(state.snowCover == 0.0f);
+	CHECK(state.runwayFriction == 0);
+	CHECK(derived.surface == SurfaceWeather{});
+	CHECK(ComputeSkyWeights(state, state.elevationM + 2.0f, state.elevationM)[static_cast<size_t>(SkyCondition::Clean)] == Approx(1.0f));
+
+	// The world starts in it, with its clock following the place
+	const World world;
+	CHECK(world.GetState() == state);
+	CHECK(world.IsClockFollowingPlace());
+}
+
+TEST_CASE("Environment: the startup clock keeps its local time at the first airport", "[environment][state][startup]")
+{
+	CHECK(SolarUtcOffsetHours(0.0) == 0.0f);
+	CHECK(SolarUtcOffsetHours(-0.0015) == 0.0f);
+	CHECK_FALSE(std::signbit(SolarUtcOffsetHours(-0.0015)));	// +0: the panel shows "+0.0 h"
+	CHECK(SolarUtcOffsetHours(-122.311778) == -8.0f);			// KSEA
+	CHECK(SolarUtcOffsetHours(-104.673) == -7.0f);				// KDEN
+	CHECK(SolarUtcOffsetHours(151.177) == 10.0f);				// YSSY
+	CHECK(SolarUtcOffsetHours(7.5) == 1.0f);					// Halfway rounds away from 0
+	CHECK(SolarUtcOffsetHours(-7.5) == -1.0f);
+	CHECK(SolarUtcOffsetHours(180.0) == 12.0f);
+	CHECK(SolarUtcOffsetHours(-180.0) == -12.0f);
+	CHECK(SolarUtcOffsetHours(400.0) == 12.0f);
+
+	// KSEA opens: the place and the offset move, the local time stays, and it is a morning there (not 03:00)
+	World world;
+	world.SetAirportLocation(47.449889, -122.311778, 132.0f);
+	CHECK(world.GetState().latitudeDeg == Approx(47.449889));
+	CHECK(world.GetState().elevationM == 132.0f);
+	CHECK(world.GetState().utcOffsetHours == -8.0f);
+	CHECK(world.GetState().localTimeHours == Approx(10.0));
+	CHECK(world.GetDerived().utcHours == Approx(18.0));
+	CHECK(world.GetDerived().sun.apparentElevationDeg > 40.0);
+	CHECK(world.GetDerived().daylight == Approx(1.0f));
+	CHECK(world.GetDerived().season.season == Season::Summer);
+	CHECK(world.IsClockFollowingPlace());		// Moving the place isn't setting the clock
+
+	// The next place (another airport, a project's center) the same way; the season stays Auto: July is winter at YSSY
+	world.SetAirportLocation(-33.946, 151.177, 6.0f);
+	CHECK(world.GetState().utcOffsetHours == 10.0f);
+	CHECK(world.GetDerived().utcHours == Approx(0.0).margin(1e-9));
+	CHECK(world.GetDerived().daylight == Approx(1.0f));
+	CHECK(world.GetDerived().season.season == Season::Winter);
+
+	// Setting the clock (the ENVIRONMENT panel, Scene Settings) stops it: the next airport keeps the clock as set
+	world.Edit([](EnvironmentState &s) { s.localTimeHours = 14.0; });
+	CHECK_FALSE(world.IsClockFollowingPlace());
+	world.SetAirportLocation(47.449889, -122.311778, 132.0f);
+	CHECK(world.GetState().latitudeDeg == Approx(47.449889));
+	CHECK(world.GetState().utcOffsetHours == 10.0f);
+	CHECK(world.GetState().localTimeHours == Approx(14.0));
+
+	// So does a new date or offset
+	for (const auto &edit : { +[](EnvironmentState &s) { s.day = 16; }, +[](EnvironmentState &s) { s.utcOffsetHours = 1.0f; } })
+	{
+		World edited;
+		edited.Edit(edit);
+		CHECK_FALSE(edited.IsClockFollowingPlace());
+	}
+
+	// Weather edits don't, nor the same values written back (a project saved at the startup clock)
+	World weather;
+	weather.Edit([](EnvironmentState &s) { s.visibilityM = 8000.0f; s.clouds[0].coverage = 0.5f; });
+	weather.SetState(weather.GetState());
+	CHECK(weather.IsClockFollowingPlace());
+
+	// A scenario sets the clock, even at the startup values: its offset holds at its airport
+	World scenario;
+	ParityScenarioFile file;
+	REQUIRE(ParseParityScenarios(R"({ "scenarios": [ { "id": "s", "date": "2026-07-15", "local_time": "10:00", "utc_offset": 0,
+		"lat": 51.4779, "lon": -0.0015 } ] })", file));
+	scenario.ApplyScenario(file.scenarios[0]);
+	CHECK_FALSE(scenario.IsClockFollowingPlace());
+	scenario.SetAirportLocation(47.449889, -122.311778, 132.0f);
+	CHECK(scenario.GetState().utcOffsetHours == 0.0f);
+
+	// What a project's saved world and the --env-* time flags do: the place moves, the clock stays
+	World flags;
+	flags.SetClockFollowsPlace(false);
+	flags.SetAirportLocation(47.449889, -122.311778, 132.0f);
+	CHECK(flags.GetState().latitudeDeg == Approx(47.449889));
+	CHECK(flags.GetState().utcOffsetHours == 0.0f);
+	CHECK(flags.GetDerived().utcHours == Approx(10.0));
+
+	// A manual place: no airport moves it, nor the clock
+	World manual;
+	manual.Edit([](EnvironmentState &s) { s.followAirport = false; });
+	CHECK(manual.IsClockFollowingPlace());
+	manual.SetAirportLocation(47.449889, -122.311778, 132.0f);
+	CHECK(manual.GetState().latitudeDeg == Approx(51.4779));
+	CHECK(manual.GetState().utcOffsetHours == 0.0f);
+}
+
 TEST_CASE("Renderer quality levels match X-Plane's settings.txt", "[environment][quality]")
 {
 	using namespace SceneryEditorX;

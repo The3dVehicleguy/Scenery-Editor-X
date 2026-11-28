@@ -71,7 +71,9 @@
 #include <Editor/settings/editor_settings.h>
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
+#include <format>
 #include <type_traits>
 #if defined(_MSC_VER) && defined(_DEBUG)
 #include <crtdbg.h>
@@ -1129,6 +1131,7 @@ namespace SceneryEditorX
 		const std::vector<std::string> &args = platform->GetCommandLineArgs();
 		XPlane::DatarefEnvironment &environment = XPlane::Datarefs::GetEnvironment();
 		Environment::EnvironmentState world = Environment::Get().GetState();
+		bool clockSet = false;	// A time flag: the clock stays as given when an airport opens, even at the startup values
 		for (size_t i = 0; i < args.size(); ++i)
 		{
 			if (args[i] == "--xp-lights-on")
@@ -1220,9 +1223,15 @@ namespace SceneryEditorX
 			else if (args[i] == "--xp-asset")
 				m_StartupAssets.push_back(args[++i]);
 			else if (args[i] == "--xp-time")
+			{
 				world.localTimeHours = std::clamp(std::strtod(args[++i].c_str(), nullptr), 0.0, 24.0); // local time in hours (alias of --env-time)
+				clockSet = true;
+			}
 			else if (ParseEnvironmentFlag(args[i], args[i + 1], world))
+			{
+				clockSet |= args[i] == "--env-date" || args[i] == "--env-time" || args[i] == "--env-utc-offset";
 				++i;
+			}
 			else if (args[i] == "--xp-position")
 			{
 				// "x,y,z" in meters (+X east, +Y up, +Z south)
@@ -1236,7 +1245,28 @@ namespace SceneryEditorX
 				m_HasStartupPosition = true;
 			}
 		}
-		Environment::Get().SetState(world);
+		Environment::World &startup = Environment::Get();
+		startup.SetState(world);
+		if (clockSet)
+			startup.SetClockFollowsPlace(false);
+
+		// What the viewport starts in: the built-in startup scene (no settings file changes it), or the scenario and flags'
+		const Environment::EnvironmentState &state = startup.GetState();
+		const Environment::EnvironmentDerived &derived = startup.GetDerived();
+		const auto clock = [](const double hours)
+		{
+			const int minutes = static_cast<int>(std::lround(hours * 60.0)) % 1440;
+			return std::format("{:02}:{:02}", minutes / 60, minutes % 60);
+		};
+		int cloudLayers = 0;
+		for (const Environment::CloudLayer &layer : state.clouds)
+			cloudLayers += layer.coverage > 0.0f ? 1 : 0;
+		EDITOR_INFO_TAG("Environment", "Startup world: {:04}-{:02}-{:02} {} local (UTC{:+.1f}) = {} UTC at {:.4f}, {:.4f}{}; sun {:.1f} deg up, "
+			"daylight {:.0f}%; visibility {:.0f} km, {} cloud layers, rain {:.0f}%; season {}{}", state.year, state.month, state.day,
+			clock(state.localTimeHours), state.utcOffsetHours, clock(derived.utcHours), state.latitudeDeg, state.longitudeDeg,
+			state.followAirport ? " until an airport opens" : "", derived.sun.apparentElevationDeg, derived.daylight * 100.0f,
+			state.visibilityM / 1000.0f, cloudLayers, state.rainPercent * 100.0f, Environment::GetSeasonName(derived.season.season),
+			startup.IsClockFollowingPlace() ? "; the airport's local time follows its longitude" : "");
 	}
 
 	bool EditorLayer::ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state)
@@ -1350,6 +1380,19 @@ namespace SceneryEditorX
 					world.SetAirportLocation(latitude, longitude, static_cast<float>(project->GetProject().datum.valid ? project->GetProject().datum.elevation : world.GetState().elevationM));
 			}
 		}
+
+		// The startup clock took a new place's offset (Environment::World::SetClockFollowsPlace: here or as the airport
+		// loaded, SceneAirports sets the place first): once per place. Any other new offset stops the following.
+		const Environment::EnvironmentState &state = world.GetState();
+		if (world.IsClockFollowingPlace() && state.utcOffsetHours != m_LoggedUtcOffset)
+		{
+			const int local = static_cast<int>(std::lround(state.localTimeHours * 60.0)) % 1440;
+			const int utc = static_cast<int>(std::lround(world.GetDerived().utcHours * 60.0)) % 1440;
+			EDITOR_INFO_TAG("Environment", "{:02}:{:02} local at {:.4f}, {:.4f}: UTC offset {:+.1f} from its longitude ({:02}:{:02} UTC), sun {:.1f} deg up",
+				local / 60, local % 60, state.latitudeDeg, state.longitudeDeg, state.utcOffsetHours, utc / 60, utc % 60,
+				world.GetDerived().sun.apparentElevationDeg);
+		}
+		m_LoggedUtcOffset = state.utcOffsetHours;
 
 		if (const Camera *camera = EditorCamera::Get())
 			world.SetObserverAltitude(camera->GetEyePosition().y + world.GetState().elevationM);

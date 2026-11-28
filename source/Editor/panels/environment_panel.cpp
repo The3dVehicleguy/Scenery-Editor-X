@@ -194,6 +194,10 @@ namespace SceneryEditorX
 		EditorUI::PropertyLabel("UTC offset");
 		ImGui::SetNextItemWidth(-FLT_MIN);
 		changed |= ImGui::SliderFloat("##UtcOffset", &state.utcOffsetHours, -12.0f, 14.0f, "%+.1f h");
+		if (Get().IsClockFollowingPlace())
+			EditorUI::ItemTooltip("Follows the airport's longitude, so an airport opens at the same local time, until you set the date, time or offset");
+		else
+			EditorUI::ItemTooltip("Hours the local time is ahead of UTC");
 
 		EditorUI::PropertyLabel("Place");
 		changed |= ImGui::Checkbox("Use the airport's location", &state.followAirport);

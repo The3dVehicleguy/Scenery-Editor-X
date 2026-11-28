@@ -135,6 +135,7 @@ namespace SceneryEditorX
 		// --xp-time <hours> and --xp-lights-on set the dataref environment (night lighting), --xp-position x,y,z moves them
 		std::vector<std::string> m_StartupObjectFiles;
 		std::vector<std::string> m_StartupAssets;
+		float m_LoggedUtcOffset = 0.0f;				// The world's UTC offset last frame (UpdateEnvironment logs the startup clock's moves)
 		bool m_HasStartupPosition = false;			// --xp-position x,y,z: where the startup objects go (default: origin)
 		float m_StartupPosition[3] = { 0.0f, 0.0f, 0.0f };
 
