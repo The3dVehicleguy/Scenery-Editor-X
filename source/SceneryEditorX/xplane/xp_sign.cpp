@@ -133,8 +133,8 @@ namespace SceneryEditorX::XPlane
 
 				CheckDividers(m_Sign.front);
 				CheckDividers(m_Sign.back);
-				if (m_Sign.errors.empty() && m_Sign.front.glyphs.empty())
-					Error(0, "The front side is empty");
+				if (m_Sign.errors.empty() && m_Sign.front.glyphs.empty() && m_Sign.back.glyphs.empty())
+					Error(0, "The sign has no glyphs");
 			}
 
 		private:
@@ -327,7 +327,7 @@ namespace SceneryEditorX::XPlane
 						Error(column, "Two dividers in a row");
 					else if (previous->color == SignColor::Fixed || next->color == SignColor::Fixed)
 						Error(column, "Divider next to a fixed glyph");
-					else if (next->name != "|" && previous->color != next->color)
+					else if (next->name != "|" && glyphs[i].color != next->color)
 						Error(column, "Divider between different colours");
 				}
 			}
@@ -342,7 +342,7 @@ namespace SceneryEditorX::XPlane
 
 	bool SignText::IsValid() const
 	{
-		return errors.empty() && !front.glyphs.empty();
+		return errors.empty() && (!front.glyphs.empty() || !back.glyphs.empty());
 	}
 
 	SignText ParseSignText(const std::string_view text)

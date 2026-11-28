@@ -89,7 +89,7 @@ namespace SceneryEditorX::XPlane
 		SignSide back;
 		std::vector<SignError> errors;
 
-		/* @brief True when the text parsed without errors and the front side has glyphs. */
+		/* @brief True when the text parsed without errors and at least one side has glyphs (a back-only sign is valid). */
 		[[nodiscard]] bool IsValid() const;
 	};
 

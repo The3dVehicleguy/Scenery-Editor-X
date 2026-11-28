@@ -129,6 +129,19 @@ TEST_CASE("Sign text: colours, sides and glyphs", "[xplane][sign]")
 		CHECK(ParseSignText("{@R}{critical}A").front.glyphs[1].color == SignColor::Red);
 	}
 
+	SECTION("A back-only sign is valid")
+	{
+		const SignText sign = ParseSignText("{@@}{@Y}A");
+		CHECK(sign.IsValid());
+		CHECK(Names(sign.front).empty());
+		CHECK(Names(sign.back) == "A");
+	}
+
+	SECTION("A divider takes the colour where it appears, so a colour change after it is the error")
+	{
+		CHECK(ParseSignText("{@Y,^l}N|M5{^u,@L}N5{@Y}|N{^r}").IsValid());
+	}
+
 	SECTION("Glyph columns are byte offsets into the text")
 	{
 		const SignText sign = ParseSignText("{@Y,^lu,AB}");
@@ -168,7 +181,8 @@ TEST_CASE("Sign text: errors point at the column", "[xplane][sign]")
 		{ "{@Y}A||B", "Two dividers in a row", 6 },
 		{ "{@Y}A|{hazard}", "Divider next to a fixed glyph", 5 },
 		{ "{@Y}A{@@}B{@@}C", "The back side is already started", 11 },
-		{ "{@@}{@Y}A", "The front side is empty", 0 },
+		{ "{@Y}{@@}", "The sign has no glyphs", 0 },
+		{ "{@@}", "The sign has no glyphs", 0 },
 		{ "{@Y,,A}", "Empty item between commas", 4 },
 	};
 	for (const Case &c : cases)
@@ -206,11 +220,11 @@ TEST_CASE("Sign text: errors point at the column", "[xplane][sign]")
 		CHECK(sign.errors[1].message == "Divider at the start of a side");
 	}
 
-	SECTION("An empty front side with nothing else wrong is the only error")
+	SECTION("A sign without glyphs with nothing else wrong has only that error")
 	{
 		const SignText sign = ParseSignText("{@Y}");
 		REQUIRE(sign.errors.size() == 1);
-		CHECK(sign.errors[0].message == "The front side is empty");
+		CHECK(sign.errors[0].message == "The sign has no glyphs");
 	}
 }
 
@@ -280,5 +294,5 @@ TEST_CASE("Sign text: every sign in X-Plane's Global Airports parses", "[xplane]
 	INFO(summary);
 
 	CHECK(signs > 100000);
-	CHECK(failures * 200 < signs);
+	CHECK(failures * 10000 < signs);
 }
