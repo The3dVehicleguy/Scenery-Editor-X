@@ -1124,6 +1124,7 @@ namespace SceneryEditorX
 
 	void EditorLayer::ReadStartupObjects()
 	{
+		m_LoggedUtcOffset = Environment::Get().GetState().utcOffsetHours;	// UpdateEnvironment logs the offset's moves from here
 		const PlatformContext *platform = Application::Get().GetPlatformContext();
 		if (!platform)
 			return;
@@ -1269,8 +1270,8 @@ namespace SceneryEditorX
 
 	bool EditorLayer::ParseEnvironmentFlag(const std::string &flag, const std::string &value, Environment::EnvironmentState &state, bool &clockSet)
 	{
-		// --env-* flags (plan TASK-017): the world environment at startup. A flag for the date, time or UTC offset sets
-		// clockSet, even at the startup values: the clock stays as given when an airport opens.
+		// --env-* flags (plan TASK-017): the world environment at startup. A valid date, time or UTC offset sets clockSet,
+		// even at the startup values: the clock stays as given when an airport opens. An invalid one is reported and left out.
 		const auto number = [&value](double &out)
 		{
 			char *end = nullptr;
@@ -1280,22 +1281,33 @@ namespace SceneryEditorX
 		double x = 0.0;
 		if (flag == "--env-date")
 		{
-			if (!Environment::ParseIsoDate(value, state.year, state.month, state.day))
+			if (Environment::ParseIsoDate(value, state.year, state.month, state.day))
+				clockSet = true;
+			else
 				EDITOR_ERROR_TAG("Environment", "--env-date wants YYYY-MM-DD, not '{}'", value);
-			clockSet = true;
 			return true;
 		}
 		if (flag == "--env-time")
 		{
-			if (!Environment::ParseClockTime(value, state.localTimeHours))
+			double hours = 0.0;	// ParseClockTime writes before its range check ("25:00" fails with 25 written)
+			if (Environment::ParseClockTime(value, hours))
+			{
+				state.localTimeHours = hours;
+				clockSet = true;
+			}
+			else
 				EDITOR_ERROR_TAG("Environment", "--env-time wants HH:MM, not '{}'", value);
-			clockSet = true;
 			return true;
 		}
-		if (flag == "--env-utc-offset" && number(x))
+		if (flag == "--env-utc-offset")
 		{
-			clockSet = true;
-			state.utcOffsetHours = static_cast<float>(std::clamp(x, -14.0, 14.0));
+			if (number(x))
+			{
+				state.utcOffsetHours = static_cast<float>(std::clamp(x, -14.0, 14.0));
+				clockSet = true;
+			}
+			else
+				EDITOR_ERROR_TAG("Environment", "--env-utc-offset wants hours (-14 to 14), not '{}'", value);
 			return true;
 		}
 		if (flag == "--env-latlon")
