@@ -964,7 +964,8 @@ namespace SceneryEditorX::XPlane
 					{
 						const OverlayMesh *mesh = (*meshes)[m];
 						const bool markings = mesh->shading == OverlayShading::Markings;
-						// Markings painted yellow (the demarcation bars) fall back to the yellow line paint
+						// The flat fallback (art that didn't load) keeps the layer's paint colour: markings painted yellow, the
+						// demarcation bars or any runway art whose RUNWAY_MARKINGS colour is yellow, get the yellow line paint
 						const Paint paint = !markings ? Paint::RunwayAsphalt : mesh->color[2] < 0.5f * mesh->color[0] ? Paint::YellowLine : Paint::WhiteLine;
 						Part &layer = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), mesh->name, paint);
 						layer.subIndex = markings && !markingsPlaced ? 2 : nextLayer++;

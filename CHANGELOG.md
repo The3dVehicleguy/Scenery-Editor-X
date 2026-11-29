@@ -162,7 +162,8 @@ versions.
 
 ### Fixed
 
-- Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.163.664). Before,
+- Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.163.664; review
+  follow-up 0.2.169.670: the demarcation bar is no deeper than its pad). Before,
   a displaced threshold only moved the threshold stripes in, and nothing marked a threshold behind a blast pad. Now:
   - a white **threshold bar** across the full runway width at the threshold whenever a blast pad or a displaced
     threshold's area comes before it: 3.05 m (10 ft) for the FAA marking codes, a 1.8 m transverse stripe for the UK and

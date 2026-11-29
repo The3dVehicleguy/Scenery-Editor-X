@@ -859,7 +859,8 @@ namespace SceneryEditorX::XPlane
 				}
 
 				// Arrows on the centerline, back from the threshold every ARROW_SPACING while a tip lies half a spacing or
-				// more into the runway; one that starts before the runway end is cut off there (the first of EIDW 28R's)
+				// more into the runway; one that starts before the runway end is cut off there (the first of EIDW 28R's).
+				// With the threshold at most half the runway, each end's arrows and arrowheads stay in its own half
 				const RunwayMarkingSprite arrow = GetRunwayMarkingSprite(RunwayMarking::Arrow);
 				for (double tip = threshold - ARROW_TIP_SETBACK; tip >= 0.5 * ARROW_SPACING; tip -= ARROW_SPACING)
 					AppendMarkingQuad(mesh, frame, y, tip - 0.5 * ARROW_LENGTH, 0.0, ARROW_LENGTH, ARROW_WIDTH, arrow, 0.0, 0.0);
@@ -901,8 +902,9 @@ namespace SceneryEditorX::XPlane
 			const AptRunwayEnd &end = runway.ends[e];
 			if (MarkingClass(end.marking) == 0 || end.blastPad <= 0.0f || GetThresholdDistance(end, length) <= 0.0)
 				continue;
-			// On the pad, against the runway end
-			AppendMarkingQuad(mesh, frames[e], y, -0.5 * DEMARCATION_BAR_WIDTH, 0.0, DEMARCATION_BAR_WIDTH, runway.width, GetRunwayMarkingSprite(RunwayMarking::DemarcationBar));
+			// On the pad, against the runway end, and no deeper than the pad (none in Global Airports is under 0.91 m)
+			const double depth = std::min(DEMARCATION_BAR_WIDTH, static_cast<double>(end.blastPad));
+			AppendMarkingQuad(mesh, frames[e], y, -0.5 * depth, 0.0, depth, runway.width, GetRunwayMarkingSprite(RunwayMarking::DemarcationBar));
 		}
 		return mesh.indices.size() > before;
 	}

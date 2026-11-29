@@ -1741,6 +1741,29 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		CHECK((arrow.v1 - v0) / (box.maxZ - box.minZ) == Catch::Approx((arrow.v1 - arrow.v0) / fullLength).epsilon(1e-4));
 	}
 
+	SECTION("Both ends displaced past the middle: each end's arrows and arrowheads stay in its own half")
+	{
+		// Thresholds count up to half the runway, so the two ends' displaced areas meet at most in the middle (z = 0)
+		AptRunway runway = MakeMarkedRunway(projection, 3, 3);
+		runway.ends[0].displacedThreshold = 2000.0f;
+		runway.ends[1].displacedThreshold = 2000.0f;
+		OverlayMesh mesh;
+		REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
+		size_t south = 0, north = 0;
+		for (const RunwayMarkingSprite &sprite : { arrow, arrowhead })
+		{
+			for (const size_t quad : FindSpriteQuads(mesh, sprite))
+			{
+				const QuadBox box = GetQuadBox(mesh, quad);
+				CHECK((box.minZ >= 0.0 || box.maxZ <= 0.0));	// Never across the middle
+				(box.minZ >= 0.0 ? south : north) += 1;
+			}
+		}
+		// 29 arrows per end (tips 1483 m in, every 50.3 m down to 74.6 m; 24.3 m is under half a spacing) and 4 arrowheads
+		CHECK(south == 29 + 4);
+		CHECK(north == 29 + 4);
+	}
+
 	SECTION("A short displaced area: only the threshold bar")
 	{
 		// LSZH 16's 7 m: no room for the arrowheads (11.5 m) or an arrow
@@ -1817,6 +1840,16 @@ TEST_CASE("Demarcation bars where a blast pad comes before a displaced threshold
 	REQUIRE(AppendRunwayDemarcationBars(other, swapped, projection, 0.0f));
 	REQUIRE(other.vertices.size() == 4);
 	CHECK(QuadCenter(other, 0).z == Catch::Approx(-1500.0 - 0.455).margin(1e-3));
+
+	// No deeper than a pad shorter than the bar: it stays on the pad
+	AptRunway shortPad = runway;
+	shortPad.ends[0].blastPad = 0.5f;
+	OverlayMesh shallow;
+	REQUIRE(AppendRunwayDemarcationBars(shallow, shortPad, projection, 0.0f));
+	REQUIRE(shallow.vertices.size() == 4);
+	CHECK(QuadCenter(shallow, 0).z == Catch::Approx(1500.0 + 0.25).margin(1e-3));
+	const QuadBox shallowBox = GetQuadBox(shallow, 0);
+	CHECK(shallowBox.maxZ - shallowBox.minZ == Catch::Approx(0.5 / sprite.paintLength).margin(1e-3));
 
 	// None without a pad, without a displaced threshold, or on an unmarked end
 	for (int variant = 0; variant < 3; ++variant)
