@@ -827,7 +827,8 @@ namespace SceneryEditorX::XPlane
 						{
 							case OverlayKind::Pavement:
 							case OverlayKind::PavementLine:	return (*filter)(AirportElementKind::Pavement, index);
-							case OverlayKind::Runway:		return (*filter)(AirportElementKind::Runway, index);
+							case OverlayKind::Runway:
+							case OverlayKind::BlastPad:		return (*filter)(AirportElementKind::Runway, index);	// A runway's pads are its parts
 							case OverlayKind::Helipad:		return (*filter)(AirportElementKind::Helipad, index);
 							case OverlayKind::PaintedLine:	return (*filter)(AirportElementKind::LinearFeature, index);
 							default:						return true;

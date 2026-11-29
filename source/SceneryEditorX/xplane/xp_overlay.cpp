@@ -3580,7 +3580,7 @@ namespace SceneryEditorX::XPlane
 			out.meshes.push_back(std::move(chevrons));
 	}
 
-	void OverlayBuilder::BuildAirportSurfaces(const AptAirport &airport,const std::vector<float> &pavementHeights, const float runwayHeight, const float lineHeight, const Options &options, OverlayBuild &out)
+	void OverlayBuilder::BuildAirportSurfaces(const AptAirport &airport, const std::vector<float> &pavementHeights, const float runwayHeight, const float lineHeight, const Options &options, OverlayBuild &out)
 	{
 		// Pavement and runways
 		const auto surfaceMesh = [&](const int surface, const OverlayKind kind, const std::string &name, const uint32_t index, OverlayMesh &mesh, const PolygonAsset *&asset, fs::path &file) -> bool
