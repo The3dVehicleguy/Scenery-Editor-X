@@ -34,6 +34,7 @@
 #include "xp_overlay.h"
 #include "xp_overlay_shading.h"
 #include "xp_scene.h"
+#include "xp_sign.h"
 #include "xp_terrain_scene.h"
 #include "xp_texture_loader.h"
 #include <algorithm>
@@ -44,6 +45,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <unordered_set>
 #include <SceneryEditorX/environment/environment.h>
@@ -101,6 +103,7 @@ namespace SceneryEditorX::XPlane
 			Truck,
 			Jetway,
 			Viewpoint,
+			SignInvalid,
 			Count
 		};
 
@@ -140,7 +143,8 @@ namespace SceneryEditorX::XPlane
 			{ "Taxi node",			0.55f, 0.65f, 0.85f, 1.0f, 0.80f },
 			{ "Ground service",		0.20f, 0.72f, 0.62f, 1.0f, 0.60f },
 			{ "Jetway",				0.60f, 0.32f, 0.92f, 1.0f, 0.60f },
-			{ "Viewpoint",			0.95f, 0.95f, 0.95f, 1.0f, 0.60f }
+			{ "Viewpoint",			0.95f, 0.95f, 0.95f, 1.0f, 0.60f },
+			{ "Invalid sign",		0.95f, 0.10f, 0.10f, 1.0f, 0.60f }
 		};
 
 		/**
@@ -255,6 +259,9 @@ namespace SceneryEditorX::XPlane
 			bool weatherTransparent = false;
 			bool hasSnowAlbedoLuma = false;
 			float snowAlbedoLuma[2] = {};
+			fs::path textureLit;			// Night lighting (signs: taxi_LIT.dds), always on: exposure hides it by day
+			float litNits = 0.0f;			// Luminance of a white LIT texel
+			bool castsShadows = false;		// Standing geometry (signs); facades and forests always cast
 
 			std::vector<Vertex_PosTexNorTan> vertices;
 			std::vector<uint32_t> indices;
@@ -416,6 +423,106 @@ namespace SceneryEditorX::XPlane
 			part.bounds = Bounds2();
 			part.bounds.Add(Point2{ origin.x - size, origin.z - size });
 			part.bounds.Add(Point2{ origin.x + size, origin.z + size });
+		}
+
+		constexpr float SIGN_LIT_NITS = 33.0f;		// X-Plane's scenery LIT default (as xp_terrain_scene.cpp)
+		constexpr float SIGN_LEG_SIZE = 0.06f;		// Square legs, meters
+		constexpr float SIGN_LEG_INSET = 0.3f;		// Legs this far in from the ends at most (width / 4 on short signs)
+
+		/* @brief X-Plane's sign atlas: Resources/bitmaps/runways/taxi.dds and its LIT (empty paths when missing). */
+		struct SignAtlas
+		{
+			fs::path texture;
+			fs::path lit;
+			std::string missing;		// What was looked for, when the atlas isn't there
+		};
+
+		/* @brief Finds the sign atlas in the configured X-Plane folder. */
+		SignAtlas FindSignAtlas()
+		{
+			SignAtlas atlas;
+			const fs::path install = LibraryManager::GetInstallPath();
+			const fs::path folder = install / "Resources" / "bitmaps" / "runways";
+			if (!install.empty())
+			{
+				atlas.texture = TextureLoader::ResolveTexturePath(folder, "taxi.dds");
+				atlas.lit = TextureLoader::ResolveTexturePath(folder, "taxi_LIT.dds");
+			}
+			if (atlas.texture.empty())
+				atlas.missing = install.empty() ? "no X-Plane folder set" : (folder / "taxi.dds").generic_string();
+			return atlas;
+		}
+
+		/**
+		 * @brief Appends a textured quad from the bottom-left corner its viewer sees, along right and up: wound
+		 * counter-clockwise around its normal (right x up), the tangent along right (+s), the atlas rect corner to
+		 * corner.
+		 */
+		void EmitSignQuad(Part &part, const Vec3 &corner, const Vec3 &right, const Vec3 &up, const SignAtlasRect &uv)
+		{
+			const Vec3 normal = xMath::Normalize(xMath::Cross(right, up));
+			const Vec3 tangent = xMath::Normalize(right);
+			const uint32_t base = static_cast<uint32_t>(part.vertices.size());
+			part.vertices.push_back(Vertex_PosTexNorTan(corner, Vec2(uv.s0, uv.t0), normal, tangent));
+			part.vertices.push_back(Vertex_PosTexNorTan(corner + right, Vec2(uv.s1, uv.t0), normal, tangent));
+			part.vertices.push_back(Vertex_PosTexNorTan(corner + right + up, Vec2(uv.s1, uv.t1), normal, tangent));
+			part.vertices.push_back(Vertex_PosTexNorTan(corner + up, Vec2(uv.s0, uv.t1), normal, tangent));
+			for (const uint32_t index : { 0u, 1u, 2u, 0u, 2u, 3u })
+				part.indices.push_back(base + index);
+		}
+
+		/**
+		 * @brief Builds a laid out sign at the origin pointing north (part.origin already set). The viewer of the
+		 * front looks north (-Z): the front face is the +Z side, read from -X to +X, and the back face the -Z side,
+		 * read from +X to -X. The housing's top, bottom and ends and the two legs carry the atlas's housing art. The
+		 * footprint is kept in airport space for framing.
+		 */
+		void EmitSign(Part &part, const SignLayout &layout)
+		{
+			const SignDimensions &size = layout.dimensions;
+			const float width = layout.width;
+			const float halfWidth = width * 0.5f;
+			const float halfDepth = size.depth * 0.5f;
+			const float bottom = size.faceBottom;
+			const float top = bottom + size.faceHeight;
+			const Vec3 up(0.0f, size.faceHeight, 0.0f);
+
+			for (const SignQuad &quad : layout.front.quads)
+			{
+				const Vec3 corner(quad.x0 - halfWidth, bottom, halfDepth);
+				EmitSignQuad(part, corner, Vec3(quad.x1 - quad.x0, 0.0f, 0.0f), up, quad.uv);
+			}
+			for (const SignQuad &quad : layout.back.quads)
+			{
+				const Vec3 corner(halfWidth - quad.x0, bottom, -halfDepth);
+				EmitSignQuad(part, corner, Vec3(quad.x0 - quad.x1, 0.0f, 0.0f), up, quad.uv);
+			}
+
+			const SignAtlasRect housing = GetSignHousingRect();
+			const Vec3 along(width, 0.0f, 0.0f);
+			const Vec3 toBack(0.0f, 0.0f, -size.depth), toFront(0.0f, 0.0f, size.depth);
+			EmitSignQuad(part, Vec3(-halfWidth, top, halfDepth), along, toBack, housing);			// Top
+			EmitSignQuad(part, Vec3(-halfWidth, bottom, -halfDepth), along, toFront, housing);		// Bottom
+			EmitSignQuad(part, Vec3(halfWidth, bottom, halfDepth), toBack, up, housing);			// +X end
+			EmitSignQuad(part, Vec3(-halfWidth, bottom, -halfDepth), toFront, up, housing);			// -X end
+
+			const float half = SIGN_LEG_SIZE * 0.5f;
+			const float legOffset = halfWidth - std::min(SIGN_LEG_INSET, width * 0.25f);
+			const Vec3 legUp(0.0f, bottom, 0.0f);
+			const Vec3 plusX(SIGN_LEG_SIZE, 0.0f, 0.0f), minusX(-SIGN_LEG_SIZE, 0.0f, 0.0f);
+			const Vec3 plusZ(0.0f, 0.0f, SIGN_LEG_SIZE), minusZ(0.0f, 0.0f, -SIGN_LEG_SIZE);
+			for (const float x : { -legOffset, legOffset })
+			{
+				EmitSignQuad(part, Vec3(x - half, 0.0f, half), plusX, legUp, housing);		// +Z side
+				EmitSignQuad(part, Vec3(x + half, 0.0f, -half), minusX, legUp, housing);	// -Z side
+				EmitSignQuad(part, Vec3(x + half, 0.0f, half), minusZ, legUp, housing);		// +X side
+				EmitSignQuad(part, Vec3(x - half, 0.0f, -half), plusZ, legUp, housing);		// -X side
+			}
+
+			const double reach = 0.5 * static_cast<double>(std::max(width, size.depth));
+			part.bounds = Bounds2();
+			part.bounds.Add(Point2{ part.origin.x - reach, part.origin.z - reach });
+			part.bounds.Add(Point2{ part.origin.x + reach, part.origin.z + reach });
 		}
 
 		/* @brief Copies an overlay mesh's material (texture and flags) onto a part. */
@@ -995,15 +1102,44 @@ namespace SceneryEditorX::XPlane
 				GetPlacement(airport, projection, AirportElementKind::Windsock, static_cast<uint32_t>(i), origin, heading);
 				PlaceMarker(part, origin, heading, 2.0, markerHeight, false);
 			}
+			// Signs are textured from X-Plane's own sign atlas (looked up once, when the first valid sign needs it);
+			// invalid text, or no atlas, keeps a marker
+			std::optional<SignAtlas> signAtlas;
+			size_t invalidSigns = 0;
 			for (size_t i = 0; i < airport.signs.size(); ++i)
 			{
 				const AptSign &sign = airport.signs[i];
 				if (!wanted(AirportElementKind::Sign, i))
 					continue;
-				Part &part = start_part(AirportElementKind::Sign, static_cast<uint32_t>(i), "Sign " + sign.text, Paint::Sign);
+				const SignText text = ParseSignText(sign.text);
+				const bool valid = text.IsValid();
+				if (valid && !signAtlas)
+					signAtlas = FindSignAtlas();
+				const Paint paint = valid ? Paint::Sign : Paint::SignInvalid;
+				Part &part = start_part(AirportElementKind::Sign, static_cast<uint32_t>(i), "Sign " + sign.text, paint);
 				GetPlacement(airport, projection, AirportElementKind::Sign, static_cast<uint32_t>(i), origin, heading);
-				PlaceMarker(part, origin, heading, 1.5 + 0.5 * std::clamp(sign.size, 1, 5), markerHeight, true);
+				if (valid && !signAtlas->texture.empty())
+				{
+					part.placed = true;
+					part.origin = origin;
+					part.heading = heading;
+					part.textured = true;
+					part.texture = signAtlas->texture;
+					part.textureLit = signAtlas->lit;
+					part.litNits = SIGN_LIT_NITS;
+					part.castsShadows = true;
+					EmitSign(part, LayoutSign(text, sign.size));
+				}
+				else
+				{
+					invalidSigns += valid ? 0 : 1;
+					PlaceMarker(part, origin, heading, 1.5 + 0.5 * std::clamp(sign.size, 1, 5), markerHeight, true);
+				}
 			}
+			if (invalidSigns > 0)
+				SEDX_CORE_WARN_TAG(LOG_TAG, "{} sign(s) with invalid text drawn as red markers", invalidSigns);
+			if (signAtlas && signAtlas->texture.empty())
+				SEDX_CORE_WARN_TAG(LOG_TAG, "Sign atlas not found: {}", signAtlas->missing);
 			for (size_t i = 0; i < airport.lightFixtures.size(); ++i)
 			{
 				const AptLightFixture &fixture = airport.lightFixtures[i];
@@ -1415,6 +1551,11 @@ namespace SceneryEditorX::XPlane
 			if (foliage)
 				key += "|foliage";
 
+			// Night lighting: LIT texels are nits, always on (exposure hides them by day)
+			ImageResource *lit = image ? LoadOverlayTexture(loaded, part.textureLit, TextureUsage::Lit) : nullptr;
+			if (lit)
+				key += "|lit:" + part.textureLit.generic_string() + std::to_string(part.litNits);
+
 			// The shading's textures load before the lookup: they are part of the key
 			Ref<MaterialAsset> material = CreateRef<MaterialAsset>();
 			if (image)
@@ -1444,6 +1585,11 @@ namespace SceneryEditorX::XPlane
 			material->SetProperty(MaterialProperty::XpFoliage, foliage ? 1.0f : 0.0f);
 			if (image)
 				material->SetTexture(MaterialTextureType::Color, image);
+			if (lit)
+			{
+				material->SetTexture(MaterialTextureType::Emission, lit);
+				material->SetProperty(MaterialProperty::EmissiveNits, part.litNits);
+			}
 			loaded.overlayMaterials.emplace(key, material);
 			return material;
 		}
@@ -1749,7 +1895,9 @@ namespace SceneryEditorX::XPlane
 							}
 							renderable->SetMesh(mesh.Get(), part.subMesh);
 							renderable->SetMaterial(material);
-							renderable->SetFlag(CastsShadows, part.kind == AirportElementKind::Facade || part.kind == AirportElementKind::Forest);
+							const bool casts = part.castsShadows || part.kind == AirportElementKind::Facade ||
+								part.kind == AirportElementKind::Forest;
+							renderable->SetFlag(CastsShadows, casts);
 
 							// Drapes stack by the layer height they were built at (apt.dat order and LAYER_GROUP are in
 							// it), then by row / DSF placement (later on top); stable across partial rebuilds
