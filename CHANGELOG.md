@@ -170,7 +170,8 @@ versions.
   on a PC whose Vulkan 1.3 graphics cards all allow fewer, the editor says so at startup instead of failing, and
   `--check-vulkan` exits 6, which setup now explains; the drapeless depth is copied only when blended drapes are in
   view; 0.2.172.673: merged with dev after the jetways; 0.2.175.676: should a view ever have no fresh drapeless copy,
-  its blended drapes fall back to the whole depth with the rank nudge, exactly as before this fix).
+  its blended drapes fall back to the whole depth with the rank nudge, exactly as before this fix; 0.2.177.678: merged
+  with dev after the runway threshold stripes).
   At KPVD the yellow lines of a runway hold position (`62_double_hold_wide_b.lin`) and the black-bordered taxiway
   centerlines showed as black with yellow flecks, changing as the camera moved. A blended drape's texels with alpha
   under 0.9 are drawn after lighting, in the forward pass, and were depth-tested against the opaque drapes already
@@ -185,6 +186,23 @@ versions.
   `renderer_passes.cpp` (`Pass_GBuffer`, `Pass_Drape_Depth`, `Pass_Forward_Transparent`), `gbuffer.slang`,
   `forward_transparent.slang`, `vertex_processing.slang` (`drape_key`, `drape_key_covered`); `CommandList::Copy` now
   copies depth images (it took every image as colour).
+
+- Runway threshold stripes and edge stripes now have X-Plane 12's sizes and counts (0.2.176.677). They followed FAA
+  AC 150/5340-1 (1.75 m stripes a stripe's width apart, 12 on a 45 m runway; 0.91 m edge stripes set in from the edge),
+  while X-Plane 12 draws, as measured in its close-ups from straight above (KPVD 16 / 34, KGON 23 / 33, LSZH 16) and its
+  runway-level shots (LEBL 24R, KGON 05):
+  - **threshold stripes** 2.0 m wide on a 3.5 m pitch out from a 4 m gap at the centerline, as many each side as end at
+    least 1.5 m inside the runway edge: 6 on 30.48 m runways, 10 on 45.72 m, 16 on 60 m (at most 8 a side, its atlas's
+    block of long bars), for non-precision and precision codes (FAA and EASA) alike;
+  - **edge stripes** flush with the runway edge, 1.10 m wide on 30.48 m runways, 1.23 m on 45.72 m and 1.25 m on 60 m,
+    linear in between.
+  The stripe and edge-stripe sprites are now `RWY_markings_1.dds`'s paint (32 and 20 texels at X-Plane's 16 per meter):
+  the old rectangles were the black-bordered `RWY_markings_2.dds`'s narrower paint, so on the default asphalt atlas the
+  paint came out 7 % (stripes) and 43 % (edge stripes) wider than asked. On `RWY_markings_2.dds` (concrete) the white
+  is now 1.88 m inside a black border to 2.2 m, as at LSZH. Not measured: runways narrower than 30 m or wider than 61 m
+  (the same rule carries on: 4 stripes on 23 m, none under 11 m), UK codes 4 / 5 and EASA non-precision 6, the
+  stripes' length (still 45.72 m) and where they start. For developers: `AppendRunwayMarkings` in `xplane/xp_overlay.cpp`
+  (`GetThresholdBarsPerSide`, `EDGE_STRIPE_WIDTHS`); `OverlayTests.cpp` checks the counts and widths by runway width.
 
 - **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
   straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
