@@ -767,7 +767,8 @@ namespace SceneryEditorX::XPlane
 			const double crossBar = std::min(CROSS_BAR_MAX, CROSS_BAR_PER_WIDTH * runway.width);
 
 			// Threshold bars: 4 / 6 / 8 / 12 / 16 by width, a bar's width apart, twice that across the centerline. Behind a
-			// threshold bar they reach back to it, keeping their far end (as at KGON 5 and KORD 28R)
+			// threshold bar they reach back to it, keeping their far end (as at KGON 5 and KORD 28R): 48.6 m instead of
+			// 45.72 m for a 2.45 m bar, the one sprite stretched 6 % along (its paint is plain, so nothing shows it)
 			if (cls >= 2)
 			{
 				const int bars = runway.width < 20.0f ? 4 : runway.width < 26.0f ? 6 : runway.width < 38.0f ? 8 : runway.width < 53.0f ? 12 : 16;
