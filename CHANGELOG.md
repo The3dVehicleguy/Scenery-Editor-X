@@ -162,6 +162,17 @@ versions.
 
 ### Fixed
 
+- Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655). A blast pad (the length past a
+  runway end in apt.dat's 100 row) used to be a flat light-grey slab with no markings, and the slab ran under the whole
+  runway, so hovering it outlined the full runway. Each pad now gets X-Plane 12's own blast pad art for the runway's
+  surface (`lib/airport/default_runways/<family>/blastpad*.pol`: the runway's texture, continuing from it) with the
+  yellow chevrons on top: 3 ft stripes at 45 degrees, the point on the centerline toward the runway, the first at the
+  runway end and then every 100 ft while it fits. The chevron layout follows FAA AC 150/5340-1 and was checked against
+  X-Plane 12 reference shots of KGON and KBTV. Like X-Plane's pads they sit in the `shoulders` layer, so taxiway pavement
+  that overlaps a pad covers it. Without an X-Plane 12 install a pad is drawn in the runway's flat colour, past its end
+  only. For developers: `OverlayKind::BlastPad`, `OverlayBuilder::GetBlastPadLibraryPolygon`, `AppendBlastPadMarkings`
+  (`xplane/xp_overlay.*`) and `GetBlastPadCorners` (`xplane/xp_apt_geometry.*`), tested in `OverlayTests.cpp` and
+  `AirportTests.cpp`.
 - Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
   them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
   `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the

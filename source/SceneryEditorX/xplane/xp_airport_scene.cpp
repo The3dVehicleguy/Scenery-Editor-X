@@ -851,6 +851,8 @@ namespace SceneryEditorX::XPlane
 							art += GetSurfaceFamily(runway.surface) == SurfaceFamily::Transparent ? "none (transparent)" : "flat color";
 						else
 							art += it->second.front()->resource + " (" + it->second.front()->texture.filename().string() + ")";
+						if (const auto pads = textured.find({ static_cast<int>(OverlayKind::BlastPad), i }); pads != textured.end())
+							art += ", blast pads " + pads->second.front()->resource + (pads->second.size() > 1 ? " with chevrons" : "");
 					}
 					SEDX_CORE_INFO_TAG(LOG_TAG, "{} runway art: {}", airport.id, art);
 				}
@@ -955,11 +957,12 @@ namespace SceneryEditorX::XPlane
 				{
 					// The surface first (BuildAirportSurfaces pushes a runway's surface mesh before the layers over it); painted
 					// markings and tire rubber over it, each a part (and a blended material) of its own. Part ids stay unique and
-					// stable: 0 the surface, 1 the blast pads, 2 the markings, 3 and up the other layers in their order
+					// stable: 0 the surface, 1 the blast pads, 2 the markings, 3 the blast pads' chevrons, 4 and up the other
+					// layers in their order
 					ApplyOverlayMaterial(part, *meshes->front());
 					AppendOverlayMesh(part, *meshes->front());
 					bool markingsPlaced = false;
-					uint32_t nextLayer = 3;
+					uint32_t nextLayer = 4;
 					for (size_t m = 1; m < meshes->size(); ++m)
 					{
 						const OverlayMesh *mesh = (*meshes)[m];
@@ -978,14 +981,35 @@ namespace SceneryEditorX::XPlane
 					EmitQuad(part, corners, FlatHeight(part.paint, runwayHeight + GetRunwaySurfaceLift(runwayRanks[i], airport.runways.size())));
 				}
 
-				// Blast pads, a shade lower so the runway proper reads on top
+				// Blast pads past the ends: X-Plane's blastpad art (in its shoulders layer, under the taxiways) with the chevrons
+				// over it, as the builder made them; else the runway's flat colour at that layer
 				if (runway.ends[0].blastPad > 0.0f || runway.ends[1].blastPad > 0.0f)
 				{
-					Point2 padded[4];
-					GetRunwayCorners(runway, projection, padded, true);
-					Part &pads = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), "Runway " + runway.GetName() + " blast pads", SurfacePaint(runway.surface, false));
+					Part &pads = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), "Runway " + runway.GetName() + " blast pads", SurfacePaint(runway.surface, true));
 					pads.subIndex = 1;
-					EmitQuad(pads, padded, pads.paint == Paint::Transparent ? HEIGHT_TRANSPARENT - 0.0005f : runwayHeight - 0.005f);
+					if (const auto *padMeshes = texturedMeshes(OverlayKind::BlastPad, static_cast<uint32_t>(i)))
+					{
+						ApplyOverlayMaterial(pads, *padMeshes->front());
+						AppendOverlayMesh(pads, *padMeshes->front());
+						for (size_t m = 1; m < padMeshes->size(); ++m)
+						{
+							const OverlayMesh *mesh = (*padMeshes)[m];
+							Part &chevrons = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), mesh->name, Paint::YellowLine);
+							chevrons.subIndex = 3;
+							ApplyOverlayMaterial(chevrons, *mesh);
+							AppendOverlayMesh(chevrons, *mesh);
+						}
+					}
+					else
+					{
+						const float padHeight = pads.paint == Paint::Transparent ? HEIGHT_TRANSPARENT - 0.0005f : OverlayLayerHeight(pavementTop, runwayHeight, "shoulders", 0);
+						for (int end = 0; end < 2; ++end)
+						{
+							Point2 corners[4];
+							if (GetBlastPadCorners(runway, projection, end, corners))
+								EmitQuad(pads, corners, padHeight);
+						}
+					}
 				}
 			}
 

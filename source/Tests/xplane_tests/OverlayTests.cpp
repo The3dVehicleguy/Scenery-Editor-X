@@ -1556,6 +1556,92 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 	}
 }
 
+TEST_CASE("Blast pad chevrons (issue #121)", "[overlay]")
+{
+	const GeoProjection projection(47.45, -122.3);
+	// 45 m wide; end 0 is the south end (z = +1500), end 1 the north end (z = -1500), north is -z
+	AptRunway runway = MakeMarkedRunway(projection, 3, 3);
+	const RunwayMarkingSprite stripe = GetRunwayMarkingSprite(RunwayMarking::EdgeStripe);
+	const double quadWidth = 0.91 / stripe.paintWidth;				// The stripe with the sprite's border
+	const double quadHalfAlong = 0.5 * quadWidth * std::sqrt(2.0);	// ... across 45 degrees, along the runway
+	const double paintAlong = 0.91 * std::sqrt(2.0);
+
+	SECTION("No blast pads, no chevrons")
+	{
+		OverlayMesh mesh;
+		CHECK_FALSE(AppendBlastPadMarkings(mesh, runway, projection, 0.0f));
+		CHECK(mesh.vertices.empty());
+		runway.ends[0].blastPad = 1.0f;		// Shorter than one chevron's point
+		CHECK_FALSE(AppendBlastPadMarkings(mesh, runway, projection, 0.0f));
+		CHECK(mesh.vertices.empty());
+	}
+
+	SECTION("One every 100 ft from the runway end, pointing at the runway, on the pads only")
+	{
+		runway.ends[0].blastPad = 122.0f;	// Points at 0, 30.48, 60.96 and 91.44 m; the next would end past the pad
+		runway.ends[1].blastPad = 20.0f;	// One chevron, its arms cut where the pad ends
+		OverlayMesh mesh;
+		REQUIRE(AppendBlastPadMarkings(mesh, runway, projection, 0.25f));
+		REQUIRE(mesh.indices.size() % 3 == 0);
+
+		// Every triangle counter-clockwise from above (the overlay convention)
+		for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
+		{
+			const OverlayVertex &a = mesh.vertices[mesh.indices[i]], &b = mesh.vertices[mesh.indices[i + 1]], &c = mesh.vertices[mesh.indices[i + 2]];
+			CHECK((b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) >= 0.0f);
+		}
+
+		// Each arm starts on the centerline with two vertices there: 4 chevrons (8 arms) on end 0, 1 (2 arms) on end 1
+		size_t centerline[2] = { 0, 0 };
+		for (const OverlayVertex &vertex : mesh.vertices)
+		{
+			CHECK(vertex.y == Catch::Approx(0.25f));
+			CHECK(std::abs(vertex.x) <= 22.5f + 1e-3f);						// Out to the pad's edges, no further
+			CHECK(vertex.u >= stripe.u0 - 1e-6f);
+			CHECK(vertex.u <= stripe.u1 + 1e-6f);
+			const bool south = vertex.z > 0.0f;
+			const double onPad = south ? vertex.z - 1500.0 : -1500.0 - vertex.z;	// Meters from the runway end out onto its pad
+			CHECK(onPad >= -1e-3);											// Never onto the runway ...
+			CHECK(onPad <= (south ? 122.0 : 20.0) + 1e-3);					// ... nor past the pad
+			if (std::abs(vertex.x) < 1e-3f)
+				++centerline[south ? 0 : 1];
+
+			// 45 degrees, the point toward the runway: the stripe goes one meter further out for each meter sideways
+			const double k = std::round((onPad - std::abs(vertex.x)) / 30.48);
+			const double offset = onPad - std::abs(vertex.x) - (30.48 * k + 0.5 * paintAlong);
+			CHECK(std::abs(offset) <= quadHalfAlong + 1e-3);
+		}
+		CHECK(centerline[0] == 4 * 4);
+		CHECK(centerline[1] == 1 * 4);
+
+		// The first chevron's point touches the runway end; its arms reach the edges about 22.5 m out
+		bool touches = false, reachesEdge = false;
+		for (const OverlayVertex &vertex : mesh.vertices)
+		{
+			touches = touches || (std::abs(vertex.x) < 1e-3f && std::abs(vertex.z - 1500.0f) < 1e-3f);
+			reachesEdge = reachesEdge || (std::abs(std::abs(vertex.x) - 22.5f) < 1e-3f && vertex.z > 1500.0f + 21.0f && vertex.z < 1500.0f + 24.5f);
+		}
+		CHECK(touches);
+		CHECK(reachesEdge);
+	}
+
+	SECTION("A narrow runway's chevrons are as long as it is half wide")
+	{
+		runway.width = 18.0f;
+		runway.ends[1].blastPad = 60.0f;
+		OverlayMesh mesh;
+		REQUIRE(AppendBlastPadMarkings(mesh, runway, projection, 0.0f));
+		float farthest = 0.0f;
+		for (const OverlayVertex &vertex : mesh.vertices)
+		{
+			CHECK(std::abs(vertex.x) <= 9.0f + 1e-3f);
+			if (vertex.z > -1500.0f - 30.0f)		// The first chevron
+				farthest = std::max(farthest, -1500.0f - vertex.z);
+		}
+		CHECK(farthest == Catch::Approx(9.0 + 0.5 * paintAlong + quadHalfAlong).margin(1e-3));
+	}
+}
+
 TEST_CASE("Crossing runways: the more important runway goes on through the intersection (issue #99)", "[overlay]")
 {
 	const GeoProjection projection(47.45, -122.3);
@@ -1938,6 +2024,124 @@ TEST_CASE("Overlay builder draws X-Plane 12 runway art: tile atlas, decals and m
 	CHECK(markings->vertices.front().y < 0.3f);
 }
 
+TEST_CASE("Overlay builder draws blast pads with X-Plane 12's blastpad art and chevrons (issue #121)", "[overlay]")
+{
+	TempDir temp;
+	const fs::path runwayPol = temp.Write("lib/rwy/runway.pol",
+		"A\n850\nDRAPED_POLYGON\n\nTEXTURE runway.png\nSCALE 22 44\nLAYER_GROUP runways\nRUNWAY_MARKINGS 1 1 1 1 RWY_markings_2.png\n");
+	const fs::path padPol = temp.Write("lib/rwy/pad.pol",
+		"A\n850\nDRAPED_POLYGON\n\nLAYER_GROUP shoulders\nTEXTURE runway.png\nSCALE 22 44\nRUNWAY_MARKINGS 0.95 0.68 0 0 RWY_markings_1.png\n");
+	std::map<std::string, fs::path> library =
+	{
+		{ "lib/airport/default_runways/concrete/runway.pol", runwayPol },
+		{ "lib/airport/default_runways/concrete/blastpad.pol", padPol }
+	};
+	const AssetResolver resolver = [&](const std::string_view path) -> fs::path
+	{
+		const auto it = library.find(std::string(path));
+		return it != library.end() ? it->second : fs::path();
+	};
+
+	// The scene slots each LAYER_GROUP between its own layers; here shoulders 0.07, runways 0.25
+	OverlayBuilder::Options options;
+	options.layerHeight = [](const std::string_view group, const int offset) { return (group == "shoulders" ? 0.07f : group == "runways" ? 0.25f : 0.5f) + 0.001f * static_cast<float>(offset); };
+
+	const GeoProjection projection(47.45, -122.3);
+	AptAirport airport;
+	airport.id = "TEST";
+	airport.runways.push_back(MakeMarkedRunway(projection, 3, 3));
+	airport.runways.back().ends[0].blastPad = 61.0f;
+	airport.runways.back().ends[1].blastPad = 30.0f;
+
+	const auto padMeshes = [](const OverlayBuild &out)
+	{
+		std::vector<const OverlayMesh *> pads;
+		for (const OverlayMesh &mesh : out.meshes)
+		{
+			if (mesh.kind == OverlayKind::BlastPad)
+				pads.push_back(&mesh);
+		}
+		return pads;
+	};
+
+	SECTION("The blastpad polygon: its texture in its own layer, going on from the runway's, chevrons in its colour")
+	{
+		OverlayBuilder builder(resolver, projection);
+		OverlayBuild out;
+		builder.BuildAirportSurfaces(airport, {}, 0.2f, 0.3f, options, out);
+
+		// The runway's own meshes are as before: its surface first
+		const auto runwayFirst = std::ranges::find_if(out.meshes, [](const OverlayMesh &mesh) { return mesh.kind == OverlayKind::Runway; });
+		REQUIRE(runwayFirst != out.meshes.end());
+		CHECK(runwayFirst->resource == "lib/airport/default_runways/concrete/runway.pol");
+
+		const std::vector<const OverlayMesh *> pads = padMeshes(out);
+		REQUIRE(pads.size() == 2);
+		const OverlayMesh &surface = *pads[0];
+		const OverlayMesh &chevrons = *pads[1];
+		CHECK(surface.placement == 0);
+		CHECK(surface.resource == "lib/airport/default_runways/concrete/blastpad.pol");
+		CHECK(surface.name == "Runway 36L/18R blast pads");
+		CHECK(surface.texture.filename() == "runway.png");
+		CHECK_FALSE(surface.blended);
+		CHECK(surface.indices.size() == 12);		// Two rectangles
+
+		// Under the taxiways like X-Plane's (the shoulders group), only past the ends, and the texture lined up with the
+		// runway's (u from the centerline, v from end 0's center, 22 x 44 m)
+		for (const OverlayVertex &vertex : surface.vertices)
+		{
+			CHECK(vertex.y == Catch::Approx(0.07f));
+			const bool south = vertex.z > 0.0f;
+			CHECK((south ? vertex.z >= 1500.0f - 1e-3f && vertex.z <= 1561.0f + 1e-3f : vertex.z <= -1500.0f + 1e-3f && vertex.z >= -1530.0f - 1e-3f));
+			CHECK(vertex.u == Catch::Approx(vertex.x / 22.0f).margin(1e-3));
+			CHECK(vertex.v == Catch::Approx((1500.0f - vertex.z) / 44.0f).margin(1e-3));
+		}
+
+		CHECK(chevrons.placement == 0);
+		CHECK(chevrons.name == "Runway 36L/18R blast pad markings");
+		CHECK(chevrons.shading == OverlayShading::Markings);
+		CHECK(chevrons.blended);
+		CHECK(chevrons.texture.filename() == "RWY_markings_1.png");	// The pad's own atlas, not the runway's
+		CHECK(chevrons.color[0] == Catch::Approx(0.95f));
+		CHECK(chevrons.color[1] == Catch::Approx(0.68f));
+		CHECK(chevrons.color[2] == Catch::Approx(0.0f));
+		CHECK(chevrons.color[3] == Catch::Approx(0.0f));		// No dark border
+		REQUIRE_FALSE(chevrons.vertices.empty());
+		for (const OverlayVertex &vertex : chevrons.vertices)
+		{
+			CHECK(vertex.y > 0.07f);		// Over the pads ...
+			CHECK(vertex.y < 0.0775f);		// ... under the next group's place
+			CHECK(std::abs(vertex.z) >= 1500.0f - 1e-3f);
+		}
+	}
+
+	SECTION("A library without blastpad polygons: the runway's art in the shoulders group, chevrons in X-Plane's yellow")
+	{
+		library.erase("lib/airport/default_runways/concrete/blastpad.pol");
+		OverlayBuilder builder(resolver, projection);
+		OverlayBuild out;
+		builder.BuildAirportSurfaces(airport, {}, 0.2f, 0.3f, options, out);
+		const std::vector<const OverlayMesh *> pads = padMeshes(out);
+		REQUIRE(pads.size() == 2);
+		CHECK(pads[0]->resource == "lib/airport/default_runways/concrete/runway.pol");
+		CHECK(pads[0]->vertices.front().y == Catch::Approx(0.07f));
+		CHECK(pads[1]->texture.filename() == "RWY_markings_2.png");
+		CHECK(pads[1]->color[0] == Catch::Approx(0.95f));
+		CHECK(pads[1]->color[1] == Catch::Approx(0.68f));
+		CHECK(pads[1]->color[3] == Catch::Approx(0.0f));
+	}
+
+	SECTION("No blast pads, no pad meshes")
+	{
+		airport.runways.back().ends[0].blastPad = 0.0f;
+		airport.runways.back().ends[1].blastPad = 0.0f;
+		OverlayBuilder builder(resolver, projection);
+		OverlayBuild out;
+		builder.BuildAirportSurfaces(airport, {}, 0.2f, 0.3f, options, out);
+		CHECK(padMeshes(out).empty());
+	}
+}
+
 TEST_CASE("Overlay builder library mappings", "[overlay]")
 {
 	CHECK(OverlayBuilder::GetSurfaceLibraryPolygon(1) == "lib/airport/ground/pavement/asphalt/strips.pol");
@@ -1955,6 +2159,15 @@ TEST_CASE("Overlay builder library mappings", "[overlay]")
 	CHECK(OverlayBuilder::GetRunwayLibraryPolygon(52, OverlayKind::Runway) == "lib/airport/default_runways/concrete_L/runway_worn.pol");
 	CHECK(OverlayBuilder::GetRunwayLibraryPolygon(3, OverlayKind::Runway).empty());		// Grass
 	CHECK(OverlayBuilder::GetRunwayLibraryPolygon(1, OverlayKind::DrapedPolygon).empty());
+	// Blast pads: X-Plane 12's blastpad polygons, the runway's family and variant
+	CHECK(OverlayBuilder::GetBlastPadLibraryPolygon(1) == "lib/airport/default_runways/asphalt/blastpad.pol");
+	CHECK(OverlayBuilder::GetBlastPadLibraryPolygon(21) == "lib/airport/default_runways/asphalt_L/blastpad_patch.pol");
+	CHECK(OverlayBuilder::GetBlastPadLibraryPolygon(31) == "lib/airport/default_runways/asphalt_D2/blastpad.pol");
+	CHECK(OverlayBuilder::GetBlastPadLibraryPolygon(53) == "lib/airport/default_runways/concrete/blastpad_dirty.pol");
+	CHECK(OverlayBuilder::GetRunwayLibraryPolygon(57, OverlayKind::BlastPad) == "lib/airport/default_runways/concrete_D/blastpad_worn.pol");
+	CHECK(OverlayBuilder::GetBlastPadLibraryPolygon(3).empty());		// Grass runways are drawn with a colour, pads too
+	CHECK(OverlayBuilder::GetBlastPadLibraryPolygon(15).empty());	// Transparent
+	CHECK(std::string(GetOverlayKindName(OverlayKind::BlastPad)) == "Blast pad");
 	CHECK(OverlayBuilder::GetLineLibraryPath(1) == "lib/airport/lines/1_");
 	CHECK(OverlayBuilder::GetLineLibraryPath(51) == "lib/airport/lines/51_");
 	CHECK(OverlayBuilder::GetLineLibraryPath(0).empty());

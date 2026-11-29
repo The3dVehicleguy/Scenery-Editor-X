@@ -50,6 +50,10 @@ namespace SceneryEditorX::XPlane
 		constexpr double kPi = 3.14159265358979323846;
 		constexpr double kDegToRad = kPi / 180.0;
 		constexpr float RUNWAY_MARKINGS_LIFT = 0.008f;	// Runway markings above their runway (below the apt.dat lines, 0.03 up)
+		// Blast pad chevrons above their pads: over a shoulders polygon's top offset (+5 = 4 mm in the scene), under the
+		// apt.dat pavement the next group up (0.01 higher in the scene)
+		constexpr float BLAST_PAD_MARKINGS_LIFT = 0.005f;
+		constexpr float BLAST_PAD_MARKINGS_COLOR[4] = { 0.95f, 0.68f, 0.0f, 0.0f };	// X-Plane 12's blastpad .pol RUNWAY_MARKINGS, for pads drawn with the runway's art
 		// apt.dat light fixtures: "slow" carries the inset / elevated fixture as well as its lights, "fast" the lights alone
 		constexpr std::string_view LIGHT_FIXTURES_LIBRARY = "lib/airport/lights/slow/";
 		constexpr std::string_view LIGHTS_ONLY_LIBRARY = "lib/airport/lights/fast/";
@@ -373,6 +377,7 @@ namespace SceneryEditorX::XPlane
 			case OverlayKind::PavementLine:		return "Pavement edge line";
 			case OverlayKind::Road:				return "Road";
 			case OverlayKind::Beach:			return "Beach";
+			case OverlayKind::BlastPad:			return "Blast pad";
 		}
 		return "Overlay";
 	}
@@ -804,6 +809,113 @@ namespace SceneryEditorX::XPlane
 			AppendMarkingQuad(mesh, frames[0], y, 0.5 * length, lateral, length, EDGE_STRIPE_WIDTH, sprite, repeat);
 		}
 
+		return mesh.indices.size() > before;
+	}
+
+	namespace
+	{
+		constexpr double SQRT_2 = 1.4142135623730951;
+		constexpr double BLAST_PAD_CHEVRON_WIDTH = 0.91;		// 3 ft stripes ...
+		constexpr double BLAST_PAD_CHEVRON_SPACING = 30.48;	// ... their points 100 ft apart
+
+		/* @brief Keeps the part of a convex polygon whose x lies in [low, high] (Sutherland-Hodgman against both lines). */
+		void ClipConvexX(std::vector<Point2> &polygon, const double low, const double high)
+		{
+			for (int bound = 0; bound < 2 && polygon.size() >= 3; ++bound)
+			{
+				const double edge = bound == 0 ? low : high;
+				const auto inside = [bound, edge](const Point2 &p) { return bound == 0 ? p.x >= edge : p.x <= edge; };
+				std::vector<Point2> kept;
+				for (size_t i = 0; i < polygon.size(); ++i)
+				{
+					const Point2 &a = polygon[i];
+					const Point2 &b = polygon[(i + 1) % polygon.size()];
+					if (inside(a))
+						kept.push_back(a);
+					if (inside(a) != inside(b))
+					{
+						const double t = (edge - a.x) / (b.x - a.x);
+						kept.push_back(Point2{ edge, a.z + t * (b.z - a.z) });
+					}
+				}
+				polygon = std::move(kept);
+			}
+			if (polygon.size() < 3)
+				polygon.clear();
+		}
+	}
+
+	bool AppendBlastPadMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, const float y)
+	{
+		const Point2 points[2] = { projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude) };
+		const double length = std::hypot(points[1].x - points[0].x, points[1].z - points[0].z);
+		if (length < 1.0 || runway.width < 1.0f)
+			return false;
+		const size_t before = mesh.indices.size();
+		const double halfWidth = 0.5 * runway.width;
+
+		// Each arm is the edge stripe's sprite laid at 45 degrees, so a stripe w wide covers w x sqrt(2) along the runway;
+		// its quad also takes the sprite's border on both sides
+		const RunwayMarkingSprite sprite = GetRunwayMarkingSprite(RunwayMarking::EdgeStripe);
+		const double paintAlong = BLAST_PAD_CHEVRON_WIDTH * SQRT_2;
+		const double quadWidth = BLAST_PAD_CHEVRON_WIDTH / std::max(0.01f, sprite.paintWidth);
+		const double quadHalfAlong = 0.5 * quadWidth * SQRT_2;
+
+		for (int e = 0; e < 2; ++e)
+		{
+			const double pad = runway.ends[e].blastPad;
+			if (!(pad > 0.0))
+				continue;
+			const Point2 &from = points[e], &to = points[1 - e];
+			EndFrame frame;
+			frame.forward = { (to.x - from.x) / length, (to.z - from.z) / length };
+			frame.right = { -frame.forward.z, frame.forward.x };
+			frame.origin = from;
+
+			// Positions as (along, lateral) from the runway end: the pad is along -pad .. 0. Chevron k's point (the paint
+			// nearest the runway, on the centerline) is k spacings out; it is drawn while the whole point fits on the pad
+			for (int k = 0;; ++k)
+			{
+				const double point = -BLAST_PAD_CHEVRON_SPACING * static_cast<double>(k);
+				if (point - paintAlong < -pad)
+					break;
+				const double center = point - 0.5 * paintAlong;	// Where the stripes' center lines cross the centerline
+				for (const double side : { -1.0, 1.0 })
+				{
+					// From the centerline out to the pad's edge, the center line going back one meter for each meter out
+					std::vector<Point2> arm =
+					{
+						{ center + quadHalfAlong, 0.0 },
+						{ center - quadHalfAlong, 0.0 },
+						{ center - halfWidth - quadHalfAlong, side * halfWidth },
+						{ center - halfWidth + quadHalfAlong, side * halfWidth }
+					};
+					ClipConvexX(arm, -pad, 0.0);
+					if (arm.empty())
+						continue;
+
+					// u across the stripe (toward the runway is u1), v along it from the centerline, repeating like the edge stripes
+					const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
+					for (const Point2 &p : arm)
+					{
+						const double across = ((p.x - center) + side * p.z) / SQRT_2;
+						const double out = (side * p.z - (p.x - center)) / SQRT_2;
+						const Point2 at = frame.At(p.x, p.z);
+						AddVertex(mesh, at.x, y, at.z, sprite.u0 + (0.5 + across / quadWidth) * (sprite.u1 - sprite.u0), sprite.v0 + out / EDGE_STRIPE_REPEAT);
+					}
+
+					// A fan over the convex piece, each triangle counter-clockwise from above like the rest of the overlay
+					for (uint32_t i = 1; i + 1 < arm.size(); ++i)
+					{
+						uint32_t triangle[3] = { base, base + i, base + i + 1 };
+						const OverlayVertex &a = mesh.vertices[triangle[0]], &b = mesh.vertices[triangle[1]], &c = mesh.vertices[triangle[2]];
+						if ((b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) < 0.0f)
+							std::swap(triangle[1], triangle[2]);
+						mesh.indices.insert(mesh.indices.end(), std::begin(triangle), std::end(triangle));
+					}
+				}
+			}
+		}
 		return mesh.indices.size() > before;
 	}
 
@@ -3016,17 +3128,26 @@ namespace SceneryEditorX::XPlane
 
 	std::string OverlayBuilder::GetRunwayLibraryPolygon(const int surface, const OverlayKind kind)
 	{
-		const char *role = nullptr;
 		switch (kind)
 		{
-			case OverlayKind::Runway:	role = "runway"; break;
-			case OverlayKind::Pavement:	role = "taxiway"; break;
-			case OverlayKind::Helipad:	role = "helipad"; break;
+			case OverlayKind::Runway:	return GetDefaultRunwayPolygon(surface, "runway");
+			case OverlayKind::Pavement:	return GetDefaultRunwayPolygon(surface, "taxiway");
+			case OverlayKind::Helipad:	return GetDefaultRunwayPolygon(surface, "helipad");
+			case OverlayKind::BlastPad:	return GetDefaultRunwayPolygon(surface, "blastpad");
 			default:					return {};
 		}
+	}
 
+	std::string OverlayBuilder::GetBlastPadLibraryPolygon(const int surface)
+	{
+		return GetRunwayLibraryPolygon(surface, OverlayKind::BlastPad);
+	}
+
+	std::string OverlayBuilder::GetDefaultRunwayPolygon(const int surface, const std::string_view role)
+	{
 		// The same family and variant as the WorldEditor table above: asphalt strips / patched / plain / worn are
-		// <role> / _patch / _plain / _worn, concrete new / dirty / worn are <role> / _dirty / _worn
+		// <role> / _patch / _plain / _worn, concrete new / dirty / worn are <role> / _dirty / _worn. X-Plane 12's library
+		// exports every one of them for runway, taxiway, helipad and blastpad
 		const char *family = nullptr;
 		const char *variant = nullptr;
 		switch (surface)
@@ -3062,7 +3183,7 @@ namespace SceneryEditorX::XPlane
 			case 57:	family = "concrete_D";	variant = "_worn"; break;
 			default:	return {};	// Grass, dirt, gravel, lakebed, water, snow and transparent: drawn with a color
 		}
-		return std::string("lib/airport/default_runways/") + family + "/" + role + variant + ".pol";
+		return std::string("lib/airport/default_runways/") + family + "/" + std::string(role) + variant + ".pol";
 	}
 
 	std::string OverlayBuilder::GetLineLibraryPath(const int lineType)
@@ -3397,7 +3518,69 @@ namespace SceneryEditorX::XPlane
 			out.meshes.push_back(std::move(mesh));
 	}
 
-	void OverlayBuilder::BuildAirportSurfaces(const AptAirport &airport, const std::vector<float> &pavementHeights, const float runwayHeight, const float lineHeight, const Options &options, OverlayBuild &out)
+	void OverlayBuilder::AppendBlastPads(const AptRunway &runway, const uint32_t index, const PolygonAsset &runwayAsset, const fs::path &runwayFile, const std::string &runwayResource, const Options &options, OverlayBuild &out)
+	{
+		Point2 corners[2][4];
+		const bool hasPad[2] = { GetBlastPadCorners(runway, m_Projection, 0, corners[0]), GetBlastPadCorners(runway, m_Projection, 1, corners[1]) };
+		if (!hasPad[0] && !hasPad[1])
+			return;
+
+		// X-Plane 12's blastpad polygon for the runway's surface (its texture in LAYER_GROUP shoulders, under the taxiways,
+		// with yellow RUNWAY_MARKINGS); a library without one gets the runway's art, in the same group and colour
+		const std::string library = GetBlastPadLibraryPolygon(runway.surface);
+		fs::path padFile;
+		const PolygonAsset *padAsset = !library.empty() && (m_Polygons.contains(library) || !ResolveFile(library).empty()) ? GetPolygon(library, &padFile, out) : nullptr;
+		const PolygonAsset &asset = padAsset ? *padAsset : runwayAsset;
+		const fs::path &file = padAsset ? padFile : runwayFile;
+
+		OverlayMesh mesh;
+		mesh.kind = OverlayKind::BlastPad;
+		mesh.resource = padAsset ? library : runwayResource;
+		mesh.name = "Runway " + runway.GetName() + " blast pads";
+		mesh.placement = index;
+		mesh.texture = TexturePath(file, asset.texture);
+		mesh.cutout = false;
+		mesh.blended = false;
+
+		// The texture goes on from the runway's: same origin (end 0's center) and heading
+		const float y = padAsset ? Height(options, asset.layerGroup, asset.layerOffset) : Height(options, "shoulders", 0);
+		float scaleS = 1.0f, scaleT = 1.0f;
+		GetPolygonUvScale(asset, scaleS, scaleT);
+		const Point2 origin = m_Projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude);
+		for (int e = 0; e < 2; ++e)
+		{
+			if (hasPad[e])
+				AppendTexturedPolygon(mesh, { { corners[e][0], corners[e][1], corners[e][2], corners[e][3] } }, y, scaleS, scaleT, runway.GetHeading(), origin);
+		}
+		ApplyPolygonShading(mesh, asset, file, out);
+		if (mesh.indices.empty())
+			return;
+
+		// The chevrons, painted from the polygon's RUNWAY_MARKINGS atlas just above the pads
+		OverlayMesh chevrons;
+		if (!asset.runwayMarkings.empty())
+		{
+			chevrons.kind = OverlayKind::BlastPad;
+			chevrons.resource = mesh.resource;
+			chevrons.name = "Runway " + runway.GetName() + " blast pad markings";
+			chevrons.placement = index;
+			chevrons.texture = TexturePath(file, asset.runwayMarkings);
+			chevrons.shading = OverlayShading::Markings;
+			const float *color = padAsset ? asset.runwayMarkingsColor : BLAST_PAD_MARKINGS_COLOR;
+			std::copy(color, color + 4, std::begin(chevrons.color));
+			chevrons.blended = true;
+			chevrons.tangentX = mesh.tangentX;
+			chevrons.tangentZ = mesh.tangentZ;
+			AppendBlastPadMarkings(chevrons, runway, m_Projection, y + BLAST_PAD_MARKINGS_LIFT);
+		}
+
+		// The pads first, then their chevrons (the airport scene's blast pad parts)
+		out.meshes.push_back(std::move(mesh));
+		if (!chevrons.indices.empty())
+			out.meshes.push_back(std::move(chevrons));
+	}
+
+	void OverlayBuilder::BuildAirportSurfaces(const AptAirport &airport,const std::vector<float> &pavementHeights, const float runwayHeight, const float lineHeight, const Options &options, OverlayBuild &out)
 	{
 		// Pavement and runways
 		const auto surfaceMesh = [&](const int surface, const OverlayKind kind, const std::string &name, const uint32_t index, OverlayMesh &mesh, const PolygonAsset *&asset, fs::path &file) -> bool
@@ -3518,12 +3701,16 @@ namespace SceneryEditorX::XPlane
 			// A runway's meshes stay in this order, surface first and then the layers over it (markings, rubber): the
 			// airport scene takes a runway's first mesh as its surface (SceneAirports' runway parts). OverlayTests pins it
 			// ("puts each airport surface's own mesh first")
+			const std::string resource = mesh.resource;
 			out.meshes.push_back(std::move(mesh));
 			if (!markings.indices.empty())
 				out.meshes.push_back(std::move(markings));
 
 			// Tire rubber in the touchdown zones, which X-Plane also adds by itself
 			AppendRunwayRubber(runway, i, options, out);
+
+			// The blast pads past its ends (their own kind, so the runway's mesh order above stays as it is)
+			AppendBlastPads(runway, i, *asset, file, resource, options, out);
 		}
 
 		for (uint32_t i = 0; i < airport.helipads.size(); ++i)

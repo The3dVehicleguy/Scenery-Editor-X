@@ -786,6 +786,29 @@ namespace SceneryEditorX::XPlane
 		RectangleCorners(start, end, runway.width, corners);
 	}
 
+	bool GetBlastPadCorners(const AptRunway &runway, const GeoProjection &projection, const int end, Point2 corners[4])
+	{
+		if (end < 0 || end > 1 || !(runway.ends[end].blastPad > 0.0f))
+			return false;
+		const Point2 start = projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude);
+		const Point2 finish = projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude);
+		double dx = finish.x - start.x;
+		double dz = finish.z - start.z;
+		const double length = std::hypot(dx, dz);
+		if (length <= 1e-9)
+			return false;
+		dx /= length;
+		dz /= length;
+
+		// Along end 0 -> end 1 like the runway, so the corners keep its order and winding
+		const double pad = runway.ends[end].blastPad;
+		if (end == 0)
+			RectangleCorners({ start.x - dx * pad, start.z - dz * pad }, start, runway.width, corners);
+		else
+			RectangleCorners(finish, { finish.x + dx * pad, finish.z + dz * pad }, runway.width, corners);
+		return true;
+	}
+
 	void GetWaterRunwayCorners(const AptWaterRunway &runway, const GeoProjection &projection, Point2 corners[4])
 	{
 		RectangleCorners(projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude), runway.width, corners);

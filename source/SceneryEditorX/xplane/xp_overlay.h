@@ -67,7 +67,8 @@ namespace SceneryEditorX::XPlane
 		PaintedLine,	// apt.dat linear feature with a library .lin (placement = feature index)
 		PavementLine,	// apt.dat pavement edge line with a library .lin (placement = pavement index)
 		Road,			// .net road segment (placement = index into DsfFile::roads)
-		Beach			// .bch strip along a shore
+		Beach,			// .bch strip along a shore
+		BlastPad		// apt.dat runway's blast pads with the library's blastpad texture and chevrons (placement = runway index)
 	};
 
 	const char *GetOverlayKindName(OverlayKind kind);
@@ -253,7 +254,7 @@ namespace SceneryEditorX::XPlane
 			/**
 			 * BuildAirportSurfaces only: which apt.dat rows to build, by the kind and index their meshes carry (Pavement and
 			 * PavementLine: pavement index, Runway, Helipad, PaintedLine: feature index). Null: every row. Lets an editor
-			 * rebuild just the rows it changed.
+			 * rebuild just the rows it changed. A runway's BlastPad meshes come with it (asked as Runway).
 			 */
 			std::function<bool(OverlayKind kind, uint32_t index)> elementFilter;
 		};
@@ -316,6 +317,13 @@ namespace SceneryEditorX::XPlane
 		 */
 		static std::string GetRunwayLibraryPolygon(int surface, OverlayKind kind);
 
+		/**
+		 * @brief Library .pol X-Plane 12 draws a runway's blast pads with ("lib/airport/default_runways/asphalt/blastpad.pol"):
+		 * the runway's family and variant, as GetRunwayLibraryPolygon; empty when it has no runway polygon for the surface.
+		 * X-Plane's own are the runway's texture in LAYER_GROUP shoulders (under the taxiways) with yellow RUNWAY_MARKINGS.
+		 */
+		static std::string GetBlastPadLibraryPolygon(int surface);
+
 		/* @brief Library .lin for an apt.dat painted line code (1..59), empty when unknown. */
 		static std::string GetLineLibraryPath(int lineType);
 
@@ -375,6 +383,15 @@ namespace SceneryEditorX::XPlane
 
 		void Warn(OverlayBuild &out, const std::string &message);
 		float Height(const Options &options, std::string_view group, int offset) const;
+
+		/* @brief "lib/airport/default_runways/<family>/<role><variant>.pol" for a surface code, empty for unpaved families. */
+		static std::string GetDefaultRunwayPolygon(int surface, std::string_view role);
+
+		/**
+		 * @brief A runway's blast pads past its ends, with their chevrons over them (BuildAirportSurfaces): X-Plane 12's
+		 * blastpad polygon for the surface, else the runway's own (runwayAsset, read from runwayFile as runwayResource).
+		 */
+		void AppendBlastPads(const AptRunway &runway, uint32_t index, const PolygonAsset &runwayAsset, const std::filesystem::path &runwayFile, const std::string &runwayResource, const Options &options, OverlayBuild &out);
 
 		/* @brief Adds an asset's decal rows (paths relative to assetFile) and its DECAL_LIB library's decals to a mesh. */
 		void AddDecals(OverlayMesh &mesh, const std::vector<PolygonDecal> &decals, const std::string &library, const std::filesystem::path &assetFile, OverlayBuild &out);
@@ -456,6 +473,15 @@ namespace SceneryEditorX::XPlane
 	 * into a RUNWAY_MARKINGS atlas. FAA / ICAO dimensions. False when the runway has no markings.
 	 */
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
+
+	/**
+	 * @brief Appends the chevrons painted on an apt.dat runway's blast pads, at height y with UVs into a RUNWAY_MARKINGS
+	 * atlas (its edge stripe): 0.91 m (3 ft) stripes at 45 degrees from a point on the centerline out to the pad's edges,
+	 * pointing at the runway, the first at the runway end and one every 30.48 m (100 ft) after it while its point fits on
+	 * the pad (FAA AC 150/5340-1; X-Plane 12's reference shots at KGON and KBTV agree). Clipped to each pad, so they never
+	 * reach onto the runway. False when neither end has a blast pad.
+	 */
+	bool AppendBlastPadMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
 
 	/**
 	 * @brief Which runway is on top where runways cross: each runway's rank, 0 for the bottom one. The top runway's surface
