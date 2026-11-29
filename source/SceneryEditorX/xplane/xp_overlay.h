@@ -440,22 +440,41 @@ namespace SceneryEditorX::XPlane
 
 	enum class RunwayMarking : uint8_t
 	{
-		ThresholdBar, TouchdownBar, AimingPoint, Centerline, EdgeStripe, Glyph
+		ThresholdBar,		// One of the threshold stripes along the runway
+		TouchdownBar, AimingPoint, Centerline, EdgeStripe, Glyph,
+		CrossBar,			// The threshold bar across the runway (FAA's "threshold bar", ICAO's transverse stripe)
+		DemarcationBar,		// The narrow bar across the runway where a blast pad meets a displaced threshold's area
+		Arrow,				// A displaced threshold's centerline arrow, shaft and head, pointing up the atlas
+		Arrowhead			// An arrowhead alone, pointing up the atlas
 	};
 
 	/**
 	 * @brief The atlas rectangle of a marking. The layout is shared by X-Plane 12's RWY_markings_*.dds and add-on atlases
 	 * such as AEP's (same proportions at any size): 1-9, 0, L, R, C across the top, threshold / touchdown / aiming point
-	 * bars and centerline / edge stripes below. glyph: '0'..'9', 'L', 'R', 'C' (Glyph only).
+	 * bars, centerline / edge stripes, the two cross bars, the arrow and the arrowhead below. glyph: '0'..'9', 'L', 'R',
+	 * 'C' (Glyph only).
 	 */
 	RunwayMarkingSprite GetRunwayMarkingSprite(RunwayMarking marking, char glyph = '1');
 
 	/**
 	 * @brief Appends the painted markings of an apt.dat runway (per end, by its 100-row marking code): threshold bars,
 	 * designator, touchdown zone and aiming points, centerline dashes and edge stripes, as quads at height y with UVs
-	 * into a RUNWAY_MARKINGS atlas. FAA / ICAO dimensions. False when the runway has no markings.
+	 * into a RUNWAY_MARKINGS atlas. Where pavement comes before an end's threshold (a blast pad, or a displaced
+	 * threshold's area) also the threshold bar across the runway at the threshold, and in a displaced area the arrows
+	 * along the centerline and the row of arrowheads before the bar. All of it white (the runway's marking colour); the
+	 * yellow demarcation bar is AppendRunwayDemarcationBars'. FAA / ICAO dimensions. False when the runway has no markings.
 	 */
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
+
+	/**
+	 * @brief Appends the yellow demarcation bar of each marked runway end whose displaced threshold is preceded by a blast
+	 * pad: 0.91 m (3 ft) across the full width, on the pad against the runway end (FAA AC 150/5340-1; yellow, as it is
+	 * not on the runway). Same atlas as AppendRunwayMarkings, painted in DEMARCATION_BAR_COLOR. False when there is none.
+	 */
+	bool AppendRunwayDemarcationBars(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
+
+	/* @brief The demarcation bar's paint: the RUNWAY_MARKINGS colour of X-Plane 12's blastpad*.pol (no dark border). */
+	inline constexpr float DEMARCATION_BAR_COLOR[4] = { 0.95f, 0.68f, 0.0f, 0.0f };
 
 	/**
 	 * @brief Which runway is on top where runways cross: each runway's rank, 0 for the bottom one. The top runway's surface

@@ -33,6 +33,7 @@
 #include "xp_text.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 // A mile of a tile's autogen and forests is hundreds of thousands of triangles: keep the builder optimized in MSVC debug builds
 #if defined(_MSC_VER) && !defined(__clang__) && !defined(NDEBUG)
@@ -553,6 +554,11 @@ namespace SceneryEditorX::XPlane
 		constexpr float MARKING_GLYPH_PITCH = 288.0f;
 		constexpr AtlasRect MARKING_GLYPH_PAINT = { -76.0f, 54.0f, 76.0f, 522.0f };			// Around the glyph's center x
 		constexpr AtlasRect MARKING_GLYPH_QUAD = { -100.0f, 30.0f, 100.0f, 550.0f };		// Covers the widest glyph (4) and the tails (6, 9)
+		// The two-bar sprite (x 156-1316, y 776-1012) between its end tabs: the wide bar over the narrow one
+		constexpr AtlasRect MARKING_CROSS_BAR = { 196.0f, 796.0f, 1276.0f, 900.0f };
+		constexpr AtlasRect MARKING_DEMARCATION_BAR = { 196.0f, 940.0f, 1276.0f, 1012.0f };
+		constexpr AtlasRect MARKING_ARROW = { 774.0f, 1058.0f, 890.0f, 2016.0f };			// Head 1058-1378, shaft 20 px wide below it
+		constexpr AtlasRect MARKING_ARROWHEAD = { 1606.0f, 722.0f, 1722.0f, 1040.0f };
 
 		// FAA AC 150/5340-1 dimensions, meters
 		constexpr double THRESHOLD_SETBACK = 6.1;			// Threshold to the bars
@@ -573,6 +579,21 @@ namespace SceneryEditorX::XPlane
 		constexpr double EDGE_STRIPE_WIDTH = 0.91;
 		constexpr double EDGE_STRIPE_REPEAT = 60.0;			// Meters per repeat of the edge stripe's texture
 		constexpr double MARKED_LENGTH_MIN = 1200.0;		// Aiming points and touchdown zones only on runways this long
+
+		// Where pavement comes before a threshold (FAA AC 150/5340-1 and the AIM 2-3-3, ICAO Annex 14 5.2.4; placement and
+		// sizes measured in X-Plane 12's reference shots: arrows at YSSY 16R, RCTP 05R, CYYZ 23, RJTT 34R, EIDW 28R,
+		// arrowheads at YSSY 16R, the transverse stripe at LSZH 16)
+		constexpr double CROSS_BAR_FAA = 3.05;				// Threshold bar, 10 ft (FAA codes 1-3), from the threshold on
+		constexpr double CROSS_BAR_ICAO = 1.8;				// Transverse stripe (UK and EASA codes 4-7); 2.0 m in X-Plane 12
+		constexpr double DEMARCATION_BAR_WIDTH = 0.91;		// 3 ft, on the pad side of the runway end
+		constexpr double ARROW_LENGTH = 30.48;				// 100 ft; X-Plane 12's measure 30.0-30.5 m
+		constexpr double ARROW_WIDTH = 3.71;				// Across the head, from the sprite's 58 x 477 texels (shaft 0.64 m)
+		constexpr double ARROW_TIP_SETBACK = 17.0;			// Threshold to the nearest arrow's tip (X-Plane 12: 16.5-17.6 m)
+		constexpr double ARROW_SPACING = 50.3;				// Tip to tip, back from the threshold (X-Plane 12: 50.3-50.5 m)
+		constexpr double ARROWHEAD_LENGTH = 10.0;			// The sprite's 58 x 157 texels at the arrow's scale
+		constexpr double ARROWHEAD_WIDTH = 3.71;
+		constexpr double ARROWHEAD_GAP = 1.52;				// 5 ft from their tips to the threshold
+		constexpr double ARROWHEAD_PER_WIDTH = 15.24;		// One more arrowhead per 50 ft of runway width (45 m: 4, 60 m: 5)
 
 		/* @brief 0 none, 1 visual, 2 non-precision, 3 precision (FAA, UK and EASA codes alike). */
 		int MarkingClass(const int code)
@@ -616,21 +637,27 @@ namespace SceneryEditorX::XPlane
 		/**
 		 * @brief One marking quad: paint of paintLength x paintWidth meters centered at (along, lateral), the sprite's
 		 * border around it. repeat > 0: the texture repeats that many times along (the sprite must span the atlas height).
+		 * The part of the quad before minAlong is cut away (its texture with it); nothing is added when none is left.
 		 */
 		void AppendMarkingQuad(OverlayMesh &mesh, const EndFrame &frame, const float y, const double along, const double lateral,
-			const double paintLength, const double paintWidth, const RunwayMarkingSprite &sprite, const double repeat = 0.0)
+			const double paintLength, const double paintWidth, const RunwayMarkingSprite &sprite, const double repeat = 0.0,
+			const double minAlong = -std::numeric_limits<double>::infinity())
 		{
 			const double length = repeat > 0.0 ? paintLength : paintLength / std::max(0.01f, sprite.paintLength);
 			const double width = paintWidth / std::max(0.01f, sprite.paintWidth);
 			const double v1 = repeat > 0.0 ? sprite.v0 + repeat : sprite.v1;
+			const double start = std::max(along - 0.5 * length, minAlong), end = along + 0.5 * length;
+			if (end - start <= 1.0e-6)
+				return;
+			const double v0 = sprite.v0 + (v1 - sprite.v0) * (start - (along - 0.5 * length)) / length;
 			const Point2 corners[4] =
 			{
-				frame.At(along - 0.5 * length, lateral - 0.5 * width),
-				frame.At(along - 0.5 * length, lateral + 0.5 * width),
-				frame.At(along + 0.5 * length, lateral + 0.5 * width),
-				frame.At(along + 0.5 * length, lateral - 0.5 * width)
+				frame.At(start, lateral - 0.5 * width),
+				frame.At(start, lateral + 0.5 * width),
+				frame.At(end, lateral + 0.5 * width),
+				frame.At(end, lateral - 0.5 * width)
 			};
-			const double uvs[4][2] = { { sprite.u0, sprite.v0 }, { sprite.u1, sprite.v0 }, { sprite.u1, v1 }, { sprite.u0, v1 } };
+			const double uvs[4][2] = { { sprite.u0, v0 }, { sprite.u1, v0 }, { sprite.u1, v1 }, { sprite.u0, v1 } };
 			const uint32_t base = static_cast<uint32_t>(mesh.vertices.size());
 			for (int i = 0; i < 4; ++i)
 				AddVertex(mesh, corners[i].x, y, corners[i].z, uvs[i][0], uvs[i][1]);
@@ -645,6 +672,27 @@ namespace SceneryEditorX::XPlane
 			}
 			for (const uint32_t index : indices)
 				mesh.indices.push_back(base + index);
+		}
+
+		/* @brief Both ends' frames (end e's origin at its end point, forward toward the other end) and the runway's length. */
+		void GetEndFrames(const AptRunway &runway, const GeoProjection &projection, EndFrame frames[2], double &length)
+		{
+			const Point2 points[2] = { projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude) };
+			length = std::hypot(points[1].x - points[0].x, points[1].z - points[0].z);
+			for (int e = 0; e < 2; ++e)
+			{
+				const Point2 &from = points[e], &to = points[1 - e];
+				EndFrame &frame = frames[e];
+				frame.forward = length > 0.0 ? Point2{ (to.x - from.x) / length, (to.z - from.z) / length } : Point2{ 0.0, -1.0 };
+				frame.right = { -frame.forward.z, frame.forward.x };	// Heading north (0, -1): east (1, 0)
+				frame.origin = from;
+			}
+		}
+
+		/* @brief An end's displaced threshold in meters from its end point, at most half the runway. */
+		double GetThresholdDistance(const AptRunwayEnd &end, const double length)
+		{
+			return std::clamp(static_cast<double>(end.displacedThreshold), 0.0, 0.5 * length);
 		}
 	}
 
@@ -670,6 +718,14 @@ namespace SceneryEditorX::XPlane
 				quad = { center + MARKING_GLYPH_QUAD.x0, MARKING_GLYPH_QUAD.y0, center + MARKING_GLYPH_QUAD.x1, MARKING_GLYPH_QUAD.y1 };
 				break;
 			}
+			// Bars across the runway: painted to the quad's ends, which meet the runway edges (a border only along)
+			case RunwayMarking::CrossBar:
+			case RunwayMarking::DemarcationBar:
+				paint = marking == RunwayMarking::CrossBar ? MARKING_CROSS_BAR : MARKING_DEMARCATION_BAR;
+				quad = { paint.x0, paint.y0 - MARKING_BORDER, paint.x1, paint.y1 + MARKING_BORDER };
+				break;
+			case RunwayMarking::Arrow:			paint = MARKING_ARROW; quad = bordered(paint); break;
+			case RunwayMarking::Arrowhead:		paint = MARKING_ARROWHEAD; quad = bordered(paint); break;
 		}
 
 		// X-Plane UVs: v up, so the atlas's top row is v = 1
@@ -685,8 +741,9 @@ namespace SceneryEditorX::XPlane
 
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, const float y)
 	{
-		const Point2 points[2] = { projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude) };
-		const double length = std::hypot(points[1].x - points[0].x, points[1].z - points[0].z);
+		EndFrame frames[2];
+		double length = 0.0;
+		GetEndFrames(runway, projection, frames, length);
 		const int classes[2] = { MarkingClass(runway.ends[0].marking), MarkingClass(runway.ends[1].marking) };
 		const int strongest = std::max(classes[0], classes[1]);
 		if (length < 1.0 || strongest == 0 || runway.width < 1.0f)
@@ -694,20 +751,14 @@ namespace SceneryEditorX::XPlane
 		const size_t before = mesh.indices.size();
 		const double halfWidth = 0.5 * runway.width;
 
-		EndFrame frames[2];
 		double clearOfDesignator[2] = { 0.0, 0.0 };	// From each end point: where its centerline may begin
 		for (int e = 0; e < 2; ++e)
 		{
-			const Point2 &from = points[e], &to = points[1 - e];
-			EndFrame &frame = frames[e];
-			frame.forward = { (to.x - from.x) / length, (to.z - from.z) / length };
-			frame.right = { -frame.forward.z, frame.forward.x };	// Heading north (0, -1): east (1, 0)
-			frame.origin = from;
-
+			const EndFrame &frame = frames[e];
 			const int cls = classes[e];
 			if (cls == 0)
 				continue;
-			const double threshold = std::clamp(static_cast<double>(runway.ends[e].displacedThreshold), 0.0, 0.5 * length);
+			const double threshold = GetThresholdDistance(runway.ends[e], length);
 			double along = threshold + THRESHOLD_SETBACK;
 
 			// Threshold bars: 4 / 6 / 8 / 12 / 16 by width, a bar's width apart, twice that across the centerline
@@ -783,6 +834,36 @@ namespace SceneryEditorX::XPlane
 					}
 				}
 			}
+
+			// Pavement before the threshold, a blast pad or a displaced threshold's area: the threshold bar across the full
+			// width from the threshold on (FAA: 10 ft; ICAO, UK, EASA: a 1.8 m transverse stripe). After the end's other
+			// markings, so they keep their place in the mesh
+			if (threshold > 0.0 || runway.ends[e].blastPad > 0.0f)
+			{
+				const double bar = runway.ends[e].marking >= 4 ? CROSS_BAR_ICAO : CROSS_BAR_FAA;
+				AppendMarkingQuad(mesh, frame, y, threshold + 0.5 * bar, 0.0, bar, runway.width, GetRunwayMarkingSprite(RunwayMarking::CrossBar));
+			}
+			if (threshold > 0.0)
+			{
+				// A row of arrowheads pointing at the bar, spread evenly between the edge stripes, where it fits in the area
+				if (threshold >= ARROWHEAD_GAP + ARROWHEAD_LENGTH)
+				{
+					const int heads = static_cast<int>(std::lround(runway.width / ARROWHEAD_PER_WIDTH)) + 1;
+					const double span = std::max(0.0, runway.width - 2.0 * EDGE_STRIPE_WIDTH);
+					const RunwayMarkingSprite head = GetRunwayMarkingSprite(RunwayMarking::Arrowhead);
+					for (int k = 0; k < heads; ++k)
+					{
+						const double lateral = span * ((k + 0.5) / heads - 0.5);
+						AppendMarkingQuad(mesh, frame, y, threshold - ARROWHEAD_GAP - 0.5 * ARROWHEAD_LENGTH, lateral, ARROWHEAD_LENGTH, ARROWHEAD_WIDTH, head);
+					}
+				}
+
+				// Arrows on the centerline, back from the threshold every ARROW_SPACING while a tip lies half a spacing or
+				// more into the runway; one that starts before the runway end is cut off there (the first of EIDW 28R's)
+				const RunwayMarkingSprite arrow = GetRunwayMarkingSprite(RunwayMarking::Arrow);
+				for (double tip = threshold - ARROW_TIP_SETBACK; tip >= 0.5 * ARROW_SPACING; tip -= ARROW_SPACING)
+					AppendMarkingQuad(mesh, frame, y, tip - 0.5 * ARROW_LENGTH, 0.0, ARROW_LENGTH, ARROW_WIDTH, arrow, 0.0, 0.0);
+			}
 		}
 
 		// Centerline dashes between the two designators (measured from end 0)
@@ -804,6 +885,25 @@ namespace SceneryEditorX::XPlane
 			AppendMarkingQuad(mesh, frames[0], y, 0.5 * length, lateral, length, EDGE_STRIPE_WIDTH, sprite, repeat);
 		}
 
+		return mesh.indices.size() > before;
+	}
+
+	bool AppendRunwayDemarcationBars(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, const float y)
+	{
+		EndFrame frames[2];
+		double length = 0.0;
+		GetEndFrames(runway, projection, frames, length);
+		if (length < 1.0 || runway.width < 1.0f)
+			return false;
+		const size_t before = mesh.indices.size();
+		for (int e = 0; e < 2; ++e)
+		{
+			const AptRunwayEnd &end = runway.ends[e];
+			if (MarkingClass(end.marking) == 0 || end.blastPad <= 0.0f || GetThresholdDistance(end, length) <= 0.0)
+				continue;
+			// On the pad, against the runway end
+			AppendMarkingQuad(mesh, frames[e], y, -0.5 * DEMARCATION_BAR_WIDTH, 0.0, DEMARCATION_BAR_WIDTH, runway.width, GetRunwayMarkingSprite(RunwayMarking::DemarcationBar));
+		}
 		return mesh.indices.size() > before;
 	}
 
@@ -3487,8 +3587,9 @@ namespace SceneryEditorX::XPlane
 			if (mesh.indices.empty())
 				continue;
 
-			// The painted markings, from the polygon's RUNWAY_MARKINGS atlas, just above the surface
-			OverlayMesh markings;
+			// The painted markings, from the polygon's RUNWAY_MARKINGS atlas, just above the surface: white in the
+			// polygon's colour, and the demarcation bars in X-Plane's blast pad yellow
+			OverlayMesh markings, demarcation;
 			if (!asset->runwayMarkings.empty())
 			{
 				markings.kind = OverlayKind::Runway;
@@ -3501,26 +3602,34 @@ namespace SceneryEditorX::XPlane
 				markings.blended = true;
 				markings.tangentX = mesh.tangentX;
 				markings.tangentZ = mesh.tangentZ;
+				demarcation = markings;
+				demarcation.name = mesh.name + " demarcation bars";
+				std::copy(std::begin(DEMARCATION_BAR_COLOR), std::end(DEMARCATION_BAR_COLOR), std::begin(demarcation.color));
 				AppendRunwayMarkings(markings, runway, m_Projection, runwayHeight + RUNWAY_MARKINGS_LIFT);
+				AppendRunwayDemarcationBars(demarcation, runway, m_Projection, runwayHeight + RUNWAY_MARKINGS_LIFT);
 				// Cut by every higher-ranked runway that draws a surface: all but transparent ones, since one whose art is
 				// missing here still gets the airport scene's flat-colour quad at its rank's lift. The tire rubber
 				// (LAYER_GROUP markings +5) and the runway lights are not cut: X-Plane layers them by their own group
-				for (uint32_t j = 0; j < airport.runways.size() && !markings.indices.empty(); ++j)
+				for (uint32_t j = 0; j < airport.runways.size(); ++j)
 				{
 					const AptRunway &over = airport.runways[j];
 					if (runwayRanks[j] <= runwayRanks[i] || GetSurfaceFamily(over.surface) == SurfaceFamily::Transparent)
 						continue;
 					Point2 cover[4];
 					GetRunwayCorners(over, m_Projection, cover, false);
-					CutOutConvex(markings, { cover[0], cover[1], cover[2], cover[3] });
+					for (OverlayMesh *paint : { &markings, &demarcation })
+						if (!paint->indices.empty())
+							CutOutConvex(*paint, { cover[0], cover[1], cover[2], cover[3] });
 				}
 			}
-			// A runway's meshes stay in this order, surface first and then the layers over it (markings, rubber): the
-			// airport scene takes a runway's first mesh as its surface (SceneAirports' runway parts). OverlayTests pins it
-			// ("puts each airport surface's own mesh first")
+			// A runway's meshes stay in this order, surface first and then the layers over it (markings, demarcation bars,
+			// rubber): the airport scene takes a runway's first mesh as its surface (SceneAirports' runway parts).
+			// OverlayTests pins it ("puts each airport surface's own mesh first")
 			out.meshes.push_back(std::move(mesh));
 			if (!markings.indices.empty())
 				out.meshes.push_back(std::move(markings));
+			if (!demarcation.indices.empty())
+				out.meshes.push_back(std::move(demarcation));
 
 			// Tire rubber in the touchdown zones, which X-Plane also adds by itself
 			AppendRunwayRubber(runway, i, options, out);

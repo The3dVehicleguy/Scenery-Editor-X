@@ -162,6 +162,27 @@ versions.
 
 ### Fixed
 
+- Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.163.664). Before,
+  a displaced threshold only moved the threshold stripes in, and nothing marked a threshold behind a blast pad. Now:
+  - a white **threshold bar** across the full runway width at the threshold whenever a blast pad or a displaced
+    threshold's area comes before it: 3.05 m (10 ft) for the FAA marking codes, a 1.8 m transverse stripe for the UK and
+    EASA codes (X-Plane 12 draws 2.0 m at LSZH 16);
+  - in a displaced threshold's area, white **arrows** along the centerline (30.48 m long, the nearest tip 17 m before
+    the threshold, then one every 50.3 m back toward the runway end while a tip is at least 25 m in; one reaching past
+    the runway end is cut off there) and a row of **arrowheads** 1.5 m before the bar (one more per 50 ft of runway
+    width: 4 on a 45 m runway, 5 on 60 m), spread evenly between the edge stripes;
+  - a yellow **demarcation bar**, 0.91 m (3 ft) across the full width, on the blast pad against the runway end, where a
+    pad comes before a displaced threshold (X-Plane 12's blast pad yellow).
+
+  All of it comes from X-Plane 12's own marking atlas (`RWY_markings_*.dds`: the two-bar, arrow and arrowhead sprites).
+  The arrow spacing and setback were measured in X-Plane 12's reference shots of YSSY 16R, RCTP 05R, CYYZ 23, RJTT 34R
+  and EIDW 28R, the arrowheads at YSSY 16R. Not yet checked against X-Plane up close: where X-Plane puts the threshold
+  bar relative to the threshold stripes (at KGON 23 it looks closer to them than the FAA's 10 ft gap), the arrowhead
+  count on narrow runways, and whether X-Plane draws the demarcation bar at all. For developers:
+  `AppendRunwayMarkings` and the new `AppendRunwayDemarcationBars` / `DEMARCATION_BAR_COLOR` (`xplane/xp_overlay.*`);
+  the airport scene draws the yellow bars as a runway layer of their own (`Runway ... demarcation bars`). Tests in
+  `OverlayTests.cpp` ("Runway markings from the apt.dat marking codes", "Demarcation bars ...").
+
 - Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
   them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
   `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the
