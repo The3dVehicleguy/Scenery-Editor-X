@@ -453,22 +453,32 @@ namespace SceneryEditorX::XPlane
 
 	enum class RunwayMarking : uint8_t
 	{
-		ThresholdBar, TouchdownBar, AimingPoint, Centerline, EdgeStripe, Glyph
+		ThresholdBar,		// One of the threshold stripes along the runway
+		TouchdownBar, AimingPoint, Centerline, EdgeStripe, Glyph,
+		CrossBar,			// The threshold bar across the runway (FAA's "threshold bar", ICAO's transverse stripe)
+		EndBar,				// The narrow bar across the runway end before a displaced threshold
+		Arrow,				// A displaced threshold's centerline arrow, shaft and head, pointing up the atlas
+		Arrowhead			// An arrowhead alone, pointing up the atlas
 	};
 
 	/**
 	 * @brief The atlas rectangle of a marking. The layout is shared by X-Plane 12's RWY_markings_*.dds and add-on atlases
 	 * such as AEP's (same proportions at any size): 1-9, 0, L, R, C across the top, threshold / touchdown / aiming point
-	 * bars and centerline / edge stripes below. glyph: '0'..'9', 'L', 'R', 'C' (Glyph only).
+	 * bars, centerline / edge stripes, the two cross bars, the arrow and the arrowhead below. glyph: '0'..'9', 'L', 'R',
+	 * 'C' (Glyph only). The cross bars, arrow and arrowhead were checked in X-Plane 12's four RWY_markings atlases
+	 * (_1, _2 and their _worn versions), not in add-on ones.
 	 */
 	RunwayMarkingSprite GetRunwayMarkingSprite(RunwayMarking marking, char glyph = '1');
 
 	/**
 	 * @brief Appends the painted markings of an apt.dat runway (per end, by its 100-row marking code): threshold bars,
 	 * designator, touchdown zone and aiming points, centerline dashes and edge stripes, as quads at height y with UVs
-	 * into a RUNWAY_MARKINGS atlas. FAA / ICAO dimensions, but threshold bars and edge stripes as X-Plane 12 draws them
-	 * (2.0 m bars on a 3.5 m pitch, as many as fit the width; edge stripes 1.1 - 1.25 m, flush with the runway edges).
-	 * False when the runway has no markings.
+	 * into a RUNWAY_MARKINGS atlas. Where pavement comes before an end's threshold (a blast pad, or a displaced
+	 * threshold's area) also the threshold bar across the runway at the threshold, with the threshold stripes drawn on
+	 * from just behind it; where the threshold is displaced, a narrow bar across the runway end, the arrows along the
+	 * centerline and the row of arrowheads before the threshold bar. Threshold bars (2.0 m on a 3.5 m pitch, as many as
+	 * fit the width), edge stripes (1.1 - 1.25 m, flush with the runway edges) and the markings before a threshold are
+	 * laid out as X-Plane 12 draws them, the rest with FAA / ICAO dimensions. False when the runway has no markings.
 	 */
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
 
