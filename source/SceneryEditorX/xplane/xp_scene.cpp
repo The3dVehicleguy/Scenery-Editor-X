@@ -38,9 +38,12 @@
 #include "xp_weather_art.h"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <SceneryEditorX/asset/standards.h>
@@ -768,10 +771,18 @@ namespace SceneryEditorX::XPlane
 			if (!object.instanceDatarefs.empty())
 			{
 				const std::vector<Obj8DatarefUsage> &datarefs = object.asset->GetData().datarefs;
-				// "name" or "name[n]", without building the reference's text for scalars (checked every frame)
+				// "name" or "name[n]", compared without building the reference's text (checked every frame)
 				const auto names = [](const DatarefRef &ref, const std::string &key)
 				{
-					return ref.index < 0 ? ref.name == key : ref.ToString() == key;
+					if (ref.index < 0)
+						return ref.name == key;
+					const std::string_view text(key);
+					if (text.size() < ref.name.size() + 3 || !text.starts_with(ref.name) || text[ref.name.size()] != '[' || text.back() != ']')
+						return false;
+					int index = -1;
+					const std::string_view digits = text.substr(ref.name.size() + 1, text.size() - ref.name.size() - 2);
+					const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+					return error == std::errc() && end == digits.data() + digits.size() && index == ref.index;
 				};
 				// Indices are looked up once, and again if one no longer names its dataref (the object read differently),
 				// as datarefOverrides are checked below
