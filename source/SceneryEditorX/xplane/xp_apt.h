@@ -481,6 +481,13 @@ namespace SceneryEditorX::XPlane
 	std::string GetJetwayObjectPath(int style, int size);
 
 	/**
+	 * @brief The tunnel length a jetway shows: the row's, held within its size's range (the objects' keyframes; past them
+	 * the tunnel would come apart), its size's shortest when the row's isn't a number. A size outside 0 - 3 keeps the
+	 * row's length (0 for a non-number).
+	 */
+	float GetJetwayTunnelLength(const AptJetway &jetway);
+
+	/**
 	 * @brief The dataref values that park a jetway's object (GetJetwayObjectPath()) where its 1500 row says, which the sim
 	 * gives each jetway on its own: jw_tunnel_extension is the tunnel length (meters, held within the size's range, which the
 	 * objects key it over),

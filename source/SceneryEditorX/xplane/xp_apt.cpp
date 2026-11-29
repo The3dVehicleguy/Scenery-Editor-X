@@ -269,6 +269,16 @@ namespace SceneryEditorX::XPlane
 		return path;
 	}
 
+	float GetJetwayTunnelLength(const AptJetway &jetway)
+	{
+		// The tunnel only telescopes over its size's range (past it, the object's keyframes would extrapolate it inside out
+		// or apart), as WorldEditor takes the range from the object's animation limits; a non-number parks it shortest
+		float tunnel = std::isfinite(jetway.tunnelLength) ? jetway.tunnelLength : 0.0f;
+		if (jetway.size >= 0 && jetway.size <= 3)
+			tunnel = std::clamp(tunnel, static_cast<float>(JETWAY_LENGTHS[jetway.size][0]), static_cast<float>(JETWAY_LENGTHS[jetway.size][1]));
+		return tunnel;
+	}
+
 	std::vector<std::pair<std::string, float>> GetJetwayDatarefs(const AptJetway &jetway)
 	{
 		// A row with a non-number in it (an apt.dat "nan") parks straight and as short as its size allows. The cabin's turn
@@ -281,11 +291,7 @@ namespace SceneryEditorX::XPlane
 			cabin -= 360.0;
 		else if (cabin <= -180.0)
 			cabin += 360.0;
-		// The tunnel only telescopes over its size's range (past it, the object's keyframes would extrapolate it inside out
-		// or apart), as WorldEditor takes the range from the object's animation limits
-		float tunnel = std::isfinite(jetway.tunnelLength) ? jetway.tunnelLength : 0.0f;
-		if (jetway.size >= 0 && jetway.size <= 3)
-			tunnel = std::clamp(tunnel, static_cast<float>(JETWAY_LENGTHS[jetway.size][0]), static_cast<float>(JETWAY_LENGTHS[jetway.size][1]));
+		const float tunnel = GetJetwayTunnelLength(jetway);
 
 		const std::string prefix = "sim/graphics/animation/jetways/";
 		return {

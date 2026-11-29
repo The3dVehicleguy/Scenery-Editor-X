@@ -544,10 +544,27 @@ TEST_CASE("1500 jetways map to X-Plane 12's animated jetway objects and their pa
 		INFO("tunnel length " << length);
 		jetway.tunnelLength = length;
 		CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_tunnel_extension") == held);
+		CHECK(GetJetwayTunnelLength(jetway) == held);	// What the marker and the selection bounds use too
 	}
 	jetway.size = 0;	// 11 - 23 m
 	jetway.tunnelLength = 25.0f;
 	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_tunnel_extension") == 23.0f);
+	jetway.size = 7;	// No such size: the row's length stays
+	CHECK(GetJetwayTunnelLength(jetway) == 25.0f);
+
+	// The cabin's sign, pinned by real rows: KPVD's Gateway jetways (tunnel heading, cabin heading) all turn their cabins
+	// within the shipped objects' 0 to -90 keys this way round; the other sign would put every one outside them
+	for (const auto &[tunnelHeading, cabinHeading] : { std::pair{ 210.8f, 139.7f }, std::pair{ 185.7f, 108.9f }, std::pair{ 150.1f, 106.7f },
+		std::pair{ 153.6f, 66.4f } })
+	{
+		INFO("tunnel " << tunnelHeading << ", cabin " << cabinHeading);
+		AptJetway row;
+		row.heading = tunnelHeading;
+		row.cabinHeading = cabinHeading;
+		const float turn = valueOf(GetJetwayDatarefs(row), "jw_cabin_rotation");
+		CHECK(turn <= 0.0f);
+		CHECK(turn >= -90.0f);
+	}
 }
 
 TEST_CASE("Every 1500 jetway object is in X-Plane 12's library and reads the datarefs that park it", "[xplane][apt][xplane-install]")

@@ -1256,7 +1256,8 @@ namespace SceneryEditorX::XPlane
 					continue;
 				Part &part = start_part(AirportElementKind::Jetway, static_cast<uint32_t>(i), Describe("Jetway", i, ""), Paint::Jetway);
 				GetPlacement(airport, projection, AirportElementKind::Jetway, static_cast<uint32_t>(i), origin, heading);
-				const double length = std::max(5.0, static_cast<double>(jetway.tunnelLength));
+				// The length the jetway shows (its object's tunnel is held within the size's range), for the marker and the bounds
+				const double length = std::max(5.0, static_cast<double>(GetJetwayTunnelLength(jetway)));
 				part.placed = true;
 				part.origin = origin;
 				part.heading = heading;
