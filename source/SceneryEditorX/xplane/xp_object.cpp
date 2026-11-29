@@ -161,6 +161,7 @@ namespace SceneryEditorX::XPlane
 		uint32_t s_LoadsRequested = 0;								// Since s_Pending was last empty
 		uint32_t s_LoadsFinished = 0;
 		uint64_t s_UpdateFrame = 0;									// Counts ObjectAsset::Update() calls (upload statistics)
+		std::atomic<uint64_t> s_DataGenerations = 0;				// The last ObjectAsset::GetDataGeneration() handed out
 
 		// Workers resolve lights, so the catalog is shared under a lock and replaced, never modified.
 		std::mutex s_LightMutex;
@@ -957,7 +958,6 @@ namespace SceneryEditorX::XPlane
 	{
 		ObjectLoadJob &job = *m_Job;
 		m_Data = std::move(job.data);
-		static std::atomic<uint64_t> s_DataGenerations{ 0 };
 		m_DataGeneration = ++s_DataGenerations;
 		m_Lights = std::move(job.lights);
 		std::copy_n(job.boundsMin, 3, m_BoundsMin);

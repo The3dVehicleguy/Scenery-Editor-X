@@ -610,6 +610,30 @@ TEST_CASE("Every 1500 jetway object is in X-Plane 12's library and reads the dat
 				}
 			}
 			CHECK(read == parked);
+
+			// Past its 0 to -90 keys the cabin keeps turning rigidly (GetJetwayDatarefs doesn't clamp it): +30, extrapolated,
+			// is the exact inverse of -30, inside the keys, with no translation
+			size_t cabinOps = 0;
+			for (const Obj8AnimNode &node : data.nodes)
+			{
+				for (const Obj8AnimOp &op : node.ops)
+				{
+					if (op.dataref.name != "sim/graphics/animation/jetways/jw_cabin_rotation")
+						continue;
+					++cabinOps;
+					const RigidTransform past = EvaluateAnimOp(op, 30.0f), inside = EvaluateAnimOp(op, -30.0f);
+					const float *q = past.rotation;
+					CHECK(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] == Approx(1.0f).margin(1e-5));
+					for (int c = 0; c < 3; ++c)
+					{
+						CHECK(past.rotation[c] == Approx(-inside.rotation[c]).margin(1e-5));
+						CHECK(past.translation[c] == Approx(0.0f).margin(1e-5));
+					}
+					CHECK(past.rotation[3] == Approx(inside.rotation[3]).margin(1e-5));
+					CHECK(std::abs(inside.rotation[3]) < 0.999f);	// It does turn
+				}
+			}
+			CHECK(cabinOps > 0);
 		}
 	}
 }
