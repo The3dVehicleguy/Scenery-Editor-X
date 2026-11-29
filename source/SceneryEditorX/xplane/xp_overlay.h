@@ -453,7 +453,9 @@ namespace SceneryEditorX::XPlane
 	/**
 	 * @brief Appends the painted markings of an apt.dat runway (per end, by its 100-row marking code): threshold bars,
 	 * designator, touchdown zone and aiming points, centerline dashes and edge stripes, as quads at height y with UVs
-	 * into a RUNWAY_MARKINGS atlas. FAA / ICAO dimensions. False when the runway has no markings.
+	 * into a RUNWAY_MARKINGS atlas. FAA / ICAO dimensions, but threshold bars and edge stripes as X-Plane 12 draws them
+	 * (2.0 m bars on a 3.5 m pitch, as many as fit the width; edge stripes 1.1 - 1.25 m, flush with the runway edges).
+	 * False when the runway has no markings.
 	 */
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
 
