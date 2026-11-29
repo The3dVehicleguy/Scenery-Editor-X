@@ -109,7 +109,9 @@ struct gbuffer_vertex
  * draw order in their vertex order"). 0 for what isn't draped.
  * The fragment stages read it flat, from the provoking vertex: the first of each triangle, Vulkan's default (nothing
  * here enables VK_EXT_provoking_vertex). A draped piece's vertices are all its own, so its last vertex would order
- * the triangles the same way.
+ * the triangles the same way. The g-buffer and the forward pass must give a triangle the same key: both draw the
+ * drape's same index range from the same buffers, and SV_VertexID leaves the draw's base vertex out (Slang emits
+ * VertexIndex - BaseVertex), so a drape moved within the shared vertex buffer keeps its keys.
  */
 uint2 drape_key(uint drape_rank, uint vertex_id)
 {

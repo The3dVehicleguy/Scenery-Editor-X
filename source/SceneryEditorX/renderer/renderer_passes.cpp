@@ -675,14 +675,16 @@ namespace SceneryEditorX
 
 	namespace
 	{
-		// Whether this view's gbuffer_depth_drapeless was copied this frame (Pass_Drape_Depth): the forward pass tests
-		// blended drapes against it only then, and against the whole depth otherwise, never a stale copy
-		bool s_DrapelessDepthCopied = false;
+		// The gbuffer_depth_drapeless that Pass_Drape_Depth filled for the forward pass that follows it, null once that
+		// pass has used it. A view renders its passes in sequence, but extra views (VIEWPORT 2, thumbnails) have targets
+		// of their own: the forward pass tests blended drapes against the copy only when it is this view's and fresh, and
+		// against the whole depth otherwise, never a stale or another view's copy.
+		const ImageResource *s_DrapelessDepthCopy = nullptr;
 	}
 
 	void Renderer::Pass_Drape_Depth(CommandList *cmdList)
 	{
-		s_DrapelessDepthCopied = false;
+		s_DrapelessDepthCopy = nullptr;
 		bool any = false;
 		for (uint32_t i = 0; i < m_DrawCall_Count && !any; i++)
 			any = m_DrawCalls[i].drapeOrder != 0 && m_DrawCalls[i].cameraVisible;
@@ -696,7 +698,7 @@ namespace SceneryEditorX
 			ImageResource *drapeless = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth_drapeless);
 			drapeless->SetLayout(Layout::ImageLayout::Attachment, cmdList, 0, 0);
 			cmdList->Copy(GetRenderTarget(Renderer_RenderTarget::gbuffer_depth), drapeless, false);
-			s_DrapelessDepthCopied = true;
+			s_DrapelessDepthCopy = drapeless;
 		}
 
 		PipelineState pso;
@@ -747,18 +749,9 @@ namespace SceneryEditorX
 
 	void Renderer::Pass_GBuffer(CommandList *cmdList, const bool isTransparentPass)
 	{
-		// The g-buffer takes every colour attachment a pipeline state has (gbuffer.slang SV_Target0 - 7, the last the drape
-		// order of #122): another target needs a different packing. Vulkan guarantees only 4; desktop GPUs and MoltenVK
-		// give 8, so a device with fewer is reported once rather than failing pipeline creation unexplained.
-		static constexpr uint32_t GBUFFER_COLOR_TARGETS = 8;
-		static_assert(GBUFFER_COLOR_TARGETS <= MAX_RENDER_TARGET_COUNT, "The g-buffer's colour targets must fit in a pipeline state");
-		[[maybe_unused]] static const bool attachmentsChecked = []
-		{
-			const Ref<Device> device = RenderContext::Get() ? RenderContext::Get()->GetDevice() : nullptr;
-			if (device && device->GetDeviceLimits().maxColorAttachments < GBUFFER_COLOR_TARGETS)
-				SEDX_CORE_ERROR_TAG("Renderer", "This GPU allows {} colour attachments; the g-buffer needs {}", device->GetDeviceLimits().maxColorAttachments, GBUFFER_COLOR_TARGETS);
-			return true;
-		}();
+		// The g-buffer takes every colour attachment a pipeline state has (render_data.h GBUFFER_COLOR_TARGET_COUNT, the
+		// last the drape order of #122): another target needs a different packing. GPUs with fewer aren't picked.
+		static_assert(GBUFFER_COLOR_TARGET_COUNT == MAX_RENDER_TARGET_COUNT, "Pass_GBuffer fills colour targets 0 - 7");
 
 		ImageResource *texColor = GetRenderTarget(Renderer_RenderTarget::gbuffer_color);
 		ImageResource *texNormal = GetRenderTarget(Renderer_RenderTarget::gbuffer_normal);
@@ -1523,6 +1516,11 @@ namespace SceneryEditorX
 
 	void Renderer::Pass_Forward_Transparent(CommandList *cmdList, ImageResource *out)
 	{
+		// This view's drapeless depth if Pass_Drape_Depth just filled it; used up here either way
+		ImageResource *drapelessTarget = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth_drapeless);
+		const bool drapelessFresh = s_DrapelessDepthCopy != nullptr && s_DrapelessDepthCopy == drapelessTarget;
+		s_DrapelessDepthCopy = nullptr;
+
 		if (!cmdList || cmdList->IsStickyInvalid() || !out)
 			return;
 
@@ -1598,10 +1596,9 @@ namespace SceneryEditorX
 			{
 				drapesPass = drape;
 				passStarted = true;
-				// (the drapes pass falls back to the whole depth, as before #122, should no copy have been made this frame)
-				const bool drapeless = drape && s_DrapelessDepthCopied;
+				// (the drapes pass falls back to the whole depth, as before #122, should this view have no fresh copy)
 				pso.name = drape ? "forward_transparent_drapes" : "forward_transparent";
-				pso.renderTarget_DepthTexture = GetRenderTarget(drapeless ? Renderer_RenderTarget::gbuffer_depth_drapeless : Renderer_RenderTarget::gbuffer_depth);
+				pso.renderTarget_DepthTexture = drape && drapelessFresh ? drapelessTarget : GetRenderTarget(Renderer_RenderTarget::gbuffer_depth);
 				cmdList->SetPipelineState(pso);
 				if (cmdList->IsStickyInvalid())
 					return;
