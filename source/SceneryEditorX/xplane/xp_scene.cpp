@@ -38,9 +38,12 @@
 #include "xp_weather_art.h"
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <limits>
+#include <string_view>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <SceneryEditorX/asset/standards.h>
@@ -764,6 +767,50 @@ namespace SceneryEditorX::XPlane
 			static std::vector<float> values; // scratch: swapped with the placement's
 			ReadDatarefs(object.asset->GetData(), reader, values);
 
+			// The values it was placed with (a jetway's parked pose) instead of the shared ones
+			if (!object.instanceDatarefs.empty())
+			{
+				const std::vector<Obj8DatarefUsage> &datarefs = object.asset->GetData().datarefs;
+				// Indices are looked up once per filling of the object's data, not every frame: again when the values are
+				// replaced (whoever replaces them resets instanceIndicesGeneration) or the object's data is (a new generation)
+				const uint64_t generation = object.asset->GetDataGeneration();
+				if (object.instanceIndices.size() != object.instanceDatarefs.size() || object.instanceIndicesGeneration != generation)
+				{
+					// "name" or "name[n]", compared without building the reference's text
+					const auto names = [](const DatarefRef &ref, const std::string &key)
+					{
+						if (ref.index < 0)
+							return ref.name == key;
+						const std::string_view text(key);
+						if (text.size() < ref.name.size() + 3 || !text.starts_with(ref.name) || text[ref.name.size()] != '[' || text.back() != ']')
+							return false;
+						int index = -1;
+						const std::string_view digits = text.substr(ref.name.size() + 1, text.size() - ref.name.size() - 2);
+						const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+						return error == std::errc() && end == digits.data() + digits.size() && index == ref.index;
+					};
+					object.instanceIndicesGeneration = generation;
+					object.instanceIndices.assign(object.instanceDatarefs.size(), -1);
+					for (size_t i = 0; i < object.instanceDatarefs.size(); ++i)
+					{
+						for (size_t d = 0; d < datarefs.size(); ++d)
+						{
+							if (names(datarefs[d].dataref, object.instanceDatarefs[i].first))
+							{
+								object.instanceIndices[i] = static_cast<int>(d);
+								break;
+							}
+						}
+					}
+				}
+				for (size_t i = 0; i < object.instanceDatarefs.size(); ++i)
+				{
+					const int index = object.instanceIndices[i];
+					if (index >= 0 && static_cast<size_t>(index) < values.size())
+						values[static_cast<size_t>(index)] = object.instanceDatarefs[i].second;
+				}
+			}
+
 			// The placement's own controls win over the shared ones for it alone (testing one jetway of many, issue 75).
 			// One whose index no longer names its dataref (the placement's object read differently) is dropped.
 			if (!object.datarefOverrides.empty())
@@ -1097,6 +1144,7 @@ namespace SceneryEditorX::XPlane
 		component.virtualPath = options.virtualPath;
 		component.logPlacement = options.frameCamera; // a user placement, not one of an airport's thousands
 		component.placedOnTerrain = options.onTerrain;
+		component.instanceDatarefs = options.datarefs;
 		registry->emplace_or_replace<XPlaneObjectComponent>(rootHandle, std::move(component));
 		const uint64_t rootId = GetId(*registry, rootHandle);
 

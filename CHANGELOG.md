@@ -164,7 +164,7 @@ versions.
 
 - Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.170.671; first
   drawn in 0.2.163.664 from far-away reference shots, then matched to X-Plane 12 close-ups; 0.2.171.672: no marking's
-  border reaches past the runway end onto the pad). Before, a displaced
+  border reaches past the runway end onto the pad; 0.2.174.675: merged with dev after the jetways). Before, a displaced
   threshold only moved the threshold stripes in, and nothing marked a threshold behind a blast pad. Now:
   - a white **threshold bar** across the full runway width from the threshold on, whenever a blast pad or a displaced
     threshold's area comes before it: 2.45 m deep, less on runways narrower than about 35 m (2.15 m on 30.48 m). The
@@ -182,6 +182,24 @@ versions.
   arrow is a little shorter). Not changed here: X-Plane draws 10 threshold stripes 2.0 m wide on a 45 m runway and
   1.1 - 1.2 m edge stripes, where the editor draws 12 at 1.75 m and 0.91 m. For developers: `AppendRunwayMarkings`
   (`xplane/xp_overlay.*`), tests in `OverlayTests.cpp` ("Runway markings from the apt.dat marking codes").
+
+- **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
+  straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
+  and an `[xplane-install]` test checks the 16 objects against X-Plane 12's library; 0.2.161.662: a tunnel length
+  outside the size's range is held at its end instead of turning the tunnel inside out; 0.2.164.665: the per-frame
+  dataref name check allocates nothing; 0.2.165.666: and runs once per object, not every frame; 0.2.167.668: keyed to a
+  generation the object's data gets each time it is filled, not its memory address; 0.2.168.669: the marker and the
+  selection bounds use the same held tunnel length as the jetway). At X-Plane 12 airports a jetway was only a flat pink ribbon and arrow on the apron.
+  For X-Plane 12, WorldEditor exports a jetway's fixed rotunda as a DSF facade and its moving tunnel and cabin as an
+  apt.dat 1500 row, and the editor never drew the row. Each 1500 row now places the library's animated jetway for its
+  style and size (`lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj` and the like), parked as the row says:
+  the tunnel stretched to its length, the cabin turned to its heading. Clicking the jetway selects its row. Moving it,
+  turning it or editing it in PROPERTIES updates the jetway. Turning a jetway with the Rotate tool now also turns its
+  cabin (the cabin heading used to stay where it was). Without X-Plane 12's library the pink marker stays. Custom
+  jetway objects (rows 1501 / 1502) aren't drawn yet. For developers: `GetJetwayObjectPath` / `GetJetwayDatarefs` in
+  `xplane/xp_apt.*` (tested in `AirportTests.cpp`), `OverlayBuilder::PlaceJetway`, and dataref values a placement holds
+  on its own (`SceneObjects::PlaceOptions::datarefs`, as X-Plane gives each jetway its own).
+  `SceneAirports::FindLightObjects` / `FindLightSource` are now `FindRowObjects` / `FindRowSource`.
 
 - Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
   them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an

@@ -352,6 +352,8 @@ namespace SceneryEditorX::TransformTool
 					descriptor.rotateFree = false;
 					descriptor.scaleY = false;
 					XPlane::SceneAirports::FindEntities(target.kind, target.index, descriptor.entities);
+					// The objects the row placed (its lights, a jetway) move with it
+					XPlane::SceneAirports::FindRowObjects(target.kind, target.index, descriptor.entities);
 					if (AirportEdit::IsPointKind(target.kind))
 					{
 						descriptor.kind = ItemKind::AirportPoint;
@@ -361,7 +363,6 @@ namespace SceneryEditorX::TransformTool
 					{
 						descriptor.kind = ItemKind::AirportRow;
 						descriptor.scale = target.kind != AirportElementKind::Helipad;
-						XPlane::SceneAirports::FindLightObjects(target.kind, target.index, descriptor.entities);
 						XPlane::Bounds2 bounds;
 						for (const uint64_t id : descriptor.entities)
 						{

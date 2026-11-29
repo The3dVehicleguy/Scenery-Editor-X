@@ -3489,6 +3489,35 @@ namespace SceneryEditorX::XPlane
 			out.meshes.push_back(std::move(mesh));
 	}
 
+	bool OverlayBuilder::PlaceJetway(const AptJetway &jetway, const uint32_t index, const Point2 origin, const double heading, OverlayBuild &out)
+	{
+		const std::string path = GetJetwayObjectPath(jetway.style, jetway.size);
+		if (path.empty())
+		{
+			Warn(out, "Jetway style " + std::to_string(jetway.style) + " / size " + std::to_string(jetway.size) + " has no X-Plane jetway object: drawn as a marker");
+			return false;
+		}
+		const fs::path file = ResolveFile(path);
+		if (file.empty())
+		{
+			Warn(out, "Jetway object not found: " + path + " (X-Plane 12's library): drawn as a marker");
+			return false;
+		}
+
+		OverlayObject object;
+		object.source = OverlayObject::Source::Jetway;
+		object.file = file;
+		object.resource = path;
+		object.name = BaseName(path);
+		object.x = origin.x;
+		object.z = origin.z;
+		object.heading = static_cast<float>(heading);
+		object.placement = index;
+		object.datarefs = GetJetwayDatarefs(jetway);
+		out.objects.push_back(std::move(object));
+		return true;
+	}
+
 	void OverlayBuilder::BuildAirportSurfaces(const AptAirport &airport, const std::vector<float> &pavementHeights, const float runwayHeight, const float lineHeight, const Options &options, OverlayBuild &out)
 	{
 		// Pavement and runways

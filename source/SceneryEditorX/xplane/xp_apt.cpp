@@ -251,6 +251,64 @@ namespace SceneryEditorX::XPlane
 	const char *GetJetwayStyleName(const int style) { return LookupIndex(JETWAY_STYLES, style); }
 	const char *GetJetwaySizeName(const int size) { return LookupIndex(JETWAY_SIZES, size); }
 
+	namespace
+	{
+		// Tunnel length range (meters) of each jetway size: the objects' jw_tunnel_extension keys and their file names
+		constexpr int JETWAY_LENGTHS[4][2] = { { 11, 23 }, { 14, 29 }, { 17, 38 }, { 20, 47 } };
+	}
+
+	std::string GetJetwayObjectPath(const int style, const int size)
+	{
+		if (style < 0 || style > 3 || size < 0 || size > 3)
+			return {};
+		// Light (1) or dark (2) paint, solid (s) or glass (g) sidewalls: the library's own spelling, lower case
+		std::string path = "lib/airport/ramp_equipment/jetways/jetway_";
+		path += style < 2 ? '1' : '2';
+		path += style % 2 == 0 ? 's' : 'g';
+		path += "_3t_" + std::to_string(JETWAY_LENGTHS[size][0]) + "-" + std::to_string(JETWAY_LENGTHS[size][1]) + ".obj";
+		return path;
+	}
+
+	float GetJetwayTunnelLength(const AptJetway &jetway)
+	{
+		// The tunnel only telescopes over its size's range (past it, the object's keyframes would extrapolate it inside out
+		// or apart), as WorldEditor takes the range from the object's animation limits; a non-number parks it shortest
+		float tunnel = std::isfinite(jetway.tunnelLength) ? jetway.tunnelLength : 0.0f;
+		if (jetway.size >= 0 && jetway.size <= 3)
+			tunnel = std::clamp(tunnel, static_cast<float>(JETWAY_LENGTHS[jetway.size][0]), static_cast<float>(JETWAY_LENGTHS[jetway.size][1]));
+		return tunnel;
+	}
+
+	std::vector<std::pair<std::string, float>> GetJetwayDatarefs(const AptJetway &jetway)
+	{
+		// A row with a non-number in it (an apt.dat "nan") parks straight and as short as its size allows. The cabin's turn
+		// is not held to the objects' 0 to -90 keys, unlike the tunnel: past them the animation turns it on (a rotation stays
+		// rigid), so the jetway shows the heading its row says rather than a clamped one.
+		double cabin = std::fmod(static_cast<double>(jetway.cabinHeading) - static_cast<double>(jetway.heading), 360.0);
+		if (!std::isfinite(cabin))
+			cabin = 0.0;
+		else if (cabin > 180.0)
+			cabin -= 360.0;
+		else if (cabin <= -180.0)
+			cabin += 360.0;
+		const float tunnel = GetJetwayTunnelLength(jetway);
+
+		const std::string prefix = "sim/graphics/animation/jetways/";
+		return {
+			{ prefix + "jw_base_rotation", 0.0f },
+			{ prefix + "jw_tunnel_pitch", 0.0f },
+			{ prefix + "jw_tunnel_extension", tunnel },
+			{ prefix + "jw_cabin_rotation", static_cast<float>(cabin) },
+			{ prefix + "jw_bogie_elevation", 0.0f },
+			{ prefix + "jw_bogie_rotation", 0.0f },
+			{ prefix + "jw_bogie_bogie_tilt", 0.0f },
+			{ prefix + "jw_wheel_left", 0.0f },
+			{ prefix + "jw_wheel_right", 0.0f },
+			{ prefix + "jw_stairs_angle", 0.0f },
+			{ prefix + "jw_stairs_bogie_angle", 0.0f },
+		};
+	}
+
 	const char *GetStartupTypeName(const std::string_view type)
 	{
 		if (type == "gate") return "Gate";
