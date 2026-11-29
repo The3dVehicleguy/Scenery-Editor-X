@@ -388,7 +388,12 @@ namespace SceneryEditorX::AirportEdit
 					return false;
 				MovePoint(latitude, longitude, transform, projection);
 				const bool hasHeading = HasHeading(kind) || kind == Kind::Helipad;
-				return SetPlacement(airport, kind, index, latitude, longitude, hasHeading && turned ? std::optional<float>(TurnHeading(heading, turnDegrees)) : std::nullopt);
+				if (!SetPlacement(airport, kind, index, latitude, longitude, hasHeading && turned ? std::optional<float>(TurnHeading(heading, turnDegrees)) : std::nullopt))
+					return false;
+				// A jetway's cabin heading is a true heading too: it turns with the tunnel, so the jetway keeps its shape
+				if (kind == Kind::Jetway && turned)
+					airport.jetways[index].cabinHeading = TurnHeading(airport.jetways[index].cabinHeading, turnDegrees);
+				return true;
 			}
 		}
 	}

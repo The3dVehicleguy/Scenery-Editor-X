@@ -93,7 +93,7 @@ namespace SceneryEditorX::AirportEdit
 	/**
 	 * @brief Moves, turns and / or scales a whole row on the ground plane by a transform in the scene's local frame
 	 * (shapes node by node with their handles, runways by their ends, helipads and point features by their position
-	 * and heading). Texture headings turn with the row.
+	 * and heading). Texture headings and a jetway's cabin heading turn with the row.
 	 * @param turnDegrees The transform's rotation (counter-clockwise seen from above), for headings.
 	 */
 	bool TransformRow(XPlane::AptAirport &airport, Kind kind, uint32_t index, const Splines::Affine2 &transform, double turnDegrees, const XPlane::GeoProjection &projection);
