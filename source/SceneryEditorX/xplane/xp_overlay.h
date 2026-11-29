@@ -179,7 +179,8 @@ namespace SceneryEditorX::XPlane
 			String,			// Along a .str
 			Facade,			// Attached to a facade segment
 			Autogen,		// On an .agp tile
-			AirportLights	// apt.dat light string, through the library's .str
+			AirportLights,	// apt.dat light string, through the library's .str
+			Jetway			// apt.dat 1500 row's animated jetway (placement: the row's index)
 		};
 
 		Source source = Source::Dsf;
@@ -192,6 +193,9 @@ namespace SceneryEditorX::XPlane
 		bool msl = false;						// y is an elevation above sea level (DSF objects placed MSL)
 		bool graded = false;					// Autogen OBJ_GRADED: y above the ground under (groundX, groundZ), not under itself
 		double groundX = 0.0, groundZ = 0.0;
+		// Values this placement's own datarefs hold (a jetway's parked pose), as the sim gives each jetway its own;
+		// the datarefs not named here follow the editor's shared table
+		std::vector<std::pair<std::string, float>> datarefs;
 	};
 
 	struct OverlayBuild
@@ -368,6 +372,15 @@ namespace SceneryEditorX::XPlane
 		 * and width are fitted by eye to its KGON / KORD reference shots. Nothing for unpaved or short runways.
 		 */
 		void AppendRunwayRubber(const AptRunway &runway, uint32_t index, const Options &options, OverlayBuild &out);
+
+		/**
+		 * @brief A 1500 row's jetway as X-Plane 12 draws it: the library's animated jetway object for its style and size
+		 * (GetJetwayObjectPath) at the row's rotunda, along its tunnel heading, parked by its own datarefs
+		 * (GetJetwayDatarefs). Source Jetway, placement = the row's index. The DSF only holds the fixed rotunda facade.
+		 * @param origin, heading Where the row puts the rotunda (local meters) and the tunnel's true heading.
+		 * @return False, with a warning, when the style / size has no object or the library doesn't have it.
+		 */
+		bool PlaceJetway(const AptJetway &jetway, uint32_t index, Point2 origin, double heading, OverlayBuild &out);
 
 	private:
 		template<typename Asset>

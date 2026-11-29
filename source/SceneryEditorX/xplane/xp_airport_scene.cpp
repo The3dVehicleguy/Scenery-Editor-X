@@ -1283,18 +1283,28 @@ namespace SceneryEditorX::XPlane
 					continue;
 				Part &part = start_part(AirportElementKind::Jetway, static_cast<uint32_t>(i), Describe("Jetway", i, ""), Paint::Jetway);
 				GetPlacement(airport, projection, AirportElementKind::Jetway, static_cast<uint32_t>(i), origin, heading);
-
-				// Built pointing north from the origin: the parked tunnel as a ribbon, the cabin turned relative to it.
-				const double length = std::max(5.0, static_cast<double>(jetway.tunnelLength));
+				// The length the jetway shows (its object's tunnel is held within the size's range), for the marker and the bounds
+				const double length = std::max(5.0, static_cast<double>(GetJetwayTunnelLength(jetway)));
 				part.placed = true;
 				part.origin = origin;
 				part.heading = heading;
-				std::vector<Point2> path = { { 0.0, 0.0 }, { 0.0, -length } };
-				std::vector<Point2> points;
-				std::vector<uint32_t> indices;
-				BuildPolylineStrip(path, false, 3.0, points, indices);
-				EmitTriangles(part, points, indices, markerHeight);
-				EmitMarker(part, path[1], static_cast<double>(jetway.cabinHeading) - heading, 4.0, markerHeight + 0.005f, true);
+
+				// X-Plane 12's animated jetway, parked as the row says (the DSF only holds its fixed rotunda); without the
+				// library, a marker: the parked tunnel as a ribbon pointing north from the origin, the cabin turned relative to it
+				OverlayBuild jetwayObject;
+				const bool drawn = overlay && overlay->PlaceJetway(jetway, static_cast<uint32_t>(i), origin, heading, jetwayObject);
+				out.warnings.insert(out.warnings.end(), jetwayObject.warnings.begin(), jetwayObject.warnings.end());
+				for (OverlayObject &object : jetwayObject.objects)
+					out.objects.push_back(std::move(object));
+				if (!drawn)
+				{
+					std::vector<Point2> path = { { 0.0, 0.0 }, { 0.0, -length } };
+					std::vector<Point2> points;
+					std::vector<uint32_t> indices;
+					BuildPolylineStrip(path, false, 3.0, points, indices);
+					EmitTriangles(part, points, indices, markerHeight);
+					EmitMarker(part, path[1], static_cast<double>(jetway.cabinHeading) - heading, 4.0, markerHeight + 0.005f, true);
+				}
 				part.bounds = Bounds2();
 				part.bounds.Add(Point2{ origin.x - length, origin.z - length });
 				part.bounds.Add(Point2{ origin.x + length, origin.z + length });
@@ -1444,13 +1454,17 @@ namespace SceneryEditorX::XPlane
 			TextureInfo info;
 		};
 
-		/* @brief A placed OBJ8's root, the group it is under and, for light string objects, the apt.dat row that placed it. */
+		/* @brief A placed OBJ8's root, the group it is under and, for light string objects and jetways, the apt.dat row that placed it. */
 		struct ObjectRoot
 		{
 			uint64_t id = 0;
 			AirportElementKind kind = AirportElementKind::SceneryObject;
-			AirportElementKind sourceKind = AirportElementKind::Airport;	// AirportLight: Pavement (edge lights) or LinearFeature
+			// The row (light strings: Pavement edge lights, Runway or LinearFeature; jetways: Jetway); Airport for the
+			// pack's own objects, which no row placed
+			AirportElementKind sourceKind = AirportElementKind::Airport;
 			uint32_t sourceIndex = 0;
+
+			bool IsRowObject() const { return sourceKind != AirportElementKind::Airport; }
 		};
 
 		struct Loaded
@@ -1797,7 +1811,7 @@ namespace SceneryEditorX::XPlane
 			return SceneTerrain::GetHeight(object.x, object.z) + static_cast<float>(object.msl ? 0.0 : object.y);
 		}
 
-		/* @brief Places the OBJ8s (DSF objects, strings, facade attachments, light strings) under their groups. */
+		/* @brief Places the OBJ8s (DSF objects, strings, facade attachments, light strings, jetways) under their groups. */
 		void PlaceObjects(Loaded &loaded, entt::registry &registry, const entt::entity rootHandle, const Build &build)
 		{
 			if (build.objects.empty())
@@ -1807,7 +1821,8 @@ namespace SceneryEditorX::XPlane
 			std::string firstError;
 			for (const OverlayObject &object : build.objects)
 			{
-				const AirportElementKind kind = object.source == OverlayObject::Source::AirportLights ? AirportElementKind::AirportLight : AirportElementKind::SceneryObject;
+				const AirportElementKind kind = object.source == OverlayObject::Source::AirportLights ? AirportElementKind::AirportLight
+					: object.source == OverlayObject::Source::Jetway ? AirportElementKind::Jetway : AirportElementKind::SceneryObject;
 				const entt::entity groupHandle = EnsureGroup(loaded, registry, rootHandle, kind);
 				if (groupHandle == entt::null)
 					break;
@@ -1820,6 +1835,7 @@ namespace SceneryEditorX::XPlane
 				options.virtualPath = object.resource.starts_with("lib/") ? object.resource : std::string();
 				options.name = object.name;
 				options.frameCamera = false;
+				options.datarefs = object.datarefs;
 				std::string error;
 				const uint64_t id = SceneObjects::Place(object.file, options, &error);
 				const entt::entity handle = FindHandle(registry, id);
@@ -1845,6 +1861,11 @@ namespace SceneryEditorX::XPlane
 					root.sourceKind = (object.placement & AIRPORT_LIGHTS_PAVEMENT_EDGE) != 0 ? AirportElementKind::Pavement
 						: (object.placement & AIRPORT_LIGHTS_RUNWAY) != 0 ? AirportElementKind::Runway : AirportElementKind::LinearFeature;
 					root.sourceIndex = object.placement & AIRPORT_LIGHTS_INDEX_MASK;
+				}
+				else if (object.source == OverlayObject::Source::Jetway)
+				{
+					root.sourceKind = AirportElementKind::Jetway;
+					root.sourceIndex = object.placement;
 				}
 				++placed;
 			}
@@ -2135,7 +2156,7 @@ namespace SceneryEditorX::XPlane
 
 			std::erase_if(loaded.objectRoots, [filter](const ObjectRoot &root)
 			{
-				if (root.kind != AirportElementKind::AirportLight || (filter && !(*filter)(root.sourceKind, root.sourceIndex)))
+				if (!root.IsRowObject() || (filter && !(*filter)(root.sourceKind, root.sourceIndex)))
 					return false;
 				DestroyById(root.id);
 				return true;
@@ -2197,7 +2218,7 @@ namespace SceneryEditorX::XPlane
 			if (!filter)
 				loaded.geometryRevision = document.GetGeometryRevision();
 			const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: rebuilt {} ({} parts, {} light objects) in {:.1f} ms", document.airport.id, filter ? "the edited rows" : "the apt.dat layer",
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: rebuilt {} ({} parts, {} objects) in {:.1f} ms", document.airport.id, filter ? "the edited rows" : "the apt.dat layer",
 				build.parts.size(), build.objects.size(), milliseconds);
 		}
 
@@ -2523,6 +2544,33 @@ namespace SceneryEditorX::XPlane
 			component->bounds.Add(Point2{ origin.x + size, origin.z + size });
 			bounds.Add(component->bounds);
 		}
+
+		// The objects point rows placed (jetways) follow them, and a jetway's pose its headings: a new tunnel heading
+		// turns the cabin relative to the tunnel. This puts each object on the ground at its row's origin, along its heading
+		// (the turn SceneObjects::Place gives a heading), which is where a jetway's one object stands (its OverlayObject has
+		// no height of its own); a point row placing objects anywhere else would need its offsets and height kept here.
+		for (const ObjectRoot &root : s_Loaded->objectRoots)
+		{
+			if (!root.IsRowObject() || !IsPlacedKind(root.sourceKind))
+				continue;
+			const entt::entity handle = FindHandle(*registry, root.id);
+			Point2 origin;
+			double heading = 0.0;
+			if (handle == entt::null || !GetPlacement(document.airport, s_Loaded->projection, root.sourceKind, root.sourceIndex, origin, heading))
+				continue;
+			TransformComponent &transform = registry->get<TransformComponent>(handle);
+			transform.translation = Vec3(static_cast<float>(origin.x), SceneTerrain::GetHeight(origin.x, origin.z), static_cast<float>(origin.z));
+			transform.SetRotationEuler(Vec3(0.0f, -static_cast<float>(heading) * kDegToRad, 0.0f));
+			GpuScene::MarkTransformDirty(handle);
+			if (root.sourceKind == AirportElementKind::Jetway && root.sourceIndex < document.airport.jetways.size())
+			{
+				if (XPlaneObjectComponent *object = registry->try_get<XPlaneObjectComponent>(handle))
+				{
+					object->instanceDatarefs = GetJetwayDatarefs(document.airport.jetways[root.sourceIndex]);
+					object->instanceIndicesGeneration = 0;	// Looked up again for the new values
+				}
+			}
+		}
 		s_Loaded->bounds = bounds;
 		s_Loaded->revision = document.GetRevision();
 	}
@@ -2572,18 +2620,18 @@ namespace SceneryEditorX::XPlane
 		}
 	}
 
-	void SceneAirports::FindLightObjects(const AirportElementKind kind, const uint32_t index, std::vector<uint64_t> &out)
+	void SceneAirports::FindRowObjects(const AirportElementKind kind, const uint32_t index, std::vector<uint64_t> &out)
 	{
 		if (!IsLoaded())
 			return;
 		for (const ObjectRoot &root : s_Loaded->objectRoots)
 		{
-			if (root.kind == AirportElementKind::AirportLight && root.sourceKind == kind && root.sourceIndex == index)
+			if (root.IsRowObject() && root.sourceKind == kind && root.sourceIndex == index)
 				out.push_back(root.id);
 		}
 	}
 
-	bool SceneAirports::FindLightSource(const uint64_t objectRootId, AirportElementKind &kind, uint32_t &index)
+	bool SceneAirports::FindRowSource(const uint64_t objectRootId, AirportElementKind &kind, uint32_t &index)
 	{
 		if (!IsLoaded() || objectRootId == 0)
 			return false;
@@ -2591,7 +2639,7 @@ namespace SceneryEditorX::XPlane
 		{
 			if (root.id != objectRootId)
 				continue;
-			if (root.kind != AirportElementKind::AirportLight)
+			if (!root.IsRowObject())
 				return false;
 			kind = root.sourceKind;
 			index = root.sourceIndex;

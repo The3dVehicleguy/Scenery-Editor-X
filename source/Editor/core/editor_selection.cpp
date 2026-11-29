@@ -365,7 +365,7 @@ namespace SceneryEditorX::EditorSelection
 		if (handle == entt::null || !registry)
 			return std::nullopt;
 
-		// Part of a placed X-Plane object: the project item that placed it, the airport row whose lights it is, or the object
+		// Part of a placed X-Plane object: the project item that placed it, the airport row whose lights or jetway it is, or the object
 		uint64_t root = 0;
 		if (XPlane::SceneObjects::FindObject(entityId, &root) && root != 0)
 		{
@@ -373,7 +373,7 @@ namespace SceneryEditorX::EditorSelection
 				return Target::ForItem(std::move(item), EditorProjects::GetPlacedEntity(item));
 			AirportElementKind kind = AirportElementKind::Airport;
 			uint32_t index = 0;
-			if (SceneAirports::FindLightSource(root, kind, index))
+			if (SceneAirports::FindRowSource(root, kind, index))
 				return Target::ForElement(kind, index);
 			return Target::ForEntity(root);
 		}
@@ -433,7 +433,7 @@ namespace SceneryEditorX::EditorSelection
 				break;
 			case TargetType::AirportElement:
 				SceneAirports::FindEntities(target.kind, target.index, out);
-				SceneAirports::FindLightObjects(target.kind, target.index, out);
+				SceneAirports::FindRowObjects(target.kind, target.index, out);
 				break;
 			case TargetType::ProjectItem:
 			{
