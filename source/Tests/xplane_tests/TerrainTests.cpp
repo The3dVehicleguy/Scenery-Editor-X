@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -778,6 +779,77 @@ TEST_CASE("The terrain surface: heights, rays and draping", "[terrain]")
 			CHECK_THAT(vertex.v, WithinAbs(vertex.z / 100.0, 1e-4));
 			CHECK(vertex.ny > 0.9f);
 		}
+	}
+
+	SECTION("Draped triangles keep their draw order in their vertex order (issue #122)")
+	{
+		// Two rows over the same ground, like a .lin's black band and the paint on it: row 0 a quad across the crease and a
+		// triangle off the terrain, row 1 a narrower quad over the same stretch. The renderer orders a drape's triangles by
+		// their provoking vertex (drape_key, gbuffer_drape_order), so every triangle draped must get vertices of its own,
+		// above all those of the triangles before it, and row 1's vertices must all come after row 0's.
+		std::vector<OverlayVertex> vertices;
+		std::vector<uint32_t> indices;
+		const auto quad = [&](const double x0, const double z0, const double x1, const double z1, const float row)
+		{
+			const uint32_t base = static_cast<uint32_t>(vertices.size());
+			const double corners[4][2] = { { x0, z0 }, { x1, z0 }, { x1, z1 }, { x0, z1 } };
+			for (const auto &corner : corners)
+			{
+				OverlayVertex vertex;
+				vertex.x = static_cast<float>(corner[0]);
+				vertex.z = static_cast<float>(corner[1]);
+				vertex.y = 0.01f;
+				vertex.u = row;	// constant over a row, so every piece cut from it carries it
+				vertex.ny = 1.0f;
+				vertices.push_back(vertex);
+			}
+			indices.insert(indices.end(), { base, base + 2, base + 1, base, base + 3, base + 2 });
+		};
+		quad(10, 40, 90, 60, 0.0f);
+		const uint32_t offTerrain = static_cast<uint32_t>(vertices.size());
+		const float outside[3][2] = { { 200.0f, 200.0f }, { 210.0f, 210.0f }, { 210.0f, 200.0f } };
+		for (const auto &point : outside)
+		{
+			OverlayVertex vertex;
+			vertex.x = point[0];
+			vertex.z = point[1];
+			vertex.u = 0.0f;
+			vertices.push_back(vertex);
+		}
+		indices.insert(indices.end(), { offTerrain, offTerrain + 1, offTerrain + 2 });
+		quad(10, 45, 90, 55, 1.0f);
+
+		REQUIRE(surface.Drape(vertices, indices) > 5);
+
+		int64_t highest = -1;			// highest vertex of the pieces before this one
+		uint32_t pieceBase = UINT32_MAX;
+		float row = 0.0f;
+		uint32_t highestRow0 = 0, lowestRow1 = UINT32_MAX;
+		for (size_t i = 0; i + 2 < indices.size(); i += 3)
+		{
+			const uint32_t first = indices[i];
+			if (first != pieceBase)
+			{
+				// A new piece: its vertices are all new, above every earlier one
+				CHECK(static_cast<int64_t>(first) > highest);
+				pieceBase = first;
+			}
+			for (int k = 0; k < 3; ++k)
+			{
+				const uint32_t index = indices[i + k];
+				CHECK(index >= pieceBase);	// a triangle never reaches back to an earlier piece's vertices
+				highest = std::max<int64_t>(highest, index);
+				const float vertexRow = vertices[index].u;
+				CHECK(vertexRow >= row);		// rows come out in the order they went in
+				row = vertexRow;
+				if (vertexRow < 0.5f)
+					highestRow0 = std::max(highestRow0, index);
+				else
+					lowestRow1 = std::min(lowestRow1, index);
+			}
+		}
+		CHECK(row == 1.0f);
+		CHECK(lowestRow1 > highestRow0);
 	}
 
 	SECTION("Small drapes inside one face are lifted, outside ones kept")

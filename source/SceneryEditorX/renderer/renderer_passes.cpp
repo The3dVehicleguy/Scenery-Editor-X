@@ -405,6 +405,7 @@ namespace SceneryEditorX
 		GetRenderTarget(Renderer_RenderTarget::gbuffer_velocity)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
 		GetRenderTarget(Renderer_RenderTarget::gbuffer_emissive)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
 		GetRenderTarget(Renderer_RenderTarget::gbuffer_weather)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
+		GetRenderTarget(Renderer_RenderTarget::gbuffer_drape_order)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
 		GetRenderTarget(Renderer_RenderTarget::gbuffer_depth)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
 		ScenePicking::EndFrame(cmd);
 
@@ -672,8 +673,16 @@ namespace SceneryEditorX
 		}
 	}
 
+	namespace
+	{
+		// Whether this view's gbuffer_depth_drapeless was copied this frame (Pass_Drape_Depth): the forward pass tests
+		// blended drapes against it only then, and against the whole depth otherwise, never a stale copy
+		bool s_DrapelessDepthCopied = false;
+	}
+
 	void Renderer::Pass_Drape_Depth(CommandList *cmdList)
 	{
+		s_DrapelessDepthCopied = false;
 		bool any = false;
 		for (uint32_t i = 0; i < m_DrawCall_Count && !any; i++)
 			any = m_DrawCalls[i].drapeOrder != 0 && m_DrawCalls[i].cameraVisible;
@@ -687,6 +696,7 @@ namespace SceneryEditorX
 			ImageResource *drapeless = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth_drapeless);
 			drapeless->SetLayout(Layout::ImageLayout::Attachment, cmdList, 0, 0);
 			cmdList->Copy(GetRenderTarget(Renderer_RenderTarget::gbuffer_depth), drapeless, false);
+			s_DrapelessDepthCopied = true;
 		}
 
 		PipelineState pso;
@@ -737,6 +747,19 @@ namespace SceneryEditorX
 
 	void Renderer::Pass_GBuffer(CommandList *cmdList, const bool isTransparentPass)
 	{
+		// The g-buffer takes every colour attachment a pipeline state has (gbuffer.slang SV_Target0 - 7, the last the drape
+		// order of #122): another target needs a different packing. Vulkan guarantees only 4; desktop GPUs and MoltenVK
+		// give 8, so a device with fewer is reported once rather than failing pipeline creation unexplained.
+		static constexpr uint32_t GBUFFER_COLOR_TARGETS = 8;
+		static_assert(GBUFFER_COLOR_TARGETS <= MAX_RENDER_TARGET_COUNT, "The g-buffer's colour targets must fit in a pipeline state");
+		[[maybe_unused]] static const bool attachmentsChecked = []
+		{
+			const Ref<Device> device = RenderContext::Get() ? RenderContext::Get()->GetDevice() : nullptr;
+			if (device && device->GetDeviceLimits().maxColorAttachments < GBUFFER_COLOR_TARGETS)
+				SEDX_CORE_ERROR_TAG("Renderer", "This GPU allows {} colour attachments; the g-buffer needs {}", device->GetDeviceLimits().maxColorAttachments, GBUFFER_COLOR_TARGETS);
+			return true;
+		}();
+
 		ImageResource *texColor = GetRenderTarget(Renderer_RenderTarget::gbuffer_color);
 		ImageResource *texNormal = GetRenderTarget(Renderer_RenderTarget::gbuffer_normal);
 		ImageResource *texMaterial = GetRenderTarget(Renderer_RenderTarget::gbuffer_material);
@@ -1575,8 +1598,10 @@ namespace SceneryEditorX
 			{
 				drapesPass = drape;
 				passStarted = true;
+				// (the drapes pass falls back to the whole depth, as before #122, should no copy have been made this frame)
+				const bool drapeless = drape && s_DrapelessDepthCopied;
 				pso.name = drape ? "forward_transparent_drapes" : "forward_transparent";
-				pso.renderTarget_DepthTexture = GetRenderTarget(drape ? Renderer_RenderTarget::gbuffer_depth_drapeless : Renderer_RenderTarget::gbuffer_depth);
+				pso.renderTarget_DepthTexture = GetRenderTarget(drapeless ? Renderer_RenderTarget::gbuffer_depth_drapeless : Renderer_RenderTarget::gbuffer_depth);
 				cmdList->SetPipelineState(pso);
 				if (cmdList->IsStickyInvalid())
 					return;

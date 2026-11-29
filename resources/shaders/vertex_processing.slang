@@ -105,7 +105,11 @@ struct gbuffer_vertex
  * Which drape, and which of its triangles, a drape fragment comes from: (drape rank, the provoking vertex's index), in
  * the order the g-buffer draws them. Drapes draw in rank order and a drape's triangles in index order, and every
  * triangle draped on the terrain gets vertices of its own appended in that order (TerrainSurface::Drape), so a later
- * triangle's vertices are higher: a .lin's second row comes after its first. 0 for what isn't draped.
+ * triangle's vertices are higher: a .lin's second row comes after its first (TerrainTests, "Draped triangles keep their
+ * draw order in their vertex order"). 0 for what isn't draped.
+ * The fragment stages read it flat, from the provoking vertex: the first of each triangle, Vulkan's default (nothing
+ * here enables VK_EXT_provoking_vertex). A draped piece's vertices are all its own, so its last vertex would order
+ * the triangles the same way.
  */
 uint2 drape_key(uint drape_rank, uint vertex_id)
 {
