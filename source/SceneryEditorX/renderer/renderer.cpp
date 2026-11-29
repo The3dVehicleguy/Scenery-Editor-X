@@ -2857,8 +2857,9 @@ namespace SceneryEditorX
 			return a.renderable->GetMaterialAsset() < b.renderable->GetMaterialAsset();
 		});
 
-		// drape ranks (1 = lowest) over the visible drapes, opaque and blended: the drape depth and forward passes nudge
-		// depth by rank (vertex_processing.slang apply_drape_depth)
+		// drape ranks (1 = lowest) over the visible drapes, opaque and blended, in the order the g-buffer draws them: the drape
+		// depth pass nudges depth by rank (vertex_processing.slang apply_drape_depth), the g-buffer writes it per pixel and
+		// the forward pass hides blended drape texels under a later drape by it (drape_key, gbuffer_drape_order)
 		{
 			static std::vector<std::pair<uint64_t, uint32_t>> drapes;	// order, draw call
 			drapes.clear();

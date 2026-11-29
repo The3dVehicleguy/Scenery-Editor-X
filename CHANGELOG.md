@@ -162,6 +162,22 @@ versions.
 
 ### Fixed
 
+- Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122).
+  At KPVD the yellow lines of a runway hold position (`62_double_hold_wide_b.lin`) and the black-bordered taxiway
+  centerlines showed as black with yellow flecks, changing as the camera moved. A blended drape's texels with alpha
+  under 0.9 are drawn after lighting, in the forward pass, and were depth-tested against the opaque drapes already
+  drawn, so depth decided which showed. A `.lin`'s rows (here the black band and the yellow paint on it) lie in one
+  plane in one mesh, so it was a coin toss per pixel, and nudging the blended texels toward the camera would have put
+  lines over the taxi routes drawn above them. Drapes now stack in their drape order whatever their depths: the
+  g-buffer pass also writes which drape, and which of its triangles, it left on top in each pixel
+  (`gbuffer_drape_order`, RG32_UINT: drape rank and the provoking vertex's index, which follows draw order since
+  draping gives every triangle vertices of its own), and the forward pass discards a blended drape texel under a
+  later one. Blended drapes are depth-tested against the depth before the drapes' (`gbuffer_depth_drapeless`,
+  copied before the drape depth pass: terrain and objects), as the g-buffer tests the opaque ones. For developers:
+  `renderer_passes.cpp` (`Pass_GBuffer`, `Pass_Drape_Depth`, `Pass_Forward_Transparent`), `gbuffer.slang`,
+  `forward_transparent.slang`, `vertex_processing.slang` (`drape_key`, `drape_key_covered`); `CommandList::Copy` now
+  copies depth images (it took every image as colour).
+
 - Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
   them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
   `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the

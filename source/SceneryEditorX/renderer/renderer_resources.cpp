@@ -221,6 +221,16 @@ namespace SceneryEditorX
 
 				s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::gbuffer_weather)]  = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthRender, heightRender, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, flags, "gbuffer_weather"});
 				SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::gbuffer_weather)] != nullptr, "Failed to create gbuffer_weather render target");
+
+				// Drape order (issue #122): the g-buffer pass writes which drape, and which of its triangles, it left on top in
+				// each pixel; the forward pass hides a blended drape texel under a later one there, so blended and opaque texels
+				// stack in drape order rather than by depth. Blended drapes are depth-tested against the depth before the
+				// drapes' (copied before Pass_Drape_Depth), as the g-buffer tests the opaque ones.
+				s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::gbuffer_drape_order)] = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthRender, heightRender, 1, 1, VK_FORMAT_R32G32_UINT, RenderTargetViews | ShaderViews | BlitClear, "gbuffer_drape_order"});
+				SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::gbuffer_drape_order)] != nullptr, "Failed to create gbuffer_drape_order render target");
+
+				s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::gbuffer_depth_drapeless)] = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthRender, heightRender, 1, 1, VK_FORMAT_D32_SFLOAT, RenderTargetViews | BlitClear, "gbuffer_depth_drapeless"});
+				SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::gbuffer_depth_drapeless)] != nullptr, "Failed to create gbuffer_depth_drapeless render target");
 			}
 #pragma endregion
 #pragma region Lighting Render Targets

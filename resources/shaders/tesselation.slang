@@ -125,6 +125,7 @@ gbuffer_vertex main_tese(HsConstantDataOutput input, float3 bary_coords : SV_Dom
     vertex.uv_misc.w         = patch[0].uv_misc.w; // instance_id is constant per patch
     vertex.material_index    = patch[0].material_index;
     vertex.pick_id           = patch[0].pick_id;
+    vertex.drape_key         = patch[0].drape_key;
 
     // reconstruct world positions from interpolated clip
     float clip_w             = vertex.position.w;

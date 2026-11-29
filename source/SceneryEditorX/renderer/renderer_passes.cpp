@@ -256,6 +256,7 @@ namespace SceneryEditorX
 			GetRenderTarget(Renderer_RenderTarget::gbuffer_velocity)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
 			GetRenderTarget(Renderer_RenderTarget::gbuffer_emissive)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
 			GetRenderTarget(Renderer_RenderTarget::gbuffer_weather)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
+			GetRenderTarget(Renderer_RenderTarget::gbuffer_drape_order)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
 			GetRenderTarget(Renderer_RenderTarget::gbuffer_depth)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
 
 			// (5) Min / max depth pyramid (XP12: z_minmax; renderer_ssr.cpp) of the finished depth, for the reflections and the
@@ -679,6 +680,15 @@ namespace SceneryEditorX
 		if (!any)
 			return;
 
+		// The depth so far is the terrain's and the objects' (the drapes skip the prepass and wrote none in the g-buffer):
+		// kept for the forward pass, which tests blended drapes against it as the g-buffer tested the opaque ones, and
+		// leaves their order among the drapes to gbuffer_drape_order (issue #122)
+		{
+			ImageResource *drapeless = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth_drapeless);
+			drapeless->SetLayout(Layout::ImageLayout::Attachment, cmdList, 0, 0);
+			cmdList->Copy(GetRenderTarget(Renderer_RenderTarget::gbuffer_depth), drapeless, false);
+		}
+
 		PipelineState pso;
 		pso.name = "drape_depth";
 		pso.shaders[static_cast<uint32_t>(StageType::Vertex)] = ShaderManager::GetShader(Renderer_Shader::depth_prepass);
@@ -735,6 +745,7 @@ namespace SceneryEditorX
 		ImageResource *texPick = GetRenderTarget(Renderer_RenderTarget::gbuffer_pick);	// editor picking ids (ScenePicking)
 		ImageResource *texEmissive = GetRenderTarget(Renderer_RenderTarget::gbuffer_emissive);
 		ImageResource *texWeather = GetRenderTarget(Renderer_RenderTarget::gbuffer_weather);
+		ImageResource *texDrapeOrder = GetRenderTarget(Renderer_RenderTarget::gbuffer_drape_order);	// the drape on top (forward pass)
 
 		{
 			if (!isTransparentPass && m_Indirect_DrawCount > 0)
@@ -756,6 +767,7 @@ namespace SceneryEditorX
 				pso.renderTarget_ColorTextures[4] = texPick;
 				pso.renderTarget_ColorTextures[5] = texEmissive;
 				pso.renderTarget_ColorTextures[6] = texWeather;
+				pso.renderTarget_ColorTextures[7] = texDrapeOrder;
 				pso.renderTarget_DepthTexture = texDepth;
 				pso.clearColor[0] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 				pso.clearColor[1] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
@@ -764,6 +776,7 @@ namespace SceneryEditorX
 				pso.clearColor[4] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};	// pick id 0: nothing
 				pso.clearColor[5] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 				pso.clearColor[6] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
+				pso.clearColor[7] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};	// no drape
 				cmdList->SetPipelineState(pso);
 
 				cmdList->SetIndexBuffer(GeometryBuffer::GetIndexBuffer());
@@ -808,6 +821,7 @@ namespace SceneryEditorX
 				pso.renderTarget_ColorTextures[4] = texPick;
 				pso.renderTarget_ColorTextures[5] = texEmissive;
 				pso.renderTarget_ColorTextures[6] = texWeather;
+				pso.renderTarget_ColorTextures[7] = texDrapeOrder;
 				pso.renderTarget_DepthTexture = texDepth;
 
 				const bool indirectWrote = m_Indirect_DrawCount > 0;
@@ -857,6 +871,7 @@ namespace SceneryEditorX
 				pso.renderTarget_ColorTextures[4] = texPick;
 				pso.renderTarget_ColorTextures[5] = texEmissive;
 				pso.renderTarget_ColorTextures[6] = texWeather;
+				pso.renderTarget_ColorTextures[7] = texDrapeOrder;
 				pso.renderTarget_DepthTexture = texDepth;
 				// load when an indirect path already cleared and wrote the g-buffer, otherwise clear on the first draw
 				const bool indirectActive = !isTransparentPass && m_Indirect_DrawCount > 0;
@@ -868,6 +883,7 @@ namespace SceneryEditorX
 				pso.clearColor[4] = clearOrLoad;
 				pso.clearColor[5] = clearOrLoad;
 				pso.clearColor[6] = clearOrLoad;
+				pso.clearColor[7] = clearOrLoad;
 
 				bool pipeline_set = false;
 
@@ -1487,8 +1503,8 @@ namespace SceneryEditorX
 		if (!cmdList || cmdList->IsStickyInvalid() || !out)
 			return;
 
-		// Blended drapes first, in drape order (their depth nudged by rank sorts them against the opaque drapes below),
-		// then the rest back to front; equal distances keep creation order (an X-Plane object's file order).
+		// Blended drapes first, in drape order, then the rest back to front; equal distances keep creation order (an X-Plane
+		// object's file order).
 		struct ForwardDraw
 		{
 			uint32_t drawCall;
@@ -1535,7 +1551,6 @@ namespace SceneryEditorX
 			return;
 
 		PipelineState pso;
-		pso.name = "forward_transparent";
 		pso.shaders[static_cast<uint32_t>(StageType::Vertex)] = shader;
 		pso.shaders[static_cast<uint32_t>(StageType::Fragment)] = shader;
 		pso.rasterizerState = cvar_wireframe.GetValueAs<bool>() ? GetRasterizerState(Renderer_RasterizerState::Wireframe)
@@ -1543,21 +1558,39 @@ namespace SceneryEditorX
 		pso.blendState = GetBlendState(Renderer_BlendState::Premultiplied);
 		pso.depthStencil_State = GetDepthStencilState(Renderer_DepthStencilState::ReadGreaterEqual); // test, don't write
 		pso.renderTarget_ColorTextures[0] = out;
-		pso.renderTarget_DepthTexture = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth);
 		pso.clearColor[0] = RHI_COLOR_LOAD;
-		cmdList->SetPipelineState(pso);
-		if (cmdList->IsStickyInvalid())
-			return;
 
-		// The environment's light, as light_composition.slang gives the deferred surfaces (environment_lighting.slang)
-		cmdList->SetTexture(Renderer_BindingsSrv::tex3, GetRenderTarget(Renderer_RenderTarget::lut_brdf_specular));
-		BindAtmosphere(cmdList, ATMOSPHERE_LIGHTING);
-		BindShadows(cmdList);
-		BindReflections(cmdList);	// glossy blended surfaces trace their own (ssr_common.slang)
-		// WEATHER_TRANSPARENT drapes take the receptivity of the deferred surface under them (weather.slang)
-		cmdList->SetTexture(Renderer_BindingsSrv::gbuffer_weather, GetRenderTarget(Renderer_RenderTarget::gbuffer_weather));
+		// Two passes (issue #122). The blended drapes are tested against the depth before the drapes' (the terrain's and the
+		// objects', what the g-buffer tested the opaque drapes against), not the drapes' own: a blended texel and an opaque
+		// one of another drape, or of another layer of its own (a .lin's rows), lie a hair apart or in one plane, so depth
+		// decided which showed per pixel. Which covers which is the drape order, as for the opaque drapes:
+		// forward_transparent.slang hides a texel under a later drape the g-buffer left on top (gbuffer_drape_order).
+		// The rest are tested against the whole depth, drapes included.
+		bool drapesPass = false;
+		bool passStarted = false;
 		for (const ForwardDraw &draw : draws)
 		{
+			const bool drape = draw.drapeOrder != 0;
+			if (!passStarted || drape != drapesPass)
+			{
+				drapesPass = drape;
+				passStarted = true;
+				pso.name = drape ? "forward_transparent_drapes" : "forward_transparent";
+				pso.renderTarget_DepthTexture = GetRenderTarget(drape ? Renderer_RenderTarget::gbuffer_depth_drapeless : Renderer_RenderTarget::gbuffer_depth);
+				cmdList->SetPipelineState(pso);
+				if (cmdList->IsStickyInvalid())
+					return;
+
+				// The environment's light, as light_composition.slang gives the deferred surfaces (environment_lighting.slang)
+				cmdList->SetTexture(Renderer_BindingsSrv::tex3, GetRenderTarget(Renderer_RenderTarget::lut_brdf_specular));
+				BindAtmosphere(cmdList, ATMOSPHERE_LIGHTING);
+				BindShadows(cmdList);
+				BindReflections(cmdList);	// glossy blended surfaces trace their own (ssr_common.slang)
+				// WEATHER_TRANSPARENT drapes take the receptivity of the deferred surface under them (weather.slang)
+				cmdList->SetTexture(Renderer_BindingsSrv::gbuffer_weather, GetRenderTarget(Renderer_RenderTarget::gbuffer_weather));
+				cmdList->SetTexture(Renderer_BindingsSrv::drape_order, GetRenderTarget(Renderer_RenderTarget::gbuffer_drape_order));
+			}
+
 			const Renderer_DrawCall &drawCall = m_DrawCalls[draw.drawCall];
 			Renderable *renderable = drawCall.renderable;
 			MaterialAsset *materialAsset = renderable->GetMaterialAsset();
