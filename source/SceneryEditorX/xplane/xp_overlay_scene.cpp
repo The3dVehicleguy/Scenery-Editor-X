@@ -379,31 +379,25 @@ namespace SceneryEditorX::XPlane
 					part.height = mesh->vertices.empty() ? 0.0f : mesh->vertices.front().y;
 					part.placement = mesh->placement;
 				}
-				// Drapes are drawn GetDrapeLift of the layer height they were built at (part.height, their drape order)
-				if (surface.IsEmpty())
+				// Drapes are drawn GetDrapeLift of the layer height they were built at (part.height, their drape order) and cut
+				// along the terrain; facades and forests stand on it. Without terrain, only the drapes change
+				const bool drape = IsDraped(mesh->kind);
+				if (surface.IsEmpty() && !drape)
 				{
-					if (IsDraped(mesh->kind))
-					{
-						draped = *mesh;
-						ApplyDrapeLift(draped.vertices);
-						Append(parts[it->second], draped);
-					}
-					else
-						Append(parts[it->second], *mesh);
+					Append(parts[it->second], *mesh);
 					continue;
 				}
-				// On the terrain: drapes cut along it, facades and forests standing on it
-				if (clip && !IsDraped(mesh->kind) && mesh->bounds.valid)
+				if (clip && !drape && mesh->bounds.valid)
 				{
 					float ground = 0.0f;
 					if (!surface.HeightAt(0.5 * (mesh->bounds.minX + mesh->bounds.maxX), 0.5 * (mesh->bounds.minZ + mesh->bounds.maxZ), ground) && mesh->kind != OverlayKind::Forest)
 						continue;	// Forests are planted tree by tree where the caller allows
 				}
 				draped = *mesh;
-				if (IsDraped(mesh->kind))
+				if (drape)
 				{
 					ApplyDrapeLift(draped.vertices);
-					surface.Drape(draped, clip);
+					surface.Drape(draped, clip);	// Leaves the mesh as it is without terrain
 				}
 				else
 					surface.Lift(draped.vertices);

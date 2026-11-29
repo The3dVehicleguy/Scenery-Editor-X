@@ -159,7 +159,8 @@ versions.
   sign bases and 6 cm at the top of the stack (was half a meter). Drapes still stand that far above the terrain, so
   the lowest few centimetres of objects on pavement stay hidden. Inset light fixtures stand on the lines where they
   are now drawn, and the tile's own scenery (1 - 6 mm up before) now sits just over the border patches instead of
-  under them, so the depth drapes write agrees with their order everywhere. (0.2.151.652)
+  under them, so the depth drapes write agrees with their order everywhere. (0.2.151.652; review follow-up
+  0.2.152.653: the overlay scene's terrain / no-terrain paths share one code path, no change in what is drawn)
 - Hovering the eye or lock icon on an OUTLINER row no longer opens Dear ImGui's red "Programmer error: N visible items
   with conflicting ID!" popup (issues #114 and #115). Every row's eye button had the same ImGui ID, and so did every
   row's lock button, because `OutlinerPanel::DrawToggles` scoped the two buttons by their column only. They now sit

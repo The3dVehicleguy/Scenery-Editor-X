@@ -1555,7 +1555,8 @@ namespace SceneryEditorX::XPlane
 		/**
 		 * @brief Puts a part on the terrain: flat kinds are draped (cut along the terrain's triangles, lifted onto it at
 		 * GetDrapeLift of the layer height they were built at), facades and forests stand on the ground under each vertex.
-		 * Placed parts move with their entity instead.
+		 * Placed parts move with their entity instead. Once per built part (CreateParts, which takes the layer height for
+		 * the drape order first): the heights it leaves are the drawn ones, so a second call would lift them again.
 		 */
 		void DrapePart(Part &part, const TerrainSurface &surface)
 		{
