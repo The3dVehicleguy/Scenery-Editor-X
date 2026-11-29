@@ -9,6 +9,18 @@ versions.
 
 ### Added
 
+- **Airport signs** (0.2.149.650). Taxiway, runway and distance-remaining signs (apt.dat row 20) are drawn as real
+  signs instead of a pink arrow: the editor builds each one from the sign atlas in your X-Plane 12 install
+  (`Resources/bitmaps/runways/taxi.dds`; nothing of it ships with the editor), with its front and back faces, housing
+  and legs, sized by the sign's size code. At dusk and at night the glyphs glow from `taxi_LIT.dds`. A sign whose text
+  X-Plane can't read stays a red marker, and the airport's validation names the problem and its column (for example
+  `Sign {@Y}A B: Whitespace is not allowed (column 6)`). Without an X-Plane 12 install signs keep their markers. Known
+  limit: draped ground art, such as the concrete pads under signs, sits a little above the terrain and can hide the
+  lower part of a sign's legs. For developers: `SceneryEditorX/xplane/xp_sign.*` (standard library only) parses
+  X-Plane's sign text and lays a sign out from glyph cells measured in X-Plane 12.4.4's atlas; `SignTests.cpp` in
+  `XPlaneFormatTests` covers the specification's examples and errors, and its `[library-sweep]` case parses every sign
+  in the install's Global Airports. First part of #116.
+
 - **Signed releases** (0.2.141.642). The editor now installs an update only when the release's `SHA256SUMS.txt` is
   signed with Scenery Editor X's Ed25519 release key: the release workflow signs it (`ssh-keygen -Y sign -n
   scenery-editor-x-release`, key in the `release` environment's secret `SCENERY_EDITOR_X_RELEASE`) and publishes
