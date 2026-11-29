@@ -686,14 +686,24 @@ namespace SceneryEditorX
 	{
 		s_DrapelessDepthCopy = nullptr;
 		bool any = false;
-		for (uint32_t i = 0; i < m_DrawCall_Count && !any; i++)
-			any = m_DrawCalls[i].drapeOrder != 0 && m_DrawCalls[i].cameraVisible;
+		bool anyBlended = false;	// a blended drape in view: the forward pass draws drapes
+		for (uint32_t i = 0; i < m_DrawCall_Count && !anyBlended; i++)
+		{
+			const Renderer_DrawCall &drawCall = m_DrawCalls[i];
+			if (drawCall.drapeOrder == 0 || !drawCall.cameraVisible)
+				continue;
+			any = true;
+			MaterialAsset *materialAsset = drawCall.renderable->GetMaterialAsset();
+			anyBlended = materialAsset && materialAsset->GetProperty(MaterialProperty::BlendMode) > 0.0f;
+		}
 		if (!any)
 			return;
 
 		// The depth so far is the terrain's and the objects' (the drapes skip the prepass and wrote none in the g-buffer):
 		// kept for the forward pass, which tests blended drapes against it as the g-buffer tested the opaque ones, and
-		// leaves their order among the drapes to gbuffer_drape_order (issue #122)
+		// leaves their order among the drapes to gbuffer_drape_order (issue #122). A full-resolution D32F copy, so only
+		// when blended drapes are in view.
+		if (anyBlended)
 		{
 			ImageResource *drapeless = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth_drapeless);
 			drapeless->SetLayout(Layout::ImageLayout::Attachment, cmdList, 0, 0);

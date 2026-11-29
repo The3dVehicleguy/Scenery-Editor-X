@@ -302,6 +302,7 @@ SectionEnd
 !define VULKAN_OLD_RUNTIME 3
 !define VULKAN_NO_DRIVER 4
 !define VULKAN_OLD_DRIVER 5
+!define VULKAN_LIMITED_GPU 6
 !define DRIVER_HELP "Install the latest driver for your graphics card:$\r$\n\
   NVIDIA: https://www.nvidia.com/drivers$\r$\n\
   AMD: https://www.amd.com/support$\r$\n\
@@ -359,6 +360,10 @@ Section "-Vulkan" SecVulkan
     DetailPrint "The graphics driver offers a Vulkan older than 1.3"
     MessageBox MB_OK|MB_ICONEXCLAMATION "This PC's graphics driver offers an older Vulkan than the 1.3 ${APP_NAME} needs.$\r$\n$\r$\n${DRIVER_HELP}$\r$\n$\r$\n\
       If the newest driver doesn't add Vulkan 1.3, the graphics card is too old for ${APP_NAME}." /SD IDOK
+  ${ElseIf} $0 == ${VULKAN_LIMITED_GPU}
+    DetailPrint "The graphics card can't draw to the 8 colour targets at once ${APP_NAME} needs"
+    MessageBox MB_OK|MB_ICONEXCLAMATION "This PC's graphics card offers Vulkan 1.3, but it can't draw to the 8 colour targets at once that ${APP_NAME} needs.$\r$\n$\r$\n${DRIVER_HELP}$\r$\n$\r$\n\
+      If the newest driver doesn't change that, the graphics card can't run ${APP_NAME}." /SD IDOK
   ${Else}
     DetailPrint "Could not check for Vulkan ($0)"
   ${EndIf}

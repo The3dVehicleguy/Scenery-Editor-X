@@ -166,7 +166,10 @@ versions.
   review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
   `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with
   fewer than the g-buffer's 8 colour attachments (`GBUFFER_COLOR_TARGET_COUNT`) is not picked, like one missing a
-  required feature, and the drapeless depth is used only by the forward pass of the view that copied it).
+  required feature, and the drapeless depth is used only by the forward pass of the view that copied it; 0.2.166.667:
+  on a PC whose Vulkan 1.3 graphics cards all allow fewer, the editor says so at startup instead of failing, and
+  `--check-vulkan` exits 6, which setup now explains; the drapeless depth is copied only when blended drapes are in
+  view).
   At KPVD the yellow lines of a runway hold position (`62_double_hold_wide_b.lin`) and the black-bordered taxiway
   centerlines showed as black with yellow flecks, changing as the camera moved. A blended drape's texels with alpha
   under 0.9 are drawn after lighting, in the forward pass, and were depth-tested against the opaque drapes already
