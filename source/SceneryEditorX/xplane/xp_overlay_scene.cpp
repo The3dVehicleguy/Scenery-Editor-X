@@ -82,7 +82,7 @@ namespace SceneryEditorX::XPlane
 			std::vector<uint32_t> indices;
 			Bounds2 bounds;
 			uint32_t subMesh = 0;
-			float height = 0.0f;			// Draped kinds: the layer height the builder drew them at
+			float height = 0.0f;			// Draped kinds: the layer height the builder drew them at (their order; drawn GetDrapeLift of it up)
 			uint32_t placement = 0;			// The DSF placement of the first mesh
 			const OverlayMesh *shading = nullptr;	// The first mesh: its drape shading (normal map, decals, tiles, WEATHER mask)
 		};
@@ -379,9 +379,17 @@ namespace SceneryEditorX::XPlane
 					part.height = mesh->vertices.empty() ? 0.0f : mesh->vertices.front().y;
 					part.placement = mesh->placement;
 				}
+				// Drapes are drawn GetDrapeLift of the layer height they were built at (part.height, their drape order)
 				if (surface.IsEmpty())
 				{
-					Append(parts[it->second], *mesh);
+					if (IsDraped(mesh->kind))
+					{
+						draped = *mesh;
+						ApplyDrapeLift(draped.vertices);
+						Append(parts[it->second], draped);
+					}
+					else
+						Append(parts[it->second], *mesh);
 					continue;
 				}
 				// On the terrain: drapes cut along it, facades and forests standing on it
@@ -393,7 +401,10 @@ namespace SceneryEditorX::XPlane
 				}
 				draped = *mesh;
 				if (IsDraped(mesh->kind))
+				{
+					ApplyDrapeLift(draped.vertices);
 					surface.Drape(draped, clip);
+				}
 				else
 					surface.Lift(draped.vertices);
 				Append(parts[it->second], draped);

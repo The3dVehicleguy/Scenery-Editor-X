@@ -812,6 +812,8 @@ namespace SceneryEditorX::XPlane
 		constexpr float RUNWAY_RANK_STEP = 0.0001f;		// Surface lift per runway rank (GetRunwaySurfaceLift)
 		constexpr float RUNWAY_RANK_SPAN = 0.0008f;		// ... and in all: under the DSF "runways" group's lowest offset, 1 mm up
 		constexpr float RUNWAY_RANK_MIN_STEP = 0.000004f;	// ... but never under twice the drape order's 2 um (Renderable::MakeDrapeOrder)
+		constexpr float DRAPE_LIFT_MIN = 0.01f;			// Meters every drape is drawn above the ground (GetDrapeLift) ...
+		constexpr float DRAPE_LIFT_PER_LAYER = 0.1f;		// ... plus this much of its layer height
 		constexpr double CUT_EPSILON = 1.0e-6;			// Meters: a vertex this close to a cutting edge lies on it
 		constexpr double CUT_MIN_AREA = 1.0e-8;			// Square meters: cut pieces smaller than this are slivers, dropped
 
@@ -911,6 +913,18 @@ namespace SceneryEditorX::XPlane
 			return 0.0f;
 		const float step = std::max(RUNWAY_RANK_MIN_STEP, std::min(RUNWAY_RANK_STEP, RUNWAY_RANK_SPAN / static_cast<float>(runways - 1)));
 		return step * static_cast<float>(std::min<size_t>(rank, runways - 1));
+	}
+
+	float GetDrapeLift(const float layerHeight)
+	{
+		// Linear, so float rounding keeps it monotonic: a higher layer is never drawn lower (ties are fine, the order nudges)
+		return DRAPE_LIFT_MIN + DRAPE_LIFT_PER_LAYER * std::max(layerHeight, 0.0f);
+	}
+
+	void ApplyDrapeLift(std::vector<OverlayVertex> &vertices)
+	{
+		for (OverlayVertex &vertex : vertices)
+			vertex.y = GetDrapeLift(vertex.y);
 	}
 
 	bool CutOutConvex(OverlayMesh &mesh, const std::vector<Point2> &polygon)
@@ -3441,6 +3455,9 @@ namespace SceneryEditorX::XPlane
 				out.meshes.push_back(std::move(mesh));
 		}
 
+		// Inset light fixtures stand on the lines' drape where it is drawn (the meshes here keep their layer heights)
+		const float insetHeight = GetDrapeLift(lineHeight);
+
 		// Where runways cross, the higher-ranked one is on top: its surface a hair higher and its markings whole, the
 		// others' markings cut away inside it, so they stop at its edges (GetRunwayRanks)
 		const std::vector<uint32_t> runwayRanks = GetRunwayRanks(airport.runways);
@@ -3451,7 +3468,7 @@ namespace SceneryEditorX::XPlane
 				continue;
 			// The lights its row asks for, which X-Plane adds by itself whatever the surface (transparent runways too)
 			if (options.placeStrings)
-				PlaceRunwayLights(runway, i, lineHeight, out);
+				PlaceRunwayLights(runway, i, insetHeight, out);
 			if (GetSurfaceFamily(runway.surface) == SurfaceFamily::Transparent)
 				continue;
 			OverlayMesh mesh;
@@ -3591,7 +3608,7 @@ namespace SceneryEditorX::XPlane
 								const ObjectStringAsset *asset = library.empty() ? nullptr : GetString(library, &file, out);
 								// Inset fixtures (on the line) stand on the pavement's drape, elevated ones (offset to the side) on the ground
 								if (asset)
-									PlaceObjectString(*asset, file, library, path, run.closed, GetLightStringSpacing(style), std::abs(asset->offset) < INSET_OFFSET ? lineHeight : 0.0f,
+									PlaceObjectString(*asset, file, library, path, run.closed, GetLightStringSpacing(style), std::abs(asset->offset) < INSET_OFFSET ? insetHeight : 0.0f,
 										lineKind == OverlayKind::PaintedLine ? index : AIRPORT_LIGHTS_PAVEMENT_EDGE | index, out, OverlayObject::Source::AirportLights);
 							}
 						}

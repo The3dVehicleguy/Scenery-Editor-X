@@ -69,7 +69,6 @@ namespace SceneryEditorX::XPlane
 
 		constexpr const char *LOG_TAG = "XPlaneTerrain";
 		constexpr int MAX_DEPTH = 16;
-		constexpr float BORDER_LIFT = 0.01f;			// Meters border patches sit above the base, so the depth test keeps them
 		constexpr float DEFAULT_LIT_NITS = 33.0f;		// LIT terrain without LUMINANCE (lighting/scenery_ref_nts in 12.4.4)
 		// ASSUMPTIONS until Phase 16 calibrates them: where the composite mask is half in, and the half width of its fade
 		constexpr float COMPOSITE_CENTER = 0.5f;
@@ -694,8 +693,8 @@ namespace SceneryEditorX::XPlane
 		// The tile's scenery
 
 		/**
-		 * @brief Drape heights of the tile's scenery: X-Plane's layer order, all of it above the terrain's border patches
-		 * (0) and below every airport drape (the airport's lowest layer sits 8 mm up), which draws over it.
+		 * @brief Layer heights of the tile's scenery (its drape order; drawn GetDrapeLift of it up): X-Plane's layer order,
+		 * all of it above the terrain's border patches (0) and at or below the airport's lowest layers, which draw over it.
 		 */
 		float SceneryLayerHeight(const std::string_view group, const int offset)
 		{
@@ -1254,7 +1253,10 @@ namespace SceneryEditorX::XPlane
 
 				std::vector<Vertex_PosTexNorTan> vertices;
 				vertices.reserve(part.vertices.size());
-				const float lift = part.overlay ? BORDER_LIFT : 0.0f;
+				// Border patches are the lowest drapes (drape order 0): GetDrapeLift(0), 1 cm, over the base, and so under
+				// every other drape (the depth the drape depth pass writes must agree with the drape order; the tile's
+				// scenery used to sit under them, 1 - 6 mm up)
+				const float lift = part.overlay ? GetDrapeLift(0.0f) : 0.0f;
 				for (const TerrainVertex &v : part.vertices)
 				{
 					const Vec3 normal(v.nx, v.ny, v.nz);
