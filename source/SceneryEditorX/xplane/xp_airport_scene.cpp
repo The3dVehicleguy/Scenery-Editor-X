@@ -144,15 +144,16 @@ namespace SceneryEditorX::XPlane
 		};
 
 		/**
-		 * Heights above the ground plane, so stacked flat geometry doesn't fight for the same pixels. From the bottom:
-		 * boundary, DSF polygons in the terrain / beaches / shoulders groups, apt.dat pavement (first row on top),
-		 * DSF "taxiways", runways, DSF "runways", painted lines, DSF "markings" and the higher groups, taxi routes,
-		 * markers. Reverse-Z depth keeps millimeters apart out to a few kilometers. Transparent (surface 15) runways,
+		 * Layer heights: where flat geometry goes in the drape stack, so stacked drapes cover each other in the right
+		 * order (the drape order is made from them, Renderable::MakeDrapeOrder). From the bottom: boundary, DSF polygons
+		 * in the terrain / beaches / shoulders groups, apt.dat pavement (first row on top), DSF "taxiways", runways, DSF
+		 * "runways", painted lines, DSF "markings" and the higher groups, taxi routes. Transparent (surface 15) runways,
 		 * pavement and helipads sit just above the boundary, under every DSF group: X-Plane draws nothing for them, so
 		 * the pack's own art (its orthophotos and pavement polygons) must cover their editing tint.
-		 * Nothing sits at 0: that is the terrain's own surface, and the g-buffer pass tests drapes against the terrain's
-		 * depth, so a drape in the terrain's plane is left to rounding and the terrain covers stretches of it (the boundary
-		 * until 0.2.101.602). A millimeter is about ten times the rounding of positions a kilometer out.
+		 * Drapes are drawn GetDrapeLift() of their layer height above the ground (1 cm + a tenth: 6 cm at the top),
+		 * not at it: the stack reaches half a meter, which hid the bases of objects standing on the terrain under it
+		 * (before 0.2.151.652). Nothing is at 0, the boundary is lowest (GetDrapeLift keeps even 0 a centimeter up).
+		 * Placed markers are no drapes: they stand markerHeight above the ground under their origin, over the stack.
 		 */
 		constexpr float HEIGHT_BOUNDARY = 0.001f;
 		constexpr float HEIGHT_TRANSPARENT = 0.002f;
@@ -1552,20 +1553,32 @@ namespace SceneryEditorX::XPlane
 		}
 
 		/**
-		 * @brief Puts a part on the terrain: flat kinds are draped (cut along the terrain's triangles, lifted onto it),
-		 * facades and forests stand on the ground under each vertex. Placed parts move with their entity instead.
+		 * @brief Puts a part on the terrain: flat kinds are draped (cut along the terrain's triangles, lifted onto it at
+		 * GetDrapeLift of the layer height they were built at), facades and forests stand on the ground under each vertex.
+		 * Placed parts move with their entity instead. Once per built part (CreateParts, which takes the layer height for
+		 * the drape order first): the heights it leaves are the drawn ones, so a second call would lift them again.
 		 */
 		void DrapePart(Part &part, const TerrainSurface &surface)
 		{
-			if (surface.IsEmpty() || part.indices.empty() || part.placed)
+			if (part.indices.empty() || part.placed)
 				return;
+			const bool draped = IsDraped(part.kind);
+			if (surface.IsEmpty())
+			{
+				if (draped)
+				{
+					for (Vertex_PosTexNorTan &v : part.vertices)
+						v.pos[1] = GetDrapeLift(v.pos[1]);
+				}
+				return;
+			}
 			std::vector<OverlayVertex> vertices;
 			vertices.reserve(part.vertices.size());
 			for (const Vertex_PosTexNorTan &v : part.vertices)
 			{
 				OverlayVertex vertex;
 				vertex.x = v.pos[0];
-				vertex.y = v.pos[1];
+				vertex.y = draped ? GetDrapeLift(v.pos[1]) : v.pos[1];
 				vertex.z = v.pos[2];
 				vertex.u = v.tex[0];
 				vertex.v = v.tex[1];
@@ -1574,7 +1587,7 @@ namespace SceneryEditorX::XPlane
 				vertex.nz = v.nor[2];
 				vertices.push_back(vertex);
 			}
-			if (IsDraped(part.kind))
+			if (draped)
 				surface.Drape(vertices, part.indices);
 			else
 				surface.Lift(vertices);

@@ -600,14 +600,14 @@ namespace SceneryEditorX::XPlane
 				Attach(registry, handle, parent);
 				batchEntities.push_back(GetId(registry, handle));
 
-				// ATTR_draped geometry (ground decals: grunge, sand patches, painted stops) is a drape like the .pol ones:
-				// drawn in its ATTR_layer_group_draped layer's order over the pavement, lifted to that layer so it never
-				// fights the ground, no shadow
+				// ATTR_draped geometry (ground decals: grunge, sand patches, painted stops, sign bases) is a drape like the
+				// .pol ones: drawn in its ATTR_layer_group_draped layer's order over the pavement, lifted that layer's
+				// GetDrapeLift so it never fights the ground and stays under what stands on it, no shadow
 				float drapeHeight = 0.0f;
 				if (batch.draped)
 				{
 					drapeHeight = SceneAirports::GetOverlayLayerHeight(data.layerGroupDraped.name, data.layerGroupDraped.offset);
-					registry.get<TransformComponent>(handle).translation.y += drapeHeight;
+					registry.get<TransformComponent>(handle).translation.y += GetDrapeLift(drapeHeight);
 				}
 
 				if (Entity *stored = Scene::GetStoredEntity(entity))
