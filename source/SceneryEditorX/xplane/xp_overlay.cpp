@@ -556,7 +556,7 @@ namespace SceneryEditorX::XPlane
 		constexpr AtlasRect MARKING_GLYPH_QUAD = { -100.0f, 30.0f, 100.0f, 550.0f };		// Covers the widest glyph (4) and the tails (6, 9)
 		// The two-bar sprite (x 156-1316, y 776-1012) between its end tabs: the wide bar over the narrow one
 		constexpr AtlasRect MARKING_CROSS_BAR = { 196.0f, 796.0f, 1276.0f, 900.0f };
-		constexpr AtlasRect MARKING_DEMARCATION_BAR = { 196.0f, 940.0f, 1276.0f, 1012.0f };
+		constexpr AtlasRect MARKING_END_BAR = { 196.0f, 940.0f, 1276.0f, 1012.0f };
 		constexpr AtlasRect MARKING_ARROW = { 774.0f, 1058.0f, 890.0f, 2016.0f };			// Head 1058-1378, shaft 20 px wide below it
 		constexpr AtlasRect MARKING_ARROWHEAD = { 1606.0f, 722.0f, 1722.0f, 1040.0f };
 
@@ -580,20 +580,21 @@ namespace SceneryEditorX::XPlane
 		constexpr double EDGE_STRIPE_REPEAT = 60.0;			// Meters per repeat of the edge stripe's texture
 		constexpr double MARKED_LENGTH_MIN = 1200.0;		// Aiming points and touchdown zones only on runways this long
 
-		// Where pavement comes before a threshold (FAA AC 150/5340-1 and the AIM 2-3-3, ICAO Annex 14 5.2.4; placement and
-		// sizes measured in X-Plane 12's reference shots: arrows at YSSY 16R, RCTP 05R, CYYZ 23, RJTT 34R, EIDW 28R,
-		// arrowheads at YSSY 16R, the transverse stripe at LSZH 16)
-		constexpr double CROSS_BAR_FAA = 3.05;				// Threshold bar, 10 ft (FAA codes 1-3), from the threshold on
-		constexpr double CROSS_BAR_ICAO = 1.8;				// Transverse stripe (UK and EASA codes 4-7); 2.0 m in X-Plane 12
-		constexpr double DEMARCATION_BAR_WIDTH = 0.91;		// 3 ft, on the pad side of the runway end
-		constexpr double ARROW_LENGTH = 30.48;				// 100 ft; X-Plane 12's measure 30.0-30.5 m
+		// Where pavement comes before a threshold, measured in X-Plane 12 close-ups from straight above (KPVD 16 and 34,
+		// KGON 23 and 33, LSZH 16) and its runway-level shots (YSSY 16R, RCTP 05R, CYYZ 23, RJTT 34R, EIDW 28R). The bars
+		// scale with the runway up to a width: 2.45 m on 45.72 and 60 m runways, 2.15 m on KGON 33's 30.48 m
+		constexpr double CROSS_BAR_MAX = 2.45;				// Threshold bar, from the threshold on
+		constexpr double CROSS_BAR_PER_WIDTH = 0.0705;		// ... on runways narrower than 34.75 m
+		constexpr double STRIPES_AFTER_BAR = 1.31;			// Threshold stripes from 1.31 bars after the threshold (3.2 m)
+		constexpr double END_BAR = 0.62;					// Bar across a displaced threshold's runway end: 0.62 bars (1.5 m)
+		constexpr double ARROW_LENGTH = 30.0;				// Shaft 20.0 m of the sprite's 66 %
 		constexpr double ARROW_WIDTH = 3.71;				// Across the head, from the sprite's 58 x 477 texels (shaft 0.64 m)
-		constexpr double ARROW_TIP_SETBACK = 17.0;			// Threshold to the nearest arrow's tip (X-Plane 12: 16.5-17.6 m)
-		constexpr double ARROW_SPACING = 50.3;				// Tip to tip, back from the threshold (X-Plane 12: 50.3-50.5 m)
+		constexpr double ARROW_TIP_SETBACK = 19.3;			// Threshold to the nearest arrow's tip
+		constexpr double ARROW_SPACING = 50.0;				// Tip to tip, back from the threshold
 		constexpr double ARROWHEAD_LENGTH = 10.0;			// The sprite's 58 x 157 texels at the arrow's scale
 		constexpr double ARROWHEAD_WIDTH = 3.71;
-		constexpr double ARROWHEAD_GAP = 1.52;				// 5 ft from their tips to the threshold
-		constexpr double ARROWHEAD_PER_WIDTH = 15.24;		// One more arrowhead per 50 ft of runway width (45 m: 4, 60 m: 5)
+		constexpr double ARROWHEAD_GAP = 1.52;				// From their tips to the threshold (X-Plane 12: 1.35-1.7 m)
+		constexpr double ARROWHEAD_PER_WIDTH = 15.24;		// One more arrowhead per 50 ft of runway width (30.48 m: 3, 45 m: 4, 60 m: 5)
 
 		/* @brief 0 none, 1 visual, 2 non-precision, 3 precision (FAA, UK and EASA codes alike). */
 		int MarkingClass(const int code)
@@ -720,8 +721,8 @@ namespace SceneryEditorX::XPlane
 			}
 			// Bars across the runway: painted to the quad's ends, which meet the runway edges (a border only along)
 			case RunwayMarking::CrossBar:
-			case RunwayMarking::DemarcationBar:
-				paint = marking == RunwayMarking::CrossBar ? MARKING_CROSS_BAR : MARKING_DEMARCATION_BAR;
+			case RunwayMarking::EndBar:
+				paint = marking == RunwayMarking::CrossBar ? MARKING_CROSS_BAR : MARKING_END_BAR;
 				quad = { paint.x0, paint.y0 - MARKING_BORDER, paint.x1, paint.y1 + MARKING_BORDER };
 				break;
 			case RunwayMarking::Arrow:			paint = MARKING_ARROW; quad = bordered(paint); break;
@@ -760,19 +761,26 @@ namespace SceneryEditorX::XPlane
 				continue;
 			const double threshold = GetThresholdDistance(runway.ends[e], length);
 			double along = threshold + THRESHOLD_SETBACK;
+			// Pavement before the threshold, a blast pad or a displaced threshold's area, gets the threshold bar across the
+			// runway (crossBar deep from the threshold on), and the threshold stripes then start just behind it
+			const bool paved = threshold > 0.0 || runway.ends[e].blastPad > 0.0f;
+			const double crossBar = std::min(CROSS_BAR_MAX, CROSS_BAR_PER_WIDTH * runway.width);
 
-			// Threshold bars: 4 / 6 / 8 / 12 / 16 by width, a bar's width apart, twice that across the centerline
+			// Threshold bars: 4 / 6 / 8 / 12 / 16 by width, a bar's width apart, twice that across the centerline. Behind a
+			// threshold bar they reach back to it, keeping their far end (as at KGON 5 and KORD 28R)
 			if (cls >= 2)
 			{
 				const int bars = runway.width < 20.0f ? 4 : runway.width < 26.0f ? 6 : runway.width < 38.0f ? 8 : runway.width < 53.0f ? 12 : 16;
 				const RunwayMarkingSprite sprite = GetRunwayMarkingSprite(RunwayMarking::ThresholdBar);
+				const double start = paved ? threshold + STRIPES_AFTER_BAR * crossBar : along;
+				const double stripe = along + THRESHOLD_BAR_LENGTH - start;
 				for (int i = 0; i < bars / 2; ++i)
 				{
 					const double lateral = THRESHOLD_BAR_WIDTH * (1.5 + 2.0 * i);
 					if (lateral + 0.5 * THRESHOLD_BAR_WIDTH > halfWidth)
 						break;
-					AppendMarkingQuad(mesh, frame, y, along + 0.5 * THRESHOLD_BAR_LENGTH, -lateral, THRESHOLD_BAR_LENGTH, THRESHOLD_BAR_WIDTH, sprite);
-					AppendMarkingQuad(mesh, frame, y, along + 0.5 * THRESHOLD_BAR_LENGTH, lateral, THRESHOLD_BAR_LENGTH, THRESHOLD_BAR_WIDTH, sprite);
+					AppendMarkingQuad(mesh, frame, y, start + 0.5 * stripe, -lateral, stripe, THRESHOLD_BAR_WIDTH, sprite);
+					AppendMarkingQuad(mesh, frame, y, start + 0.5 * stripe, lateral, stripe, THRESHOLD_BAR_WIDTH, sprite);
 				}
 				along += THRESHOLD_BAR_LENGTH + DESIGNATOR_GAP;
 			}
@@ -835,16 +843,16 @@ namespace SceneryEditorX::XPlane
 				}
 			}
 
-			// Pavement before the threshold, a blast pad or a displaced threshold's area: the threshold bar across the full
-			// width from the threshold on (FAA: 10 ft; ICAO, UK, EASA: a 1.8 m transverse stripe). After the end's other
-			// markings, so they keep their place in the mesh
-			if (threshold > 0.0 || runway.ends[e].blastPad > 0.0f)
-			{
-				const double bar = runway.ends[e].marking >= 4 ? CROSS_BAR_ICAO : CROSS_BAR_FAA;
-				AppendMarkingQuad(mesh, frame, y, threshold + 0.5 * bar, 0.0, bar, runway.width, GetRunwayMarkingSprite(RunwayMarking::CrossBar));
-			}
+			// The threshold bar across the full width, and before a displaced threshold the narrower bar across the runway
+			// end (X-Plane draws both in the markings' white, whether or not a blast pad comes first; it has no yellow
+			// demarcation bar). After the end's other markings, so they keep their place in the mesh
+			if (paved)
+				AppendMarkingQuad(mesh, frame, y, threshold + 0.5 * crossBar, 0.0, crossBar, runway.width, GetRunwayMarkingSprite(RunwayMarking::CrossBar));
 			if (threshold > 0.0)
 			{
+				const double endBar = END_BAR * crossBar;
+				AppendMarkingQuad(mesh, frame, y, 0.5 * endBar, 0.0, endBar, runway.width, GetRunwayMarkingSprite(RunwayMarking::EndBar));
+
 				// A row of arrowheads pointing at the bar, spread evenly between the edge stripes, where it fits in the area
 				if (threshold >= ARROWHEAD_GAP + ARROWHEAD_LENGTH)
 				{
@@ -886,26 +894,6 @@ namespace SceneryEditorX::XPlane
 			AppendMarkingQuad(mesh, frames[0], y, 0.5 * length, lateral, length, EDGE_STRIPE_WIDTH, sprite, repeat);
 		}
 
-		return mesh.indices.size() > before;
-	}
-
-	bool AppendRunwayDemarcationBars(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, const float y)
-	{
-		EndFrame frames[2];
-		double length = 0.0;
-		GetEndFrames(runway, projection, frames, length);
-		if (length < 1.0 || runway.width < 1.0f)
-			return false;
-		const size_t before = mesh.indices.size();
-		for (int e = 0; e < 2; ++e)
-		{
-			const AptRunwayEnd &end = runway.ends[e];
-			if (MarkingClass(end.marking) == 0 || end.blastPad <= 0.0f || GetThresholdDistance(end, length) <= 0.0)
-				continue;
-			// On the pad, against the runway end, and no deeper than the pad (none in Global Airports is under 0.91 m)
-			const double depth = std::min(DEMARCATION_BAR_WIDTH, static_cast<double>(end.blastPad));
-			AppendMarkingQuad(mesh, frames[e], y, -0.5 * depth, 0.0, depth, runway.width, GetRunwayMarkingSprite(RunwayMarking::DemarcationBar));
-		}
 		return mesh.indices.size() > before;
 	}
 
@@ -3589,9 +3577,8 @@ namespace SceneryEditorX::XPlane
 			if (mesh.indices.empty())
 				continue;
 
-			// The painted markings, from the polygon's RUNWAY_MARKINGS atlas, just above the surface: white in the
-			// polygon's colour, and the demarcation bars in X-Plane's blast pad yellow
-			OverlayMesh markings, demarcation;
+			// The painted markings, from the polygon's RUNWAY_MARKINGS atlas, just above the surface
+			OverlayMesh markings;
 			if (!asset->runwayMarkings.empty())
 			{
 				markings.kind = OverlayKind::Runway;
@@ -3604,34 +3591,26 @@ namespace SceneryEditorX::XPlane
 				markings.blended = true;
 				markings.tangentX = mesh.tangentX;
 				markings.tangentZ = mesh.tangentZ;
-				demarcation = markings;
-				demarcation.name = mesh.name + " demarcation bars";
-				std::copy(std::begin(DEMARCATION_BAR_COLOR), std::end(DEMARCATION_BAR_COLOR), std::begin(demarcation.color));
 				AppendRunwayMarkings(markings, runway, m_Projection, runwayHeight + RUNWAY_MARKINGS_LIFT);
-				AppendRunwayDemarcationBars(demarcation, runway, m_Projection, runwayHeight + RUNWAY_MARKINGS_LIFT);
 				// Cut by every higher-ranked runway that draws a surface: all but transparent ones, since one whose art is
 				// missing here still gets the airport scene's flat-colour quad at its rank's lift. The tire rubber
 				// (LAYER_GROUP markings +5) and the runway lights are not cut: X-Plane layers them by their own group
-				for (uint32_t j = 0; j < airport.runways.size(); ++j)
+				for (uint32_t j = 0; j < airport.runways.size() && !markings.indices.empty(); ++j)
 				{
 					const AptRunway &over = airport.runways[j];
 					if (runwayRanks[j] <= runwayRanks[i] || GetSurfaceFamily(over.surface) == SurfaceFamily::Transparent)
 						continue;
 					Point2 cover[4];
 					GetRunwayCorners(over, m_Projection, cover, false);
-					for (OverlayMesh *paint : { &markings, &demarcation })
-						if (!paint->indices.empty())
-							CutOutConvex(*paint, { cover[0], cover[1], cover[2], cover[3] });
+					CutOutConvex(markings, { cover[0], cover[1], cover[2], cover[3] });
 				}
 			}
-			// A runway's meshes stay in this order, surface first and then the layers over it (markings, demarcation bars,
-			// rubber): the airport scene takes a runway's first mesh as its surface (SceneAirports' runway parts).
-			// OverlayTests pins it ("puts each airport surface's own mesh first")
+			// A runway's meshes stay in this order, surface first and then the layers over it (markings, rubber): the
+			// airport scene takes a runway's first mesh as its surface (SceneAirports' runway parts). OverlayTests pins it
+			// ("puts each airport surface's own mesh first")
 			out.meshes.push_back(std::move(mesh));
 			if (!markings.indices.empty())
 				out.meshes.push_back(std::move(markings));
-			if (!demarcation.indices.empty())
-				out.meshes.push_back(std::move(demarcation));
 
 			// Tire rubber in the touchdown zones, which X-Plane also adds by itself
 			AppendRunwayRubber(runway, i, options, out);

@@ -22,6 +22,7 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace SceneryEditorX::XPlane;
@@ -1439,7 +1440,7 @@ TEST_CASE("Runway marking atlas sprites", "[overlay]")
 	CHECK(edge.v1 == Catch::Approx(1.0f));
 	CHECK(edge.paintLength == Catch::Approx(1.0f));
 
-	// The threshold bar and the demarcation bar: the two-bar sprite's wide and narrow bars between its end tabs, painted
+	// The threshold bar and the runway end's bar: the two-bar sprite's wide and narrow bars between its end tabs, painted
 	// right to the quad's ends (they meet the runway edges), with the border only along
 	const RunwayMarkingSprite cross = GetRunwayMarkingSprite(RunwayMarking::CrossBar);
 	CHECK(cross.u0 == Catch::Approx(196.0f / 4096.0f));
@@ -1448,12 +1449,12 @@ TEST_CASE("Runway marking atlas sprites", "[overlay]")
 	CHECK(cross.v0 == Catch::Approx(1.0f - 908.0f / 2048.0f));
 	CHECK(cross.paintWidth == Catch::Approx(1.0f));
 	CHECK(cross.paintLength == Catch::Approx(104.0f / 120.0f));
-	const RunwayMarkingSprite demarcation = GetRunwayMarkingSprite(RunwayMarking::DemarcationBar);
-	CHECK(demarcation.u0 == Catch::Approx(cross.u0));
-	CHECK(demarcation.u1 == Catch::Approx(cross.u1));
-	CHECK(demarcation.v1 == Catch::Approx(1.0f - 932.0f / 2048.0f));
-	CHECK(demarcation.v0 == Catch::Approx(1.0f - 1020.0f / 2048.0f));
-	CHECK(demarcation.paintWidth == Catch::Approx(1.0f));
+	const RunwayMarkingSprite endBar = GetRunwayMarkingSprite(RunwayMarking::EndBar);
+	CHECK(endBar.u0 == Catch::Approx(cross.u0));
+	CHECK(endBar.u1 == Catch::Approx(cross.u1));
+	CHECK(endBar.v1 == Catch::Approx(1.0f - 932.0f / 2048.0f));
+	CHECK(endBar.v0 == Catch::Approx(1.0f - 1020.0f / 2048.0f));
+	CHECK(endBar.paintWidth == Catch::Approx(1.0f));
 
 	// The arrow and the arrowhead point up the atlas, so their tips are at v1
 	const RunwayMarkingSprite arrow = GetRunwayMarkingSprite(RunwayMarking::Arrow);
@@ -1611,7 +1612,8 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		runway.ends[0].displacedThreshold = 300.0f;
 		OverlayMesh mesh;
 		REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
-		CHECK(QuadCenter(mesh, 0).z == Catch::Approx(1500.0 - (300.0 + 6.1 + 0.5 * 45.72)).margin(1e-3));
+		// The stripes start just behind the threshold bar (1.31 x its 2.45 m) and end where they would (6.1 + 45.72 m in)
+		CHECK(QuadCenter(mesh, 0).z == Catch::Approx(1500.0 - (300.0 + 0.5 * (1.31 * 2.45 + 6.1 + 45.72))).margin(1e-3));
 	}
 
 	SECTION("No markings")
@@ -1622,49 +1624,69 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		CHECK(mesh.vertices.empty());
 	}
 
-	// Pavement before a threshold: X-Plane 12 draws a white bar across the runway there (KGON 23 behind its 119 m pad)
+	// Pavement before a threshold, laid out as X-Plane 12 draws it (close-ups of KPVD 16 / 34, KGON 23 / 33, LSZH 16)
 	const size_t perEnd = 12 + 3 + 2 + 18;	// A precision end's markings, as above
 	const RunwayMarkingSprite crossBar = GetRunwayMarkingSprite(RunwayMarking::CrossBar);
+	const RunwayMarkingSprite endBar = GetRunwayMarkingSprite(RunwayMarking::EndBar);
 	const RunwayMarkingSprite arrowhead = GetRunwayMarkingSprite(RunwayMarking::Arrowhead);
 	const RunwayMarkingSprite arrow = GetRunwayMarkingSprite(RunwayMarking::Arrow);
 
-	SECTION("A blast pad before the threshold: the 10 ft threshold bar across the runway")
+	SECTION("A blast pad before the threshold: the threshold bar, the stripes just behind it")
 	{
+		// KPVD 34 / KGON 23: 2.45 m from the runway end, stripes from 3.2 m
 		AptRunway runway = MakeMarkedRunway(projection, 3, 3);
 		runway.ends[0].blastPad = 120.0f;
 		OverlayMesh mesh;
 		REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
-		// One quad more than without the pad, after end 0's other markings, which keep their places
+		// One quad more than without the pad, after end 0's other markings
 		CHECK(mesh.vertices.size() == 4 * (2 * perEnd + 1 + 45 + 2));
-		CHECK(QuadCenter(mesh, 0).z == Catch::Approx(1500.0 - (6.1 + 0.5 * 45.72)).margin(1e-3));
 		const size_t bar = 4 * perEnd;
 		REQUIRE(FindSpriteQuads(mesh, crossBar) == std::vector<size_t>{ bar });
 
-		// Across the full width, its paint from the runway end to 3.05 m in (the quad's border around it along)
+		// Across the full width, its paint from the runway end to 2.45 m in (the quad's border around it along)
 		const QuadBox box = GetQuadBox(mesh, bar);
 		CHECK(box.minX == Catch::Approx(-22.5).margin(1e-3));
 		CHECK(box.maxX == Catch::Approx(22.5).margin(1e-3));
-		CHECK(box.maxZ - box.minZ == Catch::Approx(3.05 / crossBar.paintLength).margin(1e-3));
-		CHECK(QuadCenter(mesh, bar).z == Catch::Approx(1500.0 - 0.5 * 3.05).margin(1e-3));
-		// Nothing else: no arrows without a displaced threshold
+		CHECK(box.maxZ - box.minZ == Catch::Approx(2.45 / crossBar.paintLength).margin(1e-3));
+		CHECK(QuadCenter(mesh, bar).z == Catch::Approx(1500.0 - 0.5 * 2.45).margin(1e-3));
+
+		// The stripes reach back to 1.31 bars (3.21 m) and keep their far end; the designator stays where it was
+		const RunwayMarkingSprite stripe = GetRunwayMarkingSprite(RunwayMarking::ThresholdBar);
+		const QuadBox first = GetQuadBox(mesh, 0);
+		CHECK(first.maxZ - first.minZ == Catch::Approx((6.1 + 45.72 - 1.31 * 2.45) / stripe.paintLength).margin(1e-3));
+		CHECK(QuadCenter(mesh, 0).z == Catch::Approx(1500.0 - 0.5 * (1.31 * 2.45 + 6.1 + 45.72)).margin(1e-3));
+		CHECK(QuadCenter(mesh, 4 * 12).z == Catch::Approx(1500.0 - (6.1 + 45.72 + 12.2 + 0.5 * 18.29)).margin(1e-3));
+
+		// Nothing else: no end bar or arrows without a displaced threshold, and end 1 (no pad) keeps its stripes at 6.1 m
+		CHECK(FindSpriteQuads(mesh, endBar).empty());
 		CHECK(FindSpriteQuads(mesh, arrow).empty());
 		CHECK(FindSpriteQuads(mesh, arrowhead).empty());
+		CHECK(QuadCenter(mesh, 4 * (perEnd + 1)).z == Catch::Approx(-1500.0 + (6.1 + 0.5 * 45.72)).margin(1e-3));
 	}
 
-	SECTION("UK and EASA codes: a 1.8 m transverse stripe")
+	SECTION("The bars scale with narrow runways")
 	{
-		AptRunway runway = MakeMarkedRunway(projection, 7, 0);
-		runway.ends[0].blastPad = 60.0f;
-		OverlayMesh mesh;
-		REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
-		const std::vector<size_t> bars = FindSpriteQuads(mesh, crossBar);
-		REQUIRE(bars.size() == 1);
-		const QuadBox box = GetQuadBox(mesh, bars[0]);
-		CHECK(box.maxZ - box.minZ == Catch::Approx(1.8 / crossBar.paintLength).margin(1e-3));
-		CHECK(QuadCenter(mesh, bars[0]).z == Catch::Approx(1500.0 - 0.9).margin(1e-3));
+		// KGON 33 (30.48 m): a 2.15 m threshold bar and a 1.33 m end bar; LSZH 16 (EASA, 60 m) is drawn like KPVD's
+		for (const auto &[width, code, bar] : { std::tuple{ 30.48f, 2, 0.0705 * 30.48 }, std::tuple{ 60.0f, 7, 2.45 } })
+		{
+			INFO("width " << width);
+			AptRunway runway = MakeMarkedRunway(projection, code, 0);
+			runway.width = width;
+			runway.ends[0].displacedThreshold = 63.0f;
+			OverlayMesh mesh;
+			REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
+			const std::vector<size_t> bars = FindSpriteQuads(mesh, crossBar);
+			REQUIRE(bars.size() == 1);
+			CHECK(QuadCenter(mesh, bars[0]).z == Catch::Approx(1500.0 - (63.0 + 0.5 * bar)).margin(1e-3));
+			const QuadBox box = GetQuadBox(mesh, bars[0]);
+			CHECK(box.maxZ - box.minZ == Catch::Approx(bar / crossBar.paintLength).margin(1e-3));
+			const std::vector<size_t> ends = FindSpriteQuads(mesh, endBar);
+			REQUIRE(ends.size() == 1);
+			CHECK(QuadCenter(mesh, ends[0]).z == Catch::Approx(1500.0 - 0.5 * 0.62 * bar).margin(1e-3));
+		}
 	}
 
-	SECTION("Displaced threshold: threshold bar, a row of arrowheads and arrows on the centerline")
+	SECTION("Displaced threshold: threshold bar, end bar, a row of arrowheads and arrows on the centerline")
 	{
 		// KPVD 16's: 172 m in, behind an 85 m pad
 		AptRunway runway = MakeMarkedRunway(projection, 3, 3);
@@ -1675,20 +1697,27 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		for (const OverlayVertex &vertex : mesh.vertices)
 			CHECK(vertex.y == Catch::Approx(0.5f));
 
-		// After end 0's other markings: the bar at the threshold, then the arrowheads, then the arrows
+		// After end 0's other markings: the bar at the threshold, the end bar, the arrowheads, the arrows
 		const size_t first = 4 * perEnd;
 		CHECK(FindSpriteQuads(mesh, crossBar) == std::vector<size_t>{ first });
-		CHECK(QuadCenter(mesh, first).z == Catch::Approx(1500.0 - (172.0 + 0.5 * 3.05)).margin(1e-3));
+		CHECK(QuadCenter(mesh, first).z == Catch::Approx(1500.0 - (172.0 + 0.5 * 2.45)).margin(1e-3));
 
-		// 4 arrowheads on a 45 m runway (FAA: one more per 50 ft of width), spread evenly between the edge stripes, their
-		// tips 5 ft before the bar, pointing at it (tip, v1, further along)
+		// The end bar: 1.52 m from the runway end, across the full width, white like the rest (X-Plane has no yellow one)
+		CHECK(FindSpriteQuads(mesh, endBar) == std::vector<size_t>{ first + 4 });
+		CHECK(QuadCenter(mesh, first + 4).z == Catch::Approx(1500.0 - 0.5 * 0.62 * 2.45).margin(1e-3));
+		const QuadBox end = GetQuadBox(mesh, first + 4);
+		CHECK(end.minX == Catch::Approx(-22.5).margin(1e-3));
+		CHECK(end.maxX == Catch::Approx(22.5).margin(1e-3));
+
+		// 4 arrowheads on a 45 m runway (one more per 50 ft of width), spread evenly between the edge stripes, their tips
+		// 1.52 m before the bar, pointing at it (tip, v1, further along)
 		const std::vector<size_t> heads = FindSpriteQuads(mesh, arrowhead);
 		REQUIRE(heads.size() == 4);
 		const double span = 45.0 - 2.0 * 0.91;
 		for (size_t k = 0; k < heads.size(); ++k)
 		{
 			INFO("arrowhead " << k);
-			CHECK(heads[k] == first + 4 + 4 * k);
+			CHECK(heads[k] == first + 8 + 4 * k);
 			const Point2 center = QuadCenter(mesh, heads[k]);
 			CHECK(center.x == Catch::Approx(span * ((static_cast<double>(k) + 0.5) / 4.0 - 0.5)).margin(1e-3));
 			CHECK(center.z == Catch::Approx(1500.0 - (172.0 - 1.52 - 5.0)).margin(1e-3));
@@ -1696,31 +1725,49 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 			CHECK(mesh.vertices[heads[k] + 2].z < mesh.vertices[heads[k]].z);
 		}
 
-		// Arrows back from the threshold: the nearest tip 17 m before it, then every 50.3 m while a tip is half that into
-		// the runway (155, 104.7 and 54.4 m in; 4.1 m is too close to the end)
+		// Arrows back from the threshold: the nearest tip 19.3 m before it, then every 50 m while a tip is half that into
+		// the runway (152.7, 102.7 and 52.7 m in; 2.7 m is too close to the end)
 		const std::vector<size_t> arrows = FindSpriteQuads(mesh, arrow);
 		REQUIRE(arrows.size() == 3);
 		for (size_t k = 0; k < arrows.size(); ++k)
 		{
 			INFO("arrow " << k);
-			CHECK(arrows[k] == first + 20 + 4 * k);
+			CHECK(arrows[k] == first + 24 + 4 * k);
 			const Point2 center = QuadCenter(mesh, arrows[k]);
 			CHECK(center.x == Catch::Approx(0.0).margin(1e-3));
-			CHECK(center.z == Catch::Approx(1500.0 - (155.0 - 50.3 * static_cast<double>(k) - 0.5 * 30.48)).margin(1e-3));
+			CHECK(center.z == Catch::Approx(1500.0 - (152.7 - 50.0 * static_cast<double>(k) - 0.5 * 30.0)).margin(1e-3));
 			const QuadBox box = GetQuadBox(mesh, arrows[k]);
-			CHECK(box.maxZ - box.minZ == Catch::Approx(30.48 / arrow.paintLength).margin(1e-3));
+			CHECK(box.maxZ - box.minZ == Catch::Approx(30.0 / arrow.paintLength).margin(1e-3));
 			CHECK(box.maxX - box.minX == Catch::Approx(3.71 / arrow.paintWidth).margin(1e-3));
 			CHECK(mesh.vertices[arrows[k] + 2].v == Catch::Approx(arrow.v1));
 			CHECK(mesh.vertices[arrows[k] + 2].z < mesh.vertices[arrows[k]].z);
 		}
 
-		// End 1 has neither: nothing comes before its threshold
+		// End 1 has none of it: nothing comes before its threshold
 		CHECK(FindSpriteQuads(mesh, crossBar).size() == 1);
+		CHECK(FindSpriteQuads(mesh, endBar).size() == 1);
+	}
+
+	SECTION("A displaced threshold without a pad gets the same bars")
+	{
+		// KGON 33's 63 m, nothing before the runway end: X-Plane still draws the end bar
+		AptRunway runway = MakeMarkedRunway(projection, 0, 2);
+		runway.ends[1].displacedThreshold = 63.0f;
+		OverlayMesh mesh;
+		REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
+		CHECK(FindSpriteQuads(mesh, crossBar).size() == 1);
+		const std::vector<size_t> ends = FindSpriteQuads(mesh, endBar);
+		REQUIRE(ends.size() == 1);
+		CHECK(QuadCenter(mesh, ends[0]).z == Catch::Approx(-1500.0 + 0.5 * 0.62 * 2.45).margin(1e-3));
+		// One arrow: its tip 43.7 m in
+		const std::vector<size_t> arrows = FindSpriteQuads(mesh, arrow);
+		REQUIRE(arrows.size() == 1);
+		CHECK(QuadCenter(mesh, arrows[0]).z == Catch::Approx(-1500.0 + (63.0 - 19.3 - 15.0)).margin(1e-3));
 	}
 
 	SECTION("A long displaced area: the arrow nearest the runway end is cut off there")
 	{
-		// EIDW 28R's 448 m: 9 arrows, the last tip 28.6 m in, so it would start 1.9 m before the end
+		// EIDW 28R's 448 m: 9 arrows, the last tip 28.7 m in, so it would start 1.3 m before the end
 		AptRunway runway = MakeMarkedRunway(projection, 3, 3);
 		runway.ends[0].displacedThreshold = 448.0f;
 		OverlayMesh mesh;
@@ -1730,9 +1777,9 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		const size_t last = arrows.back();
 		const QuadBox box = GetQuadBox(mesh, last);
 		CHECK(box.maxZ == Catch::Approx(1500.0).margin(1e-3));		// Cut at the runway end ...
-		const double fullLength = 30.48 / arrow.paintLength;
-		const double tip = 448.0 - 17.0 - 8.0 * 50.3;
-		CHECK(box.minZ == Catch::Approx(1500.0 - (tip - 0.5 * 30.48 + 0.5 * fullLength)).margin(1e-3));
+		const double fullLength = 30.0 / arrow.paintLength;
+		const double tip = 448.0 - 19.3 - 8.0 * 50.0;
+		CHECK(box.minZ == Catch::Approx(1500.0 - (tip - 0.5 * 30.0 + 0.5 * fullLength)).margin(1e-3));
 		// ... with its texture: what is left keeps the sprite's scale, the tip (v1) where it was
 		float v0 = 1.0f;
 		for (size_t i = last; i < last + 4; ++i)
@@ -1759,12 +1806,12 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 				(box.minZ >= 0.0 ? south : north) += 1;
 			}
 		}
-		// 29 arrows per end (tips 1483 m in, every 50.3 m down to 74.6 m; 24.3 m is under half a spacing) and 4 arrowheads
-		CHECK(south == 29 + 4);
-		CHECK(north == 29 + 4);
+		// 30 arrows per end (tips 1480.7 m in, every 50 m down to 30.7 m; -19.3 m is past the end) and 4 arrowheads
+		CHECK(south == 30 + 4);
+		CHECK(north == 30 + 4);
 	}
 
-	SECTION("A short displaced area: only the threshold bar")
+	SECTION("A short displaced area: the bars only")
 	{
 		// LSZH 16's 7 m: no room for the arrowheads (11.5 m) or an arrow
 		AptRunway runway = MakeMarkedRunway(projection, 3, 3);
@@ -1773,6 +1820,7 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		OverlayMesh mesh;
 		REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
 		CHECK(FindSpriteQuads(mesh, crossBar).size() == 1);
+		CHECK(FindSpriteQuads(mesh, endBar).size() == 1);
 		CHECK(FindSpriteQuads(mesh, arrowhead).empty());
 		CHECK(FindSpriteQuads(mesh, arrow).empty());
 	}
@@ -1800,78 +1848,6 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 			CHECK(QuadCenter(mesh, heads[0]).z == Catch::Approx(-1500.0 + (94.0 - 1.52 - 5.0)).margin(1e-3));
 		}
 	}
-}
-
-TEST_CASE("Demarcation bars where a blast pad comes before a displaced threshold", "[overlay]")
-{
-	const GeoProjection projection(47.45, -122.3);
-	const RunwayMarkingSprite sprite = GetRunwayMarkingSprite(RunwayMarking::DemarcationBar);
-
-	// KPVD 16 (172 m displaced, 85 m pad) and 34 (a 152 m pad, no displaced threshold)
-	AptRunway runway = MakeMarkedRunway(projection, 3, 3);
-	runway.ends[0].displacedThreshold = 172.0f;
-	runway.ends[0].blastPad = 85.0f;
-	runway.ends[1].blastPad = 152.0f;
-	OverlayMesh mesh;
-	REQUIRE(AppendRunwayDemarcationBars(mesh, runway, projection, 0.25f));
-	REQUIRE(mesh.vertices.size() == 4);
-	REQUIRE(mesh.indices.size() == 6);
-	for (const OverlayVertex &vertex : mesh.vertices)
-		CHECK(vertex.y == Catch::Approx(0.25f));
-	for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3)
-	{
-		const OverlayVertex &a = mesh.vertices[mesh.indices[i]], &b = mesh.vertices[mesh.indices[i + 1]], &c = mesh.vertices[mesh.indices[i + 2]];
-		CHECK((b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) >= 0.0f);
-	}
-
-	// On the pad against end 0 (south of it), 0.91 m deep, across the full width
-	CHECK(FindSpriteQuads(mesh, sprite) == std::vector<size_t>{ 0 });
-	const QuadBox box = GetQuadBox(mesh, 0);
-	CHECK(box.minX == Catch::Approx(-22.5).margin(1e-3));
-	CHECK(box.maxX == Catch::Approx(22.5).margin(1e-3));
-	CHECK(QuadCenter(mesh, 0).z == Catch::Approx(1500.0 + 0.455).margin(1e-3));
-	CHECK(box.maxZ - box.minZ == Catch::Approx(0.91 / sprite.paintLength).margin(1e-3));
-
-	// The other way round on end 1
-	AptRunway swapped = runway;
-	std::swap(swapped.ends[0].displacedThreshold, swapped.ends[1].displacedThreshold);
-	std::swap(swapped.ends[0].blastPad, swapped.ends[1].blastPad);
-	OverlayMesh other;
-	REQUIRE(AppendRunwayDemarcationBars(other, swapped, projection, 0.0f));
-	REQUIRE(other.vertices.size() == 4);
-	CHECK(QuadCenter(other, 0).z == Catch::Approx(-1500.0 - 0.455).margin(1e-3));
-
-	// No deeper than a pad shorter than the bar: it stays on the pad
-	AptRunway shortPad = runway;
-	shortPad.ends[0].blastPad = 0.5f;
-	OverlayMesh shallow;
-	REQUIRE(AppendRunwayDemarcationBars(shallow, shortPad, projection, 0.0f));
-	REQUIRE(shallow.vertices.size() == 4);
-	CHECK(QuadCenter(shallow, 0).z == Catch::Approx(1500.0 + 0.25).margin(1e-3));
-	const QuadBox shallowBox = GetQuadBox(shallow, 0);
-	CHECK(shallowBox.maxZ - shallowBox.minZ == Catch::Approx(0.5 / sprite.paintLength).margin(1e-3));
-
-	// None without a pad, without a displaced threshold, or on an unmarked end
-	for (int variant = 0; variant < 3; ++variant)
-	{
-		INFO("variant " << variant);
-		AptRunway none = runway;
-		if (variant == 0)
-			none.ends[0].blastPad = 0.0f;
-		else if (variant == 1)
-			none.ends[0].displacedThreshold = 0.0f;
-		else
-			none.ends[0].marking = 0;
-		OverlayMesh empty;
-		CHECK_FALSE(AppendRunwayDemarcationBars(empty, none, projection, 0.0f));
-		CHECK(empty.vertices.empty());
-	}
-
-	// Painted in X-Plane 12's blast pad yellow, with no dark border
-	CHECK(DEMARCATION_BAR_COLOR[0] == Catch::Approx(0.95f));
-	CHECK(DEMARCATION_BAR_COLOR[1] == Catch::Approx(0.68f));
-	CHECK(DEMARCATION_BAR_COLOR[2] == Catch::Approx(0.0f));
-	CHECK(DEMARCATION_BAR_COLOR[3] == Catch::Approx(0.0f));
 }
 
 TEST_CASE("Crossing runways: the more important runway goes on through the intersection (issue #99)", "[overlay]")
@@ -2805,54 +2781,6 @@ TEST_CASE("Overlay builder puts each airport surface's own mesh first", "[overla
 	const std::vector<const OverlayMesh *> &helipads = byElement[{ OverlayKind::Helipad, 0u }];
 	REQUIRE(helipads.size() == 1);
 	CHECK(helipads.front()->name == "Helipad H1");
-}
-
-TEST_CASE("Overlay builder paints demarcation bars yellow after a runway's markings", "[overlay]")
-{
-	TempDir temp;
-	const fs::path runwayPol = temp.Write("lib/rwy_concrete.pol",
-		"A\n850\nDRAPED_POLYGON\n\nTEXTURE runway.png\nSCALE 22 44\nLAYER_GROUP runways 0\nRUNWAY_MARKINGS 1 0.9 0.8 0.5 RWY_markings.png\n");
-	const AssetResolver resolver = [&](const std::string_view path) -> fs::path
-	{
-		return path == "lib/airport/default_runways/concrete/runway.pol" ? runwayPol : fs::path{};
-	};
-
-	// KPVD 16 / 34 style: end 0 displaced 172 m behind an 85 m pad, end 1 a pad alone
-	const GeoProjection projection(47.45, -122.3);
-	AptAirport airport;
-	airport.id = "TEST";
-	AptRunway runway = MakeMarkedRunway(projection, 3, 3);
-	runway.ends[0].displacedThreshold = 172.0f;
-	runway.ends[0].blastPad = 85.0f;
-	runway.ends[1].blastPad = 152.0f;
-	airport.runways.push_back(runway);
-
-	OverlayBuilder builder(resolver, projection);
-	OverlayBuild out;
-	builder.BuildAirportSurfaces(airport, { 0.1f }, 0.2f, 0.3f, OverlayBuilder::Options{}, out);
-	std::vector<const OverlayMesh *> meshes;
-	for (const OverlayMesh &mesh : out.meshes)
-		if (mesh.kind == OverlayKind::Runway && mesh.placement == 0)
-			meshes.push_back(&mesh);
-
-	// Surface, markings, demarcation bars: the same atlas and layer, the bars in X-Plane's blast pad yellow
-	REQUIRE(meshes.size() == 3);
-	const OverlayMesh &markings = *meshes[1];
-	const OverlayMesh &bars = *meshes[2];
-	CHECK(markings.name == "Runway " + runway.GetName() + " markings");
-	CHECK(bars.name == "Runway " + runway.GetName() + " demarcation bars");
-	CHECK(bars.shading == OverlayShading::Markings);
-	CHECK(bars.blended);
-	CHECK(bars.texture == markings.texture);
-	CHECK(bars.resource == markings.resource);
-	for (int c = 0; c < 4; ++c)
-		CHECK(bars.color[c] == Catch::Approx(DEMARCATION_BAR_COLOR[c]));
-	CHECK(markings.color[1] == Catch::Approx(0.9f));		// The rest stay in the polygon's colour
-	REQUIRE(bars.vertices.size() == 4);
-	for (const OverlayVertex &vertex : bars.vertices)
-		CHECK(vertex.y == Catch::Approx(markings.vertices.front().y));
-	// The white threshold bars: one per end, both with pavement before them
-	CHECK(FindSpriteQuads(markings, GetRunwayMarkingSprite(RunwayMarking::CrossBar)).size() == 2);
 }
 
 TEST_CASE("Overlay builder prefers X-Plane 12's runway and taxiway art", "[overlay]")

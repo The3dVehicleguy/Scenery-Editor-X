@@ -954,8 +954,8 @@ namespace SceneryEditorX::XPlane
 				if (const auto *meshes = texturedMeshes(OverlayKind::Runway, static_cast<uint32_t>(i)))
 				{
 					// The surface first (BuildAirportSurfaces pushes a runway's surface mesh before the layers over it); painted
-					// markings, demarcation bars and tire rubber over it, each a part (and a blended material) of its own. Part ids
-					// stay unique and stable: 0 the surface, 1 the blast pads, 2 the markings, 3 and up the other layers in their order
+					// markings and tire rubber over it, each a part (and a blended material) of its own. Part ids stay unique and
+					// stable: 0 the surface, 1 the blast pads, 2 the markings, 3 and up the other layers in their order
 					ApplyOverlayMaterial(part, *meshes->front());
 					AppendOverlayMesh(part, *meshes->front());
 					bool markingsPlaced = false;
@@ -964,10 +964,7 @@ namespace SceneryEditorX::XPlane
 					{
 						const OverlayMesh *mesh = (*meshes)[m];
 						const bool markings = mesh->shading == OverlayShading::Markings;
-						// The flat fallback (art that didn't load) keeps the layer's paint colour: markings painted yellow, the
-						// demarcation bars or any runway art whose RUNWAY_MARKINGS colour is yellow, get the yellow line paint
-						const Paint paint = !markings ? Paint::RunwayAsphalt : mesh->color[2] < 0.5f * mesh->color[0] ? Paint::YellowLine : Paint::WhiteLine;
-						Part &layer = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), mesh->name, paint);
+						Part &layer = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), mesh->name, markings ? Paint::WhiteLine : Paint::RunwayAsphalt);
 						layer.subIndex = markings && !markingsPlaced ? 2 : nextLayer++;
 						markingsPlaced = markingsPlaced || markings;
 						ApplyOverlayMaterial(layer, *mesh);
