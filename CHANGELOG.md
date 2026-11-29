@@ -164,7 +164,8 @@ versions.
 
 - Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.170.671; first
   drawn in 0.2.163.664 from far-away reference shots, then matched to X-Plane 12 close-ups; 0.2.171.672: no marking's
-  border reaches past the runway end onto the pad; 0.2.174.675: merged with dev after the jetways). Before, a displaced
+  border reaches past the runway end onto the pad; 0.2.174.675: merged with dev after the jetways; 0.2.179.680: and
+  after the stripe sizes below, the stripes starting behind the bar). Before, a displaced
   threshold only moved the threshold stripes in, and nothing marked a threshold behind a blast pad. Now:
   - a white **threshold bar** across the full runway width from the threshold on, whenever a blast pad or a displaced
     threshold's area comes before it: 2.45 m deep, less on runways narrower than about 35 m (2.15 m on 30.48 m). The
@@ -179,9 +180,26 @@ versions.
   All of it comes from X-Plane 12's own marking atlas (`RWY_markings_*.dds`: the two-bar, arrow and arrowhead sprites),
   laid out from X-Plane 12 shots taken straight down at KPVD 16 and 34, KGON 23 and 33 and LSZH 16: the editor's bars,
   stripes and arrowheads land within about 0.3 m of X-Plane's, its arrows within about 1 m (X-Plane's arrowhead on an
-  arrow is a little shorter). Not changed here: X-Plane draws 10 threshold stripes 2.0 m wide on a 45 m runway and
-  1.1 - 1.2 m edge stripes, where the editor draws 12 at 1.75 m and 0.91 m. For developers: `AppendRunwayMarkings`
-  (`xplane/xp_overlay.*`), tests in `OverlayTests.cpp` ("Runway markings from the apt.dat marking codes").
+  arrow is a little shorter). The stripes themselves have X-Plane's sizes and counts since the entry below. For
+  developers: `AppendRunwayMarkings` (`xplane/xp_overlay.*`), tests in `OverlayTests.cpp` ("Runway markings from the
+  apt.dat marking codes").
+
+- Runway threshold stripes and edge stripes now have X-Plane 12's sizes and counts (0.2.176.677). They followed FAA
+  AC 150/5340-1 (1.75 m stripes a stripe's width apart, 12 on a 45 m runway; 0.91 m edge stripes set in from the edge),
+  while X-Plane 12 draws, as measured in its close-ups from straight above (KPVD 16 / 34, KGON 23 / 33, LSZH 16) and its
+  runway-level shots (LEBL 24R, KGON 05):
+  - **threshold stripes** 2.0 m wide on a 3.5 m pitch out from a 4 m gap at the centerline, as many each side as end at
+    least 1.5 m inside the runway edge: 6 on 30.48 m runways, 10 on 45.72 m, 16 on 60 m (at most 8 a side, its atlas's
+    block of long bars), for non-precision and precision codes (FAA and EASA) alike;
+  - **edge stripes** flush with the runway edge, 1.10 m wide on 30.48 m runways, 1.23 m on 45.72 m and 1.25 m on 60 m,
+    linear in between.
+  The stripe and edge-stripe sprites are now `RWY_markings_1.dds`'s paint (32 and 20 texels at X-Plane's 16 per meter):
+  the old rectangles were the black-bordered `RWY_markings_2.dds`'s narrower paint, so on the default asphalt atlas the
+  paint came out 7 % (stripes) and 43 % (edge stripes) wider than asked. On `RWY_markings_2.dds` (concrete) the white
+  is now 1.88 m inside a black border to 2.2 m, as at LSZH. Not measured: runways narrower than 30 m or wider than 61 m
+  (the same rule carries on: 4 stripes on 23 m, none under 11 m), UK codes 4 / 5 and EASA non-precision 6, the
+  stripes' length (still 45.72 m) and where they start. For developers: `AppendRunwayMarkings` in `xplane/xp_overlay.cpp`
+  (`GetThresholdBarsPerSide`, `EDGE_STRIPE_WIDTHS`); `OverlayTests.cpp` checks the counts and widths by runway width.
 
 - **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
   straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,

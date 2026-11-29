@@ -536,6 +536,9 @@ namespace SceneryEditorX::XPlane
 		 * Marking atlas layout, in pixels of a 4096 x 2048 atlas with the origin top-left (AEP's Runway_Markings_Black.png;
 		 * X-Plane 12's 2048 x 1024 RWY_markings_*.dds have the same layout at half size). Rectangles are the paint; the
 		 * quads take a border around it (the atlas's dark outline, channel G, reaches 6 px past the paint).
+		 * The threshold bar and the edge stripe are RWY_markings_1's paint (the default asphalt atlas), which X-Plane 12 draws
+		 * at 16 of its texels per meter on any atlas: the black-bordered RWY_markings_2 (concrete) paints 1 and 3 texels less
+		 * each side inside its outline, as at LSZH 16, where that same 2.0 m bar is 1.88 m white in a 2.2 m black border.
 		 */
 		struct AtlasRect
 		{
@@ -545,11 +548,11 @@ namespace SceneryEditorX::XPlane
 		constexpr float MARKING_ATLAS_WIDTH = 4096.0f;
 		constexpr float MARKING_ATLAS_HEIGHT = 2048.0f;
 		constexpr float MARKING_BORDER = 8.0f;
-		constexpr AtlasRect MARKING_THRESHOLD_BAR = { 2050.0f, 596.0f, 2110.0f, 2028.0f };	// One of eight long bars
+		constexpr AtlasRect MARKING_THRESHOLD_BAR = { 2048.0f, 592.0f, 2112.0f, 2032.0f };	// One of eight long bars, 112 px apart
 		constexpr AtlasRect MARKING_TOUCHDOWN_BAR = { 322.0f, 1316.0f, 382.0f, 2028.0f };	// One of the short bars
 		constexpr AtlasRect MARKING_AIMING_POINT = { 2994.0f, 596.0f, 3278.0f, 2028.0f };	// The wide block
 		constexpr AtlasRect MARKING_CENTERLINE = { 98.0f, 8.0f, 126.0f, 1220.0f };			// A stripe the length of a dash
-		constexpr AtlasRect MARKING_EDGE_STRIPE = { 4034.0f, 0.0f, 4062.0f, 2048.0f };		// Full height: repeats along v
+		constexpr AtlasRect MARKING_EDGE_STRIPE = { 4028.0f, 0.0f, 4068.0f, 2048.0f };		// Full height: repeats along v
 		constexpr float MARKING_GLYPH_FIRST_CENTER = 296.0f;	// "1"; then 2..9, 0, L, R, C every 288 px
 		constexpr float MARKING_GLYPH_PITCH = 288.0f;
 		constexpr AtlasRect MARKING_GLYPH_PAINT = { -76.0f, 54.0f, 76.0f, 522.0f };			// Around the glyph's center x
@@ -563,7 +566,17 @@ namespace SceneryEditorX::XPlane
 		// FAA AC 150/5340-1 dimensions, meters
 		constexpr double THRESHOLD_SETBACK = 6.1;			// Threshold to the bars
 		constexpr double THRESHOLD_BAR_LENGTH = 45.72;
-		constexpr double THRESHOLD_BAR_WIDTH = 1.75;		// Bars and the gaps between them; the center gap is two
+		// Threshold bars (stripes) as X-Plane 12 draws them, measured in its close-ups from straight above (KPVD 16 and 34,
+		// KGON 23 and 33, LSZH 16) and its runway-level shots (LEBL 24R, KGON 05): 2.0 m wide on a 3.5 m pitch out from a
+		// 4 m gap at the centerline, for non-precision and precision codes alike, and as many each side as end 1.5 m or
+		// more inside the runway edge: 6 on 30.48 m, 10 on 45.72 m, 16 on 60.05 m (the 6th of 45.72 m would end 1.36 m
+		// from it, LEBL's 8th 1.53 m). Fewer than FAA's 8 / 12 between, the same 16 at 60 m. Its atlas's block of eight
+		// long bars (32 texels on a 56 texel pitch at 16 per meter) is one side's worth, the most a side gets here
+		constexpr double THRESHOLD_BAR_WIDTH = 2.0;
+		constexpr double THRESHOLD_BAR_PITCH = 3.5;
+		constexpr double THRESHOLD_BAR_CENTER_GAP = 4.0;	// Between the two bars either side of the centerline
+		constexpr double THRESHOLD_BAR_EDGE_CLEARANCE = 1.5;
+		constexpr int THRESHOLD_BARS_PER_SIDE_MAX = 8;
 		constexpr double DESIGNATOR_GAP = 12.2;				// Bars to designator, designator to centerline
 		constexpr double GLYPH_LENGTH = 18.29;
 		constexpr double GLYPH_WIDTH = 6.1;
@@ -576,7 +589,6 @@ namespace SceneryEditorX::XPlane
 		constexpr double TOUCHDOWN_BAR_LENGTH = 22.86;
 		constexpr double TOUCHDOWN_BAR_WIDTH = 1.83;
 		constexpr double TOUCHDOWN_BAR_GAP = 1.52;
-		constexpr double EDGE_STRIPE_WIDTH = 0.91;
 		constexpr double EDGE_STRIPE_REPEAT = 60.0;			// Meters per repeat of the edge stripe's texture
 		constexpr double MARKED_LENGTH_MIN = 1200.0;		// Aiming points and touchdown zones only on runways this long
 
@@ -595,6 +607,38 @@ namespace SceneryEditorX::XPlane
 		constexpr double ARROWHEAD_WIDTH = 3.71;
 		constexpr double ARROWHEAD_GAP = 1.52;				// From their tips to the threshold (X-Plane 12: 1.35-1.7 m)
 		constexpr double ARROWHEAD_PER_WIDTH = 15.24;		// One more arrowhead per 50 ft of runway width (30.48 m: 3, 45 m: 4, 60 m: 5)
+
+		// Edge stripes as X-Plane 12 draws them: flush with the runway edge, as wide as measured on these runway widths
+		// (KGON 33, KPVD 16 / KGON 05, LEBL 24R; the atlas's 20 texels make 1.25 m), in between linearly, outside held
+		constexpr std::pair<double, double> EDGE_STRIPE_WIDTHS[] = { { 30.48, 1.10 }, { 45.72, 1.23 }, { 60.05, 1.25 } };
+
+		/* @brief Threshold bars each side of the centerline on a runway this wide (see THRESHOLD_BAR_WIDTH). */
+		int GetThresholdBarsPerSide(const double runwayWidth)
+		{
+			// Room for the outer edges of the bars after the first; a millimeter's grace keeps 60 m runways (on the limit) at 8
+			const double room = 0.5 * runwayWidth - THRESHOLD_BAR_EDGE_CLEARANCE - 0.5 * THRESHOLD_BAR_CENTER_GAP - THRESHOLD_BAR_WIDTH + 0.001;
+			if (room < 0.0)
+				return 0;
+			return std::min(THRESHOLD_BARS_PER_SIDE_MAX, 1 + static_cast<int>(room / THRESHOLD_BAR_PITCH));
+		}
+
+		/* @brief Edge stripe width on a runway this wide (see EDGE_STRIPE_WIDTHS). */
+		double GetEdgeStripeWidth(const double runwayWidth)
+		{
+			const std::pair<double, double> *below = nullptr;
+			for (const auto &measured : EDGE_STRIPE_WIDTHS)
+			{
+				if (runwayWidth <= measured.first)
+				{
+					if (!below)
+						return measured.second;
+					const double t = (runwayWidth - below->first) / (measured.first - below->first);
+					return below->second + t * (measured.second - below->second);
+				}
+				below = &measured;
+			}
+			return below->second;
+		}
 
 		/* @brief 0 none, 1 visual, 2 non-precision, 3 precision (FAA, UK and EASA codes alike). */
 		int MarkingClass(const int code)
@@ -766,20 +810,18 @@ namespace SceneryEditorX::XPlane
 			const bool paved = threshold > 0.0 || runway.ends[e].blastPad > 0.0f;
 			const double crossBar = std::min(CROSS_BAR_MAX, CROSS_BAR_PER_WIDTH * runway.width);
 
-			// Threshold bars: 4 / 6 / 8 / 12 / 16 by width, a bar's width apart, twice that across the centerline. Behind a
+			// Threshold bars: X-Plane 12's, as many each side as fit on its 3.5 m pitch (10 on 45.72 m, 16 on 60 m). Behind a
 			// threshold bar they reach back to it, keeping their far end (as at KGON 5 and KORD 28R): 48.6 m instead of
 			// 45.72 m for a 2.45 m bar, the one sprite stretched 6 % along (its paint is plain, so nothing shows it)
 			if (cls >= 2)
 			{
-				const int bars = runway.width < 20.0f ? 4 : runway.width < 26.0f ? 6 : runway.width < 38.0f ? 8 : runway.width < 53.0f ? 12 : 16;
+				const int bars = GetThresholdBarsPerSide(runway.width);
 				const RunwayMarkingSprite sprite = GetRunwayMarkingSprite(RunwayMarking::ThresholdBar);
 				const double start = paved ? threshold + STRIPES_AFTER_BAR * crossBar : along;
 				const double stripe = along + THRESHOLD_BAR_LENGTH - start;
-				for (int i = 0; i < bars / 2; ++i)
+				for (int i = 0; i < bars; ++i)
 				{
-					const double lateral = THRESHOLD_BAR_WIDTH * (1.5 + 2.0 * i);
-					if (lateral + 0.5 * THRESHOLD_BAR_WIDTH > halfWidth)
-						break;
+					const double lateral = 0.5 * (THRESHOLD_BAR_CENTER_GAP + THRESHOLD_BAR_WIDTH) + THRESHOLD_BAR_PITCH * i;
 					AppendMarkingQuad(mesh, frame, y, start + 0.5 * stripe, -lateral, stripe, THRESHOLD_BAR_WIDTH, sprite);
 					AppendMarkingQuad(mesh, frame, y, start + 0.5 * stripe, lateral, stripe, THRESHOLD_BAR_WIDTH, sprite);
 				}
@@ -859,7 +901,7 @@ namespace SceneryEditorX::XPlane
 				if (threshold >= ARROWHEAD_GAP + ARROWHEAD_LENGTH)
 				{
 					const int heads = static_cast<int>(std::lround(runway.width / ARROWHEAD_PER_WIDTH)) + 1;
-					const double span = std::max(0.0, runway.width - 2.0 * EDGE_STRIPE_WIDTH);
+					const double span = std::max(0.0, runway.width - 2.0 * GetEdgeStripeWidth(runway.width));
 					const RunwayMarkingSprite head = GetRunwayMarkingSprite(RunwayMarking::Arrowhead);
 					for (int k = 0; k < heads; ++k)
 					{
@@ -886,14 +928,15 @@ namespace SceneryEditorX::XPlane
 				AppendMarkingQuad(mesh, frames[0], y, at + 0.5 * CENTERLINE_DASH, 0.0, CENTERLINE_DASH, width, sprite);
 		}
 
-		// Edge stripes along the full length (non-precision and precision runways)
-		if (strongest >= 2 && halfWidth > 4.0 * EDGE_STRIPE_WIDTH)
+		// Edge stripes along the full length (non-precision and precision runways), their paint out to the runway edges
+		const double edgeStripe = GetEdgeStripeWidth(runway.width);
+		if (strongest >= 2 && halfWidth > 4.0 * edgeStripe)
 		{
 			const RunwayMarkingSprite sprite = GetRunwayMarkingSprite(RunwayMarking::EdgeStripe);
-			const double lateral = halfWidth - EDGE_STRIPE_WIDTH;
+			const double lateral = halfWidth - 0.5 * edgeStripe;
 			const double repeat = std::max(1.0, std::round(length / EDGE_STRIPE_REPEAT));
-			AppendMarkingQuad(mesh, frames[0], y, 0.5 * length, -lateral, length, EDGE_STRIPE_WIDTH, sprite, repeat);
-			AppendMarkingQuad(mesh, frames[0], y, 0.5 * length, lateral, length, EDGE_STRIPE_WIDTH, sprite, repeat);
+			AppendMarkingQuad(mesh, frames[0], y, 0.5 * length, -lateral, length, edgeStripe, sprite, repeat);
+			AppendMarkingQuad(mesh, frames[0], y, 0.5 * length, lateral, length, edgeStripe, sprite, repeat);
 		}
 
 		return mesh.indices.size() > before;

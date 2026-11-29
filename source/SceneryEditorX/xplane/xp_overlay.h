@@ -476,8 +476,9 @@ namespace SceneryEditorX::XPlane
 	 * into a RUNWAY_MARKINGS atlas. Where pavement comes before an end's threshold (a blast pad, or a displaced
 	 * threshold's area) also the threshold bar across the runway at the threshold, with the threshold stripes drawn on
 	 * from just behind it; where the threshold is displaced, a narrow bar across the runway end, the arrows along the
-	 * centerline and the row of arrowheads before the threshold bar. Laid out as X-Plane 12 draws them (FAA / ICAO
-	 * dimensions where its own were not measured). False when the runway has no markings.
+	 * centerline and the row of arrowheads before the threshold bar. Threshold bars (2.0 m on a 3.5 m pitch, as many as
+	 * fit the width), edge stripes (1.1 - 1.25 m, flush with the runway edges) and the markings before a threshold are
+	 * laid out as X-Plane 12 draws them, the rest with FAA / ICAO dimensions. False when the runway has no markings.
 	 */
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
 
