@@ -44,6 +44,7 @@ Scenery Editor X draws with Vulkan 1.3. Setup checks for it, and the editor chec
 | The Vulkan runtime (`vulkan-1.dll`) is missing or older than 1.3 | The Vulkan loader that graphics drivers install isn't there or is old. | Install the latest driver for your graphics card. An all-users setup can also install LunarG's Vulkan Runtime for you; it asks you to accept its license. |
 | No graphics driver on this PC offers Vulkan | The driver doesn't support Vulkan at all (common with the basic display driver Windows installs). | Install the graphics card maker's driver: [NVIDIA](https://www.nvidia.com/drivers), [AMD](https://www.amd.com/support) or [Intel](https://www.intel.com/content/www/us/en/support/detect.html). |
 | The driver offers a Vulkan older than 1.3 | The driver, or the card, is too old. | Update the driver. If the newest driver doesn't add Vulkan 1.3, the graphics card is too old for Scenery Editor X. |
+| The graphics card can't draw to the 8 colour targets at once that Scenery Editor X needs | The card has Vulkan 1.3 but allows fewer colour targets per pass. Vulkan only promises 4; desktop graphics cards have 8. | Update the driver. On a laptop with two graphics chips, run the editor on the more capable one (see [Troubleshooting](troubleshooting.md#a-message-says-vulkan-is-missing-or-too-old)). If neither helps, the graphics card can't run Scenery Editor X. |
 
 You can run the same check yourself from a command prompt in the install folder:
 

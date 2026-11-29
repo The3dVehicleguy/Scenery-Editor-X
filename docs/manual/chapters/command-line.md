@@ -116,6 +116,7 @@ Without these options the editor starts at 10:00 local time on July 15, in clear
 | `3` | The Vulkan runtime is older than 1.3 |
 | `4` | No graphics driver offers Vulkan |
 | `5` | The driver offers Vulkan older than 1.3 |
+| `6` | The graphics card offers Vulkan 1.3 but draws to fewer than the 8 colour targets at once the editor needs |
 
 ```bat
 SceneryEditorX.exe --check-vulkan
