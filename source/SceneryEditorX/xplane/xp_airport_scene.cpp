@@ -2536,7 +2536,10 @@ namespace SceneryEditorX::XPlane
 			if (root.sourceKind == AirportElementKind::Jetway && root.sourceIndex < document.airport.jetways.size())
 			{
 				if (XPlaneObjectComponent *object = registry->try_get<XPlaneObjectComponent>(handle))
+				{
 					object->instanceDatarefs = GetJetwayDatarefs(document.airport.jetways[root.sourceIndex]);
+					object->instanceIndicesTable = nullptr;	// Looked up again for the new values
+				}
 			}
 		}
 		s_Loaded->bounds = bounds;

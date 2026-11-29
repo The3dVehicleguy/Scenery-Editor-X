@@ -771,33 +771,24 @@ namespace SceneryEditorX::XPlane
 			if (!object.instanceDatarefs.empty())
 			{
 				const std::vector<Obj8DatarefUsage> &datarefs = object.asset->GetData().datarefs;
-				// "name" or "name[n]", compared without building the reference's text (checked every frame)
-				const auto names = [](const DatarefRef &ref, const std::string &key)
+				// Indices are looked up once per dataref table, not every frame: again when the values are replaced (whoever
+				// replaces them resets instanceIndicesTable) or the object's data is (a new table moves in with its own storage)
+				if (object.instanceIndices.size() != object.instanceDatarefs.size() || object.instanceIndicesTable != datarefs.data())
 				{
-					if (ref.index < 0)
-						return ref.name == key;
-					const std::string_view text(key);
-					if (text.size() < ref.name.size() + 3 || !text.starts_with(ref.name) || text[ref.name.size()] != '[' || text.back() != ']')
-						return false;
-					int index = -1;
-					const std::string_view digits = text.substr(ref.name.size() + 1, text.size() - ref.name.size() - 2);
-					const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
-					return error == std::errc() && end == digits.data() + digits.size() && index == ref.index;
-				};
-				// Indices are looked up once, and again if one no longer names its dataref (the object read differently),
-				// as datarefOverrides are checked below
-				const auto stale = [&]
-				{
-					for (size_t i = 0; i < object.instanceIndices.size(); ++i)
+					// "name" or "name[n]", compared without building the reference's text
+					const auto names = [](const DatarefRef &ref, const std::string &key)
 					{
-						const int index = object.instanceIndices[i];
-						if (index >= 0 && (static_cast<size_t>(index) >= datarefs.size() || !names(datarefs[static_cast<size_t>(index)].dataref, object.instanceDatarefs[i].first)))
-							return true;
-					}
-					return false;
-				};
-				if (object.instanceIndices.size() != object.instanceDatarefs.size() || stale())
-				{
+						if (ref.index < 0)
+							return ref.name == key;
+						const std::string_view text(key);
+						if (text.size() < ref.name.size() + 3 || !text.starts_with(ref.name) || text[ref.name.size()] != '[' || text.back() != ']')
+							return false;
+						int index = -1;
+						const std::string_view digits = text.substr(ref.name.size() + 1, text.size() - ref.name.size() - 2);
+						const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
+						return error == std::errc() && end == digits.data() + digits.size() && index == ref.index;
+					};
+					object.instanceIndicesTable = datarefs.data();
 					object.instanceIndices.assign(object.instanceDatarefs.size(), -1);
 					for (size_t i = 0; i < object.instanceDatarefs.size(); ++i)
 					{
