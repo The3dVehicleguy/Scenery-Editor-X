@@ -2518,7 +2518,8 @@ namespace SceneryEditorX::XPlane
 		}
 
 		// The objects point rows placed (jetways) follow them, and a jetway's pose its headings: a new tunnel heading
-		// turns the cabin relative to the tunnel
+		// turns the cabin relative to the tunnel. This puts each object at its row's origin, along its heading, which is
+		// where a jetway's one object stands; a point row placing objects anywhere else would need its offsets kept here.
 		for (const ObjectRoot &root : s_Loaded->objectRoots)
 		{
 			if (!root.IsRowObject() || !IsPlacedKind(root.sourceKind))

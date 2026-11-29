@@ -507,6 +507,17 @@ TEST_CASE("1500 jetways map to X-Plane 12's animated jetway objects and their pa
 	jetway.cabinHeading = 180.0f;
 	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(180.0f));
 
+	// Turning a whole jetway (the Rotate tool turns both headings, AirportEdit::TransformRow) keeps its cabin's turn,
+	// across north too
+	for (const float turn : { 30.0f, 100.0f, 200.0f, -45.0f, -170.0f })
+	{
+		INFO("turned by " << turn);
+		AptJetway turned;
+		turned.heading = std::fmod(153.6f + turn + 360.0f, 360.0f);
+		turned.cabinHeading = std::fmod(66.4f + turn + 360.0f, 360.0f);
+		CHECK(valueOf(GetJetwayDatarefs(turned), "jw_cabin_rotation") == Approx(-87.2f).margin(1e-3));
+	}
+
 	// A row with "nan" in it parks straight, at its size's shortest tunnel
 	jetway.size = 2;
 	jetway.cabinHeading = std::numeric_limits<float>::quiet_NaN();
