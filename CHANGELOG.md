@@ -163,7 +163,8 @@ versions.
 ### Fixed
 
 - Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655; review follow-up 0.2.158.659: the
-  airport scene's row filter maps the pads' overlay kind to their runway too; nothing drawn changes). A blast pad (the length past a
+  airport scene's row filter maps the pads' overlay kind to their runway too; 0.2.160.661: a runway's chevron meshes
+  share one part; nothing drawn changes in either). A blast pad (the length past a
   runway end in apt.dat's 100 row) used to be a flat light-grey slab with no markings, and the slab ran under the whole
   runway, so hovering it outlined the full runway. Each pad now gets X-Plane 12's own blast pad art for the runway's
   surface (`lib/airport/default_runways/<family>/blastpad*.pol`: the runway's texture, continuing from it) with the

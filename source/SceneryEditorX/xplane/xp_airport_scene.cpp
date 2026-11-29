@@ -992,13 +992,15 @@ namespace SceneryEditorX::XPlane
 					{
 						ApplyOverlayMaterial(pads, *padMeshes->front());
 						AppendOverlayMesh(pads, *padMeshes->front());
-						for (size_t m = 1; m < padMeshes->size(); ++m)
+						// The chevrons after it: one part (one id) however many meshes, all painted from the pads' atlas
+						if (padMeshes->size() > 1)
 						{
-							const OverlayMesh *mesh = (*padMeshes)[m];
-							Part &chevrons = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), mesh->name, Paint::YellowLine);
+							const OverlayMesh &first = *(*padMeshes)[1];
+							Part &chevrons = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), first.name, Paint::YellowLine);
 							chevrons.subIndex = 3;
-							ApplyOverlayMaterial(chevrons, *mesh);
-							AppendOverlayMesh(chevrons, *mesh);
+							ApplyOverlayMaterial(chevrons, first);
+							for (size_t m = 1; m < padMeshes->size(); ++m)
+								AppendOverlayMesh(chevrons, *(*padMeshes)[m]);
 						}
 					}
 					else

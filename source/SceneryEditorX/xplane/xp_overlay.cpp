@@ -578,6 +578,9 @@ namespace SceneryEditorX::XPlane
 		constexpr double EDGE_STRIPE_WIDTH = 0.91;
 		constexpr double EDGE_STRIPE_REPEAT = 60.0;			// Meters per repeat of the edge stripe's texture
 		constexpr double MARKED_LENGTH_MIN = 1200.0;		// Aiming points and touchdown zones only on runways this long
+		constexpr double BLAST_PAD_CHEVRON_WIDTH = 0.91;	// Blast pad chevron stripes ...
+		constexpr double BLAST_PAD_CHEVRON_SPACING = 30.48;	// ... their points 100 ft apart
+		constexpr double SQRT_2 = 1.4142135623730951;
 
 		/* @brief 0 none, 1 visual, 2 non-precision, 3 precision (FAA, UK and EASA codes alike). */
 		int MarkingClass(const int code)
@@ -814,10 +817,6 @@ namespace SceneryEditorX::XPlane
 
 	namespace
 	{
-		constexpr double SQRT_2 = 1.4142135623730951;
-		constexpr double BLAST_PAD_CHEVRON_WIDTH = 0.91;		// 3 ft stripes ...
-		constexpr double BLAST_PAD_CHEVRON_SPACING = 30.48;	// ... their points 100 ft apart
-
 		/* @brief Keeps the part of a convex polygon whose x lies in [low, high] (Sutherland-Hodgman against both lines). */
 		void ClipConvexX(std::vector<Point2> &polygon, const double low, const double high)
 		{
@@ -873,7 +872,8 @@ namespace SceneryEditorX::XPlane
 			frame.origin = from;
 
 			// Positions as (along, lateral) from the runway end: the pad is along -pad .. 0. Chevron k's point (the paint
-			// nearest the runway, on the centerline) is k spacings out; it is drawn while the whole point fits on the pad
+			// nearest the runway, on the centerline) is k spacings out; it is drawn while the whole point fits on the pad.
+			// Measured from the runway end, not a displaced threshold: the pad lies past the end, whatever is displaced inside it
 			for (int k = 0;; ++k)
 			{
 				const double point = -BLAST_PAD_CHEVRON_SPACING * static_cast<double>(k);
