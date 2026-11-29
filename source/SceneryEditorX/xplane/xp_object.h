@@ -211,6 +211,9 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] const std::filesystem::path &GetPath() const { return m_Path; }
 		/* @brief The parsed OBJ without its vertex tables (vertices, indices, line and light vertices): GetMesh() has the geometry. */
 		[[nodiscard]] const Obj8Data &GetData() const { return m_Data; }
+		/* @brief Unique across every asset each time GetData() is filled (0 before): what was worked out from the data
+		 * (indices into its dataref table) is good while this stays the same. */
+		[[nodiscard]] uint64_t GetDataGeneration() const { return m_DataGeneration; }
 		[[nodiscard]] Mesh *GetMesh() const { return m_Mesh.Get(); }
 		[[nodiscard]] const std::vector<ObjectBatch> &GetBatches() const { return m_Batches; }
 		[[nodiscard]] uint32_t GetMaterialCount() const { return static_cast<uint32_t>(m_Materials.size()); }
@@ -240,6 +243,7 @@ namespace SceneryEditorX::XPlane
 		std::string m_Error;
 		std::shared_ptr<ObjectLoadJob> m_Job;	// The load in flight (shared with its worker)
 		Obj8Data m_Data;
+		uint64_t m_DataGeneration = 0;
 		Ref<Mesh> m_Mesh;					// Null for objects that only carry lights
 		std::vector<ObjectBatch> m_Batches;
 		std::vector<ObjectLight> m_Lights;

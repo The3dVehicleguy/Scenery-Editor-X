@@ -771,9 +771,10 @@ namespace SceneryEditorX::XPlane
 			if (!object.instanceDatarefs.empty())
 			{
 				const std::vector<Obj8DatarefUsage> &datarefs = object.asset->GetData().datarefs;
-				// Indices are looked up once per dataref table, not every frame: again when the values are replaced (whoever
-				// replaces them resets instanceIndicesTable) or the object's data is (a new table moves in with its own storage)
-				if (object.instanceIndices.size() != object.instanceDatarefs.size() || object.instanceIndicesTable != datarefs.data())
+				// Indices are looked up once per filling of the object's data, not every frame: again when the values are
+				// replaced (whoever replaces them resets instanceIndicesGeneration) or the object's data is (a new generation)
+				const uint64_t generation = object.asset->GetDataGeneration();
+				if (object.instanceIndices.size() != object.instanceDatarefs.size() || object.instanceIndicesGeneration != generation)
 				{
 					// "name" or "name[n]", compared without building the reference's text
 					const auto names = [](const DatarefRef &ref, const std::string &key)
@@ -788,7 +789,7 @@ namespace SceneryEditorX::XPlane
 						const auto [end, error] = std::from_chars(digits.data(), digits.data() + digits.size(), index);
 						return error == std::errc() && end == digits.data() + digits.size() && index == ref.index;
 					};
-					object.instanceIndicesTable = datarefs.data();
+					object.instanceIndicesGeneration = generation;
 					object.instanceIndices.assign(object.instanceDatarefs.size(), -1);
 					for (size_t i = 0; i < object.instanceDatarefs.size(); ++i)
 					{

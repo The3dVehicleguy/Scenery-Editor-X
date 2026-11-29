@@ -957,6 +957,8 @@ namespace SceneryEditorX::XPlane
 	{
 		ObjectLoadJob &job = *m_Job;
 		m_Data = std::move(job.data);
+		static std::atomic<uint64_t> s_DataGenerations{ 0 };
+		m_DataGeneration = ++s_DataGenerations;
 		m_Lights = std::move(job.lights);
 		std::copy_n(job.boundsMin, 3, m_BoundsMin);
 		std::copy_n(job.boundsMax, 3, m_BoundsMax);

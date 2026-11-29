@@ -502,6 +502,8 @@ TEST_CASE("1500 jetways map to X-Plane 12's animated jetway objects and their pa
 	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(-70.0f));
 	jetway.heading = 350.0f;
 	jetway.cabinHeading = 20.0f;
+	// Not held to the objects' 0 to -90 keys like the tunnel length: a rotation past them stays rigid, so the cabin
+	// shows the row's heading
 	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(30.0f));
 	jetway.heading = 0.0f;
 	jetway.cabinHeading = 180.0f;

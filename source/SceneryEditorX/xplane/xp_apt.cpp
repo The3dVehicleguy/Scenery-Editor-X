@@ -271,7 +271,9 @@ namespace SceneryEditorX::XPlane
 
 	std::vector<std::pair<std::string, float>> GetJetwayDatarefs(const AptJetway &jetway)
 	{
-		// A row with a non-number in it (an apt.dat "nan") parks straight and as short as its size allows
+		// A row with a non-number in it (an apt.dat "nan") parks straight and as short as its size allows. The cabin's turn
+		// is not held to the objects' 0 to -90 keys, unlike the tunnel: past them the animation turns it on (a rotation stays
+		// rigid), so the jetway shows the heading its row says rather than a clamped one.
 		double cabin = std::fmod(static_cast<double>(jetway.cabinHeading) - static_cast<double>(jetway.heading), 360.0);
 		if (!std::isfinite(cabin))
 			cabin = 0.0;

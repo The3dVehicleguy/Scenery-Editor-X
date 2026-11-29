@@ -103,10 +103,11 @@ namespace SceneryEditorX::XPlane
 		std::vector<DatarefOverride> datarefOverrides;
 		// Values the placement's own datarefs hold (PlaceOptions::datarefs: a jetway parked as its apt.dat row says), under
 		// datarefOverrides; instanceIndices are their Obj8Data::datarefs indices (-1: the object doesn't read it), looked up
-		// for the dataref table at instanceIndicesTable. Set it to nullptr when replacing instanceDatarefs.
+		// for the asset's data of ObjectAsset::GetDataGeneration() instanceIndicesGeneration. Set it to 0 when replacing
+		// instanceDatarefs.
 		std::vector<std::pair<std::string, float>> instanceDatarefs;
 		std::vector<int> instanceIndices;
-		const void *instanceIndicesTable = nullptr;
+		uint64_t instanceIndicesGeneration = 0;
 
 
 		bool logPlacement = true;				// Log placing and building it (off for the thousands an airport places)

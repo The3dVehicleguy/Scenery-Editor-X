@@ -2538,7 +2538,7 @@ namespace SceneryEditorX::XPlane
 				if (XPlaneObjectComponent *object = registry->try_get<XPlaneObjectComponent>(handle))
 				{
 					object->instanceDatarefs = GetJetwayDatarefs(document.airport.jetways[root.sourceIndex]);
-					object->instanceIndicesTable = nullptr;	// Looked up again for the new values
+					object->instanceIndicesGeneration = 0;	// Looked up again for the new values
 				}
 			}
 		}
