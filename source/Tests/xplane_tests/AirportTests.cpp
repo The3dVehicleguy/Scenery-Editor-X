@@ -520,6 +520,21 @@ TEST_CASE("1500 jetways map to X-Plane 12's animated jetway objects and their pa
 	datarefs = GetJetwayDatarefs(jetway);
 	CHECK(valueOf(datarefs, "jw_cabin_rotation") == 0.0f);
 	CHECK(valueOf(datarefs, "jw_tunnel_extension") == 0.0f);
+
+	// A length outside the size's range is held at its end: the tunnel only telescopes that far (past it, the object's
+	// keyframes would extrapolate it inside out or apart)
+	jetway = AptJetway();
+	jetway.size = 2;	// 17 - 38 m
+	for (const auto &[length, held] : { std::pair{ 5.0f, 17.0f }, std::pair{ -3.0f, 17.0f }, std::pair{ 0.0f, 17.0f },
+		std::pair{ 500.0f, 38.0f }, std::pair{ 25.5f, 25.5f }, std::pair{ 17.0f, 17.0f }, std::pair{ 38.0f, 38.0f } })
+	{
+		INFO("tunnel length " << length);
+		jetway.tunnelLength = length;
+		CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_tunnel_extension") == held);
+	}
+	jetway.size = 0;	// 11 - 23 m
+	jetway.tunnelLength = 25.0f;
+	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_tunnel_extension") == 23.0f);
 }
 
 TEST_CASE("Every 1500 jetway object is in X-Plane 12's library and reads the datarefs that park it", "[xplane][apt][xplane-install]")

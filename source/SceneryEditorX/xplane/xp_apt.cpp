@@ -279,8 +279,11 @@ namespace SceneryEditorX::XPlane
 			cabin -= 360.0;
 		else if (cabin <= -180.0)
 			cabin += 360.0;
-		const float tunnel = std::isfinite(jetway.tunnelLength) ? jetway.tunnelLength
-			: static_cast<float>(jetway.size >= 0 && jetway.size <= 3 ? JETWAY_LENGTHS[jetway.size][0] : 0);
+		// The tunnel only telescopes over its size's range (past it, the object's keyframes would extrapolate it inside out
+		// or apart), as WorldEditor takes the range from the object's animation limits
+		float tunnel = std::isfinite(jetway.tunnelLength) ? jetway.tunnelLength : 0.0f;
+		if (jetway.size >= 0 && jetway.size <= 3)
+			tunnel = std::clamp(tunnel, static_cast<float>(JETWAY_LENGTHS[jetway.size][0]), static_cast<float>(JETWAY_LENGTHS[jetway.size][1]));
 
 		const std::string prefix = "sim/graphics/animation/jetways/";
 		return {

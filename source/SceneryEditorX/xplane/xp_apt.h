@@ -482,10 +482,11 @@ namespace SceneryEditorX::XPlane
 
 	/**
 	 * @brief The dataref values that park a jetway's object (GetJetwayObjectPath()) where its 1500 row says, which the sim
-	 * gives each jetway on its own: jw_tunnel_extension is the tunnel length (meters, keyed over the size's range),
+	 * gives each jetway on its own: jw_tunnel_extension is the tunnel length (meters, held within the size's range, which the
+	 * objects key it over),
 	 * jw_cabin_rotation the cabin heading relative to the tunnel (degrees clockwise, in (-180, 180]; the shipped objects
 	 * turn it 0 to -90), and every other jw_ dataref 0 (base along the row's heading, level tunnel, bogie, wheels and stairs at rest).
-	 * A heading or length that isn't a finite number parks the cabin straight / the tunnel at its size's shortest.
+	 * A heading that isn't a finite number parks the cabin straight; a length that isn't one, the tunnel at its size's shortest.
 	 * @return Dataref name and value pairs.
 	 */
 	std::vector<std::pair<std::string, float>> GetJetwayDatarefs(const AptJetway &jetway);
