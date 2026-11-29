@@ -194,11 +194,11 @@ namespace SceneryEditorX::XPlane
 		/* @brief Every part entity of a row (its surface, edge lines, light ribbons...). */
 		static void FindEntities(AirportElementKind kind, uint32_t index, std::vector<uint64_t> &out);
 
-		/* @brief Root entities of the light objects a row's light strings placed (pavement edges, linear features). */
-		static void FindLightObjects(AirportElementKind kind, uint32_t index, std::vector<uint64_t> &out);
+		/* @brief Root entities of the objects a row placed: its light strings' lights (pavement edges, linear features, runways) or its jetway. */
+		static void FindRowObjects(AirportElementKind kind, uint32_t index, std::vector<uint64_t> &out);
 
-		/* @brief The row whose light string placed a light object (by the object's root entity). */
-		static bool FindLightSource(uint64_t objectRootId, AirportElementKind &kind, uint32_t &index);
+		/* @brief The row that placed an object (a light string's light, a jetway), by the object's root entity. */
+		static bool FindRowSource(uint64_t objectRootId, AirportElementKind &kind, uint32_t &index);
 
 		/* @brief Shows or hides every entity of a kind (taxi routes clutter a 3D view, for instance). */
 		static void SetKindVisible(AirportElementKind kind, bool visible);
