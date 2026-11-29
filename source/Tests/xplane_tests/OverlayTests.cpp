@@ -1437,6 +1437,11 @@ TEST_CASE("Runway marking atlas sprites", "[overlay]")
 	CHECK(edge.v0 == Catch::Approx(0.0f));
 	CHECK(edge.v1 == Catch::Approx(1.0f));
 	CHECK(edge.paintLength == Catch::Approx(1.0f));
+	// Across: 28 px of paint (x 4034 - 4062, X-Plane 12's RWY_markings_2 at half size: x 2017 - 2030) in a 44 px quad.
+	// Edge stripes and blast pad chevrons are sized from this fraction (issue #121)
+	CHECK(edge.u0 == Catch::Approx(4026.0f / 4096.0f));
+	CHECK(edge.u1 == Catch::Approx(4070.0f / 4096.0f));
+	CHECK(edge.paintWidth == Catch::Approx(28.0f / 44.0f));
 }
 
 namespace
@@ -2129,6 +2134,17 @@ TEST_CASE("Overlay builder draws blast pads with X-Plane 12's blastpad art and c
 		CHECK(pads[1]->color[0] == Catch::Approx(0.95f));
 		CHECK(pads[1]->color[1] == Catch::Approx(0.68f));
 		CHECK(pads[1]->color[3] == Catch::Approx(0.0f));
+	}
+
+	SECTION("An unpaved runway's pads have no library art: the airport scene draws them in its flat colour")
+	{
+		airport.runways.back().surface = 3;		// Grass: no runway or blastpad polygon is looked up for it
+		library["lib/airport/default_runways/grass/blastpad.pol"] = padPol;	// ... even when the library has one
+		OverlayBuilder builder(resolver, projection);
+		OverlayBuild out;
+		builder.BuildAirportSurfaces(airport, {}, 0.2f, 0.3f, options, out);
+		CHECK(padMeshes(out).empty());
+		CHECK(std::ranges::none_of(out.meshes, [](const OverlayMesh &mesh) { return mesh.kind == OverlayKind::Runway; }));
 	}
 
 	SECTION("No blast pads, no pad meshes")

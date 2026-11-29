@@ -553,7 +553,10 @@ namespace SceneryEditorX::XPlane
 		constexpr AtlasRect MARKING_TOUCHDOWN_BAR = { 322.0f, 1316.0f, 382.0f, 2028.0f };	// One of the short bars
 		constexpr AtlasRect MARKING_AIMING_POINT = { 2994.0f, 596.0f, 3278.0f, 2028.0f };	// The wide block
 		constexpr AtlasRect MARKING_CENTERLINE = { 98.0f, 8.0f, 126.0f, 1220.0f };			// A stripe the length of a dash
-		constexpr AtlasRect MARKING_EDGE_STRIPE = { 4034.0f, 0.0f, 4062.0f, 2048.0f };		// Full height: repeats along v
+		// Full height: repeats along v. Edge stripes and blast pad chevrons. X-Plane 12's concrete atlases (RWY_markings_2*)
+		// paint exactly this; its asphalt ones (RWY_markings_1*, the blast pads' too) paint it wider, 4028 - 4068, still
+		// inside the border, so their stripes come out about 1.3 m for 0.91 m asked (the artwork's choice, drawn as is)
+		constexpr AtlasRect MARKING_EDGE_STRIPE = { 4034.0f, 0.0f, 4062.0f, 2048.0f };
 		constexpr float MARKING_GLYPH_FIRST_CENTER = 296.0f;	// "1"; then 2..9, 0, L, R, C every 288 px
 		constexpr float MARKING_GLYPH_PITCH = 288.0f;
 		constexpr AtlasRect MARKING_GLYPH_PAINT = { -76.0f, 54.0f, 76.0f, 522.0f };			// Around the glyph's center x
