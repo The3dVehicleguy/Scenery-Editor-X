@@ -407,6 +407,11 @@ TEST_CASE("Airport validation reports the problems X-Plane rejects", "[xplane][a
 	CHECK(has("outside the COM"));
 	CHECK(has("unknown type 'parking'"));
 	CHECK(has("Whitespace is not allowed (column 6)"));
+	// Columns count characters, not bytes: the space follows two 2-byte characters
+	airport.signs.push_back(airport.signs[0]);
+	airport.signs.back().text = "{@Y}\xC3\x89\xC3\x89 B";
+	const std::vector<std::string> utf8Problems = ValidateAptAirport(airport);
+	CHECK(std::ranges::any_of(utf8Problems, [](const std::string &p) { return p.ends_with("Whitespace is not allowed (column 7)"); }));
 
 	AptAirport empty;
 	empty.id = "NEW";

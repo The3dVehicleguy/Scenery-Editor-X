@@ -9,7 +9,8 @@ versions.
 
 ### Added
 
-- **Airport signs** (0.2.149.650). Taxiway, runway and distance-remaining signs (apt.dat row 20) are drawn as real
+- **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and
+  the sign warnings are logged once). Taxiway, runway and distance-remaining signs (apt.dat row 20) are drawn as real
   signs instead of a pink arrow: the editor builds each one from the sign atlas in your X-Plane 12 install
   (`Resources/bitmaps/runways/taxi.dds`; nothing of it ships with the editor), with its front and back faces, housing
   and legs, sized by the sign's size code. At dusk and at night the glyphs glow from `taxi_LIT.dds`. A sign whose text

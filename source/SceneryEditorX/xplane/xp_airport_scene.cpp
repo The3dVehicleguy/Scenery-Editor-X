@@ -437,6 +437,9 @@ namespace SceneryEditorX::XPlane
 			std::string missing;		// What was looked for, when the atlas isn't there
 		};
 
+		/* @brief The missing atlas last logged, so rebuilds don't repeat it (BuildAirport runs on the main thread). */
+		std::string s_LoggedSignAtlasMissing;
+
 		/* @brief Finds the sign atlas in the configured X-Plane folder. */
 		SignAtlas FindSignAtlas()
 		{
@@ -1139,10 +1142,16 @@ namespace SceneryEditorX::XPlane
 					PlaceMarker(part, origin, heading, 1.5 + 0.5 * std::clamp(sign.size, 1, 5), markerHeight, true);
 				}
 			}
-			if (invalidSigns > 0)
+			// Each cause is logged once: invalid text by a full build (a rebuilt row is in the validation list), a missing
+			// atlas only when what is missing changes
+			if (invalidSigns > 0 && !filter)
 				SEDX_CORE_WARN_TAG(LOG_TAG, "{} sign(s) with invalid text drawn as red markers", invalidSigns);
-			if (signAtlas && signAtlas->texture.empty())
-				SEDX_CORE_WARN_TAG(LOG_TAG, "Sign atlas not found: {}", signAtlas->missing);
+			if (signAtlas)
+			{
+				if (signAtlas->texture.empty() && signAtlas->missing != s_LoggedSignAtlasMissing)
+					SEDX_CORE_WARN_TAG(LOG_TAG, "Sign atlas not found: {}", signAtlas->missing);
+				s_LoggedSignAtlasMissing = signAtlas->texture.empty() ? signAtlas->missing : std::string();
+			}
 			for (size_t i = 0; i < airport.lightFixtures.size(); ++i)
 			{
 				const AptLightFixture &fixture = airport.lightFixtures[i];
