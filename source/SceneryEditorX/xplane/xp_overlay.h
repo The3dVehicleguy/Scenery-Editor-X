@@ -452,7 +452,8 @@ namespace SceneryEditorX::XPlane
 	 * @brief The atlas rectangle of a marking. The layout is shared by X-Plane 12's RWY_markings_*.dds and add-on atlases
 	 * such as AEP's (same proportions at any size): 1-9, 0, L, R, C across the top, threshold / touchdown / aiming point
 	 * bars, centerline / edge stripes, the two cross bars, the arrow and the arrowhead below. glyph: '0'..'9', 'L', 'R',
-	 * 'C' (Glyph only).
+	 * 'C' (Glyph only). The cross bars, arrow and arrowhead were checked in X-Plane 12's four RWY_markings atlases
+	 * (_1, _2 and their _worn versions), not in add-on ones.
 	 */
 	RunwayMarkingSprite GetRunwayMarkingSprite(RunwayMarking marking, char glyph = '1');
 

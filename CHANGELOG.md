@@ -163,7 +163,8 @@ versions.
 ### Fixed
 
 - Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.170.671; first
-  drawn in 0.2.163.664 from far-away reference shots, then matched to X-Plane 12 close-ups). Before, a displaced
+  drawn in 0.2.163.664 from far-away reference shots, then matched to X-Plane 12 close-ups; 0.2.171.672: no marking's
+  border reaches past the runway end onto the pad). Before, a displaced
   threshold only moved the threshold stripes in, and nothing marked a threshold behind a blast pad. Now:
   - a white **threshold bar** across the full runway width from the threshold on, whenever a blast pad or a displaced
     threshold's area comes before it: 2.45 m deep, less on runways narrower than about 35 m (2.15 m on 30.48 m). The

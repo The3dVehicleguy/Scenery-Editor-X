@@ -846,13 +846,14 @@ namespace SceneryEditorX::XPlane
 
 			// The threshold bar across the full width, and before a displaced threshold the narrower bar across the runway
 			// end (X-Plane draws both in the markings' white, whether or not a blast pad comes first; it has no yellow
-			// demarcation bar). After the end's other markings, so they keep their place in the mesh
+			// demarcation bar). After the end's other markings, so they keep their place in the mesh. Everything from here
+			// on is cut at the runway end: a sprite's border (dark on concrete art) must not reach onto the pad
 			if (paved)
-				AppendMarkingQuad(mesh, frame, y, threshold + 0.5 * crossBar, 0.0, crossBar, runway.width, GetRunwayMarkingSprite(RunwayMarking::CrossBar));
+				AppendMarkingQuad(mesh, frame, y, threshold + 0.5 * crossBar, 0.0, crossBar, runway.width, GetRunwayMarkingSprite(RunwayMarking::CrossBar), 0.0, 0.0);
 			if (threshold > 0.0)
 			{
 				const double endBar = END_BAR * crossBar;
-				AppendMarkingQuad(mesh, frame, y, 0.5 * endBar, 0.0, endBar, runway.width, GetRunwayMarkingSprite(RunwayMarking::EndBar));
+				AppendMarkingQuad(mesh, frame, y, 0.5 * endBar, 0.0, endBar, runway.width, GetRunwayMarkingSprite(RunwayMarking::EndBar), 0.0, 0.0);
 
 				// A row of arrowheads pointing at the bar, spread evenly between the edge stripes, where it fits in the area
 				if (threshold >= ARROWHEAD_GAP + ARROWHEAD_LENGTH)
@@ -863,7 +864,7 @@ namespace SceneryEditorX::XPlane
 					for (int k = 0; k < heads; ++k)
 					{
 						const double lateral = span * ((k + 0.5) / heads - 0.5);
-						AppendMarkingQuad(mesh, frame, y, threshold - ARROWHEAD_GAP - 0.5 * ARROWHEAD_LENGTH, lateral, ARROWHEAD_LENGTH, ARROWHEAD_WIDTH, head);
+						AppendMarkingQuad(mesh, frame, y, threshold - ARROWHEAD_GAP - 0.5 * ARROWHEAD_LENGTH, lateral, ARROWHEAD_LENGTH, ARROWHEAD_WIDTH, head, 0.0, 0.0);
 					}
 				}
 

@@ -1517,6 +1517,19 @@ namespace
 		return box;
 	}
 
+	/**
+	 * @brief Checks a bar painted from a runway end (at z = endZ, the runway running toward dir = -1 or +1 in z): its quad
+	 * is cut at the end, so no border reaches onto the pad, and goes on past its paint (paint m deep) by the sprite's border.
+	 */
+	void CheckBarFromEnd(const OverlayMesh &mesh, const size_t quad, const double endZ, const double dir, const double paint, const RunwayMarkingSprite &sprite)
+	{
+		const QuadBox box = GetQuadBox(mesh, quad);
+		const double border = 0.5 * (paint / sprite.paintLength - paint);
+		const double nearZ = dir < 0.0 ? box.maxZ : box.minZ, farZ = dir < 0.0 ? box.minZ : box.maxZ;
+		CHECK(nearZ == Catch::Approx(endZ).margin(1e-3));
+		CHECK(farZ == Catch::Approx(endZ + dir * (paint + border)).margin(1e-3));
+	}
+
 	/* @brief First vertex of every quad drawn with a sprite (its u range and top v; a cut-off quad starts further up v). */
 	std::vector<size_t> FindSpriteQuads(const OverlayMesh &mesh, const RunwayMarkingSprite &sprite)
 	{
@@ -1647,8 +1660,7 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		const QuadBox box = GetQuadBox(mesh, bar);
 		CHECK(box.minX == Catch::Approx(-22.5).margin(1e-3));
 		CHECK(box.maxX == Catch::Approx(22.5).margin(1e-3));
-		CHECK(box.maxZ - box.minZ == Catch::Approx(2.45 / crossBar.paintLength).margin(1e-3));
-		CHECK(QuadCenter(mesh, bar).z == Catch::Approx(1500.0 - 0.5 * 2.45).margin(1e-3));
+		CheckBarFromEnd(mesh, bar, 1500.0, -1.0, 2.45, crossBar);
 
 		// The stripes reach back to 1.31 bars (3.21 m) and keep their far end; the designator stays where it was
 		const RunwayMarkingSprite stripe = GetRunwayMarkingSprite(RunwayMarking::ThresholdBar);
@@ -1682,7 +1694,7 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 			CHECK(box.maxZ - box.minZ == Catch::Approx(bar / crossBar.paintLength).margin(1e-3));
 			const std::vector<size_t> ends = FindSpriteQuads(mesh, endBar);
 			REQUIRE(ends.size() == 1);
-			CHECK(QuadCenter(mesh, ends[0]).z == Catch::Approx(1500.0 - 0.5 * 0.62 * bar).margin(1e-3));
+			CheckBarFromEnd(mesh, ends[0], 1500.0, -1.0, 0.62 * bar, endBar);
 		}
 	}
 
@@ -1704,7 +1716,7 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 
 		// The end bar: 1.52 m from the runway end, across the full width, white like the rest (X-Plane has no yellow one)
 		CHECK(FindSpriteQuads(mesh, endBar) == std::vector<size_t>{ first + 4 });
-		CHECK(QuadCenter(mesh, first + 4).z == Catch::Approx(1500.0 - 0.5 * 0.62 * 2.45).margin(1e-3));
+		CheckBarFromEnd(mesh, first + 4, 1500.0, -1.0, 0.62 * 2.45, endBar);
 		const QuadBox end = GetQuadBox(mesh, first + 4);
 		CHECK(end.minX == Catch::Approx(-22.5).margin(1e-3));
 		CHECK(end.maxX == Catch::Approx(22.5).margin(1e-3));
@@ -1758,7 +1770,7 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		CHECK(FindSpriteQuads(mesh, crossBar).size() == 1);
 		const std::vector<size_t> ends = FindSpriteQuads(mesh, endBar);
 		REQUIRE(ends.size() == 1);
-		CHECK(QuadCenter(mesh, ends[0]).z == Catch::Approx(-1500.0 + 0.5 * 0.62 * 2.45).margin(1e-3));
+		CheckBarFromEnd(mesh, ends[0], -1500.0, 1.0, 0.62 * 2.45, endBar);
 		// One arrow: its tip 43.7 m in
 		const std::vector<size_t> arrows = FindSpriteQuads(mesh, arrow);
 		REQUIRE(arrows.size() == 1);
@@ -1823,6 +1835,20 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		CHECK(FindSpriteQuads(mesh, endBar).size() == 1);
 		CHECK(FindSpriteQuads(mesh, arrowhead).empty());
 		CHECK(FindSpriteQuads(mesh, arrow).empty());
+	}
+
+	SECTION("Arrowheads that only just fit stop at the runway end")
+	{
+		// 11.6 m: the row fits (11.52 m), but its sprites' borders would reach onto the pad; they are cut at the end
+		AptRunway runway = MakeMarkedRunway(projection, 3, 3);
+		runway.ends[0].displacedThreshold = 11.6f;
+		runway.ends[0].blastPad = 60.0f;
+		OverlayMesh mesh;
+		REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
+		const std::vector<size_t> heads = FindSpriteQuads(mesh, arrowhead);
+		REQUIRE(heads.size() == 4);
+		for (const size_t head : heads)
+			CHECK(GetQuadBox(mesh, head).maxZ <= 1500.0 + 1e-6);
 	}
 
 	SECTION("Narrow and wide runways: fewer or more arrowheads")
