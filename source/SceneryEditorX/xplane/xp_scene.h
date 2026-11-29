@@ -33,6 +33,7 @@
 #include "xp_object.h"
 #include <filesystem>
 #include <string>
+#include <utility>
 #include <vector>
 #include <entt/entity/fwd.hpp>
 
@@ -100,6 +101,13 @@ namespace SceneryEditorX::XPlane
 		// This placement's own dataref controls (PROPERTIES); the rest follow the shared table. Editor state for testing
 		// animation: not saved with the project, not copied when the placement is duplicated, not undoable.
 		std::vector<DatarefOverride> datarefOverrides;
+		// Values the placement's own datarefs hold (PlaceOptions::datarefs: a jetway parked as its apt.dat row says), under
+		// datarefOverrides; instanceIndices are their Obj8Data::datarefs indices (-1: the object doesn't read it), looked up
+		// for the asset's data of ObjectAsset::GetDataGeneration() instanceIndicesGeneration. Set it to 0 when replacing
+		// instanceDatarefs.
+		std::vector<std::pair<std::string, float>> instanceDatarefs;
+		std::vector<int> instanceIndices;
+		uint64_t instanceIndicesGeneration = 0;
 
 
 		bool logPlacement = true;				// Log placing and building it (off for the thousands an airport places)
@@ -135,6 +143,9 @@ namespace SceneryEditorX::XPlane
 			std::string name;				// Entity name; the file name when empty
 			bool frameCamera = true;		// Move the camera so the object fills the view (once it has loaded)
 			bool onTerrain = true;			// Placed in SceneTerrain's frame: its ATTR_draped geometry drapes over the terrain
+			// Datarefs this placement holds at its own values whatever the shared table says, as X-Plane gives each
+			// instance its own (a jetway's parked tunnel length and cabin turn); a dataref the object doesn't read is ignored
+			std::vector<std::pair<std::string, float>> datarefs;
 		};
 
 		/**

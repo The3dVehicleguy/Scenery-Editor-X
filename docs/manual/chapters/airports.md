@@ -108,7 +108,9 @@ Select an element in the viewport (<kbd>Q</kbd>, then click) and edit it in **PR
 | **Approach light** | Type |
 | **Startup location** | Type, aircraft size (width code), operation type, airlines (space-separated ICAO airline codes) |
 | **Ground service** | Truck type, an optional replacement vehicle (row 1402), and what a destination serves (`baggage_loader|fuel_jets|food|pushback…`) |
-| **Jetway** | Style, size, custom objects |
+| **Jetway** | Position, tunnel heading, style, size, tunnel length and cabin heading (custom objects are shown, not edited) |
+
+Jetways are drawn the way X-Plane 12 draws them: the library's animated jetway for the style and size (`lib/airport/ramp_equipment/jetways/…`), with the tunnel stretched to its length and the cabin turned to its heading. The rotunda next to the terminal is a separate facade in the scenery pack's DSF, as WorldEditor exports it. Turning a jetway with the **Rotate** tool (<kbd>E</kbd>) turns its cabin with it. Without X-Plane 12's library, a jetway shows as a flat pink marker: a ribbon along the tunnel with an arrow at the cabin.
 
 To change shapes, use the **Nodes** tool (<kbd>V</kbd>) on pavement, lines, boundaries and runway ends: drag nodes and bezier handles, insert and delete nodes. See [Editing shapes and paths](node-editing.md). Move elements with the **Move** tool (<kbd>W</kbd>), and delete them with <kbd>Del</kbd>.
 
