@@ -9,18 +9,19 @@ versions.
 
 ### Added
 
-- **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and
-  the sign warnings are logged once). Taxiway, runway and distance-remaining signs (apt.dat row 20) are drawn as real
-  signs instead of a pink arrow: the editor builds each one from the sign atlas in your X-Plane 12 install
-  (`Resources/bitmaps/runways/taxi.dds`; nothing of it ships with the editor), with its front and back faces, housing
-  and legs, sized by the sign's size code. At dusk and at night the glyphs glow from `taxi_LIT.dds`. A sign whose text
-  X-Plane can't read stays a red marker, and the airport's validation names the problem and its column (for example
-  `Sign {@Y}A B: Whitespace is not allowed (column 6)`). Without an X-Plane 12 install signs keep their markers. Known
-  limit: draped ground art, such as the concrete pads under signs, sits a little above the terrain and can hide the
-  lower part of a sign's legs. For developers: `SceneryEditorX/xplane/xp_sign.*` (standard library only) parses
-  X-Plane's sign text and lays a sign out from glyph cells measured in X-Plane 12.4.4's atlas; `SignTests.cpp` in
-  `XPlaneFormatTests` covers the specification's examples and errors, and its `[library-sweep]` case parses every sign
-  in the install's Global Airports. First part of #116.
+- **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and the
+  sign warnings are logged once; 0.2.153.654: merged with dev after the drape lift fix). Taxiway, runway and
+  distance-remaining signs (apt.dat row 20) are drawn as real signs instead of a pink arrow: the editor builds each one
+  from the sign atlas in your X-Plane 12 install (`Resources/bitmaps/runways/taxi.dds`; nothing of it ships with the
+  editor), with its front and back faces, housing and legs, sized by the sign's size code. At dusk and at night the
+  glyphs glow from `taxi_LIT.dds`. A sign whose text X-Plane can't read stays a red marker, and the airport's validation
+  names the problem and its column (for example `Sign {@Y}A B: Whitespace is not allowed (column 6)`). Without an
+  X-Plane 12 install signs keep their markers. Known limit: draped ground art, such as the concrete pads under signs,
+  still sits a few centimetres above the terrain (see the drape fix under Fixed) and hides the bottom of a sign's legs.
+  For developers: `SceneryEditorX/xplane/xp_sign.*` (standard library only) parses X-Plane's sign text and lays a sign
+  out from glyph cells measured in X-Plane 12.4.4's atlas; `SignTests.cpp` in `XPlaneFormatTests` covers the
+  specification's examples and errors, and its `[library-sweep]` case parses every sign in the install's Global
+  Airports. First part of #116.
 
 - **Signed releases** (0.2.141.642). The editor now installs an update only when the release's `SHA256SUMS.txt` is
   signed with Scenery Editor X's Ed25519 release key: the release workflow signs it (`ssh-keygen -Y sign -n
@@ -161,6 +162,19 @@ versions.
 
 ### Fixed
 
+- Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
+  them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
+  `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the
+  busiest airports DSF markings reached 0.39 m. Every drape (apt.dat pavement, runways and lines, DSF draped
+  polygons, lines and roads, `ATTR_draped` OBJ geometry, the tile's own scenery) was drawn at its place in the drape
+  stack, which grows 3 mm per apt.dat pavement row, while objects stand on the terrain. That height still decides
+  which drape covers which (the drape order), but a drape is now drawn `GetDrapeLift()` of it above the ground
+  (`xplane/xp_overlay.*`): 1 cm, the lift terrain border patches already had, plus a tenth, about 3.7 cm for KHVN's
+  sign bases and 6 cm at the top of the stack (was half a meter). Drapes still stand that far above the terrain, so
+  the lowest few centimetres of objects on pavement stay hidden. Inset light fixtures stand on the lines where they
+  are now drawn, and the tile's own scenery (1 - 6 mm up before) now sits just over the border patches instead of
+  under them, so the depth drapes write agrees with their order everywhere. (0.2.151.652; review follow-up
+  0.2.152.653: the overlay scene's terrain / no-terrain paths share one code path, no change in what is drawn)
 - Hovering the eye or lock icon on an OUTLINER row no longer opens Dear ImGui's red "Programmer error: N visible items
   with conflicting ID!" popup (issues #114 and #115). Every row's eye button had the same ImGui ID, and so did every
   row's lock button, because `OutlinerPanel::DrawToggles` scoped the two buttons by their column only. They now sit

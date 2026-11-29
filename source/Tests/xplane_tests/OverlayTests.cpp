@@ -18,6 +18,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -1804,6 +1805,59 @@ TEST_CASE("Crossing runways: the more important runway goes on through the inter
 	}
 }
 
+TEST_CASE("Drapes are drawn a little above the ground in their layers' order", "[overlay]")
+{
+	// A centimetre off the terrain at the bottom of the stack (the g-buffer pass tests drapes against the terrain's
+	// depth without the drape order's nudge, kilometers out too); terrain border patches (layer 0) are there, layers
+	// under 0 too
+	CHECK(GetDrapeLift(0.0f) == Catch::Approx(0.01f));
+	CHECK(GetDrapeLift(-0.25f) == GetDrapeLift(0.0f));
+
+	// Within six centimetres over the whole airport stack, which reaches half a meter in layer heights: objects
+	// standing on the terrain under a drape keep most of their bases
+	CHECK(GetDrapeLift(0.267f) < 0.037f);			// KHVN's DSF "markings" -5 (its sign bases), drawn 0.27 m up before
+	CHECK(GetDrapeLift(0.389f) < 0.049f);			// DSF "markings" +5 with the pavement stack at its 0.3 m cap
+	CHECK(GetDrapeLift(0.5f) <= 0.06f + 1e-6f);		// Above the top of the stack (taxi routes)
+
+	// Overlapping layers stay apart by more than drapes were measured off their layers (0.2 mm at KGON): the forward
+	// pass depth-tests a drape's blended texels against the opaque drapes under it
+	CHECK(GetDrapeLift(0.208f) - GetDrapeLift(0.2f) > 0.0005f);		// A runway's markings (8 mm) over its surface
+	CHECK(GetDrapeLift(0.033f) - GetDrapeLift(0.030f) > 0.00025f);	// apt.dat pavement rows (3 mm layers)
+
+	// Never lower for a higher layer, in float and on the terrain at any height the local frame reaches. Ties are fine
+	// (the drape order nudges them apart), inversions are not: the depth would disagree with the order drawn. 1 um
+	// layer steps, under the 4 um between runway ranks (GetRunwaySurfaceLift)
+	size_t inversions = 0, belowFloor = 0;
+	for (const float ground : { -480.0f, -37.3f, 0.0f, 0.37f, 12.5f, 151.1f, 1023.9f })
+	{
+		float previous = -std::numeric_limits<float>::infinity();
+		for (int step = 0; step <= 600000; ++step)
+		{
+			const float lift = GetDrapeLift(static_cast<float>(step) * 1.0e-6f);
+			const float drawn = ground + lift;
+			inversions += drawn < previous ? 1 : 0;
+			belowFloor += lift < 0.01f ? 1 : 0;
+			previous = drawn;
+		}
+	}
+	CHECK(inversions == 0);
+	CHECK(belowFloor == 0);
+
+	// ApplyDrapeLift moves only the heights
+	std::vector<OverlayVertex> vertices(2);
+	vertices[0].x = 3.0f;
+	vertices[0].y = 0.03f;
+	vertices[0].z = -4.0f;
+	vertices[0].u = 0.25f;
+	vertices[1].y = 0.3f;
+	ApplyDrapeLift(vertices);
+	CHECK(vertices[0].y == GetDrapeLift(0.03f));
+	CHECK(vertices[1].y == GetDrapeLift(0.3f));
+	CHECK(vertices[0].x == 3.0f);
+	CHECK(vertices[0].z == -4.0f);
+	CHECK(vertices[0].u == 0.25f);
+}
+
 TEST_CASE("Overlay builder draws X-Plane 12 runway art: tile atlas, decals and markings", "[overlay]")
 {
 	TempDir temp;
@@ -2010,7 +2064,7 @@ TEST_CASE("Overlay builder textures apt.dat surfaces through the library", "[ove
 	CHECK(paintedLines == 1);
 
 	// Light string along the pavement ring: 400 m at 15 m, from the light-only set (the library has no fixtures).
-	// On the line (no OFFSET): inset, standing on the lines' height over the pavement's drape
+	// On the line (no OFFSET): inset, standing on the lines' drape where it is drawn (GetDrapeLift of their layer height)
 	size_t lights101 = 0;
 	for (const OverlayObject &object : out.objects)
 	{
@@ -2018,7 +2072,7 @@ TEST_CASE("Overlay builder textures apt.dat surfaces through the library", "[ove
 		{
 			++lights101;
 			CHECK(object.name == "light.obj");
-			CHECK(object.y == Catch::Approx(0.3));
+			CHECK(object.y == Catch::Approx(GetDrapeLift(0.3f)));
 			CHECK((object.placement & AIRPORT_LIGHTS_PAVEMENT_EDGE) != 0);
 		}
 	}
@@ -2229,7 +2283,7 @@ TEST_CASE("Overlay builder adds X-Plane's runway lights and tire rubber", "[over
 	{
 		CHECK(distanceFromEnd0(*object) == Catch::Approx(100.0).margin(1e-3));
 		CHECK(object->heading == Catch::Approx(0.0f).margin(1e-3f));
-		CHECK(object->y == Catch::Approx(0.3));
+		CHECK(object->y == Catch::Approx(GetDrapeLift(0.3f)));	// On the lines' drape where it is drawn
 	}
 	for (const OverlayObject *object : byFixture["thr_r_inset_hirl"])
 		CHECK(object->heading == Catch::Approx(180.0f).margin(1e-3f));
@@ -2248,7 +2302,7 @@ TEST_CASE("Overlay builder adds X-Plane's runway lights and tire rubber", "[over
 		for (const OverlayObject *object : objects)
 		{
 			CHECK(object->x == Catch::Approx(0.6096).margin(1e-3));
-			CHECK(object->y == Catch::Approx(0.3));
+			CHECK(object->y == Catch::Approx(GetDrapeLift(0.3f)));
 		}
 	}
 	REQUIRE_FALSE(byFixture["RCLS_rw"].empty());

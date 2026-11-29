@@ -269,6 +269,8 @@ namespace SceneryEditorX::XPlane
 		 * Where runways cross, the higher-ranked one is on top (GetRunwayRanks): its surface GetRunwaySurfaceLift() higher,
 		 * the others' markings cut away inside it.
 		 * @param pavementHeights Y of each pavement (file order), runwayHeight the runways' (rank 0), lineHeight the lines'.
+		 * These are layer heights, which the meshes keep (the scene draws them GetDrapeLift() of it up); inset light
+		 * fixtures stand on the lines where they are drawn, GetDrapeLift(lineHeight) above the ground.
 		 */
 		void BuildAirportSurfaces(const AptAirport &airport, const std::vector<float> &pavementHeights, float runwayHeight, float lineHeight, const Options &options, OverlayBuild &out);
 
@@ -476,6 +478,27 @@ namespace SceneryEditorX::XPlane
 	 * the runways themselves stays right (no airport comes near: the most in X-Plane 12's Global Airports is 17, KEDW).
 	 */
 	float GetRunwaySurfaceLift(uint32_t rank, size_t runways);
+
+	/**
+	 * @brief How high above the ground a drape is drawn for its layer height: its place in the drape stack (apt.dat
+	 * pavement order, LAYER_GROUP, runway ranks), which Renderable::MakeDrapeOrder orders the drapes by. Layer heights
+	 * reach half a meter, and a drape drawn at its layer height buried the bases of objects standing on the terrain
+	 * under it that deep; this keeps the whole stack within 6 cm. Layer heights under 0 count as 0.
+	 * The g-buffer pass draws drapes painter's-style by their order, but the height still matters in two places:
+	 * - The terrain: the g-buffer pass tests drapes against its depth. 1 cm at the bottom, the lift terrain border
+	 *   patches always had: at 1 mm, pavement several kilometers out (KDEN from the air) broke up into the terrain.
+	 * - Drapes over drapes: the blended texels of a drape are drawn in the forward pass and depth-tested against the
+	 *   opaque drapes under them, whose depth the drape depth pass wrote. The rank nudge there is a few float steps,
+	 *   while drapes over one spot were measured up to 0.2 mm off their layers (KGON's runway crossing), so layers must
+	 *   stay further apart than that: a tenth of the layer height keeps a runway's markings 0.8 mm over it. At a
+	 *   fiftieth, the blended edges of KGON's touchdown markings broke up under the runway surface.
+	 * About 3.7 cm for KHVN's DSF markings (its sign bases), 5 cm for the markings of the busiest airports, 6 cm at the
+	 * top of the stack (taxi routes, 0.5 m).
+	 */
+	float GetDrapeLift(float layerHeight);
+
+	/* @brief Moves draped vertices from their layer heights (y) to the heights they are drawn at (GetDrapeLift). */
+	void ApplyDrapeLift(std::vector<OverlayVertex> &vertices);
 
 	/**
 	 * @brief Removes what lies inside a convex polygon (local meters, either winding) from a mesh: triangles partly inside
