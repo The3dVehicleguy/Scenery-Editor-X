@@ -214,7 +214,7 @@ namespace SceneryEditorX::XPlane
 				else if (Contains(kFixedNames, item))
 					AddGlyph(std::string(item), SignColor::Fixed, column);
 				else if (Contains(kColouredNames, item))
-					AddGlyph(std::string(item), Colour(column), column);
+					AddColouredGlyph(item, column);
 				else if (item[0] == '^')
 					Error(column, "Unknown glyph '" + std::string(item) + "'");
 				else
@@ -261,6 +261,20 @@ namespace SceneryEditorX::XPlane
 					reported = true;
 				}
 				return m_Colour;
+			}
+
+			/* @brief An arrow or roman numeral; location (@L) and distance (@B) signs have no cell for them. */
+			void AddColouredGlyph(const std::string_view item, const size_t column)
+			{
+				const SignColor color = Colour(column);
+				if (m_HaveColour && m_Colour == SignColor::Location)
+					Error(column, "'" + std::string(item)
+						+ "' is not allowed on a location sign (@L takes A-Z and 0-9)");
+				else if (m_HaveColour && m_Colour == SignColor::Distance)
+					Error(column, "'" + std::string(item)
+						+ "' is not allowed on a distance-remaining sign (@B takes 0-9)");
+				else
+					AddGlyph(std::string(item), color, column);
 			}
 
 			void AddGlyph(std::string name, const SignColor color, const size_t column)

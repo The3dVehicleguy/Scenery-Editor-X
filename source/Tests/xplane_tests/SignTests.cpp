@@ -61,6 +61,7 @@ TEST_CASE("Sign text: colours, sides and glyphs", "[xplane][sign]")
 		const SignText sign = ParseSignText("{@L}H{@@,@Y,^l}A{^r}");
 		CHECK(sign.IsValid());
 		CHECK(Names(sign.front) == "H");
+		REQUIRE(sign.front.glyphs.size() == 1);
 		CHECK(sign.front.glyphs[0].color == SignColor::Location);
 		CHECK(Names(sign.back) == "^l A ^r");
 		for (const SignGlyph &glyph : sign.back.glyphs)
@@ -72,9 +73,11 @@ TEST_CASE("Sign text: colours, sides and glyphs", "[xplane][sign]")
 		const SignText sign = ParseSignText("{@L}P2{@R}16-34CAT{r1}{@Y}{@@}{^lu}P2{@L}P2");
 		CHECK(sign.IsValid());
 		CHECK(Names(sign.front) == "P 2 1 6 - 3 4 C A T r1");
+		REQUIRE(sign.front.glyphs.size() == 11);
 		CHECK(sign.front.glyphs[0].color == SignColor::Location);
 		CHECK(sign.front.glyphs[2].color == SignColor::Red);
 		CHECK(Names(sign.back) == "^lu P 2 P 2");
+		REQUIRE(sign.back.glyphs.size() == 5);
 		CHECK(sign.back.glyphs[0].color == SignColor::Yellow);
 		CHECK(sign.back.glyphs[3].color == SignColor::Location);
 	}
@@ -97,10 +100,12 @@ TEST_CASE("Sign text: colours, sides and glyphs", "[xplane][sign]")
 	{
 		const SignText distance = ParseSignText("{@B}5");
 		CHECK(distance.IsValid());
+		REQUIRE(distance.front.glyphs.size() == 1);
 		CHECK(distance.front.glyphs[0].color == SignColor::Distance);
 
 		const SignText noEntry = ParseSignText("{no-entry}");
 		CHECK(noEntry.IsValid());
+		REQUIRE(noEntry.front.glyphs.size() == 1);
 		CHECK(noEntry.front.glyphs[0].name == "no-entry");
 		CHECK(noEntry.front.glyphs[0].color == SignColor::Fixed);
 
@@ -111,6 +116,7 @@ TEST_CASE("Sign text: colours, sides and glyphs", "[xplane][sign]")
 		const SignText location = ParseSignText("{@L,A}");
 		CHECK(location.IsValid());
 		CHECK(Names(location.front) == "A");
+		REQUIRE(location.front.glyphs.size() == 1);
 		CHECK(location.front.glyphs[0].color == SignColor::Location);
 
 		const SignText dropped = ParseSignText("{@B}1|2");
@@ -123,10 +129,13 @@ TEST_CASE("Sign text: colours, sides and glyphs", "[xplane][sign]")
 		const SignText sign = ParseSignText("{hazard}{@Y}A");
 		CHECK(sign.IsValid());
 		CHECK(Names(sign.front) == "hazard A");
+		REQUIRE(sign.front.glyphs.size() == 2);
 		CHECK(sign.front.glyphs[0].color == SignColor::Fixed);
 		CHECK(sign.front.glyphs[1].color == SignColor::Yellow);
 		CHECK(Names(ParseSignText("{@R}{safety}A").front) == "safety A");
-		CHECK(ParseSignText("{@R}{critical}A").front.glyphs[1].color == SignColor::Red);
+		const SignText critical = ParseSignText("{@R}{critical}A");
+		REQUIRE(critical.front.glyphs.size() == 2);
+		CHECK(critical.front.glyphs[1].color == SignColor::Red);
 	}
 
 	SECTION("A back-only sign is valid")
@@ -175,6 +184,9 @@ TEST_CASE("Sign text: errors point at the column", "[xplane][sign]")
 		{ "{@Q}A", "Unknown directive '@Q'", 1 },
 		{ "{@L}A-1", "'-' is not allowed on a location sign (@L takes A-Z and 0-9)", 5 },
 		{ "{@B}1A", "'A' is not allowed on a distance-remaining sign (@B takes 0-9)", 5 },
+		{ "{@L}{^r}", "'^r' is not allowed on a location sign (@L takes A-Z and 0-9)", 5 },
+		{ "{@L}A{^r}", "'^r' is not allowed on a location sign (@L takes A-Z and 0-9)", 6 },
+		{ "{@B}{r1}", "'r1' is not allowed on a distance-remaining sign (@B takes 0-9)", 5 },
 		{ "{@Y}BOOK|{@R}CASE", "Divider between different colours", 8 },
 		{ "{@Y}|A", "Divider at the start of a side", 4 },
 		{ "{@Y}A|", "Divider at the end of a side", 5 },
@@ -290,6 +302,7 @@ TEST_CASE("Sign text: every sign in X-Plane's Global Airports parses", "[xplane]
 		if (!sign.IsValid())
 		{
 			++failures;
+			REQUIRE(!sign.errors.empty());
 			Seen &seen = firstErrors[sign.errors[0].message];
 			if (seen.count++ == 0)
 				seen.example = text;
@@ -468,6 +481,7 @@ TEST_CASE("Sign layout: glyph cells, margins and texture coordinates", "[xplane]
 	SECTION("Arrows use the second row cells")
 	{
 		const SignLayout layout = LayoutSign(ParseSignText("{@Y}{^l}"), 2);
+		REQUIRE(layout.front.quads.size() >= 2);
 		CHECK(layout.width == Catch::Approx((24 + 80 + 24) * PX));
 		CHECK(layout.front.quads[1].uv.s0 == Catch::Approx(900 / 2048.f));
 	}

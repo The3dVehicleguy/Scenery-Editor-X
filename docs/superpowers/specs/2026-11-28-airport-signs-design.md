@@ -80,8 +80,8 @@ checks the sign text.
   opposite, housing top / ends from the atlas's grey panel, two legs) into the sign's part, with real normals and UVs.
   Part gets `texture` = the atlas, `textureLit` = the LIT atlas, `litNits`; `GetOverlayMaterial` adds the Emission
   texture and nits to the material (and to its cache key). Sign parts cast shadows.
-- Otherwise (invalid text, no install, unreadable atlas): today's marker, in a red "invalid sign" paint, with one log
-  warning per cause.
+- Otherwise: today's marker. With no install or no atlas it keeps its pink `Paint::Sign`; only invalid text gets a red
+  "invalid sign" paint. An unreadable atlas draws an untextured box (logged once). One log warning per cause.
 - Bounds and framing use the sign's footprint.
 
 ### Validation

@@ -32,7 +32,7 @@ the sign's existing placed part, with one atlas material (Color = `taxi.dds`, Em
    parsed like the brace-per-item form. Pinned in Task 1.
 3. Back side longer than the front (or an empty back): both faces span the housing, the shorter side centred with
    blank fill. Pinned in Task 2.
-4. No X-Plane install / atlas missing: signs keep a red marker, the scene still builds. Checked in Task 4 step 5.
+4. No X-Plane install / atlas missing: signs keep the pink marker (a red one only for invalid text; an unreadable atlas draws an untextured box, logged once), the scene still builds. Checked in Task 4 step 5.
 5. Size codes outside 1-5 (hand-edited files): drawn as size 2, validation still reports the code. Pinned in Task 2.
 
 ---

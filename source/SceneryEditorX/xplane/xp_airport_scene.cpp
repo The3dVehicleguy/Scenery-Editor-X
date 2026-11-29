@@ -1132,7 +1132,10 @@ namespace SceneryEditorX::XPlane
 				}
 				else
 				{
-					invalidSigns += valid ? 0 : 1;
+					if (!valid)
+					{
+						++invalidSigns;
+					}
 					PlaceMarker(part, origin, heading, 1.5 + 0.5 * std::clamp(sign.size, 1, 5), markerHeight, true);
 				}
 			}
