@@ -34,6 +34,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // -------------------------------------------------------
@@ -470,6 +471,23 @@ namespace SceneryEditorX::XPlane
 
 	const char *GetJetwayStyleName(int style);
 	const char *GetJetwaySizeName(int size);
+
+	/**
+	 * @brief X-Plane 12's animated jetway object for a 1500 row: the library object the sim draws for its style and size
+	 * ("lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj"; the jetway facades' #tunnel lines name the same files).
+	 * The row's DSF facade only draws the fixed rotunda: the tunnel and the cabin are this object.
+	 * @return Empty when the style or size is outside 0 - 3.
+	 */
+	std::string GetJetwayObjectPath(int style, int size);
+
+	/**
+	 * @brief The dataref values that park a jetway's object (GetJetwayObjectPath()) where its 1500 row says, which the sim
+	 * gives each jetway on its own: jw_tunnel_extension is the tunnel length (meters, keyed over the size's range),
+	 * jw_cabin_rotation the cabin heading relative to the tunnel (degrees clockwise, in (-180, 180]; the shipped objects
+	 * turn it 0 to -90), and every other jw_ dataref 0 (base along the row's heading, level tunnel, bogie, wheels and stairs at rest).
+	 * @return Dataref name and value pairs.
+	 */
+	std::vector<std::pair<std::string, float>> GetJetwayDatarefs(const AptJetway &jetway);
 	const char *GetStartupTypeName(std::string_view type);
 	const char *GetTruckTypeName(std::string_view type);
 

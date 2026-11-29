@@ -162,6 +162,18 @@ versions.
 
 ### Fixed
 
+- **Jetways** (#120, 0.2.155.656). At X-Plane 12 airports a jetway was only a flat pink ribbon and arrow on the apron.
+  For X-Plane 12, WorldEditor exports a jetway's fixed rotunda as a DSF facade and its moving tunnel and cabin as an
+  apt.dat 1500 row, and the editor never drew the row. Each 1500 row now places the library's animated jetway for its
+  style and size (`lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj` and the like), parked as the row says:
+  the tunnel stretched to its length, the cabin turned to its heading. Clicking the jetway selects its row. Moving it,
+  turning it or editing it in PROPERTIES updates the jetway. Turning a jetway with the Rotate tool now also turns its
+  cabin (the cabin heading used to stay where it was). Without X-Plane 12's library the pink marker stays. Custom
+  jetway objects (rows 1501 / 1502) aren't drawn yet. For developers: `GetJetwayObjectPath` / `GetJetwayDatarefs` in
+  `xplane/xp_apt.*` (tested in `AirportTests.cpp`), `OverlayBuilder::PlaceJetway`, and dataref values a placement holds
+  on its own (`SceneObjects::PlaceOptions::datarefs`, as X-Plane gives each jetway its own).
+  `SceneAirports::FindLightObjects` / `FindLightSource` are now `FindRowObjects` / `FindRowSource`.
+
 - Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
   them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
   `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the

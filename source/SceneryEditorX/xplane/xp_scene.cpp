@@ -764,6 +764,33 @@ namespace SceneryEditorX::XPlane
 			static std::vector<float> values; // scratch: swapped with the placement's
 			ReadDatarefs(object.asset->GetData(), reader, values);
 
+			// The values it was placed with (a jetway's parked pose) instead of the shared ones
+			if (!object.instanceDatarefs.empty())
+			{
+				const std::vector<Obj8DatarefUsage> &datarefs = object.asset->GetData().datarefs;
+				if (object.instanceIndices.size() != object.instanceDatarefs.size())
+				{
+					object.instanceIndices.assign(object.instanceDatarefs.size(), -1);
+					for (size_t i = 0; i < object.instanceDatarefs.size(); ++i)
+					{
+						for (size_t d = 0; d < datarefs.size(); ++d)
+						{
+							if (datarefs[d].dataref.ToString() == object.instanceDatarefs[i].first)
+							{
+								object.instanceIndices[i] = static_cast<int>(d);
+								break;
+							}
+						}
+					}
+				}
+				for (size_t i = 0; i < object.instanceDatarefs.size(); ++i)
+				{
+					const int index = object.instanceIndices[i];
+					if (index >= 0 && static_cast<size_t>(index) < values.size())
+						values[static_cast<size_t>(index)] = object.instanceDatarefs[i].second;
+				}
+			}
+
 			// The placement's own controls win over the shared ones for it alone (testing one jetway of many, issue 75).
 			// One whose index no longer names its dataref (the placement's object read differently) is dropped.
 			if (!object.datarefOverrides.empty())
@@ -1097,6 +1124,7 @@ namespace SceneryEditorX::XPlane
 		component.virtualPath = options.virtualPath;
 		component.logPlacement = options.frameCamera; // a user placement, not one of an airport's thousands
 		component.placedOnTerrain = options.onTerrain;
+		component.instanceDatarefs = options.datarefs;
 		registry->emplace_or_replace<XPlaneObjectComponent>(rootHandle, std::move(component));
 		const uint64_t rootId = GetId(*registry, rootHandle);
 

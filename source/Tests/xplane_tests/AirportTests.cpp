@@ -453,6 +453,57 @@ TEST_CASE("Metadata helpers and surface tables", "[xplane][apt]")
 
 // -------------------------------------------------------
 
+TEST_CASE("1500 jetways map to X-Plane 12's animated jetway objects and their parked pose", "[xplane][apt]")
+{
+	// Style 0-3 = light solid / light glass / dark solid / dark glass (the jetway facades' "#cabin <style>" lines),
+	// size 0-3 = the objects' tunnel ranges (their "#tunnel <object> <size>" lines)
+	CHECK(GetJetwayObjectPath(0, 0) == "lib/airport/ramp_equipment/jetways/jetway_1s_3t_11-23.obj");
+	CHECK(GetJetwayObjectPath(1, 1) == "lib/airport/ramp_equipment/jetways/jetway_1g_3t_14-29.obj");
+	CHECK(GetJetwayObjectPath(2, 2) == "lib/airport/ramp_equipment/jetways/jetway_2s_3t_17-38.obj");
+	CHECK(GetJetwayObjectPath(3, 3) == "lib/airport/ramp_equipment/jetways/jetway_2g_3t_20-47.obj");
+	CHECK(GetJetwayObjectPath(-1, 0).empty());
+	CHECK(GetJetwayObjectPath(4, 0).empty());
+	CHECK(GetJetwayObjectPath(0, 4).empty());
+
+	const auto valueOf = [](const std::vector<std::pair<std::string, float>> &datarefs, const std::string &name)
+	{
+		const std::string key = "sim/graphics/animation/jetways/" + name;
+		for (const auto &[dataref, value] : datarefs)
+		{
+			if (dataref == key)
+				return value;
+		}
+		FAIL("no " << key);
+		return 0.0f;
+	};
+
+	// KPVD's Jetway 8: tunnel 153.6, cabin 66.4, 23.97 m long
+	AptJetway jetway;
+	jetway.heading = 153.6f;
+	jetway.cabinHeading = 66.4f;
+	jetway.tunnelLength = 23.97f;
+	std::vector<std::pair<std::string, float>> datarefs = GetJetwayDatarefs(jetway);
+	CHECK(datarefs.size() == 11);	// Every jw_ dataref the 16 shipped objects read
+	CHECK(valueOf(datarefs, "jw_tunnel_extension") == Approx(23.97f));
+	CHECK(valueOf(datarefs, "jw_cabin_rotation") == Approx(-87.2f));
+	for (const char *atRest : { "jw_base_rotation", "jw_tunnel_pitch", "jw_bogie_elevation", "jw_bogie_rotation", "jw_bogie_bogie_tilt",
+		"jw_wheel_left", "jw_wheel_right", "jw_stairs_angle", "jw_stairs_bogie_angle" })
+		CHECK(valueOf(datarefs, atRest) == 0.0f);
+
+	// The cabin's turn across north is the short way round, in (-180, 180]
+	jetway.heading = 10.0f;
+	jetway.cabinHeading = 300.0f;
+	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(-70.0f));
+	jetway.heading = 350.0f;
+	jetway.cabinHeading = 20.0f;
+	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(30.0f));
+	jetway.heading = 0.0f;
+	jetway.cabinHeading = 180.0f;
+	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(180.0f));
+}
+
+// -------------------------------------------------------
+
 TEST_CASE("Geo helpers: distance, heading, projection", "[xplane][apt][geometry]")
 {
 	// KSEA 16L: about 3.6 km long, heading ~160
