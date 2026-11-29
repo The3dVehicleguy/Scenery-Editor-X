@@ -169,7 +169,8 @@ versions.
   required feature, and the drapeless depth is used only by the forward pass of the view that copied it; 0.2.166.667:
   on a PC whose Vulkan 1.3 graphics cards all allow fewer, the editor says so at startup instead of failing, and
   `--check-vulkan` exits 6, which setup now explains; the drapeless depth is copied only when blended drapes are in
-  view; 0.2.172.673: merged with dev after the jetways).
+  view; 0.2.172.673: merged with dev after the jetways; 0.2.175.676: should a view ever have no fresh drapeless copy,
+  its blended drapes fall back to the whole depth with the rank nudge, exactly as before this fix).
   At KPVD the yellow lines of a runway hold position (`62_double_hold_wide_b.lin`) and the black-bordered taxiway
   centerlines showed as black with yellow flecks, changing as the camera moved. A blended drape's texels with alpha
   under 0.9 are drawn after lighting, in the forward pass, and were depth-tested against the opaque drapes already

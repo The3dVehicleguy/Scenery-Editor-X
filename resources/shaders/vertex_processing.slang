@@ -478,7 +478,7 @@ gbuffer_vertex transform_to_clip_space(gbuffer_vertex vertex, float3 position, f
 }
 
 // Drapes write depth (drape depth pass) a little nearer than they are, more for later drapes, so the depth later passes
-// read is the top drape's. Relative to depth (reverse-Z), so a rank step is about four ULPs of a 32-bit float depth
+// read is the top drape's (the forward pass nudges blended drapes the same way only when it must test them against it). Relative to depth (reverse-Z), so a rank step is about four ULPs of a 32-bit float depth
 // everywhere. Which drape covers which is never left to depth: the g-buffer draws them in rank order (painter's order) and
 // the forward pass hides blended texels by drape_key() (gbuffer_drape_order).
 static const float drape_depth_step = 4.76837158e-7f; // 2^-21

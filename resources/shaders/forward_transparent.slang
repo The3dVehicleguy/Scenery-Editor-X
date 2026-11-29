@@ -17,7 +17,8 @@
  *   blend_mode 2 (X-Plane BLEND_GLASS): diffuse * alpha + specular, so reflections stay on clear glass
  * Lighting is the environment's (environment_lighting.slang), as the deferred composition's, pre-exposed.
  *   tex3  lut_brdf_specular
- *   pass_get_f4_value(): x 1 when the environment's sun and moon light the scene (no scene directional light)
+ *   pass_get_f4_value(): x 1 when the environment's sun and moon light the scene (no scene directional light),
+ *                        y 1 when a drape is tested against the whole depth (no drapeless copy): nudged by rank
  * -------------------------------------------------------
  */
 import constants;
@@ -54,6 +55,10 @@ forward_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, ui
     gbuffer_vertex vertex = transform_to_world_space(input, instance_id, _draw.transform, position_world, position_world_previous);
     vertex.material_index = _draw.material_index;
     vertex = transform_to_clip_space(vertex, position_world, position_world_previous);
+    // Against the whole depth (no drapeless copy this frame, pass_get_f4_value().y) a drape is nudged by rank like the
+    // depth the drape depth pass wrote; against the depth before the drapes it is drawn where it is
+    if (pass_get_f4_value().y > 0.5f)
+        vertex = apply_drape_depth(vertex, _draw.drape_rank);
 
     forward_vertex output;
     output.position       = vertex.position;

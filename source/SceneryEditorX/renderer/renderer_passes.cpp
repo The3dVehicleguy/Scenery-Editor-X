@@ -1606,7 +1606,8 @@ namespace SceneryEditorX
 			{
 				drapesPass = drape;
 				passStarted = true;
-				// (the drapes pass falls back to the whole depth, as before #122, should this view have no fresh copy)
+				// (the drapes pass falls back to the whole depth, and the depth nudge by rank, as before #122, should this view
+				// have no fresh copy; Pass_Drape_Depth copies whenever a blended drape is in view, so it shouldn't happen)
 				pso.name = drape ? "forward_transparent_drapes" : "forward_transparent";
 				pso.renderTarget_DepthTexture = drape && drapelessFresh ? drapelessTarget : GetRenderTarget(Renderer_RenderTarget::gbuffer_depth);
 				cmdList->SetPipelineState(pso);
@@ -1630,9 +1631,14 @@ namespace SceneryEditorX
 			m_Pcb_Pass_Cpu.drawIndex = drawCall.drawData_Index;
 			m_Pcb_Pass_Cpu.isTransparent = 1;
 			m_Pcb_Pass_Cpu.materialIndex = materialAsset->GetIndex();
-			m_Pcb_Pass_Cpu.SetF4Value(m_Has_DirectionalLight ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f);
+			// y: a drape tested against the whole depth (no fresh drapeless copy) nudges its depth by rank, as the drape depth
+			// pass wrote the opaque drapes' there
+			const bool drapeDepthFallback = drape && !drapelessFresh;
+			m_Pcb_Pass_Cpu.SetF4Value(m_Has_DirectionalLight ? 0.0f : 1.0f, drapeDepthFallback ? 1.0f : 0.0f, 0.0f, 0.0f);
 			cmdList->PushConstants(m_Pcb_Pass_Cpu);
 
+			// The same draw as the g-buffer's (same buffers, index range and base vertex), so a drape fragment's drape_key
+			// here is the one the g-buffer wrote for the same triangle
 			cmdList->SetCullMode(cvar_wireframe.GetValueAs<bool>() ? CullMode::None :
 				static_cast<CullMode>(materialAsset->GetProperty(MaterialProperty::CullMode)));
 			cmdList->SetVertexBuffer(renderable->GetVertexBuffer(), renderable->GetInstanceBuffer());
