@@ -13,13 +13,19 @@
  * -------------------------------------------------------
  */
 #include <catch2/catch_all.hpp>
+#include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/xplane/xp_airport_index.h>
 #include <SceneryEditorX/xplane/xp_apt.h>
 #include <SceneryEditorX/xplane/xp_apt_geometry.h>
 #include <SceneryEditorX/xplane/xp_gateway_types.h>
+#include <SceneryEditorX/xplane/xp_library.h>
+#include <SceneryEditorX/xplane/xp_obj8.h>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <set>
 
 using namespace SceneryEditorX::XPlane;
 using Catch::Approx;
@@ -500,6 +506,84 @@ TEST_CASE("1500 jetways map to X-Plane 12's animated jetway objects and their pa
 	jetway.heading = 0.0f;
 	jetway.cabinHeading = 180.0f;
 	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(180.0f));
+
+	// A row with "nan" in it parks straight, at its size's shortest tunnel
+	jetway.size = 2;
+	jetway.cabinHeading = std::numeric_limits<float>::quiet_NaN();
+	jetway.tunnelLength = std::numeric_limits<float>::infinity();
+	datarefs = GetJetwayDatarefs(jetway);
+	CHECK(valueOf(datarefs, "jw_cabin_rotation") == 0.0f);
+	CHECK(valueOf(datarefs, "jw_tunnel_extension") == 17.0f);
+	jetway.cabinHeading = 90.0f;
+	jetway.heading = std::numeric_limits<float>::quiet_NaN();
+	jetway.size = 9;
+	datarefs = GetJetwayDatarefs(jetway);
+	CHECK(valueOf(datarefs, "jw_cabin_rotation") == 0.0f);
+	CHECK(valueOf(datarefs, "jw_tunnel_extension") == 0.0f);
+}
+
+TEST_CASE("Every 1500 jetway object is in X-Plane 12's library and reads the datarefs that park it", "[xplane][apt][xplane-install]")
+{
+	namespace fs = std::filesystem;
+	fs::path scenery;
+	for (const fs::path &root : SceneryEditorX::VFS::FindXPlaneInstalls(12))
+	{
+		if (fs::exists(root / "Resources" / "default scenery" / "airport scenery" / "library.txt"))
+		{
+			scenery = root / "Resources" / "default scenery" / "airport scenery";
+			break;
+		}
+	}
+	if (scenery.empty())
+	{
+		WARN("No X-Plane 12 install found (x-plane_install_12.txt): skipped");
+		return;
+	}
+
+	LibraryFile library;
+	std::string error;
+	REQUIRE(LoadLibraryFile(scenery / "library.txt", library, &error));
+
+	constexpr float LENGTHS[4][2] = { { 11.0f, 23.0f }, { 14.0f, 29.0f }, { 17.0f, 38.0f }, { 20.0f, 47.0f } };
+	AptJetway jetway;
+	std::set<std::string> parked;
+	for (const auto &[dataref, value] : GetJetwayDatarefs(jetway))
+		parked.insert(dataref);
+
+	for (int style = 0; style < 4; ++style)
+	{
+		for (int size = 0; size < 4; ++size)
+		{
+			const std::string path = GetJetwayObjectPath(style, size);
+			INFO(path);
+			// Exported under exactly this spelling, by a file that is there
+			const auto exported = std::ranges::find_if(library.exports, [&path](const LibraryExport &entry) { return entry.virtualPath == path; });
+			REQUIRE(exported != library.exports.end());
+			const fs::path file = SceneryEditorX::VFS::ResolveCase(scenery / fs::path(exported->realPath));
+			REQUIRE(fs::exists(file));
+
+			// It reads exactly the datarefs GetJetwayDatarefs sets, the tunnel keyed over its size's lengths, the cabin 0 to -90
+			Obj8Data data;
+			REQUIRE(LoadObj8(file, data, &error));
+			std::set<std::string> read;
+			for (const Obj8DatarefUsage &usage : data.datarefs)
+			{
+				const std::string name = usage.dataref.ToString();
+				read.insert(name);
+				if (name == "sim/graphics/animation/jetways/jw_tunnel_extension")
+				{
+					CHECK(usage.minValue == LENGTHS[size][0]);
+					CHECK(usage.maxValue == LENGTHS[size][1]);
+				}
+				else if (name == "sim/graphics/animation/jetways/jw_cabin_rotation")
+				{
+					CHECK(usage.minValue == -90.0f);
+					CHECK(usage.maxValue == 0.0f);
+				}
+			}
+			CHECK(read == parked);
+		}
+	}
 }
 
 // -------------------------------------------------------

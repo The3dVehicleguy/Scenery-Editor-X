@@ -251,34 +251,42 @@ namespace SceneryEditorX::XPlane
 	const char *GetJetwayStyleName(const int style) { return LookupIndex(JETWAY_STYLES, style); }
 	const char *GetJetwaySizeName(const int size) { return LookupIndex(JETWAY_SIZES, size); }
 
+	namespace
+	{
+		// Tunnel length range (meters) of each jetway size: the objects' jw_tunnel_extension keys and their file names
+		constexpr int JETWAY_LENGTHS[4][2] = { { 11, 23 }, { 14, 29 }, { 17, 38 }, { 20, 47 } };
+	}
+
 	std::string GetJetwayObjectPath(const int style, const int size)
 	{
-		constexpr const char *SIZE_RANGES[] = { "11-23", "14-29", "17-38", "20-47" };
 		if (style < 0 || style > 3 || size < 0 || size > 3)
 			return {};
 		// Light (1) or dark (2) paint, solid (s) or glass (g) sidewalls: the library's own spelling, lower case
 		std::string path = "lib/airport/ramp_equipment/jetways/jetway_";
 		path += style < 2 ? '1' : '2';
 		path += style % 2 == 0 ? 's' : 'g';
-		path += "_3t_";
-		path += SIZE_RANGES[size];
-		path += ".obj";
+		path += "_3t_" + std::to_string(JETWAY_LENGTHS[size][0]) + "-" + std::to_string(JETWAY_LENGTHS[size][1]) + ".obj";
 		return path;
 	}
 
 	std::vector<std::pair<std::string, float>> GetJetwayDatarefs(const AptJetway &jetway)
 	{
+		// A row with a non-number in it (an apt.dat "nan") parks straight and as short as its size allows
 		double cabin = std::fmod(static_cast<double>(jetway.cabinHeading) - static_cast<double>(jetway.heading), 360.0);
-		if (cabin > 180.0)
+		if (!std::isfinite(cabin))
+			cabin = 0.0;
+		else if (cabin > 180.0)
 			cabin -= 360.0;
 		else if (cabin <= -180.0)
 			cabin += 360.0;
+		const float tunnel = std::isfinite(jetway.tunnelLength) ? jetway.tunnelLength
+			: static_cast<float>(jetway.size >= 0 && jetway.size <= 3 ? JETWAY_LENGTHS[jetway.size][0] : 0);
 
 		const std::string prefix = "sim/graphics/animation/jetways/";
 		return {
 			{ prefix + "jw_base_rotation", 0.0f },
 			{ prefix + "jw_tunnel_pitch", 0.0f },
-			{ prefix + "jw_tunnel_extension", jetway.tunnelLength },
+			{ prefix + "jw_tunnel_extension", tunnel },
 			{ prefix + "jw_cabin_rotation", static_cast<float>(cabin) },
 			{ prefix + "jw_bogie_elevation", 0.0f },
 			{ prefix + "jw_bogie_rotation", 0.0f },

@@ -768,14 +768,31 @@ namespace SceneryEditorX::XPlane
 			if (!object.instanceDatarefs.empty())
 			{
 				const std::vector<Obj8DatarefUsage> &datarefs = object.asset->GetData().datarefs;
-				if (object.instanceIndices.size() != object.instanceDatarefs.size())
+				// "name" or "name[n]", without building the reference's text for scalars (checked every frame)
+				const auto names = [](const DatarefRef &ref, const std::string &key)
+				{
+					return ref.index < 0 ? ref.name == key : ref.ToString() == key;
+				};
+				// Indices are looked up once, and again if one no longer names its dataref (the object read differently),
+				// as datarefOverrides are checked below
+				const auto stale = [&]
+				{
+					for (size_t i = 0; i < object.instanceIndices.size(); ++i)
+					{
+						const int index = object.instanceIndices[i];
+						if (index >= 0 && (static_cast<size_t>(index) >= datarefs.size() || !names(datarefs[static_cast<size_t>(index)].dataref, object.instanceDatarefs[i].first)))
+							return true;
+					}
+					return false;
+				};
+				if (object.instanceIndices.size() != object.instanceDatarefs.size() || stale())
 				{
 					object.instanceIndices.assign(object.instanceDatarefs.size(), -1);
 					for (size_t i = 0; i < object.instanceDatarefs.size(); ++i)
 					{
 						for (size_t d = 0; d < datarefs.size(); ++d)
 						{
-							if (datarefs[d].dataref.ToString() == object.instanceDatarefs[i].first)
+							if (names(datarefs[d].dataref, object.instanceDatarefs[i].first))
 							{
 								object.instanceIndices[i] = static_cast<int>(d);
 								break;

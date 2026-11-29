@@ -162,7 +162,9 @@ versions.
 
 ### Fixed
 
-- **Jetways** (#120, 0.2.155.656). At X-Plane 12 airports a jetway was only a flat pink ribbon and arrow on the apron.
+- **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
+  straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
+  and an `[xplane-install]` test checks the 16 objects against X-Plane 12's library). At X-Plane 12 airports a jetway was only a flat pink ribbon and arrow on the apron.
   For X-Plane 12, WorldEditor exports a jetway's fixed rotunda as a DSF facade and its moving tunnel and cabin as an
   apt.dat 1500 row, and the editor never drew the row. Each 1500 row now places the library's animated jetway for its
   style and size (`lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj` and the like), parked as the row says:
