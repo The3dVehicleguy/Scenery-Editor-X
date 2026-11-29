@@ -14,6 +14,7 @@
 #include <SceneryEditorX/xplane/xp_assets.h>
 #include <SceneryEditorX/xplane/xp_dsf.h>
 #include <SceneryEditorX/xplane/xp_overlay.h>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -1424,24 +1425,23 @@ TEST_CASE("Runway marking atlas sprites", "[overlay]")
 	const RunwayMarkingSprite c = GetRunwayMarkingSprite(RunwayMarking::Glyph, 'C');
 	CHECK(0.5f * (c.u0 + c.u1) == Catch::Approx((296.0f + 12.0f * 288.0f) / 4096.0f));
 
-	// Bars sit in the lower part of the atlas, with an 8 px border around the paint
+	// Bars sit in the lower part of the atlas, with an 8 px border around the paint: RWY_markings_1's long bar, 64 x 1440 px
 	const RunwayMarkingSprite bar = GetRunwayMarkingSprite(RunwayMarking::ThresholdBar);
-	CHECK(bar.u0 == Catch::Approx(2042.0f / 4096.0f));
-	CHECK(bar.u1 == Catch::Approx(2118.0f / 4096.0f));
-	CHECK(bar.v0 == Catch::Approx(1.0f - 2036.0f / 2048.0f));
-	CHECK(bar.v1 == Catch::Approx(1.0f - 588.0f / 2048.0f));
-	CHECK(bar.paintWidth == Catch::Approx(60.0f / 76.0f));
+	CHECK(bar.u0 == Catch::Approx(2040.0f / 4096.0f));
+	CHECK(bar.u1 == Catch::Approx(2120.0f / 4096.0f));
+	CHECK(bar.v0 == Catch::Approx(1.0f - 2040.0f / 2048.0f));
+	CHECK(bar.v1 == Catch::Approx(1.0f - 584.0f / 2048.0f));
+	CHECK(bar.paintWidth == Catch::Approx(64.0f / 80.0f));
 
-	// The edge stripe spans the whole atlas height, so it can repeat along v
+	// The edge stripe spans the whole atlas height, so it can repeat along v; its paint is RWY_markings_1's 40 px
 	const RunwayMarkingSprite edge = GetRunwayMarkingSprite(RunwayMarking::EdgeStripe);
 	CHECK(edge.v0 == Catch::Approx(0.0f));
 	CHECK(edge.v1 == Catch::Approx(1.0f));
 	CHECK(edge.paintLength == Catch::Approx(1.0f));
-	// Across: 28 px of paint (x 4034 - 4062, X-Plane 12's RWY_markings_2 at half size: x 2017 - 2030) in a 44 px quad.
-	// Edge stripes and blast pad chevrons are sized from this fraction (issue #121)
-	CHECK(edge.u0 == Catch::Approx(4026.0f / 4096.0f));
-	CHECK(edge.u1 == Catch::Approx(4070.0f / 4096.0f));
-	CHECK(edge.paintWidth == Catch::Approx(28.0f / 44.0f));
+	// Edge stripes and blast pad chevrons (issue #121) are sized from this fraction
+	CHECK(edge.u0 == Catch::Approx(4020.0f / 4096.0f));
+	CHECK(edge.u1 == Catch::Approx(4076.0f / 4096.0f));
+	CHECK(edge.paintWidth == Catch::Approx(40.0f / 56.0f));
 }
 
 namespace
@@ -1484,9 +1484,9 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		OverlayMesh mesh;
 		REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.5f));
 
-		// Per end: 12 threshold bars (45 m wide), letter + 2 digits, 2 aiming points, 2 x (3 + 2 + 2 + 1 + 1) touchdown bars;
+		// Per end: 10 threshold bars (45 m wide), letter + 2 digits, 2 aiming points, 2 x (3 + 2 + 2 + 1 + 1) touchdown bars;
 		// 45 centerline dashes between the designators; 2 edge stripes
-		const size_t perEnd = 12 + 3 + 2 + 18;
+		const size_t perEnd = 10 + 3 + 2 + 18;
 		const size_t quads = 2 * perEnd + 45 + 2;
 		CHECK(mesh.vertices.size() == 4 * quads);
 		CHECK(mesh.indices.size() == 6 * quads);
@@ -1500,16 +1500,16 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 			CHECK((b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z) >= 0.0f);
 		}
 
-		// The first bar of end 0: left of the centerline (heading north: west) by 1.5 bar widths, starting 6.1 m in
+		// The first bar of end 0: left of the centerline (heading north: west), 2 m off it, starting 6.1 m in
 		const Point2 firstBar = QuadCenter(mesh, 0);
-		CHECK(firstBar.x == Catch::Approx(-2.625).margin(1e-3));
+		CHECK(firstBar.x == Catch::Approx(-3.0).margin(1e-3));
 		CHECK(firstBar.z == Catch::Approx(1500.0 - (6.1 + 0.5 * 45.72)).margin(1e-3));
 		const Point2 secondBar = QuadCenter(mesh, 4);
-		CHECK(secondBar.x == Catch::Approx(2.625).margin(1e-3));
+		CHECK(secondBar.x == Catch::Approx(3.0).margin(1e-3));
 
 		// The letter after the bars (nearer the threshold than the number), on the centerline, upright from the approach:
 		// its texture top (v1) is the end further along the runway
-		const size_t letter = 4 * 12;
+		const size_t letter = 4 * 10;
 		const Point2 letterCenter = QuadCenter(mesh, letter);
 		CHECK(letterCenter.x == Catch::Approx(0.0).margin(1e-3));
 		CHECK(letterCenter.z == Catch::Approx(1500.0 - (6.1 + 45.72 + 12.2 + 0.5 * 18.29)).margin(1e-3));
@@ -1527,7 +1527,90 @@ TEST_CASE("Runway markings from the apt.dat marking codes", "[overlay]")
 		// End 1 reads the other way: its bars start 6.1 m from the north end
 		const Point2 otherBar = QuadCenter(mesh, 4 * perEnd);
 		CHECK(otherBar.z == Catch::Approx(-1500.0 + (6.1 + 0.5 * 45.72)).margin(1e-3));
-		CHECK(otherBar.x == Catch::Approx(2.625).margin(1e-3));		// Heading south, left is east
+		CHECK(otherBar.x == Catch::Approx(3.0).margin(1e-3));		// Heading south, left is east
+	}
+
+	SECTION("Threshold bars and edge stripes as X-Plane 12 draws them, by runway width")
+	{
+		// The quads drawn with a sprite: paint across (meters), center across (+x: east) and along (z)
+		struct Painted
+		{
+			double x0, x1, z;
+		};
+		const auto painted = [](const OverlayMesh &mesh, const RunwayMarking marking)
+		{
+			const RunwayMarkingSprite sprite = GetRunwayMarkingSprite(marking);
+			std::vector<Painted> out;
+			for (size_t q = 0; q + 3 < mesh.vertices.size(); q += 4)
+			{
+				const OverlayVertex &a = mesh.vertices[q], &b = mesh.vertices[q + 1];
+				if (a.u != Catch::Approx(sprite.u0) || b.u != Catch::Approx(sprite.u1))
+					continue;
+				const double center = 0.5 * (a.x + b.x), half = 0.5 * std::abs(b.x - a.x) * sprite.paintWidth;
+				out.push_back({ center - half, center + half, QuadCenter(mesh, q).z });
+			}
+			std::sort(out.begin(), out.end(), [](const Painted &l, const Painted &r) { return l.x0 < r.x0; });
+			return out;
+		};
+		const auto build = [&projection](const float width, const int marking)
+		{
+			AptRunway runway = MakeMarkedRunway(projection, marking, 0);	// Only end 0 (the south end) has bars
+			runway.width = width;
+			OverlayMesh mesh;
+			REQUIRE(AppendRunwayMarkings(mesh, runway, projection, 0.0f));
+			return mesh;
+		};
+
+		// Measured: 6 bars on KGON 33 (30.48 m), 10 on KPVD 16 / 34 and KGON 23 (45.72 m), 16 on LEBL 24R (60.05 m); the
+		// same for non-precision (KGON 23 / 33), precision (KPVD) and EASA precision codes (LSZH 16). 60 m runways are on
+		// the limit (8 a side end 1.5 m inside the edge); none gets more than the atlas's 8 a side
+		const std::pair<float, size_t> counts[] = { { 30.48f, 6 }, { 30.0f, 6 }, { 45.0f, 10 }, { 45.72f, 10 }, { 60.0f, 16 }, { 60.05f, 16 }, { 60.96f, 16 }, { 75.0f, 16 }, { 23.0f, 4 }, { 10.0f, 0 } };
+		for (const auto &[width, count] : counts)
+		{
+			for (const int marking : { 2, 3, 7 })
+			{
+				const std::vector<Painted> bars = painted(build(width, marking), RunwayMarking::ThresholdBar);
+				if (bars.size() != count)
+					FAIL_CHECK(width << " m, marking code " << marking << ": " << bars.size() << " threshold bars, not " << count);
+			}
+		}
+
+		// 45.72 m (KPVD 34 from straight above): 2.0 m bars centered 3.0, 6.5, 10.0, 13.5 and 17.0 m either side
+		{
+			const std::vector<Painted> bars = painted(build(45.72f, 3), RunwayMarking::ThresholdBar);
+			REQUIRE(bars.size() == 10);
+			for (size_t i = 0; i < 5; ++i)
+			{
+				const double center = 3.0 + 3.5 * static_cast<double>(i);
+				const Painted &east = bars[5 + i], &west = bars[4 - i];
+				CHECK(0.5 * (east.x0 + east.x1) == Catch::Approx(center).margin(1e-3));
+				CHECK(0.5 * (west.x0 + west.x1) == Catch::Approx(-center).margin(1e-3));
+				CHECK(east.x1 - east.x0 == Catch::Approx(2.0).margin(1e-3));
+				CHECK(west.x1 - west.x0 == Catch::Approx(2.0).margin(1e-3));
+			}
+			CHECK(bars.front().x0 == Catch::Approx(-18.0).margin(1e-3));	// 4.86 m from the edge: a 6th would leave 1.36
+		}
+
+		// 60.05 m (LEBL 24R): the 8th bar ends 1.53 m inside the edge
+		{
+			const std::vector<Painted> bars = painted(build(60.05f, 3), RunwayMarking::ThresholdBar);
+			REQUIRE(bars.size() == 16);
+			CHECK(bars.back().x0 == Catch::Approx(26.5).margin(1e-3));
+			CHECK(bars.back().x1 == Catch::Approx(28.5).margin(1e-3));
+		}
+
+		// Edge stripes: their paint out to the runway edges, 1.10 m wide at 30.48 m, 1.23 m at 45.72 m, 1.25 m at 60.05 m,
+		// linear in between, held outside
+		const std::pair<float, double> edges[] = { { 30.48f, 1.10 }, { 23.0f, 1.10 }, { 38.1f, 1.165 }, { 45.72f, 1.23 }, { 60.05f, 1.25 }, { 75.0f, 1.25 } };
+		for (const auto &[width, stripe] : edges)
+		{
+			const std::vector<Painted> stripes = painted(build(width, 2), RunwayMarking::EdgeStripe);
+			REQUIRE(stripes.size() == 2);
+			CHECK(stripes[0].x0 == Catch::Approx(-0.5 * width).margin(1e-3));
+			CHECK(stripes[1].x1 == Catch::Approx(0.5 * width).margin(1e-3));
+			CHECK(stripes[0].x1 - stripes[0].x0 == Catch::Approx(stripe).margin(1e-3));
+			CHECK(stripes[1].x1 - stripes[1].x0 == Catch::Approx(stripe).margin(1e-3));
+		}
 	}
 
 	SECTION("Visual runway: designators and centerline only")
@@ -1567,9 +1650,10 @@ TEST_CASE("Blast pad chevrons (issue #121)", "[overlay]")
 	// 45 m wide; end 0 is the south end (z = +1500), end 1 the north end (z = -1500), north is -z
 	AptRunway runway = MakeMarkedRunway(projection, 3, 3);
 	const RunwayMarkingSprite stripe = GetRunwayMarkingSprite(RunwayMarking::EdgeStripe);
-	const double quadWidth = 0.91 / stripe.paintWidth;				// The stripe with the sprite's border
+	const double chevronWidth = 1.25;								// X-Plane 12's chevron paint, measured at KGON 23 / KPVD 34
+	const double quadWidth = chevronWidth / stripe.paintWidth;		// The stripe with the sprite's border
 	const double quadHalfAlong = 0.5 * quadWidth * std::sqrt(2.0);	// ... across 45 degrees, along the runway
-	const double paintAlong = 0.91 * std::sqrt(2.0);
+	const double paintAlong = chevronWidth * std::sqrt(2.0);
 
 	SECTION("No blast pads, no chevrons")
 	{

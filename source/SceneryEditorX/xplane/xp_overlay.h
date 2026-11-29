@@ -483,15 +483,18 @@ namespace SceneryEditorX::XPlane
 	/**
 	 * @brief Appends the painted markings of an apt.dat runway (per end, by its 100-row marking code): threshold bars,
 	 * designator, touchdown zone and aiming points, centerline dashes and edge stripes, as quads at height y with UVs
-	 * into a RUNWAY_MARKINGS atlas. FAA / ICAO dimensions. False when the runway has no markings.
+	 * into a RUNWAY_MARKINGS atlas. FAA / ICAO dimensions, but threshold bars and edge stripes as X-Plane 12 draws them
+	 * (2.0 m bars on a 3.5 m pitch, as many as fit the width; edge stripes 1.1 - 1.25 m, flush with the runway edges).
+	 * False when the runway has no markings.
 	 */
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
 
 	/**
 	 * @brief Appends the chevrons painted on an apt.dat runway's blast pads, at height y with UVs into a RUNWAY_MARKINGS
-	 * atlas (its edge stripe): 0.91 m (3 ft) stripes at 45 degrees from a point on the centerline out to the pad's edges,
-	 * pointing at the runway, the first at the runway end and one every 30.48 m (100 ft) after it while its point fits on
-	 * the pad (FAA AC 150/5340-1; X-Plane 12's reference shots at KGON and KBTV agree). Clipped to each pad, so they never
+	 * atlas (its edge stripe): 1.25 m stripes (the atlas's paint, as X-Plane 12's measure) at 45 degrees from a point on the
+	 * centerline out to the pad's edges, pointing at the runway, the first at the runway end and one every 30.48 m (100 ft)
+	 * after it while its point fits on the pad (FAA AC 150/5340-1's layout; X-Plane 12's reference shots at KGON, KBTV and
+	 * KPVD agree). Clipped to each pad, so they never
 	 * reach onto the runway. False when neither end has a blast pad.
 	 */
 	bool AppendBlastPadMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);

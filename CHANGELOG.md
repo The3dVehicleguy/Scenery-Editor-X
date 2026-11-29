@@ -164,17 +164,35 @@ versions.
 
 - Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655; review follow-up 0.2.158.659: the
   airport scene's row filter maps the pads' overlay kind to their runway too; 0.2.160.661: a runway's chevron meshes
-  share one part; nothing drawn changes in either; 0.2.173.674: merged with dev after the jetways). A blast pad (the length past a
+  share one part; nothing drawn changes in either; 0.2.173.674: merged with dev after the jetways; 0.2.178.679: merged with dev after the runway
+  stripe sizes, the chevrons now 1.25 m wide as X-Plane 12 paints them). A blast pad (the length past a
   runway end in apt.dat's 100 row) used to be a flat light-grey slab with no markings, and the slab ran under the whole
   runway, so hovering it outlined the full runway. Each pad now gets X-Plane 12's own blast pad art for the runway's
   surface (`lib/airport/default_runways/<family>/blastpad*.pol`: the runway's texture, continuing from it) with the
-  yellow chevrons on top: 3 ft stripes at 45 degrees, the point on the centerline toward the runway, the first at the
+  yellow chevrons on top: 1.25 m stripes (the width X-Plane 12 paints them) at 45 degrees, the point on the centerline toward the runway, the first at the
   runway end and then every 100 ft while it fits. The chevron layout follows FAA AC 150/5340-1 and was checked against
-  X-Plane 12 reference shots of KGON and KBTV. Like X-Plane's pads they sit in the `shoulders` layer, so taxiway pavement
+  X-Plane 12 reference shots of KGON, KBTV and KPVD. Like X-Plane's pads they sit in the `shoulders` layer, so taxiway pavement
   that overlaps a pad covers it. Without an X-Plane 12 install a pad is drawn in the runway's flat colour, past its end
   only. For developers: `OverlayKind::BlastPad`, `OverlayBuilder::GetBlastPadLibraryPolygon`, `AppendBlastPadMarkings`
   (`xplane/xp_overlay.*`) and `GetBlastPadCorners` (`xplane/xp_apt_geometry.*`), tested in `OverlayTests.cpp` and
   `AirportTests.cpp`.
+- Runway threshold stripes and edge stripes now have X-Plane 12's sizes and counts (0.2.176.677). They followed FAA
+  AC 150/5340-1 (1.75 m stripes a stripe's width apart, 12 on a 45 m runway; 0.91 m edge stripes set in from the edge),
+  while X-Plane 12 draws, as measured in its close-ups from straight above (KPVD 16 / 34, KGON 23 / 33, LSZH 16) and its
+  runway-level shots (LEBL 24R, KGON 05):
+  - **threshold stripes** 2.0 m wide on a 3.5 m pitch out from a 4 m gap at the centerline, as many each side as end at
+    least 1.5 m inside the runway edge: 6 on 30.48 m runways, 10 on 45.72 m, 16 on 60 m (at most 8 a side, its atlas's
+    block of long bars), for non-precision and precision codes (FAA and EASA) alike;
+  - **edge stripes** flush with the runway edge, 1.10 m wide on 30.48 m runways, 1.23 m on 45.72 m and 1.25 m on 60 m,
+    linear in between.
+  The stripe and edge-stripe sprites are now `RWY_markings_1.dds`'s paint (32 and 20 texels at X-Plane's 16 per meter):
+  the old rectangles were the black-bordered `RWY_markings_2.dds`'s narrower paint, so on the default asphalt atlas the
+  paint came out 7 % (stripes) and 43 % (edge stripes) wider than asked. On `RWY_markings_2.dds` (concrete) the white
+  is now 1.88 m inside a black border to 2.2 m, as at LSZH. Not measured: runways narrower than 30 m or wider than 61 m
+  (the same rule carries on: 4 stripes on 23 m, none under 11 m), UK codes 4 / 5 and EASA non-precision 6, the
+  stripes' length (still 45.72 m) and where they start. For developers: `AppendRunwayMarkings` in `xplane/xp_overlay.cpp`
+  (`GetThresholdBarsPerSide`, `EDGE_STRIPE_WIDTHS`); `OverlayTests.cpp` checks the counts and widths by runway width.
+
 - **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
   straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
   and an `[xplane-install]` test checks the 16 objects against X-Plane 12's library; 0.2.161.662: a tunnel length
