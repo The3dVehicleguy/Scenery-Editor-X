@@ -150,7 +150,7 @@ suite_sources()
 				$SE/xplane/xp_thumbnail.cpp $SE/xplane/xp_block_compress.cpp $SE/xplane/xp_7z.cpp \
 				$SE/xplane/xp_terrain.cpp $SE/xplane/xp_terrain_mesh.cpp \
 				$SE/xplane/xp_obj8.cpp $SE/xplane/xp_library.cpp $SE/xplane/xp_lights.cpp \
-				$SE/xplane/xp_apt.cpp $SE/xplane/xp_apt_geometry.cpp $SE/xplane/xp_airport_index.cpp \
+				$SE/xplane/xp_apt.cpp $SE/xplane/xp_sign.cpp $SE/xplane/xp_apt_geometry.cpp $SE/xplane/xp_airport_index.cpp \
 				$SE/xplane/xp_gateway_types.cpp $SE/xplane/xp_dsf.cpp $SE/xplane/xp_assets.cpp \
 				$SE/xplane/xp_autogen.cpp $SE/xplane/xp_facade.cpp $SE/xplane/xp_facade_writer.cpp \
 				$SE/xplane/xp_facade_authoring.cpp $SE/xplane/xp_overlay.cpp $SE/xplane/xp_install_finder.cpp ;;
@@ -161,7 +161,7 @@ suite_sources()
 				$SE/project/project_wed.cpp $SE/project/xml_document.cpp $SE/project/project_io.cpp \
 				$SE/project/project_cache.cpp $SE/project/project_document.cpp $SE/project/project_dsf.cpp $SE/project/gateway_clone.cpp \
 				$SE/filesystem/vfs.cpp \
-				$SE/xplane/xp_airport_document.cpp $SE/xplane/xp_airport_index.cpp $SE/xplane/xp_apt.cpp \
+				$SE/xplane/xp_airport_document.cpp $SE/xplane/xp_airport_index.cpp $SE/xplane/xp_apt.cpp $SE/xplane/xp_sign.cpp \
 				$SE/xplane/xp_library.cpp $SE/xplane/xp_apt_geometry.cpp $SE/xplane/xp_dsf.cpp $SE/xplane/xp_7z.cpp \
 				$SE/xplane/xp_assets.cpp $SE/xplane/xp_autogen.cpp $SE/xplane/xp_facade.cpp $SE/xplane/xp_overlay.cpp ;;
 		EnvironmentTests)

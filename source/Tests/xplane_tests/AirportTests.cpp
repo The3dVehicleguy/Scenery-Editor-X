@@ -392,6 +392,7 @@ TEST_CASE("Airport validation reports the problems X-Plane rejects", "[xplane][a
 	airport.taxiNetwork->edges.push_back(danglingEdge);
 	airport.frequencies[0].frequencyKhz = 99000;
 	airport.startups[0].type = "parking";
+	airport.signs[0].text = "{@Y}A B";
 	const std::vector<std::string> problems = ValidateAptAirport(airport);
 	const auto has = [&problems](const char *text)
 	{
@@ -405,6 +406,12 @@ TEST_CASE("Airport validation reports the problems X-Plane rejects", "[xplane][a
 	CHECK(has("end node 7 doesn't exist"));
 	CHECK(has("outside the COM"));
 	CHECK(has("unknown type 'parking'"));
+	CHECK(has("Whitespace is not allowed (column 6)"));
+	// Columns count characters, not bytes: the space follows two 2-byte characters
+	airport.signs.push_back(airport.signs[0]);
+	airport.signs.back().text = "{@Y}\xC3\x89\xC3\x89 B";
+	const std::vector<std::string> utf8Problems = ValidateAptAirport(airport);
+	CHECK(std::ranges::any_of(utf8Problems, [](const std::string &p) { return p.ends_with("Whitespace is not allowed (column 7)"); }));
 
 	AptAirport empty;
 	empty.id = "NEW";

@@ -75,10 +75,13 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   the overlay builder's ground tiles / objects / facades / fill trees; every shipped autogen parses and lays out, tag
   `[library-sweep]`), and the block compression PNG normal maps load with (`BlockCompressTests.cpp`: `xp_block_compress.*`
   BC4 / BC5 encoding of X-Plane 12's split normal maps, BC5 normal + BC5 blue / alpha, and edge blocks of small mips,
-  decoded with xp_thumbnail's DDS reader; tag `[texture-compression]`)
+  decoded with xp_thumbnail's DDS reader; tag `[texture-compression]`), and airport sign text (`SignTests.cpp`: `xp_sign.*`
+  parses the text of an apt.dat row 20 into colours, sides, glyphs and dividers with the column of every error; the sweep
+  parses every sign in X-Plane 12's Global Airports and allows a handful (under 0.01 %) that break the spec's divider
+  rules, tag `[library-sweep]`; the sign layout tests measure each glyph cell from the sign atlas)
   (`SceneryEditorX/xplane/xp_obj8.*`, `xp_library.*`, `xp_lights.*`, `xp_apt.*`, `xp_apt_geometry.*`,
   `xp_airport_index.*`, `xp_gateway_types.*`, `xp_dsf.*`, `xp_7z.*`, `xp_assets.*`, `xp_overlay.*`, `xp_terrain.*`,
-  `xp_terrain_mesh.*`, plus `filesystem/vfs.*`,
+  `xp_terrain_mesh.*`, `xp_sign.*`, plus `filesystem/vfs.*`,
   which every reader goes through for case-insensitive lookups and atomic writes). Standard library
   plus the header-only `dependency/json` submodule, fully green.
 - **`ProjectFormatTests`** (`source/Tests/project_tests`) — the project file formats: the `.edX` JSON
@@ -246,6 +249,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/Tests/xplane_tests/AirportTests.cpp source/Tests/xplane_tests/OverlayTests.cpp \
     source/Tests/xplane_tests/DsfWriterTests.cpp source/Tests/xplane_tests/FacadeTests.cpp \
     source/Tests/xplane_tests/FacadeWriterTests.cpp source/Tests/xplane_tests/InstallFinderTests.cpp \
+    source/Tests/xplane_tests/SignTests.cpp \
     source/Tests/xplane_tests/BrdfLutTests.cpp source/SceneryEditorX/environment/brdf_lut.cpp source/SceneryEditorX/environment/season_model.cpp \
     source/Tests/xplane_tests/ThumbnailTests.cpp source/SceneryEditorX/xplane/xp_thumbnail.cpp \
     source/Tests/xplane_tests/BlockCompressTests.cpp source/SceneryEditorX/xplane/xp_block_compress.cpp \
@@ -254,6 +258,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/SceneryEditorX/filesystem/vfs.cpp \
     source/SceneryEditorX/xplane/xp_obj8.cpp source/SceneryEditorX/xplane/xp_library.cpp \
     source/SceneryEditorX/xplane/xp_lights.cpp source/SceneryEditorX/xplane/xp_apt.cpp \
+    source/SceneryEditorX/xplane/xp_sign.cpp \
     source/SceneryEditorX/xplane/xp_apt_geometry.cpp source/SceneryEditorX/xplane/xp_airport_index.cpp \
     source/SceneryEditorX/xplane/xp_gateway_types.cpp source/SceneryEditorX/xplane/xp_dsf.cpp \
     source/SceneryEditorX/xplane/xp_assets.cpp source/SceneryEditorX/xplane/xp_autogen.cpp source/SceneryEditorX/xplane/xp_facade.cpp \
@@ -275,6 +280,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/SceneryEditorX/project/xml_document.cpp source/SceneryEditorX/project/project_io.cpp \
     source/SceneryEditorX/project/project_cache.cpp source/SceneryEditorX/project/project_document.cpp \
     source/SceneryEditorX/project/project_dsf.cpp source/SceneryEditorX/xplane/xp_apt.cpp \
+    source/SceneryEditorX/xplane/xp_sign.cpp \
     source/Tests/project_tests/DsfImportTests.cpp source/Tests/project_tests/GatewayCloneTests.cpp \
     source/SceneryEditorX/project/gateway_clone.cpp \
     source/SceneryEditorX/xplane/xp_library.cpp source/SceneryEditorX/xplane/xp_apt_geometry.cpp \

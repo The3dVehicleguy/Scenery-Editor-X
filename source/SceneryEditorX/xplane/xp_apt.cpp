@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include "xp_apt.h"
+#include "xp_sign.h"
 #include "xp_text.h"
 #include <algorithm>
 #include <cmath>
@@ -1702,6 +1703,20 @@ namespace SceneryEditorX::XPlane
 			checkCoordinate("Sign " + sign.text, sign.latitude, sign.longitude);
 			if (sign.text.empty())
 				problem("Sign without text");
+			else
+			{
+				// Columns count characters (UTF-8 lead bytes) for people; the parser reports byte offsets
+				for (const SignError &error : ParseSignText(sign.text).errors)
+				{
+					const std::string_view before = std::string_view(sign.text).substr(0, error.column);
+					const auto column = std::ranges::count_if(before, [](const char c)
+					{
+						return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+					});
+					problem("Sign " + sign.text + ": " + error.message
+						+ " (column " + std::to_string(column + 1) + ")");
+				}
+			}
 			if (sign.size < 1 || sign.size > 5)
 				problem("Sign " + sign.text + ": unknown size code " + std::to_string(sign.size));
 		}
