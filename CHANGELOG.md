@@ -5,6 +5,30 @@ descriptions and the git history. Versions are `SEDX_VERSION_STRING` in `source/
 change set (so running builds can be told apart), not only at a release: entries in one section can name different
 versions.
 
+## Unreleased
+
+### Added
+
+- **Lighting Editor** (0.2.182.683, #110). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
+  lights: the scene (your project, airport and terrain) is hidden but stays loaded, and the object stands on a blank
+  stage with the grid and a plain lit ground. Every light gets an icon, and the selected one (or every one) shows how far
+  its spill reaches and fades, its beam, and its sprite's size. The **LIGHT LIBRARY** lists the lights of your X-Plane 12
+  `lights.txt` with their sprites; drag one onto the object to add it where it lands (in every LOD, as Laminar asks). The
+  **LIGHTS** and **LIGHT PROPERTIES** panels list and edit them (colors, directions, cone widths, candela intensities by
+  their `lights.txt` names), the move gizmo moves them, and the lights can be shown off, on, flashing, or with the
+  object's datarefs set by hand. Unsaved edits show through a private copy of the object, drawn exactly as saving would
+  write it. **Save** writes only the object's light lines (every other byte, line endings included, stays) and is for the
+  open project's own objects; **Save as Variant** writes a copy, into the project's `objects` folder with its textures
+  copied for anyone else's art, and can replace the placement it was opened from (one undoable edit). Open it from the
+  menu, **Edit Lights** in PROPERTIES, or `--lighting-editor <file.obj>`; the light icon's size is in **Edit ›
+  Preferences › Interface**. Leaving puts the panels, scene, camera and lighting back as they were.
+  For developers: `SceneryEditorX/xplane/xp_light_edit.*` (an OBJ's lights as an editable document written back into its
+  text) and `xp_light_info.*` (the library and the overlay's shapes) are standard library only and covered by
+  `LightEditTests.cpp` in `XPlaneFormatTests`; `ObjectAsset::RequestPrivate` loads an object from text (reusing a donor's
+  textures), `SceneObjects::ReplaceAsset` / `ReloadFile` swap and reload placements, `DatarefEnvironment` gains
+  `forceLightsOff` / `steadyLights`, and `EditorVisibility::SetStage` hides everything but one root for the session.
+  `--lighting-selftest` drives the workspace on a temporary object (53 checks; 55 with `--project`).
+
 ## 0.2.147.648 - 2026-11-28
 
 Added

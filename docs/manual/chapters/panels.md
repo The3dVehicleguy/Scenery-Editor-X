@@ -88,6 +88,18 @@ Buttons: **Reload**, **Draw with it**, **Edit**. See [Drawing facades](facades.m
 
 Makes and edits facades: **New building**, **New sidewalk / curb**, **Edit selected**, **Open**; then name, Save, Undo, Redo, Revert, Place / Show preview, Live, Draw with it, Inspect; and the sections for the kind of facade (TEXTURES, WALL TYPES, ROOF, BUILDING; or CROSS-SECTION, TEXTURES, SEGMENTS). See [Making your own facades](facade-editor.md).
 
+## LIGHT LIBRARY
+
+Lighting Editor only. Every light in X-Plane's `lights.txt`, grouped by name and searchable, with its sprite and what it does. Drag one onto the object, or double-click it, to add it. See [Adding lights](lighting-editor.md#adding-lights).
+
+## LIGHTS
+
+Lighting Editor only. The open object's lights in file order: name, position, how many LODs it's in. **Duplicate**, **Delete**, **Custom** (a `LIGHT_CUSTOM` or `LIGHT_SPILL_CUSTOM` light). With the **Custom** light state, the object's datarefs. See [Editing an object's lights](lighting-editor.md).
+
+## LIGHT PROPERTIES
+
+Lighting Editor only. The selected light's command, name, position and parameters, and **WHAT IT DRAWS**: its sprite, reach, cone and intensity. See [Light properties](lighting-editor.md#light-properties).
+
 ## ENVIRONMENT
 
 | Section | Contents |
