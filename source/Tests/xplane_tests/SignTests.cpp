@@ -1160,3 +1160,26 @@ TEST_CASE("Sign edits: swap, clear and bad text", "[xplane][sign][edit]")
 		CHECK(Edited(sign) == before);
 	}
 }
+
+TEST_CASE("Sign edits: an empty sign is editable", "[xplane][sign][edit]")
+{
+	SignText empty = ParseSignText("");
+	REQUIRE_FALSE(empty.errors.empty());
+	CHECK(InsertGlyph(empty, false, 0, "A", SignColor::Yellow).changed);
+	CHECK(Edited(empty) == "{@Y}A");
+	CHECK(empty.errors.empty());
+
+	SignText colour = ParseSignText("{@Y}");
+	CHECK(InsertGlyph(colour, false, 0, "B", SignColor::Red).changed);
+	CHECK(Edited(colour) == "{@R}B");
+
+	SignText back = ParseSignText("{@@}");
+	CHECK(InsertGlyph(back, true, 0, "C", SignColor::Location).changed);
+	CHECK(Edited(back) == "{@@}{@L}C");
+
+	SignText broken = ParseSignText("{@Y");
+	REQUIRE_FALSE(broken.errors.empty());
+	const SignEditResult result = InsertGlyph(broken, false, 0, "A", SignColor::Yellow);
+	CHECK_FALSE(result.changed);
+	CHECK(result.message == "Fix the sign text first");
+}

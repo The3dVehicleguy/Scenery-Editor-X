@@ -42,6 +42,10 @@ namespace SceneryEditorX::XPlane
 	{
 		constexpr size_t npos = std::string_view::npos;
 
+		/* @brief The errors of a sign with nothing on it; edits accept them (an empty sign is editable). */
+		constexpr std::string_view kEmptyTextError = "Sign text is empty";
+		constexpr std::string_view kNoGlyphsError = "The sign has no glyphs";
+
 		/* @brief Multi-character glyph names that take the current colour. */
 		constexpr std::array<std::string_view, 11> kColouredNames =
 		{
@@ -113,7 +117,7 @@ namespace SceneryEditorX::XPlane
 			{
 				if (text.empty())
 				{
-					Error(0, "Sign text is empty");
+					Error(0, std::string(kEmptyTextError));
 					return;
 				}
 
@@ -138,7 +142,7 @@ namespace SceneryEditorX::XPlane
 				CheckDividers(m_Sign.front);
 				CheckDividers(m_Sign.back);
 				if (m_Sign.errors.empty() && m_Sign.front.glyphs.empty() && m_Sign.back.glyphs.empty())
-					Error(0, "The sign has no glyphs");
+					Error(0, std::string(kNoGlyphsError));
 			}
 
 		private:
@@ -931,6 +935,17 @@ namespace SceneryEditorX::XPlane
 
 	namespace
 	{
+		/* @brief True when the text has an error other than "nothing on the sign". */
+		bool NeedsFixing(const SignText &text)
+		{
+			for (const SignError &error : text.errors)
+			{
+				if (error.message != kEmptyTextError && error.message != kNoGlyphsError)
+					return true;
+			}
+			return false;
+		}
+
 		SignSide &FaceOf(SignText &text, const bool back)
 		{
 			return back ? text.back : text.front;
@@ -1032,6 +1047,7 @@ namespace SceneryEditorX::XPlane
 					glyph.column = 0;
 			}
 
+			work.errors.clear();
 			SignEditResult result;
 			if (SameSide(text.front, work.front) && SameSide(text.back, work.back))
 				return result;
@@ -1079,7 +1095,7 @@ namespace SceneryEditorX::XPlane
 	SignEditResult InsertGlyph(SignText &text, const bool back, const size_t index, const std::string_view name,
 		SignColor color)
 	{
-		if (!text.errors.empty())
+		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
 		if (!IsKnownGlyph(name))
 			return Refuse("Unknown glyph '" + std::string(name) + "'");
@@ -1118,7 +1134,7 @@ namespace SceneryEditorX::XPlane
 
 	SignEditResult RemoveGlyphs(SignText &text, const bool back, std::vector<size_t> indices)
 	{
-		if (!text.errors.empty())
+		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
 
 		SignText work = text;
@@ -1135,7 +1151,7 @@ namespace SceneryEditorX::XPlane
 	SignEditResult MoveGlyphs(SignText &text, const bool fromBack, std::vector<size_t> indices, const bool toBack,
 		size_t toIndex)
 	{
-		if (!text.errors.empty())
+		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
 
 		SignText work = text;
@@ -1165,7 +1181,7 @@ namespace SceneryEditorX::XPlane
 
 	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color)
 	{
-		if (!text.errors.empty())
+		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
 
 		SignText work = text;
@@ -1198,7 +1214,7 @@ namespace SceneryEditorX::XPlane
 
 	SignEditResult SwapFaces(SignText &text)
 	{
-		if (!text.errors.empty())
+		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
 
 		SignText work = text;
@@ -1208,7 +1224,7 @@ namespace SceneryEditorX::XPlane
 
 	SignEditResult ClearFace(SignText &text, const bool back)
 	{
-		if (!text.errors.empty())
+		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
 
 		SignText work = text;
