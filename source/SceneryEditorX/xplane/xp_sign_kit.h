@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "xp_obj8.h"
 #include "xp_sign.h"
 #include <array>
 #include <cstdint>
@@ -71,8 +72,13 @@ namespace SceneryEditorX::XPlane
 	 *   spacing      { defaultGap, left / right: { class: [glyph...] }, table: [[right class, left class, gap]] ("*"
 	 *                is any glyph), pairs: [[first, second, gap]] }
 	 *   frame        { pieces: [[piece, width], ...], end: piece }
-	 *   support      { piece, spacing, inset, minCount }
+	 *   support      { piece, spacing, inset, minCount, merge }: merge (default false) puts the supports in the
+	 *                sign's object; otherwise each is placed as an object of its own
 	 *   pads         { size code: library path } (placed as separate objects; not part of the kit)
+	 *   textures     { day, lit, normal, normalMetalness (bool) }: what every merged sign names (TEXTURE, TEXTURE_LIT,
+	 *                TEXTURE_NORMAL, NORMAL_METALNESS), relative to the kit folder, whatever the pieces say (AEP's
+	 *                RULES BaseTexture / LitTexture / NormalTexture). Optional: without it every piece must name the
+	 *                same textures. Not looked for on disk (X-Plane reads the .dds of a .png's name).
 	 */
 
 	/* @brief A piece of a kit and the units it advances the layout by (the art may overhang it). */
@@ -140,6 +146,20 @@ namespace SceneryEditorX::XPlane
 		float spacing = 0.0f;			/* Units: the most two neighbouring supports are apart */
 		float inset = 0.0f;				/* Units from each end of the faces to the outer supports */
 		int minCount = 1;
+		bool merge = false;				/* In the sign's object; false: each an object of its own (as AEP-Live) */
+	};
+
+	/**
+	 * @brief The textures every merged sign of a kit names, whatever its pieces' own texture lines say (AEP-Live merges
+	 * this way: its signs name AEP's RULES BaseTexture / LitTexture / NormalTexture).
+	 */
+	struct SignKitTextures
+	{
+		bool present = false;			/* False: the pieces' own textures, which must all be the same */
+		std::string day;				/* TEXTURE, relative to the kit folder */
+		std::string lit;				/* TEXTURE_LIT; "" for none */
+		std::string normal;				/* TEXTURE_NORMAL; "" for none */
+		bool normalMetalness = false;	/* NORMAL_METALNESS: the normal map's blue is metalness */
 	};
 
 	/* @brief A loaded sign kit. */
@@ -165,6 +185,7 @@ namespace SceneryEditorX::XPlane
 		SignKitSpacing spacing;
 		SignKitSupport support;
 		std::map<int, std::string> pads;	/* Size code -> library path of a ground pad */
+		SignKitTextures textures;		/* The merged signs' textures, when the kit names them */
 
 		/* @brief The kit's own glyph names (fixed when they are in the fixed colour's table). */
 		[[nodiscard]] std::vector<SignKitGlyphName> GetGlyphNames() const;
@@ -226,6 +247,78 @@ namespace SceneryEditorX::XPlane
 	/* @brief LayoutKitSign with the sign's own choices. */
 	SignKitLayout LayoutKitSign(const SignKit &kit, const SignText &text, int sizeCode,
 		const SignKitLayoutOptions &options);
+
+	// -------------------------------------------------------
+	// Merged sign objects
+
+	/**
+	 * @brief A kit's pieces, each read once (LoadObj8 through the VFS, every path component matched case-insensitively
+	 * so a kit made on Windows reads on Linux and macOS) and kept by kit folder and piece. A piece that can't be read,
+	 * or that WriteObj8 wouldn't write (animation, manipulators, decals, lines, cockpit geometry, ...), is remembered
+	 * with its error. The cache never notices a file changing: Clear() it to read the pieces again. Not thread safe:
+	 * one cache per thread, or guard it.
+	 */
+	class SignKitPieceCache
+	{
+	public:
+		/**
+		 * @brief The parsed piece (relative to the kit folder, '/' separated); nullptr and *error when it can't be
+		 * used. Pointers stay valid until Clear(). Never throws.
+		 */
+		const Obj8Data *Get(const SignKit &kit, const std::string &piece, std::string *error = nullptr);
+
+		/* @brief Forgets every piece; pointers Get() returned become invalid. */
+		void Clear();
+
+		/* @brief Pieces read (or failed) so far. */
+		[[nodiscard]] size_t GetSize() const { return m_Entries.size(); }
+
+	private:
+		struct Entry
+		{
+			Obj8Data data;
+			std::string error;			/* Set when the piece can't be used */
+		};
+
+		std::map<std::string, Entry> m_Entries;
+	};
+
+	/**
+	 * @brief Merges a laid out sign's pieces into one static OBJ8 object, which WriteObj8 writes and ParseObj8 reads
+	 * back to the same object. Never throws; false and *error for an empty layout or one with errors and for pieces
+	 * that can't be merged (out is then empty).
+	 *
+	 *  - Supports are merged only when the kit says so (support.merge); otherwise they are left out, and the caller
+	 *    places each SignKitPart::Support placement of the layout as an object of its own, its piece at (x, 0, 0).
+	 *
+	 *  - Geometry: one vertex table, the placed pieces' vertices in layout order, front pieces moved +x, back pieces
+	 *    turned 180 degrees about +y: position (px, py, pz) -> (x - px, py, -pz), normal (nx, ny, nz) -> (-nx, ny,
+	 *    -nz); texture coordinates and winding are kept (a turn doesn't mirror). One index table, one batch per LOD
+	 *    and draw state, its indices one TRIS range. LODs are unioned by their (near, far) distances, in the order
+	 *    the pieces bring them.
+	 *  - Draw state: GLOBAL_no_blend, GLOBAL_shadow_blend and GLOBAL_no_shadow, which X-Plane applies to every batch
+	 *    of the piece that names them whatever its ATTR_* lines say, are folded into the draw state of each of the
+	 *    piece's batches (and set on the object again when every batch of the sign has them).
+	 *  - Object settings (GLOBAL_specular, GLOBAL_tint, GLOBAL_luminance, GLOBAL_cockpit_lit, TILTED, the layer groups,
+	 *    ATTR_LOD_draped, BLEND_GLASS, BLEND_HASH, SUPER_ROUGHNESS, WEATHER_TRANSPARENT, SNOW_ALBEDO_LUMA): the values
+	 *    most of the sign's glyphs have (the sign's content, whose settings its author tuned; without glyphs its face
+	 *    pieces, else all its pieces; the first one's on a tie). A setting other pieces have otherwise is named in
+	 *    out.warnings, with the first piece that differs. (AEP: glyphs GLOBAL_luminance 63, blank fillers 95.)
+	 *  - Lights: every light with its LOD, placed like the vertices; a back piece's LIGHT_SPILL_CUSTOM aim turns with
+	 *    it (dx and dz negated). LIGHT_CUSTOM has no aim. LIGHT_NAMED and LIGHT_PARAM on a back piece are refused:
+	 *    their aim, if they have one, can't be turned.
+	 *  - Textures: the kit's own (kit.textures) when it names them, the pieces' texture and material lines ignored.
+	 *    Otherwise every path a piece names (TEXTURE, TEXTURE_LIT, the normal map, ...) is resolved from the piece's
+	 *    folder to the kit folder; with the normal map's ratio and kind, NORMAL_METALNESS, NORMAL_TRANSLUCENCY and
+	 *    TEXTURE_TERRAIN's scale that is the piece's texture set, which must be the same for every piece that draws
+	 *    something (paths compared case-insensitively; the first such piece's spelling is kept), and a path outside
+	 *    the kit folder is refused. Either way the object's paths are relative to the kit folder: an OBJ written at
+	 *    the kit's root (a private asset "<kit folder>/<name>.obj", or a copy beside the kit's textures at the same
+	 *    relative paths) finds them.
+	 *  - Pieces without geometry or lights take no part in the texture and settings checks.
+	 */
+	bool BuildKitSignObject(const SignKit &kit, const SignKitLayout &layout, SignKitPieceCache &cache, Obj8Data &out,
+		std::string *error = nullptr);
 }
 
 // -------------------------------------------------------

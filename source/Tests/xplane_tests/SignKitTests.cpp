@@ -7,15 +7,17 @@
  * -------------------------------------------------------
  * SignKitTests.cpp
  * -------------------------------------------------------
- * Sign kits (issue #116 part 4): kit glyph names in sign text, the signkit.json manifest and its errors, and modular
- * layouts from a made-up kit the tests write into a temp folder. With SEDX_AEP_SIGN_KIT (a converted AEP kit folder)
- * and SEDX_AEP_LIVE_DIR (AEP-Live's Resources folder) set, every sign AEP-Live generated is decoded into its pieces,
- * laid out again by SEDX and compared piece for piece ([sign-kit-aep]).
+ * Sign kits (issue #116 part 4): kit glyph names in sign text, the signkit.json manifest and its errors, modular
+ * layouts and merged sign objects from a made-up kit the tests write into a temp folder. With SEDX_AEP_SIGN_KIT (a
+ * converted AEP kit folder) and SEDX_AEP_LIVE_DIR (AEP-Live's Resources folder) set, every sign AEP-Live generated is
+ * decoded into its pieces, laid out again by SEDX and compared piece for piece, then merged by SEDX and compared with
+ * AEP-Live's OBJ ([sign-kit-aep]).
  * -------------------------------------------------------
  */
 #include <catch2/catch_all.hpp>
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/xplane/xp_obj8.h>
+#include <SceneryEditorX/xplane/xp_obj8_writer.h>
 #include <SceneryEditorX/xplane/xp_sign.h>
 #include <SceneryEditorX/xplane/xp_sign_kit.h>
 #include <algorithm>
@@ -25,6 +27,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -127,12 +130,71 @@ namespace
 		return files;
 	}
 
-	/* @brief Writes the test kit (manifest and tiny OBJ8 pieces) into the folder. */
-	void WriteTestKit(const TempDir &dir, const std::string &manifest = kTestManifest)
+	/* @brief Writes the test kit (manifest and tiny OBJ8 pieces, empty unless pieceText makes them) into the folder. */
+	void WriteTestKit(const TempDir &dir, const std::string &manifest = kTestManifest,
+		const std::function<std::string(const std::string &)> &pieceText = {})
 	{
 		dir.Write("signkit.json", manifest);
 		for (const std::string &file : TestKitFiles())
-			dir.Write(file, "I\n800\nOBJ\n");
+			dir.Write(file, pieceText ? pieceText(file) : std::string("I\n800\nOBJ\n"));
+	}
+
+	/* @brief "../" for each folder the piece is in: the way back to the kit folder. */
+	std::string UpToKit(const std::string &file)
+	{
+		std::string up;
+		for (const char c : file)
+		{
+			if (c == '/')
+				up += "../";
+		}
+		return up;
+	}
+
+	/* @brief A 0.1 x 0.2 m panel at z = 0.05 (two triangles), its normal leaning +x, from vertex `first` on. */
+	std::string Panel(const int first, const float y = 0.0f)
+	{
+		const std::pair<float, float> corners[] = { { 0.0f, 0.0f }, { 0.1f, 0.0f }, { 0.1f, 1.0f }, { 0.0f, 1.0f } };
+		std::ostringstream text;
+		for (const auto &[x, v] : corners)
+			text << "VT " << x << " " << y + v * 0.2f << " 0.05 0.6 0 0.8 " << x * 10.0f << " " << v << "\n";
+		for (const int i : { 0, 1, 2, 0, 2, 3 })
+			text << "IDX " << first + i << "\n";
+		return text.str();
+	}
+
+	/*
+	 * Made-up art for the test kit's pieces (none of it is AEP's): every piece one panel naming sign.png / sign_LIT.png
+	 * from the kit folder. Glyphs and symbols GLOBAL_no_blend 0.5 and GLOBAL_luminance 60 (A carries a spill light, B
+	 * a custom light); gaps and blanks the same at luminance 90; frame pieces spell the texture SIGN.png, cut out with
+	 * ATTR_no_blend 0.5 and GLOBAL_cockpit_lit; posts are blended, with a second panel for 1000 - 3000 m.
+	 */
+	std::string TestPiece(const std::string &file)
+	{
+		const std::string up = UpToKit(file);
+		const std::string name = file.substr(file.rfind('/') + 1);
+		const bool frame = name.starts_with("Rail_") || name == "Cap.obj";
+		std::string text = "I\n800\nOBJ\n\nTEXTURE " + up + (frame ? "SIGN.png" : "sign.png") + "\nTEXTURE_LIT " + up +
+			"sign_LIT.png\nGLOBAL_specular 1\n";
+		if (name == "Post.obj")
+		{
+			return text + "GLOBAL_luminance 60\nPOINT_COUNTS 8 0 0 12\n" + Panel(0) + Panel(4, 0.5f) +
+				"ATTR_LOD 0 1000\nTRIS 0 6\nATTR_LOD 1000 3000\nTRIS 6 6\n";
+		}
+		if (frame)
+		{
+			return text + "GLOBAL_cockpit_lit\nGLOBAL_luminance 60\n" + Panel(0) +
+				"ATTR_LOD 0 1000\nATTR_no_blend 0.5\nTRIS 0 6\n";
+		}
+
+		const bool filler = name.starts_with("Blank_") || name.starts_with("Gap_");
+		text += std::string("GLOBAL_no_blend 0.5\nGLOBAL_luminance ") + (filler ? "90" : "60") +
+			"\nPOINT_COUNTS 4 0 0 6\n" + Panel(0) + "ATTR_LOD 0 1000\nTRIS 0 6\n";
+		if (name == "A.obj")
+			text += "LIGHT_SPILL_CUSTOM 0.05 0.1 0.06 1 0.9 0.8 1 2 0.6 0 0.8 0.1 none\n";
+		if (name == "B.obj")
+			text += "LIGHT_CUSTOM 0.02 0.03 0.04 1 1 1 1 0.5 0 0 1 1 none\n";
+		return text;
 	}
 
 	SignKit LoadTestKit()
@@ -628,6 +690,477 @@ TEST_CASE("Sign kit layouts", "[sign][kit]")
 }
 
 // -------------------------------------------------------
+// Merged sign objects
+
+namespace
+{
+	/* @brief The made-up kit with its art (TestPiece), loaded from the folder. */
+	SignKit LoadArtKit(const TempDir &dir)
+	{
+		WriteTestKit(dir, kTestManifest, TestPiece);
+		const SignKitLoadResult result = LoadSignKit(dir.path);
+		INFO(Joined(result.errors));
+		REQUIRE(result.kit);
+		return *result.kit;
+	}
+
+	SignKitLayout HandLayout(std::vector<SignKitPlacement> pieces)
+	{
+		SignKitLayout layout;
+		layout.pieces = std::move(pieces);
+		return layout;
+	}
+
+	/* @brief The text with one piece of it replaced (the piece must be in it). */
+	std::string Replaced(std::string text, const std::string_view from, const std::string_view to)
+	{
+		const size_t at = text.find(from);
+		REQUIRE(at != std::string::npos);
+		text.replace(at, from.size(), to);
+		return text;
+	}
+
+	struct Bounds
+	{
+		std::array<float, 3> min = { INFINITY, INFINITY, INFINITY };
+		std::array<float, 3> max = { -INFINITY, -INFINITY, -INFINITY };
+	};
+
+	Bounds BoundsOf(const Obj8Data &data)
+	{
+		Bounds bounds;
+		for (const Obj8Vertex &v : data.vertices)
+		{
+			for (int k = 0; k < 3; ++k)
+			{
+				bounds.min[k] = std::min(bounds.min[k], v.position[k]);
+				bounds.max[k] = std::max(bounds.max[k], v.position[k]);
+			}
+		}
+		return bounds;
+	}
+
+	/* @brief What differs between two objects in what a merged sign holds (floats exactly); empty when nothing. */
+	std::string ObjectDifference(const Obj8Data &a, const Obj8Data &b)
+	{
+		const auto same = [](const auto &x, const auto &y)
+		{
+			return std::equal(std::begin(x), std::end(x), std::begin(y));
+		};
+		if (a.texture != b.texture || a.textureLit != b.textureLit || a.textureNormal != b.textureNormal ||
+			a.normalRatio != b.normalRatio || a.normalMetalness != b.normalMetalness)
+		{
+			return "textures";
+		}
+		if (a.hasGlobalNoBlend != b.hasGlobalNoBlend || a.globalNoBlend != b.globalNoBlend ||
+			a.hasGlobalShadowBlend != b.hasGlobalShadowBlend || a.globalShadowBlend != b.globalShadowBlend ||
+			a.globalNoShadow != b.globalNoShadow || a.hasGlobalSpecular != b.hasGlobalSpecular ||
+			a.globalSpecular != b.globalSpecular || a.globalLuminance != b.globalLuminance ||
+			a.globalCockpitLit != b.globalCockpitLit || a.globalTintAlbedo != b.globalTintAlbedo ||
+			a.globalTintEmissive != b.globalTintEmissive)
+		{
+			return "object globals";
+		}
+		if (a.vertices.size() != b.vertices.size())
+			return "vertex count";
+		for (size_t i = 0; i < a.vertices.size(); ++i)
+		{
+			const Obj8Vertex &x = a.vertices[i];
+			const Obj8Vertex &y = b.vertices[i];
+			if (!same(x.position, y.position) || !same(x.normal, y.normal) || !same(x.uv, y.uv))
+				return "vertex " + std::to_string(i);
+		}
+		if (a.indices != b.indices)
+			return "indices";
+		if (a.lods.size() != b.lods.size())
+			return "LOD count";
+		for (size_t i = 0; i < a.lods.size(); ++i)
+		{
+			if (a.lods[i].nearDistance != b.lods[i].nearDistance || a.lods[i].farDistance != b.lods[i].farDistance)
+				return "LOD " + std::to_string(i);
+		}
+		if (a.batches.size() != b.batches.size())
+			return "batch count";
+		for (size_t i = 0; i < a.batches.size(); ++i)
+		{
+			const Obj8Batch &x = a.batches[i];
+			const Obj8Batch &y = b.batches[i];
+			const bool sameRanges = x.ranges.size() == y.ranges.size() && std::equal(x.ranges.begin(), x.ranges.end(),
+				y.ranges.begin(), [](const Obj8Batch::Range &r, const Obj8Batch::Range &s)
+				{
+					return r.offset == s.offset && r.count == s.count;
+				});
+			if (x.lod != y.lod || x.node != y.node || !(x.state == y.state) || !sameRanges)
+				return "batch " + std::to_string(i);
+		}
+		if (a.lights.size() != b.lights.size())
+			return "light count";
+		for (size_t i = 0; i < a.lights.size(); ++i)
+		{
+			const Obj8Light &x = a.lights[i];
+			const Obj8Light &y = b.lights[i];
+			if (x.kind != y.kind || x.name != y.name || !same(x.position, y.position) || x.params != y.params ||
+				x.dataref != y.dataref || x.lod != y.lod)
+			{
+				return "light " + std::to_string(i);
+			}
+		}
+		return {};
+	}
+
+	/* @brief Each triangle turns the way its first vertex's normal faces (a turned piece must not mirror). */
+	bool TrianglesFaceTheirNormals(const Obj8Data &data)
+	{
+		for (size_t t = 0; t + 2 < data.indices.size(); t += 3)
+		{
+			const float *a = data.vertices[data.indices[t]].position;
+			const float *b = data.vertices[data.indices[t + 1]].position;
+			const float *c = data.vertices[data.indices[t + 2]].position;
+			const float u[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+			const float v[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+			const float cross[3] = { u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0] };
+			const float *n = data.vertices[data.indices[t]].normal;
+			if (cross[0] * n[0] + cross[1] * n[1] + cross[2] * n[2] <= 0.0f)
+				return false;
+		}
+		return true;
+	}
+}
+
+TEST_CASE("Kit sign objects", "[sign][kit][object]")
+{
+	TempDir dir;
+	const SignKit kit = LoadArtKit(dir);
+	SignKit merging = kit;		/* Supports in the sign's object */
+	merging.support.merge = true;
+	SignKitPieceCache cache;
+	using Catch::Approx;
+	constexpr double kMargin = 1e-6;
+
+	SECTION("Front pieces move, back pieces turn about +y with their normals and lights")
+	{
+		const SignKitLayout layout = HandLayout({ { "S/Y/A.obj", -0.3f, false, SignKitPart::Face },
+			{ "S/Y/A.obj", 0.4f, true, SignKitPart::Face }, { "S/Y/B.obj", 0.2f, true, SignKitPart::Face } });
+		Obj8Data object;
+		std::string error;
+		REQUIRE(BuildKitSignObject(kit, layout, cache, object, &error));
+		INFO(Joined(object.warnings));
+		CHECK(object.warnings.empty());
+
+		// Piece vertex 1 is (0.1, 0, 0.05), normal (0.6, 0, 0.8), uv (1, 0)
+		REQUIRE(object.vertices.size() == 12);
+		const Obj8Vertex &front = object.vertices[1];
+		CHECK(front.position[0] == Approx(-0.2).margin(kMargin));
+		CHECK(front.position[2] == Approx(0.05).margin(kMargin));
+		CHECK((front.normal[0] == 0.6f && front.normal[2] == 0.8f));
+		const Obj8Vertex &back = object.vertices[5];
+		CHECK(back.position[0] == Approx(0.3).margin(kMargin));
+		CHECK(back.position[1] == 0.0f);
+		CHECK(back.position[2] == Approx(-0.05).margin(kMargin));
+		CHECK((back.normal[0] == -0.6f && back.normal[1] == 0.0f && back.normal[2] == -0.8f));
+		CHECK((back.uv[0] == 1.0f && back.uv[1] == 0.0f));
+		CHECK(TrianglesFaceTheirNormals(object));
+		CHECK(object.indices == std::vector<uint32_t>{ 0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7, 8, 9, 10, 8, 10, 11 });
+
+		// Front A covers [-0.3, -0.2], back A [0.3, 0.4], back B [0.1, 0.2]
+		const Bounds bounds = BoundsOf(object);
+		CHECK(bounds.min[0] == Approx(-0.3).margin(kMargin));
+		CHECK(bounds.max[0] == Approx(0.4).margin(kMargin));
+		CHECK((bounds.min[1] == 0.0f && bounds.max[1] == Approx(0.2).margin(kMargin)));
+		CHECK((bounds.min[2] == Approx(-0.05).margin(kMargin) && bounds.max[2] == Approx(0.05).margin(kMargin)));
+
+		// One state, one LOD: one batch, its indices one range
+		REQUIRE(object.lods.size() == 1);
+		CHECK((object.lods[0].nearDistance == 0.0f && object.lods[0].farDistance == 1000.0f));
+		REQUIRE(object.batches.size() == 1);
+		REQUIRE(object.batches[0].ranges.size() == 1);
+		CHECK((object.batches[0].ranges[0].offset == 0 && object.batches[0].ranges[0].count == 18));
+		CHECK(object.batches[0].lod == 0);
+
+		// A's spill light moves; on the back it turns with its aim (dx, dz). B's custom light only moves
+		REQUIRE(object.lights.size() == 3);
+		const Obj8Light &frontSpill = object.lights[0];
+		CHECK(frontSpill.kind == Obj8Light::Kind::SpillCustom);
+		CHECK(frontSpill.position[0] == Approx(-0.25).margin(kMargin));
+		CHECK(frontSpill.params == std::vector<float>{ 1.0f, 0.9f, 0.8f, 1.0f, 2.0f, 0.6f, 0.0f, 0.8f, 0.1f });
+		const Obj8Light &backSpill = object.lights[1];
+		CHECK(backSpill.position[0] == Approx(0.35).margin(kMargin));
+		CHECK(backSpill.position[1] == Approx(0.1).margin(kMargin));
+		CHECK(backSpill.position[2] == Approx(-0.06).margin(kMargin));
+		CHECK(backSpill.params == std::vector<float>{ 1.0f, 0.9f, 0.8f, 1.0f, 2.0f, -0.6f, 0.0f, -0.8f, 0.1f });
+		CHECK(backSpill.lod == 0);
+		const Obj8Light &custom = object.lights[2];
+		CHECK(custom.kind == Obj8Light::Kind::Custom);
+		CHECK(custom.position[0] == Approx(0.18).margin(kMargin));
+		CHECK(custom.position[2] == Approx(-0.04).margin(kMargin));
+		CHECK(custom.params == std::vector<float>{ 1.0f, 1.0f, 1.0f, 1.0f, 0.5f, 0.0f, 0.0f, 1.0f, 1.0f });
+
+		// Textures from the kit folder; the pieces' GLOBAL_no_blend in the batch and on the object again
+		CHECK(object.texture == "sign.png");
+		CHECK(object.textureLit == "sign_LIT.png");
+		CHECK((object.hasGlobalNoBlend && object.globalNoBlend == 0.5f));
+		CHECK((!object.batches[0].state.blend && object.batches[0].state.alphaCutoff == 0.5f));
+		CHECK((object.hasGlobalSpecular && object.globalSpecular == 1.0f && object.globalLuminance == 60.0f));
+	}
+
+	SECTION("A laid out sign: one batch per LOD and state, LODs unioned, supports in or out")
+	{
+		const SignKitLayout layout = LayoutKitSign(kit, Parse(kit, "{@Y}AB"), 1);
+		REQUIRE(layout.errors.empty());
+		size_t vertices = 0;
+		size_t posts = 0;
+		for (const SignKitPlacement &placement : layout.pieces)
+		{
+			vertices += placement.part == SignKitPart::Support ? 8 : 4;
+			posts += placement.part == SignKitPart::Support ? 1 : 0;
+		}
+		REQUIRE(posts == 3);
+
+		// The kit says support.merge: the posts are in the sign's object
+		Obj8Data object;
+		std::string error;
+		REQUIRE(BuildKitSignObject(merging, layout, cache, object, &error));
+		CHECK(object.vertices.size() == vertices);
+		CHECK(TrianglesFaceTheirNormals(object));
+
+		// 0 - 1000 from every piece, 1000 - 3000 from the posts' far panel
+		REQUIRE(object.lods.size() == 2);
+		CHECK((object.lods[1].nearDistance == 1000.0f && object.lods[1].farDistance == 3000.0f));
+
+		// Glyphs, fillers and frame (GLOBAL_no_blend or ATTR_no_blend 0.5) in one batch; blended posts in one per LOD
+		REQUIRE(object.batches.size() == 3);
+		CHECK((object.batches[0].lod == 0 && !object.batches[0].state.blend));
+		CHECK((object.batches[1].lod == 0 && object.batches[1].state.blend));
+		CHECK((object.batches[2].lod == 1 && object.batches[2].state.blend));
+		uint32_t offset = 0;
+		for (const Obj8Batch &batch : object.batches)
+		{
+			REQUIRE(batch.ranges.size() == 1);
+			CHECK(batch.ranges[0].offset == offset);
+			offset += batch.ranges[0].count;
+		}
+		CHECK(offset == object.indices.size());
+		CHECK(object.indices.size() == (vertices - 8 * posts) / 4 * 6 + posts * 12);
+		CHECK_FALSE(object.hasGlobalNoBlend);
+
+		// The frame spells its texture SIGN.png: the same file, written as the first piece spells it
+		CHECK(object.texture == "sign.png");
+
+		// The fillers' luminance and the frame's cockpit lighting aren't the glyphs': the glyphs' values (though the
+		// fillers outnumber them on the faces), two warnings
+		INFO(Joined(object.warnings));
+		CHECK((object.globalLuminance == 60.0f && !object.globalCockpitLit));
+		CHECK(object.warnings.size() == 2);
+		CHECK(HasError(object.warnings, "GLOBAL_luminance 60 for the whole sign (most of its glyphs have it), not 90 "
+			"as 'S/Y/Gap_2.obj' and 4 other pieces have"));
+		CHECK(HasError(object.warnings, "GLOBAL_cockpit_lit off for the whole sign (most of its glyphs have it), not "
+			"on as 'S/Cap.obj' and 2 other pieces have"));
+
+		// By default the posts are objects of their own: one LOD, one batch, every batch cut out, so the object is
+		// GLOBAL_no_blend again
+		Obj8Data bare;
+		REQUIRE(BuildKitSignObject(kit, layout, cache, bare, &error));
+		CHECK(bare.vertices.size() == vertices - 8 * posts);
+		CHECK(bare.lods.size() == 1);
+		CHECK(bare.batches.size() == 1);
+		CHECK((bare.hasGlobalNoBlend && bare.globalNoBlend == 0.5f));
+	}
+
+	SECTION("Merged signs write and read back the same")
+	{
+		const std::vector<SignKitLayout> layouts = {
+			LayoutKitSign(kit, Parse(kit, "{@L}A{@Y}{^l}B{safety}{@@}{@R}77{badge}"), 1),
+			LayoutKitSign(kit, Parse(kit, "{@Y}AB{@@}{@Y}BA"), 2),
+			HandLayout({ { "S/Y/A.obj", -0.3f, false, SignKitPart::Face },
+				{ "S/Y/A.obj", 0.4f, true, SignKitPart::Face }, { "S/Y/B.obj", 0.2f, true, SignKitPart::Face } })
+		};
+		for (const SignKitLayout &layout : layouts)
+		{
+			REQUIRE(layout.errors.empty());
+			const SignKit *const kits[] = { &kit, &merging };
+			for (const SignKit *withPosts : kits)
+			{
+				Obj8Data object;
+				std::string error;
+				REQUIRE(BuildKitSignObject(*withPosts, layout, cache, object, &error));
+				std::string text;
+				REQUIRE(WriteObj8(object, text, &error));
+				Obj8Data back;
+				REQUIRE(ParseObj8(text, back, &error));
+				CHECK(ObjectDifference(object, back).empty());
+				INFO(ObjectDifference(object, back));
+				std::string again;
+				REQUIRE(WriteObj8(back, again, &error));
+				CHECK(again == text);
+			}
+		}
+	}
+
+	SECTION("What can't be merged is refused, naming the piece")
+	{
+		const auto refused = [&kit](const SignKitLayout &layout)
+		{
+			SignKitPieceCache fresh;
+			Obj8Data object;
+			object.vertices.resize(1);
+			std::string error;
+			CHECK_FALSE(BuildKitSignObject(kit, layout, fresh, object, &error));
+			CHECK(object.vertices.empty());
+			CHECK(object.warnings.empty());
+			return error;
+		};
+		const SignKitLayout ab = HandLayout({ { "S/Y/A.obj", 0.0f, false, SignKitPart::Face },
+			{ "S/Y/B.obj", 0.1f, false, SignKitPart::Face } });
+		const std::string pieceB = TestPiece("S/Y/B.obj");
+
+		// Other textures, unless the kit names the textures its signs use (below)
+		dir.Write("S/Y/B.obj", Replaced(pieceB, "sign_LIT.png", "other_LIT.png"));
+		CHECK(refused(ab) == "Piece 'S/Y/B.obj' names other textures than 'S/Y/A.obj': TEXTURE_LIT "
+			"'other_LIT.png', not 'sign_LIT.png'");
+		Obj8Data object;
+		std::string error;
+
+		// Animation, and anything else WriteObj8 wouldn't write
+		dir.Write("S/Y/B.obj", "I\n800\nOBJ\n" + Panel(0) + "ANIM_begin\nANIM_trans 0 0 0 0 0 1 0 1 sim/x\nTRIS 0 6\n"
+			"ANIM_end\n");
+		CHECK(refused(ab).starts_with("Piece 'S/Y/B.obj' can't be part of a sign: Animated object"));
+		dir.Write("S/Y/B.obj", pieceB + "ATTR_cockpit\nTRIS 0 6\n");
+		CHECK(refused(ab).starts_with("Piece 'S/Y/B.obj' can't be part of a sign: Batch 1: cockpit geometry"));
+
+		// A named light can't be turned: refused on the back, fine on the front
+		dir.Write("S/Y/B.obj", pieceB + "LIGHT_NAMED airplane_beacon 0 0.1 0.05\n");
+		CHECK(refused(HandLayout({ { "S/Y/B.obj", 0.1f, true, SignKitPart::Face } })) ==
+			"Piece 'S/Y/B.obj' is placed on the back, and its LIGHT_NAMED 'airplane_beacon' can't be turned with it "
+			"(its aim, if it has one, is in its name)");
+		SignKitPieceCache reread;
+		REQUIRE(BuildKitSignObject(kit, ab, reread, object, &error));
+		CHECK(object.lights.back().kind == Obj8Light::Kind::Named);
+
+		// Missing pieces, textures outside the kit folder
+		CHECK(refused(HandLayout({ { "S/Y/Missing.obj", 0.0f, false, SignKitPart::Face } })) ==
+			"Missing piece file: S/Y/Missing.obj");
+		dir.Write("S/Y/B.obj", Replaced(pieceB, "TEXTURE ../../sign.png", "TEXTURE ../../../sign.png"));
+		CHECK(refused(ab) ==
+			"Piece 'S/Y/B.obj' names TEXTURE '../../../sign.png', which isn't inside the kit folder");
+
+		// Layouts with nothing to merge
+		CHECK(refused(SignKitLayout{}) == "The sign's layout has no pieces");
+		SignKitLayout broken;
+		broken.errors.push_back("The kit has no size 3");
+		CHECK(refused(broken) == "The sign's layout has errors: The kit has no size 3");
+		CHECK(refused(HandLayout({ { "S/Post.obj", 0.0f, false, SignKitPart::Support } })) ==
+			"The sign has no pieces but its supports, which the kit places as objects of their own");
+	}
+
+	SECTION("A kit that names its textures: the pieces' own texture lines are ignored")
+	{
+		const SignKitLoadResult named = ParseSignKit(Replaced(kTestManifest, "\"minCount\": 2 },",
+			"\"minCount\": 2 }, \"textures\": { \"day\": \"art/kit.png\", \"lit\": \"art/kit_LIT.png\", "
+			"\"normal\": \"art/kit_NML.png\", \"normalMetalness\": true },"));
+		INFO(Joined(named.errors));
+		REQUIRE(named.kit);
+		SignKit textured = *named.kit;
+		textured.folder = kit.folder;
+		const SignKitTextures &textures = textured.textures;
+		CHECK((textures.present && textures.day == "art/kit.png" && textures.lit == "art/kit_LIT.png" &&
+			textures.normal == "art/kit_NML.png" && textures.normalMetalness));
+
+		// Other textures, even one outside the kit folder: the kit's are used, without a warning
+		dir.Write("S/Y/B.obj", Replaced(TestPiece("S/Y/B.obj"),
+			"TEXTURE ../../sign.png\nTEXTURE_LIT ../../sign_LIT.png", "TEXTURE ../../../other.png"));
+		const SignKitLayout ab = HandLayout({ { "S/Y/A.obj", 0.0f, false, SignKitPart::Face },
+			{ "S/Y/B.obj", 0.1f, false, SignKitPart::Face } });
+		Obj8Data object;
+		std::string error;
+		CHECK_FALSE(BuildKitSignObject(kit, ab, cache, object, &error));
+		REQUIRE(BuildKitSignObject(textured, ab, cache, object, &error));
+		CHECK((object.texture == "art/kit.png" && object.textureLit == "art/kit_LIT.png"));
+		CHECK((object.textureNormal == "art/kit_NML.png" && object.normalMetalness && object.normalRatio == 1.0f));
+		CHECK(object.warnings.empty());
+		std::string text;
+		REQUIRE(WriteObj8(object, text, &error));
+		CHECK(text.find("TEXTURE art/kit.png\nTEXTURE_LIT art/kit_LIT.png\nTEXTURE_NORMAL art/kit_NML.png\n"
+			"NORMAL_METALNESS\n") != std::string::npos);
+	}
+
+	SECTION("Manifest fields for merged signs: textures and support.merge")
+	{
+		const auto errors = [](const std::string_view textures)
+		{
+			const SignKitLoadResult result = ParseSignKit(Replaced(kTestManifest, "\"minCount\": 2 },",
+				"\"minCount\": 2 }, \"textures\": " + std::string(textures) + ","));
+			CHECK_FALSE(result.kit);
+			return Joined(result.errors);
+		};
+		CHECK(errors("{ \"lit\": \"a.png\" }") == "textures.day is missing\n");
+		CHECK(errors("{ \"day\": \"../a.png\" }").starts_with("textures.day must be a path inside the kit folder"));
+		CHECK(errors("{ \"day\": \"a.png\", \"lit\": \"\" }") == "textures.lit must not be empty\n");
+		CHECK(errors("{ \"day\": \"a.png\", \"normalMetalness\": true }") ==
+			"textures.normalMetalness needs textures.normal\n");
+		CHECK(errors("{ \"day\": \"a.png\", \"normal\": \"n.png\", \"normalMetalness\": 1 }") ==
+			"textures.normalMetalness must be true or false\n");
+		CHECK(errors("\"a.png\"") == "textures must be an object\n");
+
+		CHECK_FALSE(kit.textures.present);
+		CHECK_FALSE(kit.support.merge);
+		const SignKitLoadResult merge = ParseSignKit(Replaced(kTestManifest, "\"minCount\": 2",
+			"\"minCount\": 2, \"merge\": true"));
+		REQUIRE(merge.kit);
+		CHECK(merge.kit->support.merge);
+		const SignKitLoadResult bad = ParseSignKit(Replaced(kTestManifest, "\"minCount\": 2",
+			"\"minCount\": 2, \"merge\": \"yes\""));
+		CHECK(Joined(bad.errors) == "support.merge must be true or false\n");
+	}
+
+	SECTION("Pieces are read once, case-insensitively, and failures are remembered")
+	{
+		const SignKitLayout spellings = HandLayout({ { "s/y/a.obj", 0.0f, false, SignKitPart::Face },
+			{ "S/Y/A.obj", 0.2f, false, SignKitPart::Face }, { "S/Y/A.obj", 0.4f, false, SignKitPart::Face } });
+		Obj8Data object;
+		std::string error;
+		REQUIRE(BuildKitSignObject(kit, spellings, cache, object, &error));
+		CHECK(object.vertices.size() == 12);
+		CHECK(cache.GetSize() == 2);
+
+		CHECK(cache.Get(kit, "S/Y/Missing.obj", &error) == nullptr);
+		CHECK(error == "Missing piece file: S/Y/Missing.obj");
+		dir.Write("S/Y/Missing.obj", TestPiece("S/Y/A.obj"));
+		CHECK(cache.Get(kit, "S/Y/Missing.obj") == nullptr);
+		cache.Clear();
+		CHECK(cache.GetSize() == 0);
+		CHECK(cache.Get(kit, "S/Y/Missing.obj") != nullptr);
+
+		CHECK(cache.Get(kit, "../A.obj", &error) == nullptr);
+		CHECK(error == "The piece path '../A.obj' isn't inside the kit folder");
+		CHECK(cache.Get(LoadTestKit(), "S/Y/A.obj", &error) == nullptr);
+		CHECK(error == "The kit wasn't loaded from a folder, so its pieces can't be read");
+	}
+
+	SECTION("Warnings for LODs X-Plane may draw otherwise than each piece alone")
+	{
+		// Posts in 0 - 50 and 50 - 1000 against the glyphs' 0 - 1000: overlapping, not all from 0
+		dir.Write("S/Post.obj", Replaced(Replaced(TestPiece("S/Post.obj"), "ATTR_LOD 0 1000", "ATTR_LOD 0 50"),
+			"ATTR_LOD 1000 3000", "ATTR_LOD 50 1000"));
+		const SignKitLayout layout = HandLayout({ { "S/Y/A.obj", 0.0f, false, SignKitPart::Face },
+			{ "S/Post.obj", 0.0f, false, SignKitPart::Support } });
+		Obj8Data object;
+		std::string error;
+		REQUIRE(BuildKitSignObject(merging, layout, cache, object, &error));
+		CHECK(object.warnings == std::vector<std::string>{ "The pieces' LODs overlap and don't all start at 0 "
+			"(0-1000, 0-50, 50-1000 m): X-Plane may not draw them as each piece alone" });
+
+		// A piece outside any LOD among pieces in LODs
+		dir.Write("S/Y/B.obj", Replaced(TestPiece("S/Y/B.obj"), "ATTR_LOD 0 1000\n", ""));
+		const SignKitLayout mixed = HandLayout({ { "S/Y/A.obj", 0.0f, false, SignKitPart::Face },
+			{ "S/Y/B.obj", 0.1f, false, SignKitPart::Face } });
+		REQUIRE(BuildKitSignObject(kit, mixed, cache, object, &error));
+		CHECK(object.warnings == std::vector<std::string>{ "Some pieces have LODs (ATTR_LOD) and some don't: the "
+			"geometry and lights outside any LOD show at every distance" });
+		CHECK(object.batches.size() == 2);
+	}
+}
+
+// -------------------------------------------------------
 // AEP-Live's generated signs against SEDX's layout
 
 namespace
@@ -831,35 +1364,373 @@ namespace
 	}
 }
 
+namespace
+{
+	/* @brief One of AEP-Live's generated signs that SEDX lays out piece for piece as AEP-Live did. */
+	struct AepMatch
+	{
+		std::string name;						/* AEP-Live's file name */
+		std::string text;						/* The sign text it decodes to */
+		int sizeCode = 0;
+		const Obj8Data *object = nullptr;		/* AEP-Live's OBJ */
+		const SignKitLayout *layout = nullptr;	/* SEDX's layout of the text */
+	};
+
+	struct AepOracleCounts
+	{
+		size_t signs = 0;
+		size_t decoded = 0;
+		size_t emptyLocation = 0;
+		size_t unreadable = 0;
+		size_t matched = 0;
+		size_t mismatched = 0;
+		std::string problems;
+	};
+
+	/* @brief The converted AEP kit and AEP-Live's Resources folder; skips the case unless both are named. */
+	std::pair<SignKit, fs::path> AepSetup()
+	{
+		const std::string kitFolder = Environment("SEDX_AEP_SIGN_KIT");
+		const std::string liveFolder = Environment("SEDX_AEP_LIVE_DIR");
+		if (kitFolder.empty() || liveFolder.empty())
+		{
+			SKIP("SEDX_AEP_SIGN_KIT (the converted AEP kit) and SEDX_AEP_LIVE_DIR (AEP-Live's Resources) aren't both "
+				"set");
+		}
+
+		const SignKitLoadResult loaded = LoadSignKit(SceneryEditorX::VFS::FromUtf8(kitFolder));
+		INFO(Joined(loaded.errors));
+		REQUIRE(loaded.kit);
+		return { *loaded.kit, SceneryEditorX::VFS::FromUtf8(liveFolder) };
+	}
+
+	/**
+	 * @brief Every sign AEP-Live generated, decoded into its pieces, read back as sign text and laid out again with the
+	 * kit; `matched` (when set) is called for each sign laid out piece for piece as AEP-Live did.
+	 */
+	AepOracleCounts WalkAepOracle(const SignKit &kit, const fs::path &liveFolder,
+		const std::function<void(const AepMatch &)> &matched)
+	{
+		const SignParseOptions options = kit.GetParseOptions();
+
+		// AEP-Live's file names start with its size: small, medium, large, large distance remaining
+		const std::map<std::string, int> sizeCodes = { { "Sm", 1 }, { "Md", 2 }, { "Lg", 3 }, { "Ld", 4 } };
+		std::map<int, AepLibrary> libraries;
+
+		std::vector<fs::path> signs;
+		std::error_code ec;
+		for (const fs::directory_entry &entry : fs::directory_iterator(liveFolder, ec))
+		{
+			const std::string name = entry.path().filename().string();
+			if (name.size() > 11 && name.ends_with("_Text.obj") && sizeCodes.contains(name.substr(0, 2)))
+				signs.push_back(entry.path());
+		}
+		std::sort(signs.begin(), signs.end());
+		REQUIRE(!signs.empty());
+
+		AepOracleCounts counts;
+		counts.signs = signs.size();
+		const auto note = [&counts](const std::string &line)
+		{
+			if (std::count(counts.problems.begin(), counts.problems.end(), '\n') < 12)
+				counts.problems += "\n  " + line;
+		};
+
+		for (const fs::path &file : signs)
+		{
+			const std::string name = file.filename().string();
+			const int sizeCode = sizeCodes.at(name.substr(0, 2));
+			const SignKitSize &size = kit.sizes[static_cast<size_t>(sizeCode - 1)];
+			REQUIRE(size.present);
+			if (!libraries.contains(sizeCode))
+			{
+				std::string error;
+				const bool loadedPieces = libraries[sizeCode].Load(kit.folder, size.folder, error);
+				INFO(error);
+				REQUIRE(loadedPieces);
+			}
+
+			Obj8Data sign;
+			std::string why;
+			std::vector<AepPlacement> pieces;
+			if (!LoadObj8(file, sign, &why) || !DecodeSign(sign, libraries.at(sizeCode), pieces, why))
+			{
+				note(name + ": not decoded, " + why);
+				continue;
+			}
+			++counts.decoded;
+
+			// The glyphs of each face, in reading order (AEP-Live writes the front, then the back)
+			std::map<std::string, std::pair<SignColor, std::string>> glyphOf;
+			for (size_t c = 0; c < kit.colors.size(); ++c)
+			{
+				const SignKitColor &color = kit.colors[c];
+				if (!color.present)
+					continue;
+				for (const auto &[glyph, piece] : kit.glyphTables.at(color.glyphs))
+				{
+					const std::string folder = color.folder.empty() ? std::string() : color.folder + "/";
+					glyphOf[size.folder + "/" + folder + piece.piece] = { static_cast<SignColor>(c), glyph };
+				}
+			}
+			const SignKitColor &location = kit.colors[static_cast<size_t>(SignColor::Location)];
+			const std::string startCap = size.folder + "/" + location.folder + "/" + location.startCap.piece;
+			const std::string endCap = size.folder + "/" + location.folder + "/" + location.endCap.piece;
+			SignText text;
+			bool emptyRun = false;
+			bool inLocation = false;
+			bool locationGlyphs = false;
+			for (const AepPlacement &piece : pieces)
+			{
+				if (piece.path == startCap)
+				{
+					inLocation = true;
+					locationGlyphs = false;
+				}
+				else if (piece.path == endCap)
+				{
+					emptyRun = emptyRun || (inLocation && !locationGlyphs);
+					inLocation = false;
+				}
+				const auto glyph = glyphOf.find(piece.path);
+				if (glyph == glyphOf.end())
+					continue;
+				locationGlyphs = locationGlyphs || glyph->second.first == SignColor::Location;
+				SignSide &side = piece.back ? text.back : text.front;
+				side.glyphs.push_back({ glyph->second.second, glyph->second.first, 0 });
+			}
+			if (emptyRun)
+			{
+				// "{@L}{@@}...": X-Plane draws nothing for a colour without glyphs, AEP-Live an empty location frame
+				++counts.emptyLocation;
+				continue;
+			}
+
+			const std::string written = WriteSignText(text);
+			const SignText parsed = ParseSignText(written, options);
+			if (!parsed.IsValid() || !SameSignGlyphs(parsed, text))
+			{
+				++counts.unreadable;
+				note(name + ": " + written + " doesn't read back" +
+					(parsed.errors.empty() ? std::string() : " (" + parsed.errors.front().message + ")"));
+				continue;
+			}
+
+			// AEP-Live's trailing l / r: the shorter face's blank at its start or its end
+			SignKitLayoutOptions layoutOptions;
+			layoutOptions.shorterFace = name[name.size() - 10] == 'r' ? SignKitPadSide::End : SignKitPadSide::Start;
+			const SignKitLayout layout = LayoutKitSign(kit, parsed, sizeCode, layoutOptions);
+			std::vector<SignKitPlacement> ours;
+			for (const SignKitPlacement &placement : layout.pieces)
+			{
+				if (placement.part != SignKitPart::Support)
+					ours.push_back(placement);
+			}
+
+			std::string difference;
+			if (!layout.errors.empty())
+				difference = layout.errors.front();
+			else if (ours.size() != pieces.size())
+				difference = std::to_string(ours.size()) + " pieces, AEP-Live " + std::to_string(pieces.size());
+			for (size_t i = 0; difference.empty() && i < ours.size(); ++i)
+			{
+				if (ours[i].piece != pieces[i].path || ours[i].back != pieces[i].back ||
+					std::fabs(ours[i].x - pieces[i].x) > 1e-4f)
+				{
+					difference = "piece " + std::to_string(i) + ": " + ours[i].piece + (ours[i].back ? " back" : "") +
+						" at " + std::to_string(ours[i].x) + ", AEP-Live " + pieces[i].path +
+						(pieces[i].back ? " back" : "") + " at " + std::to_string(pieces[i].x);
+				}
+			}
+			if (!difference.empty())
+			{
+				++counts.mismatched;
+				note(name + " (" + written + "): " + difference);
+				continue;
+			}
+			++counts.matched;
+			if (matched)
+				matched({ name, written, sizeCode, &sign, &layout });
+		}
+		return counts;
+	}
+
+	/* @brief True when each vertex of a has its own vertex in b, every value within the tolerance (both ways round). */
+	bool SameVertexMultiset(const std::vector<Obj8Vertex> &a, const std::vector<Obj8Vertex> &b, const float tolerance,
+		std::string &why)
+	{
+		if (a.size() != b.size())
+		{
+			why = std::to_string(a.size()) + " vertices, AEP-Live " + std::to_string(b.size());
+			return false;
+		}
+		using Cell = std::array<long long, 3>;
+		const auto cellOf = [](const Obj8Vertex &v)
+		{
+			return Cell{ std::llround(v.position[0] * 1000.0f), std::llround(v.position[1] * 1000.0f),
+				std::llround(v.position[2] * 1000.0f) };
+		};
+		const auto close = [tolerance](const Obj8Vertex &x, const Obj8Vertex &y)
+		{
+			for (int k = 0; k < 3; ++k)
+			{
+				if (std::fabs(x.position[k] - y.position[k]) > tolerance ||
+					std::fabs(x.normal[k] - y.normal[k]) > tolerance)
+				{
+					return false;
+				}
+			}
+			return std::fabs(x.uv[0] - y.uv[0]) <= tolerance && std::fabs(x.uv[1] - y.uv[1]) <= tolerance;
+		};
+
+		std::map<Cell, std::vector<size_t>> grid;
+		for (size_t i = 0; i < b.size(); ++i)
+			grid[cellOf(b[i])].push_back(i);
+		std::vector<bool> used(b.size(), false);
+		for (size_t i = 0; i < a.size(); ++i)
+		{
+			const Cell cell = cellOf(a[i]);
+			bool found = false;
+			for (int d = 0; d < 27 && !found; ++d)
+			{
+				const auto it = grid.find({ cell[0] + d % 3 - 1, cell[1] + d / 3 % 3 - 1, cell[2] + d / 9 - 1 });
+				if (it == grid.end())
+					continue;
+				for (const size_t j : it->second)
+				{
+					if (!used[j] && close(a[i], b[j]))
+					{
+						used[j] = true;
+						found = true;
+						break;
+					}
+				}
+			}
+			if (!found)
+			{
+				const Obj8Vertex &v = a[i];
+				why = "vertex " + std::to_string(i) + " (" + std::to_string(v.position[0]) + ", " +
+					std::to_string(v.position[1]) + ", " + std::to_string(v.position[2]) + ") has none like it";
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/* @brief ASCII lower-case copy. */
+	std::string ToLowerAscii(std::string text)
+	{
+		for (char &c : text)
+		{
+			if (c >= 'A' && c <= 'Z')
+				c = static_cast<char>(c - 'A' + 'a');
+		}
+		return text;
+	}
+
+	/* @brief How SEDX's merged sign differs from AEP-Live's (geometry, bounds, lights, textures); empty if not. */
+	std::string AepDifference(const Obj8Data &ours, const Obj8Data &theirs)
+	{
+		constexpr float kTolerance = 1e-4f;
+		std::string why;
+		if (!SameVertexMultiset(ours.vertices, theirs.vertices, kTolerance, why))
+			return why;
+		if (ours.indices.size() != theirs.indices.size())
+		{
+			return std::to_string(ours.indices.size()) + " indices, AEP-Live " +
+				std::to_string(theirs.indices.size());
+		}
+		const Bounds a = BoundsOf(ours);
+		const Bounds b = BoundsOf(theirs);
+		for (int k = 0; k < 3; ++k)
+		{
+			if (std::fabs(a.min[k] - b.min[k]) > kTolerance || std::fabs(a.max[k] - b.max[k]) > kTolerance)
+				return "bounds on axis " + std::to_string(k);
+		}
+		if (ours.lights.size() != theirs.lights.size())
+		{
+			return std::to_string(ours.lights.size()) + " lights, AEP-Live " +
+				std::to_string(theirs.lights.size());
+		}
+		for (size_t i = 0; i < ours.lights.size(); ++i)
+		{
+			const Obj8Light &x = ours.lights[i];
+			const Obj8Light &y = theirs.lights[i];
+			bool same = x.kind == y.kind && x.params.size() == y.params.size() && x.lod == y.lod;
+			for (int k = 0; same && k < 3; ++k)
+				same = std::fabs(x.position[k] - y.position[k]) <= kTolerance;
+			for (size_t k = 0; same && k < x.params.size(); ++k)
+				same = std::fabs(x.params[k] - y.params[k]) <= kTolerance;	// r g b a size dx dy dz semi
+			if (!same)
+				return "light " + std::to_string(i);
+		}
+		const auto key = [](const std::string &path) { return ToLowerAscii(path); };
+		if (key(ours.texture) != key(theirs.texture) || key(ours.textureLit) != key(theirs.textureLit) ||
+			key(ours.textureNormal) != key(theirs.textureNormal) || ours.normalMetalness != theirs.normalMetalness)
+		{
+			return "textures " + ours.texture + " / " + ours.textureLit + " / " + ours.textureNormal + ", AEP-Live " +
+				theirs.texture + " / " + theirs.textureLit + " / " + theirs.textureNormal;
+		}
+		if (ours.globalLuminance != theirs.globalLuminance || ours.hasGlobalSpecular != theirs.hasGlobalSpecular ||
+			ours.globalSpecular != theirs.globalSpecular)
+		{
+			return "GLOBAL_luminance " + std::to_string(ours.globalLuminance) + " / GLOBAL_specular " +
+				std::to_string(ours.globalSpecular) + ", AEP-Live " + std::to_string(theirs.globalLuminance) + " / " +
+				std::to_string(theirs.globalSpecular);
+		}
+		if (ours.lods.size() != theirs.lods.size())
+			return std::to_string(ours.lods.size()) + " LODs, AEP-Live " + std::to_string(theirs.lods.size());
+		for (size_t i = 0; i < ours.lods.size(); ++i)
+		{
+			if (ours.lods[i].nearDistance != theirs.lods[i].nearDistance ||
+				ours.lods[i].farDistance != theirs.lods[i].farDistance)
+			{
+				return "LOD " + std::to_string(i);
+			}
+		}
+		return {};
+	}
+}
+
 TEST_CASE("AEP-Live's generated signs laid out again with the AEP sign kit", "[sign][kit][sign-kit-aep]")
 {
-	const std::string kitFolder = Environment("SEDX_AEP_SIGN_KIT");
-	const std::string liveFolder = Environment("SEDX_AEP_LIVE_DIR");
-	if (kitFolder.empty() || liveFolder.empty())
-		SKIP("SEDX_AEP_SIGN_KIT (the converted AEP kit) and SEDX_AEP_LIVE_DIR (AEP-Live's Resources) aren't both set");
+	const std::pair<SignKit, fs::path> setup = AepSetup();
+	const AepOracleCounts counts = WalkAepOracle(setup.first, setup.second, {});
 
-	const SignKitLoadResult loaded = LoadSignKit(SceneryEditorX::VFS::FromUtf8(kitFolder));
-	INFO(Joined(loaded.errors));
-	REQUIRE(loaded.kit);
-	const SignKit &kit = *loaded.kit;
-	const SignParseOptions options = kit.GetParseOptions();
+	const size_t representable = counts.decoded - counts.emptyLocation;
+	INFO(counts.signs << " generated signs: " << counts.decoded << " decoded, " << counts.emptyLocation
+		<< " with an empty location run SEDX's text can't express, " << counts.unreadable
+		<< " whose text doesn't read back, " << counts.matched << " of the other " << representable
+		<< " laid out exactly like AEP-Live, " << counts.mismatched << " differ" << counts.problems);
+	WARN("AEP-Live: " << counts.signs << " signs, " << counts.decoded << " decoded, " << counts.emptyLocation
+		<< " with an empty location run (not expressible), " << counts.matched << " of " << representable
+		<< " laid out exactly like AEP-Live");
+	// Every sign must decode, and every sign SEDX's text can express must come out piece for piece the same: the
+	// only ones left out are "{@L}{@@}" signs, where AEP-Live draws an empty location frame X-Plane doesn't
+	CHECK(counts.decoded == counts.signs);
+	CHECK(counts.unreadable == 0);
+	CHECK(counts.mismatched == 0);
+	CHECK(counts.matched == representable);
+	CHECK(counts.emptyLocation * 20 <= counts.signs);
+}
 
-	// AEP-Live's file names start with its size: small, medium, large, large distance remaining
-	const std::map<std::string, int> sizeCodes = { { "Sm", 1 }, { "Md", 2 }, { "Lg", 3 }, { "Ld", 4 } };
-	std::map<int, AepLibrary> libraries;
+TEST_CASE("AEP-Live's generated signs merged again with the AEP sign kit", "[sign][kit][object][sign-kit-aep]")
+{
+	const std::pair<SignKit, fs::path> setup = AepSetup();
+	const SignKit &kit = setup.first;
 
-	std::vector<fs::path> signs;
-	std::error_code ec;
-	for (const fs::directory_entry &entry : fs::directory_iterator(SceneryEditorX::VFS::FromUtf8(liveFolder), ec))
-	{
-		const std::string name = entry.path().filename().string();
-		if (name.size() > 11 && name.ends_with("_Text.obj") && sizeCodes.contains(name.substr(0, 2)))
-			signs.push_back(entry.path());
-	}
-	std::sort(signs.begin(), signs.end());
-	REQUIRE(!signs.empty());
-
-	size_t decoded = 0, emptyLocation = 0, unreadable = 0, matched = 0, mismatched = 0;
+	// The kit names AEP's RULES textures, as AEP-Live writes them, and places its supports as objects of their own
+	INFO("signkit.json needs \"textures\" and support.merge false (make_signkit.py writes them)");
+	REQUIRE(kit.textures.present);
+	CHECK((kit.textures.day == "Taxisigns.png" && kit.textures.lit == "Taxisigns_LIT.png"));
+	CHECK((kit.textures.normal == "Taxisigns_NML.png" && kit.textures.normalMetalness));
+	REQUIRE_FALSE(kit.support.merge);
+	SignKitPieceCache cache;
+	size_t built = 0;
+	size_t same = 0;
+	size_t written = 0;
+	size_t cutOut = 0;		/* Ours GLOBAL_no_blend, AEP-Live's blended */
+	std::map<std::string, size_t> warnings;	/* The setting a warning names -> signs with it */
 	std::string problems;
 	const auto note = [&problems](const std::string &line)
 	{
@@ -867,135 +1738,89 @@ TEST_CASE("AEP-Live's generated signs laid out again with the AEP sign kit", "[s
 			problems += "\n  " + line;
 	};
 
-	for (const fs::path &file : signs)
+	std::string withSupports;
+	const AepOracleCounts counts = WalkAepOracle(kit, setup.second, [&](const AepMatch &match)
 	{
-		const std::string name = file.filename().string();
-		const int sizeCode = sizeCodes.at(name.substr(0, 2));
-		const SignKitSize &size = kit.sizes[static_cast<size_t>(sizeCode - 1)];
-		REQUIRE(size.present);
-		if (!libraries.contains(sizeCode))
+		Obj8Data ours;
+		std::string error;
+		if (withSupports.empty())
 		{
-			std::string error;
-			const bool loadedPieces = libraries[sizeCode].Load(kit.folder, size.folder, error);
-			INFO(error);
-			REQUIRE(loadedPieces);
+			// Merged anyway, AEP's Support.obj (no TEXTURE_LIT of its own) takes the kit's textures, and its LODs
+			// (0 - 50, 50 - 1000) overlap the sign's 0 - 5000
+			SignKit merging = kit;
+			merging.support.merge = true;
+			CHECK(BuildKitSignObject(merging, *match.layout, cache, ours, &error));
+			CHECK(HasError(ours.warnings,
+				"The pieces' LODs overlap and don't all start at 0 (0-5000, 0-50, 50-1000 m)"));
+			withSupports = match.text + ": " + Joined(ours.warnings);
 		}
+		if (!BuildKitSignObject(kit, *match.layout, cache, ours, &error))
+		{
+			note(match.name + " (" + match.text + "): " + error);
+			return;
+		}
+		++built;
 
-		Obj8Data sign;
-		std::string why;
-		std::vector<AepPlacement> pieces;
-		if (!LoadObj8(file, sign, &why) || !DecodeSign(sign, libraries.at(sizeCode), pieces, why))
-		{
-			note(name + ": not decoded, " + why);
-			continue;
-		}
-		++decoded;
-
-		// The glyphs of each face, in reading order (AEP-Live writes the front, then the back)
-		std::map<std::string, std::pair<SignColor, std::string>> glyphOf;
-		for (size_t c = 0; c < kit.colors.size(); ++c)
-		{
-			const SignKitColor &color = kit.colors[c];
-			if (!color.present)
-				continue;
-			for (const auto &[glyph, piece] : kit.glyphTables.at(color.glyphs))
-			{
-				std::string path = size.folder + "/" + (color.folder.empty() ? "" : color.folder + "/") + piece.piece;
-				glyphOf[path] = { static_cast<SignColor>(c), glyph };
-			}
-		}
-		const SignKitColor &location = kit.colors[static_cast<size_t>(SignColor::Location)];
-		const std::string startCap = size.folder + "/" + location.folder + "/" + location.startCap.piece;
-		const std::string endCap = size.folder + "/" + location.folder + "/" + location.endCap.piece;
-		SignText text;
-		bool emptyRun = false;
-		bool inLocation = false;
-		bool locationGlyphs = false;
-		for (const AepPlacement &piece : pieces)
-		{
-			if (piece.path == startCap)
-			{
-				inLocation = true;
-				locationGlyphs = false;
-			}
-			else if (piece.path == endCap)
-			{
-				emptyRun = emptyRun || (inLocation && !locationGlyphs);
-				inLocation = false;
-			}
-			const auto glyph = glyphOf.find(piece.path);
-			if (glyph == glyphOf.end())
-				continue;
-			locationGlyphs = locationGlyphs || glyph->second.first == SignColor::Location;
-			(piece.back ? text.back : text.front).glyphs.push_back({ glyph->second.second, glyph->second.first, 0 });
-		}
-		if (emptyRun)
-		{
-			// "{@L}{@@}...": X-Plane draws nothing for a colour without glyphs, AEP-Live an empty location frame
-			++emptyLocation;
-			continue;
-		}
-
-		const std::string written = WriteSignText(text);
-		const SignText parsed = ParseSignText(written, options);
-		if (!parsed.IsValid() || !SameSignGlyphs(parsed, text))
-		{
-			++unreadable;
-			note(name + ": " + written + " doesn't read back" +
-				(parsed.errors.empty() ? std::string() : " (" + parsed.errors.front().message + ")"));
-			continue;
-		}
-
-		// AEP-Live's trailing l / r: the shorter face's blank at its start or its end
-		SignKitLayoutOptions layoutOptions;
-		layoutOptions.shorterFace = name[name.size() - 10] == 'r' ? SignKitPadSide::End : SignKitPadSide::Start;
-		const SignKitLayout layout = LayoutKitSign(kit, parsed, sizeCode, layoutOptions);
-		std::vector<SignKitPlacement> ours;
-		for (const SignKitPlacement &placement : layout.pieces)
-		{
-			if (placement.part != SignKitPart::Support)
-				ours.push_back(placement);
-		}
-
-		std::string difference;
-		if (!layout.errors.empty())
-			difference = layout.errors.front();
-		else if (ours.size() != pieces.size())
-			difference = std::to_string(ours.size()) + " pieces, AEP-Live " + std::to_string(pieces.size());
-		for (size_t i = 0; difference.empty() && i < ours.size(); ++i)
-		{
-			if (ours[i].piece != pieces[i].path || ours[i].back != pieces[i].back ||
-				std::fabs(ours[i].x - pieces[i].x) > 1e-4f)
-			{
-				difference = "piece " + std::to_string(i) + ": " + ours[i].piece + (ours[i].back ? " back" : "") +
-					" at " + std::to_string(ours[i].x) + ", AEP-Live " + pieces[i].path +
-					(pieces[i].back ? " back" : "") + " at " + std::to_string(pieces[i].x);
-			}
-		}
+		const std::string difference = AepDifference(ours, *match.object);
 		if (difference.empty())
-			++matched;
+			++same;
 		else
-		{
-			++mismatched;
-			note(name + " (" + written + "): " + difference);
-		}
-	}
+			note(match.name + " (" + match.text + "): " + difference);
 
-	const size_t representable = decoded - emptyLocation;
-	INFO(signs.size() << " generated signs: " << decoded << " decoded, " << emptyLocation
-		<< " with an empty location run SEDX's text can't express, " << unreadable << " whose text doesn't read back, "
-		<< matched << " of the other " << representable << " laid out exactly like AEP-Live, " << mismatched
-		<< " differ" << problems);
-	WARN("AEP-Live: " << signs.size() << " signs, " << decoded << " decoded, " << emptyLocation
-		<< " with an empty location run (not expressible), " << matched << " of " << representable
-		<< " laid out exactly like AEP-Live");
-	// Every sign must decode, and every sign SEDX's text can express must come out piece for piece the same: the
-	// only ones left out are "{@L}{@@}" signs, where AEP-Live draws an empty location frame X-Plane doesn't
-	CHECK(decoded == signs.size());
-	CHECK(unreadable == 0);
-	CHECK(mismatched == 0);
-	CHECK(matched == representable);
-	CHECK(emptyLocation * 20 <= signs.size());
+		std::set<std::string> named;
+		for (const std::string &warning : ours.warnings)
+			named.insert(warning.substr(0, warning.find(' ')));
+		for (const std::string &setting : named)
+			++warnings[setting];
+		const bool theirsCutOut = match.object->hasGlobalNoBlend || std::any_of(match.object->batches.begin(),
+			match.object->batches.end(), [](const Obj8Batch &batch) { return !batch.state.blend; });
+		cutOut += ours.hasGlobalNoBlend && !theirsCutOut ? 1 : 0;
+
+		// What X-Plane would read: the merged sign written and read back
+		std::string text;
+		Obj8Data back;
+		if (WriteObj8(ours, text, &error) && ParseObj8(text, back, &error) && ObjectDifference(ours, back).empty())
+			++written;
+		else
+			note(match.name + ": doesn't write and read back (" + error + ")");
+	});
+
+	std::string tally;
+	for (const auto &[setting, signs] : warnings)
+		tally += " " + setting + " " + std::to_string(signs) + ";";
+	INFO(counts.matched << " signs laid out like AEP-Live: " << built << " merged, " << same
+		<< " with AEP-Live's vertices, bounds, lights, textures and LODs, " << written << " written and read back"
+		<< problems);
+	INFO("With supports: " << withSupports);
+	WARN("AEP-Live: " << same << " of " << counts.matched << " merged signs match AEP-Live's OBJ (vertices within "
+		"1e-4, bounds, lights, textures, LODs); " << cutOut << " are GLOBAL_no_blend where AEP-Live's are blended; "
+		"signs warned about:" << (tally.empty() ? std::string(" none") : tally));
+	CHECK(counts.matched > 0);
+	CHECK(built == counts.matched);
+	CHECK(same == counts.matched);
+	CHECK(written == counts.matched);
+
+	// AEP's Black/ symbols (',', '-', Divider, the arrows, ...) name Taxisigns.png as their LIT texture and Support.obj
+	// names none: the pieces' own textures refuse them, the kit's let them merge. (No sign text reaches the symbols
+	// yet: a location run shows only A-Z, 0-9 and '|', and the kit maps no '|'.)
+	SignKit strict = kit;
+	strict.textures = {};
+	strict.support.merge = true;
+	const SignKitLayout pieces = HandLayout({ { "Medium/Black/BlackStart.obj", -0.2f, false, SignKitPart::Face },
+		{ "Medium/Black/A.obj", -0.03f, false, SignKitPart::Face },
+		{ "Medium/Black/-.obj", 0.28f, false, SignKitPart::Face },
+		{ "Medium/Black/Divider.obj", 0.53f, false, SignKitPart::Face },
+		{ "Medium/Support.obj", 0.0f, false, SignKitPart::Support } });
+	Obj8Data object;
+	std::string error;
+	CHECK_FALSE(BuildKitSignObject(strict, pieces, cache, object, &error));
+	CHECK(error == "Piece 'Medium/Black/-.obj' names other textures than 'Medium/Black/BlackStart.obj': TEXTURE_LIT "
+		"'Taxisigns.png', not 'Taxisigns_LIT.png'");
+	SignKit named = kit;
+	named.support.merge = true;
+	REQUIRE(BuildKitSignObject(named, pieces, cache, object, &error));
+	CHECK((object.texture == "Taxisigns.png" && object.textureLit == "Taxisigns_LIT.png"));
+	CHECK((object.textureNormal == "Taxisigns_NML.png" && object.normalMetalness));
 }
 
 // -------------------------------------------------------

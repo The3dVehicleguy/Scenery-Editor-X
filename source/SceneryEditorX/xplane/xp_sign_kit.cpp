@@ -29,6 +29,8 @@
  * -------------------------------------------------------
  */
 #include "xp_sign_kit.h"
+#include "xp_obj8_writer.h"
+#include "xp_text.h"
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/utils/float_chars.h>
 #include <nlohmann/json.hpp>
@@ -39,6 +41,7 @@
 #include <cstddef>
 #include <exception>
 #include <initializer_list>
+#include <iterator>
 #include <set>
 
 // -------------------------------------------------------
@@ -591,6 +594,7 @@ namespace SceneryEditorX::XPlane
 					else
 						kit.support.minCount = static_cast<int>(count->get<std::int64_t>());
 				}
+				reader.Bool(*support, "merge", "support.merge", kit.support.merge);
 				kit.support.present = ok;
 			}
 			if (const Json *pads = reader.Object(root, "pads", "pads", false))
@@ -609,6 +613,31 @@ namespace SceneryEditorX::XPlane
 						kit.pads[code] = value.get<std::string>();
 				}
 			}
+		}
+
+		/* @brief The textures the kit's merged signs name, when it names them. */
+		void ReadTextures(Reader &reader, const Json &root, SignKit &kit)
+		{
+			const Json *textures = reader.Object(root, "textures", "textures", false);
+			if (!textures)
+				return;
+			SignKitTextures &out = kit.textures;
+			bool ok = reader.Path(*textures, "day", "textures.day", out.day, true, false);
+			ok = (!Reader::Find(*textures, "lit") || reader.Path(*textures, "lit", "textures.lit", out.lit, false,
+				false)) && ok;
+			ok = (!Reader::Find(*textures, "normal") || reader.Path(*textures, "normal", "textures.normal", out.normal,
+				false, false)) && ok;
+			if (Reader::Find(*textures, "normalMetalness") &&
+				!reader.Bool(*textures, "normalMetalness", "textures.normalMetalness", out.normalMetalness))
+			{
+				ok = false;
+			}
+			if (out.normalMetalness && out.normal.empty())
+			{
+				reader.Error("textures.normalMetalness", "needs textures.normal");
+				ok = false;
+			}
+			out.present = ok;
 		}
 
 		/* @brief A kit glyph in both the fixed colour's table and a coloured one can't be parsed as either. */
@@ -663,6 +692,7 @@ namespace SceneryEditorX::XPlane
 			if (const Json *spacing = Reader::Find(root, "spacing"))
 				ReadSpacing(reader, *spacing, "spacing", kit.spacing);
 			ReadHousing(reader, root, kit);
+			ReadTextures(reader, root, kit);
 			CheckKitGlyphs(reader, kit);
 			if (result.errors.empty())
 				result.kit = std::move(kit);
@@ -1162,6 +1192,765 @@ namespace SceneryEditorX::XPlane
 		}
 		layout.width = static_cast<float>(total * unit);
 		return layout;
+	}
+
+	// -------------------------------------------------------
+	// Piece cache
+
+	const Obj8Data *SignKitPieceCache::Get(const SignKit &kit, const std::string &piece, std::string *error)
+	{
+		try
+		{
+			const std::string key = VFS::PathKey(kit.folder) + '\n' + piece;
+			auto it = m_Entries.find(key);
+			if (it == m_Entries.end())
+			{
+				Entry entry;
+				const std::filesystem::path path = kit.folder / VFS::FromUtf8(piece);
+				std::string why;
+				std::string text;
+				if (kit.folder.empty())
+					entry.error = "The kit wasn't loaded from a folder, so its pieces can't be read";
+				else if (!IsInsidePath(piece, false))
+					entry.error = "The piece path " + Quote(piece) + " isn't inside the kit folder";
+				else if (!VFS::IsFile(path))
+					entry.error = "Missing piece file: " + piece;
+				else if (!LoadObj8(VFS::ResolveCase(path), entry.data, &why))
+					entry.error = "Piece " + Quote(piece) + " could not be read: " + why;
+				else if (!WriteObj8(entry.data, text, &why))
+					entry.error = "Piece " + Quote(piece) + " can't be part of a sign: " + why;
+				if (!entry.error.empty())
+					entry.data = Obj8Data{};
+				it = m_Entries.emplace(key, std::move(entry)).first;
+			}
+			if (!it->second.error.empty())
+			{
+				if (error)
+					*error = it->second.error;
+				return nullptr;
+			}
+			return &it->second.data;
+		}
+		catch (const std::exception &e)
+		{
+			if (error)
+				*error = "Piece " + Quote(piece) + " could not be read: " + e.what();
+			return nullptr;
+		}
+	}
+
+	void SignKitPieceCache::Clear()
+	{
+		m_Entries.clear();
+	}
+
+	// -------------------------------------------------------
+	// Merged sign objects
+
+	namespace
+	{
+		/* @brief The shortest text that reads back as the float. */
+		std::string FloatText(const float value)
+		{
+			char buffer[64];
+			const auto [end, ec] = Utils::FloatChars::ToChars(buffer, buffer + sizeof(buffer), value);
+			return ec == std::errc() ? std::string(buffer, end) : std::string("?");
+		}
+
+		/* @brief A path field of an object, with the directive that names it. */
+		struct TexturePath
+		{
+			const char *name;
+			std::string Obj8Data::*field;
+		};
+
+		constexpr TexturePath kTexturePaths[] =
+		{
+			{ "TEXTURE", &Obj8Data::texture }, { "TEXTURE_LIT", &Obj8Data::textureLit },
+			{ "TEXTURE_NORMAL", &Obj8Data::textureNormal }, { "TEXTURE_DRAPED", &Obj8Data::textureDraped },
+			{ "TEXTURE_DRAPED_NORMAL", &Obj8Data::textureDrapedNormal },
+			{ "TEXTURE_MAP material_gloss", &Obj8Data::textureMaterialGloss },
+			{ "TEXTURE_MAP gloss", &Obj8Data::textureGloss }, { "WEATHER", &Obj8Data::weatherMask },
+			{ "DECAL_LIB", &Obj8Data::decalLibrary }, { "TEXTURE_CONTROL", &Obj8Data::textureControl },
+			{ "TEXTURE_MODULATOR", &Obj8Data::textureModulator }, { "TEXTURE_TERRAIN", &Obj8Data::textureTerrain },
+			{ "PARTICLE_SYSTEM", &Obj8Data::particleSystem }
+		};
+		constexpr size_t kTexturePathCount = std::size(kTexturePaths);
+
+		/* @brief A piece's textures: its paths relative to the kit folder and how its maps are read. */
+		struct TextureSet
+		{
+			std::array<std::string, kTexturePathCount> paths;	/* As the piece spells them, resolved */
+			std::array<std::string, kTexturePathCount> keys;	/* Lower-case, for comparing */
+			float normalRatio = 1.0f;
+			bool normalFromTextureMap = false;
+			bool normalMetalness = false;
+			bool drapedNormalMetalness = false;
+			bool normalTranslucency = false;
+			std::array<float, 2> terrainScale = { 0.0f, 0.0f };
+
+			/* @brief What differs from another set ("TEXTURE_LIT 'a.png', not 'b.png'"); empty when nothing does. */
+			[[nodiscard]] std::string Difference(const TextureSet &other) const
+			{
+				for (size_t i = 0; i < kTexturePathCount; ++i)
+				{
+					if (keys[i] != other.keys[i])
+					{
+						const auto text = [](const std::string &path) { return path.empty() ? "none" : Quote(path); };
+						return std::string(kTexturePaths[i].name) + " " + text(paths[i]) + ", not " +
+							text(other.paths[i]);
+					}
+				}
+				const auto flag = [](const bool on) { return std::string(on ? "on" : "off"); };
+				if (normalRatio != other.normalRatio)
+				{
+					return "the TEXTURE_NORMAL ratio " + FloatText(normalRatio) + ", not " +
+						FloatText(other.normalRatio);
+				}
+				if (normalFromTextureMap != other.normalFromTextureMap)
+				{
+					return std::string("the normal map as ") + (normalFromTextureMap ? "TEXTURE_MAP normal" :
+						"TEXTURE_NORMAL") + ", not as " + (other.normalFromTextureMap ? "TEXTURE_MAP normal" :
+						"TEXTURE_NORMAL");
+				}
+				if (normalMetalness != other.normalMetalness)
+					return "NORMAL_METALNESS " + flag(normalMetalness) + ", not " + flag(other.normalMetalness);
+				if (drapedNormalMetalness != other.drapedNormalMetalness)
+				{
+					return "NORMAL_METALNESS for TEXTURE_DRAPED_NORMAL " + flag(drapedNormalMetalness) + ", not " +
+						flag(other.drapedNormalMetalness);
+				}
+				if (normalTranslucency != other.normalTranslucency)
+				{
+					return "NORMAL_TRANSLUCENCY " + flag(normalTranslucency) + ", not " +
+						flag(other.normalTranslucency);
+				}
+				if (terrainScale != other.terrainScale)
+				{
+					return "the TEXTURE_TERRAIN scale " + FloatText(terrainScale[0]) + " " +
+						FloatText(terrainScale[1]) + ", not " + FloatText(other.terrainScale[0]) + " " +
+						FloatText(other.terrainScale[1]);
+				}
+				return {};
+			}
+
+			/* @brief Puts the set's paths and map settings on an object. */
+			void Apply(Obj8Data &out) const
+			{
+				for (size_t i = 0; i < kTexturePathCount; ++i)
+					out.*kTexturePaths[i].field = paths[i];
+				out.normalRatio = normalRatio;
+				out.normalFromTextureMap = normalFromTextureMap;
+				out.normalMetalness = normalMetalness;
+				out.drapedNormalMetalness = drapedNormalMetalness;
+				out.normalTranslucency = normalTranslucency;
+				out.textureTerrainScale[0] = terrainScale[0];
+				out.textureTerrainScale[1] = terrainScale[1];
+			}
+		};
+
+		/* @brief An object-wide setting: its text for comparing and messages, and how it is copied. */
+		struct ObjectSetting
+		{
+			const char *name;
+			std::string (*text)(const Obj8Data &);
+			void (*copy)(const Obj8Data &, Obj8Data &);
+		};
+
+		std::string OnOff(const bool on)
+		{
+			return on ? "on" : "off";
+		}
+
+		const ObjectSetting kObjectSettings[] =
+		{
+			{ "GLOBAL_specular",
+				[](const Obj8Data &d)
+				{
+					return d.hasGlobalSpecular ? FloatText(d.globalSpecular) : std::string("none");
+				},
+				[](const Obj8Data &from, Obj8Data &to)
+				{
+					to.hasGlobalSpecular = from.hasGlobalSpecular;
+					to.globalSpecular = from.globalSpecular;
+				} },
+			{ "GLOBAL_tint",
+				[](const Obj8Data &d) { return FloatText(d.globalTintAlbedo) + " " + FloatText(d.globalTintEmissive); },
+				[](const Obj8Data &from, Obj8Data &to)
+				{
+					to.globalTintAlbedo = from.globalTintAlbedo;
+					to.globalTintEmissive = from.globalTintEmissive;
+				} },
+			{ "GLOBAL_luminance",
+				[](const Obj8Data &d) { return FloatText(d.globalLuminance); },
+				[](const Obj8Data &from, Obj8Data &to) { to.globalLuminance = from.globalLuminance; } },
+			{ "GLOBAL_cockpit_lit",
+				[](const Obj8Data &d) { return OnOff(d.globalCockpitLit); },
+				[](const Obj8Data &from, Obj8Data &to) { to.globalCockpitLit = from.globalCockpitLit; } },
+			{ "TILTED",
+				[](const Obj8Data &d) { return OnOff(d.tilted); },
+				[](const Obj8Data &from, Obj8Data &to) { to.tilted = from.tilted; } },
+			{ "ATTR_layer_group",
+				[](const Obj8Data &d) { return d.layerGroup.name + " " + std::to_string(d.layerGroup.offset); },
+				[](const Obj8Data &from, Obj8Data &to) { to.layerGroup = from.layerGroup; } },
+			{ "ATTR_layer_group_draped",
+				[](const Obj8Data &d)
+				{
+					return d.layerGroupDraped.name + " " + std::to_string(d.layerGroupDraped.offset);
+				},
+				[](const Obj8Data &from, Obj8Data &to) { to.layerGroupDraped = from.layerGroupDraped; } },
+			{ "ATTR_LOD_draped",
+				[](const Obj8Data &d) { return FloatText(d.lodDraped); },
+				[](const Obj8Data &from, Obj8Data &to) { to.lodDraped = from.lodDraped; } },
+			{ "BLEND_GLASS",
+				[](const Obj8Data &d) { return OnOff(d.blendGlass); },
+				[](const Obj8Data &from, Obj8Data &to) { to.blendGlass = from.blendGlass; } },
+			{ "BLEND_HASH",
+				[](const Obj8Data &d)
+				{
+					return d.blendHash ? "on " + FloatText(d.blendHashRatio) : std::string("off");
+				},
+				[](const Obj8Data &from, Obj8Data &to)
+				{
+					to.blendHash = from.blendHash;
+					to.blendHashRatio = from.blendHashRatio;
+				} },
+			{ "SUPER_ROUGHNESS",
+				[](const Obj8Data &d) { return FloatText(d.superRoughness); },
+				[](const Obj8Data &from, Obj8Data &to) { to.superRoughness = from.superRoughness; } },
+			{ "WEATHER_TRANSPARENT",
+				[](const Obj8Data &d) { return OnOff(d.weatherTransparent); },
+				[](const Obj8Data &from, Obj8Data &to) { to.weatherTransparent = from.weatherTransparent; } },
+			{ "SNOW_ALBEDO_LUMA",
+				[](const Obj8Data &d)
+				{
+					if (!d.hasSnowAlbedoLuma)
+						return std::string("none");
+					std::string text;
+					for (const float value : d.snowAlbedoLuma)
+						text += (text.empty() ? "" : " ") + FloatText(value);
+					return text;
+				},
+				[](const Obj8Data &from, Obj8Data &to)
+				{
+					to.hasSnowAlbedoLuma = from.hasSnowAlbedoLuma;
+					to.snowAlbedoLuma = from.snowAlbedoLuma;
+				} },
+		};
+		constexpr size_t kObjectSettingCount = std::size(kObjectSettings);
+
+		using SettingTexts = std::array<std::string, kObjectSettingCount>;
+
+		/* @brief A piece of the sign, read and checked once however often it is placed. */
+		struct PieceInfo
+		{
+			const Obj8Data *data = nullptr;
+			TextureSet textures;
+			SettingTexts settings;
+			bool draws = false;			/* Has triangles or lights */
+			bool aimedLights = false;	/* Has LIGHT_NAMED / LIGHT_PARAM lights */
+		};
+
+		/* @brief The piece's set; false and *error for a path that leaves the kit folder. */
+		bool ResolveTextures(const std::string &piece, const Obj8Data &data, TextureSet &out, std::string &error)
+		{
+			const size_t slash = piece.rfind('/');
+			const std::string folder = slash == std::string::npos ? std::string() : piece.substr(0, slash);
+			for (size_t i = 0; i < kTexturePathCount; ++i)
+			{
+				const std::string &path = data.*kTexturePaths[i].field;
+				if (path.empty())
+					continue;
+				bool escaped = false;
+				const std::string resolved = VFS::NormalizeRelative(Join({ folder, path }), &escaped);
+				if (escaped || !IsInsidePath(resolved, false))
+				{
+					error = "Piece " + Quote(piece) + " names " + kTexturePaths[i].name + " " + Quote(path) +
+						", which isn't inside the kit folder";
+					return false;
+				}
+				out.paths[i] = resolved;
+				out.keys[i] = ToLower(resolved);
+			}
+			out.normalRatio = data.normalRatio;
+			out.normalFromTextureMap = data.normalFromTextureMap;
+			out.normalMetalness = data.normalMetalness;
+			out.drapedNormalMetalness = data.drapedNormalMetalness;
+			out.normalTranslucency = data.normalTranslucency;
+			out.terrainScale = { data.textureTerrainScale[0], data.textureTerrainScale[1] };
+			return true;
+		}
+
+		/**
+		 * @brief The draw state X-Plane draws a piece's batch with: GLOBAL_no_blend and GLOBAL_shadow_blend set the
+		 * whole piece's blending (as the renderer reads them, over any ATTR_*), GLOBAL_no_shadow its shadows.
+		 */
+		Obj8DrawState FoldGlobals(const Obj8Data &piece, Obj8DrawState state)
+		{
+			if (piece.hasGlobalNoBlend)
+			{
+				state.blend = false;
+				state.shadowBlend = false;
+				state.alphaCutoff = piece.globalNoBlend;
+			}
+			else if (piece.hasGlobalShadowBlend)
+			{
+				state.blend = true;
+				state.shadowBlend = true;
+				state.alphaCutoff = piece.globalShadowBlend;
+			}
+			if (piece.globalNoShadow)
+				state.castShadow = false;
+			return state;
+		}
+
+		/* @brief 0 - v: negates without making -0 (which reads back as 0). */
+		float Negate(const float v)
+		{
+			return 0.0f - v;
+		}
+
+		/* @brief Index of the most common value (the first one on a tie); values.size() when there are none. */
+		template<typename T, typename Equal>
+		size_t MostCommon(const std::vector<const T *> &values, const Equal &equal)
+		{
+			size_t best = values.size();
+			size_t bestCount = 0;
+			for (size_t i = 0; i < values.size(); ++i)
+			{
+				size_t count = 0;
+				for (size_t j = 0; j < values.size(); ++j)
+					count += equal(*values[i], *values[j]) ? 1 : 0;
+				if (count > bestCount)
+				{
+					best = i;
+					bestCount = count;
+				}
+			}
+			return best;
+		}
+
+		/* @brief Merges one sign; throws only what the standard library throws. */
+		class SignMerger
+		{
+		public:
+			SignMerger(const SignKit &kit, SignKitPieceCache &cache, Obj8Data &out)
+				: m_Kit(kit), m_Cache(cache), m_Out(out) {}
+
+			bool Merge(const SignKitLayout &layout, std::string &error)
+			{
+				if (!layout.errors.empty())
+				{
+					error = "The sign's layout has errors: " + layout.errors.front();
+					return false;
+				}
+				for (const SignKitPlacement &placement : layout.pieces)
+				{
+					if (m_Kit.support.merge || placement.part != SignKitPart::Support)
+						m_Placements.push_back(&placement);
+				}
+				if (m_Placements.empty())
+				{
+					error = layout.pieces.empty() ? "The sign's layout has no pieces" :
+						"The sign has no pieces but its supports, which the kit places as objects of their own";
+					return false;
+				}
+
+				if (!ReadPieces(error))
+					return false;
+				m_Voters = Voters(m_VoterKind);
+				if (!ChooseTextures(error))
+					return false;
+				ChooseSettings();
+				if (!AddGeometry(error))
+					return false;
+				SetObjectGlobals();
+				CheckLods();
+				return true;
+			}
+
+		private:
+			/* @brief Reads every distinct piece once and checks what can be checked per piece. */
+			bool ReadPieces(std::string &error)
+			{
+				for (const SignKitPlacement *placement : m_Placements)
+				{
+					auto it = m_Pieces.find(placement->piece);
+					if (it == m_Pieces.end())
+					{
+						PieceInfo info;
+						info.data = m_Cache.Get(m_Kit, placement->piece, &error);
+						if (!info.data)
+							return false;
+						const Obj8Data &data = *info.data;
+						info.draws = data.GetTriangleCount() > 0 || !data.lights.empty();
+						info.aimedLights = std::any_of(data.lights.begin(), data.lights.end(), [](const Obj8Light &l)
+						{
+							return l.kind == Obj8Light::Kind::Named || l.kind == Obj8Light::Kind::Param;
+						});
+						if (!m_Kit.textures.present && !ResolveTextures(placement->piece, data, info.textures, error))
+							return false;
+						for (size_t i = 0; i < kObjectSettingCount; ++i)
+							info.settings[i] = kObjectSettings[i].text(data);
+						it = m_Pieces.emplace(placement->piece, std::move(info)).first;
+					}
+
+					const PieceInfo &info = it->second;
+					if (placement->back && info.aimedLights)
+					{
+						const auto aimed = std::find_if(info.data->lights.begin(), info.data->lights.end(),
+							[](const Obj8Light &l)
+							{
+								return l.kind == Obj8Light::Kind::Named || l.kind == Obj8Light::Kind::Param;
+							});
+						error = "Piece " + Quote(placement->piece) + " is placed on the back, and its " +
+							(aimed->kind == Obj8Light::Kind::Named ? "LIGHT_NAMED " : "LIGHT_PARAM ") +
+							Quote(aimed->name) + " can't be turned with it (its aim, if it has one, is in its name)";
+						return false;
+					}
+					if (info.draws)
+						m_Drawing.push_back(placement);
+				}
+				return true;
+			}
+
+			/**
+			 * @brief The pieces the vote counts, of those that draw something: the glyphs (the sign's content, whose
+			 * settings its author tuned; fillers and pads may differ), else the face pieces, else all of them.
+			 */
+			std::vector<const SignKitPlacement *> Voters(std::string &kind) const
+			{
+				std::set<std::string> glyphs;
+				for (const SignKitColor &color : m_Kit.colors)
+				{
+					const auto table = color.present ? m_Kit.glyphTables.find(color.glyphs) : m_Kit.glyphTables.end();
+					if (table == m_Kit.glyphTables.end())
+						continue;
+					for (const SignKitSize &size : m_Kit.sizes)
+					{
+						if (!size.present)
+							continue;
+						for (const auto &[name, piece] : table->second)
+							glyphs.insert(Join({ size.folder, color.folder, piece.piece }));
+					}
+				}
+
+				std::vector<const SignKitPlacement *> glyphVoters;
+				std::vector<const SignKitPlacement *> faceVoters;
+				for (const SignKitPlacement *placement : m_Drawing)
+				{
+					if (placement->part != SignKitPart::Face)
+						continue;
+					faceVoters.push_back(placement);
+					if (glyphs.contains(placement->piece))
+						glyphVoters.push_back(placement);
+				}
+				kind = !glyphVoters.empty() ? "glyphs" : !faceVoters.empty() ? "face pieces" : "pieces";
+				return !glyphVoters.empty() ? glyphVoters : !faceVoters.empty() ? faceVoters : m_Drawing;
+			}
+
+			/* @brief The kit's textures when it names them, else the one set every drawing piece must name. */
+			bool ChooseTextures(std::string &error)
+			{
+				const SignKitTextures &kitTextures = m_Kit.textures;
+				if (kitTextures.present)
+				{
+					m_Out.texture = kitTextures.day;
+					m_Out.textureLit = kitTextures.lit;
+					m_Out.textureNormal = kitTextures.normal;
+					m_Out.normalMetalness = kitTextures.normalMetalness;
+					return true;
+				}
+				if (m_Drawing.empty())
+					return true;
+
+				// The first drawing piece's set, which every other one must share
+				const std::string &reference = m_Drawing.front()->piece;
+				const TextureSet &set = m_Pieces.at(reference).textures;
+				for (const SignKitPlacement *placement : m_Drawing)
+				{
+					const std::string difference = m_Pieces.at(placement->piece).textures.Difference(set);
+					if (difference.empty())
+						continue;
+					error = "Piece " + Quote(placement->piece) + " names other textures than " + Quote(reference) +
+						": " + difference;
+					return false;
+				}
+				set.Apply(m_Out);
+				return true;
+			}
+
+			/* @brief Each object setting from the voters' vote; a warning for each that other pieces differ in. */
+			void ChooseSettings()
+			{
+				if (m_Drawing.empty())
+					return;
+				std::vector<const SettingTexts *> texts;
+				for (const SignKitPlacement *placement : m_Voters)
+					texts.push_back(&m_Pieces.at(placement->piece).settings);
+
+				for (size_t s = 0; s < kObjectSettingCount; ++s)
+				{
+					const size_t chosen = MostCommon(texts, [s](const SettingTexts &a, const SettingTexts &b)
+					{
+						return a[s] == b[s];
+					});
+					const PieceInfo &from = m_Pieces.at(m_Voters[chosen]->piece);
+					kObjectSettings[s].copy(*from.data, m_Out);
+
+					// The first piece (in layout order) that differs, and how many others do
+					const PieceInfo *first = nullptr;
+					std::string firstPiece;
+					size_t others = 0;
+					std::set<std::string> seen;
+					for (const SignKitPlacement *placement : m_Drawing)
+					{
+						const PieceInfo &info = m_Pieces.at(placement->piece);
+						if (info.settings[s] == from.settings[s] || !seen.insert(placement->piece).second)
+							continue;
+						if (!first)
+						{
+							first = &info;
+							firstPiece = placement->piece;
+						}
+						else
+							++others;
+					}
+					if (!first)
+						continue;
+					m_Out.warnings.push_back(std::string(kObjectSettings[s].name) + " " + from.settings[s] +
+						" for the whole sign (most of its " + m_VoterKind + " have it), not " + first->settings[s] +
+						" as " + Quote(firstPiece) + (others ? " and " + std::to_string(others) +
+						" other pieces have" : std::string(" has")));
+				}
+			}
+
+			/* @brief The object's LOD with the piece's LOD's distances (added the first time); -1 stays -1. */
+			int MapLod(const Obj8Data &piece, const int lod)
+			{
+				if (lod < 0 || lod >= static_cast<int>(piece.lods.size()))
+				{
+					m_Unlodded = true;
+					return -1;
+				}
+				const Obj8Lod &from = piece.lods[static_cast<size_t>(lod)];
+				for (size_t i = 0; i < m_Out.lods.size(); ++i)
+				{
+					const Obj8Lod &lod = m_Out.lods[i];
+					if (lod.nearDistance == from.nearDistance && lod.farDistance == from.farDistance)
+						return static_cast<int>(i);
+				}
+				Obj8Lod added;
+				added.nearDistance = from.nearDistance;
+				added.farDistance = from.farDistance;
+				m_Out.lods.push_back(added);
+				return static_cast<int>(m_Out.lods.size()) - 1;
+			}
+
+			/* @brief Every placed piece's vertices, indices (gathered per LOD and state) and lights. */
+			bool AddGeometry(std::string &error)
+			{
+				std::vector<std::vector<uint32_t>> batchIndices;
+				for (const SignKitPlacement *placement : m_Placements)
+				{
+					const Obj8Data &piece = *m_Pieces.at(placement->piece).data;
+					const bool back = placement->back;
+					const float x = placement->x;
+					const size_t base = m_Out.vertices.size();
+					if (base + piece.vertices.size() > static_cast<size_t>(INT_MAX))
+					{
+						error = "The sign has too many vertices for an OBJ8";
+						return false;
+					}
+
+					for (const Obj8Vertex &v : piece.vertices)
+					{
+						Obj8Vertex placed = v;
+						if (back)
+						{
+							placed.position[0] = x - v.position[0];
+							placed.position[2] = Negate(v.position[2]);
+							placed.normal[0] = Negate(v.normal[0]);
+							placed.normal[2] = Negate(v.normal[2]);
+						}
+						else
+							placed.position[0] = x + v.position[0];
+						m_Out.vertices.push_back(placed);
+					}
+
+					for (const Obj8Batch &batch : piece.batches)
+					{
+						if (batch.GetIndexCount() == 0)
+							continue;
+						const int lod = MapLod(piece, batch.lod);
+						const Obj8DrawState state = FoldGlobals(piece, batch.state);
+						size_t merged = 0;
+						while (merged < m_Out.batches.size() &&
+							(m_Out.batches[merged].lod != lod || !(m_Out.batches[merged].state == state)))
+						{
+							++merged;
+						}
+						if (merged == m_Out.batches.size())
+						{
+							Obj8Batch added;
+							added.lod = lod;
+							added.state = state;
+							m_Out.batches.push_back(std::move(added));
+							batchIndices.emplace_back();
+						}
+						std::vector<uint32_t> &indices = batchIndices[merged];
+						for (const Obj8Batch::Range &range : batch.ranges)
+						{
+							for (uint32_t i = range.offset; i < range.offset + range.count; ++i)
+								indices.push_back(static_cast<uint32_t>(base + piece.indices[i]));
+						}
+					}
+
+					for (const Obj8Light &light : piece.lights)
+					{
+						Obj8Light placed = light;
+						placed.lod = MapLod(piece, light.lod);
+						placed.line = 0;
+						if (back)
+						{
+							placed.position[0] = x - light.position[0];
+							placed.position[2] = Negate(light.position[2]);
+							// LIGHT_SPILL_CUSTOM r g b a size dx dy dz semi: the aim turns with the piece
+							if (light.kind == Obj8Light::Kind::SpillCustom && placed.params.size() >= 8)
+							{
+								placed.params[5] = Negate(light.params[5]);
+								placed.params[7] = Negate(light.params[7]);
+							}
+						}
+						else
+							placed.position[0] = x + light.position[0];
+						m_Out.lights.push_back(std::move(placed));
+					}
+				}
+
+				// Each batch's indices one range. Batches and lights grouped by LOD (outside any LOD first), as an
+				// OBJ8 lists them, otherwise in the order the pieces brought them
+				size_t total = 0;
+				for (const std::vector<uint32_t> &indices : batchIndices)
+					total += indices.size();
+				if (total > static_cast<size_t>(INT_MAX))
+				{
+					error = "The sign has too many indices for an OBJ8";
+					return false;
+				}
+				std::vector<size_t> order(m_Out.batches.size());
+				for (size_t b = 0; b < order.size(); ++b)
+					order[b] = b;
+				std::stable_sort(order.begin(), order.end(),
+					[this](const size_t a, const size_t b) { return m_Out.batches[a].lod < m_Out.batches[b].lod; });
+				std::vector<Obj8Batch> batches;
+				batches.reserve(order.size());
+				m_Out.indices.reserve(total);
+				for (const size_t b : order)
+				{
+					const std::vector<uint32_t> &indices = batchIndices[b];
+					Obj8Batch &batch = batches.emplace_back(std::move(m_Out.batches[b]));
+					batch.ranges.push_back({ static_cast<uint32_t>(m_Out.indices.size()),
+						static_cast<uint32_t>(indices.size()) });
+					m_Out.indices.insert(m_Out.indices.end(), indices.begin(), indices.end());
+				}
+				m_Out.batches = std::move(batches);
+				std::stable_sort(m_Out.lights.begin(), m_Out.lights.end(),
+					[](const Obj8Light &a, const Obj8Light &b) { return a.lod < b.lod; });
+				m_Out.trisCommandCount = static_cast<uint32_t>(m_Out.batches.size());
+				return true;
+			}
+
+			/* @brief The folded blending and shadows as the object's own again when every batch has them. */
+			void SetObjectGlobals()
+			{
+				if (m_Out.batches.empty())
+					return;
+				const Obj8DrawState &first = m_Out.batches.front().state;
+				const auto all = [this](const auto &test)
+				{
+					return std::all_of(m_Out.batches.begin(), m_Out.batches.end(),
+						[&test](const Obj8Batch &batch) { return test(batch.state); });
+				};
+				if (all([&first](const Obj8DrawState &s) { return !s.blend && s.alphaCutoff == first.alphaCutoff; }))
+				{
+					m_Out.hasGlobalNoBlend = true;
+					m_Out.globalNoBlend = first.alphaCutoff;
+				}
+				else if (all([&first](const Obj8DrawState &s)
+				{
+					return s.blend && s.shadowBlend && s.alphaCutoff == first.alphaCutoff;
+				}))
+				{
+					m_Out.hasGlobalShadowBlend = true;
+					m_Out.globalShadowBlend = first.alphaCutoff;
+				}
+				m_Out.globalNoShadow = all([](const Obj8DrawState &s) { return !s.castShadow; });
+			}
+
+			/* @brief Warnings for LODs X-Plane may draw otherwise than each piece alone. */
+			void CheckLods()
+			{
+				const std::vector<Obj8Lod> &lods = m_Out.lods;
+				if (lods.empty())
+					return;
+				if (m_Unlodded)
+				{
+					m_Out.warnings.push_back("Some pieces have LODs (ATTR_LOD) and some don't: the geometry and "
+						"lights outside any LOD show at every distance");
+				}
+				if (m_Out.HasAdditiveLods())
+					return;
+				std::string list;
+				bool overlap = false;
+				for (size_t i = 0; i < lods.size(); ++i)
+				{
+					list += (list.empty() ? "" : ", ") + FloatText(lods[i].nearDistance) + "-" +
+						FloatText(lods[i].farDistance);
+					for (size_t j = i + 1; j < lods.size(); ++j)
+					{
+						overlap = overlap || (lods[i].nearDistance < lods[j].farDistance &&
+							lods[j].nearDistance < lods[i].farDistance);
+					}
+				}
+				if (overlap)
+				{
+					m_Out.warnings.push_back("The pieces' LODs overlap and don't all start at 0 (" + list +
+						" m): X-Plane may not draw them as each piece alone");
+				}
+			}
+
+			const SignKit &m_Kit;
+			SignKitPieceCache &m_Cache;
+			Obj8Data &m_Out;
+			std::vector<const SignKitPlacement *> m_Placements;	/* In layout order */
+			std::vector<const SignKitPlacement *> m_Drawing;	/* Those whose pieces draw something */
+			std::vector<const SignKitPlacement *> m_Voters;		/* Those whose settings the object takes */
+			std::string m_VoterKind;							/* What they are, for messages */
+			std::map<std::string, PieceInfo> m_Pieces;
+			bool m_Unlodded = false;
+		};
+	}
+
+	bool BuildKitSignObject(const SignKit &kit, const SignKitLayout &layout, SignKitPieceCache &cache, Obj8Data &out,
+		std::string *error)
+	{
+		out = Obj8Data{};
+		out.version = 800;
+		std::string message;
+		try
+		{
+			if (SignMerger(kit, cache, out).Merge(layout, message))
+				return true;
+		}
+		catch (const std::exception &e)
+		{
+			message = std::string("The sign could not be merged: ") + e.what();
+		}
+		out = Obj8Data{};
+		if (error)
+			*error = std::move(message);
+		return false;
 	}
 }
 
