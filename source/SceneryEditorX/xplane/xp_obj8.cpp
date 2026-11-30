@@ -842,6 +842,7 @@ namespace SceneryEditorX::XPlane
 					light.node = m_CurrentNode;
 					light.lod = m_CurrentLod;
 					light.visibility = m_CurrentVisibility;
+					light.line = m_Line;
 					return light;
 				};
 

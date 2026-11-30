@@ -214,6 +214,7 @@ namespace SceneryEditorX::XPlane
 		int node = -1;
 		int lod = -1;
 		std::vector<uint32_t> visibility;
+		uint32_t line = 0;					// 1-based line of the command in the parsed text (a LIGHTS row for each of its entries), 0 when not parsed
 	};
 
 	/* @brief A VT entry: position, normal and texture coordinate. */
