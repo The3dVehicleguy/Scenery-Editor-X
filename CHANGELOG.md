@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Lighting Editor** (0.2.182.683, #110). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
+- **Lighting Editor** (0.2.183.684, #110). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
   lights: the scene (your project, airport and terrain) is hidden but stays loaded, and the object stands on a blank
   stage with the grid and a plain lit ground. Every light gets an icon, and the selected one (or every one) shows how far
   its spill reaches and fades, its beam, and its sprite's size. The **LIGHT LIBRARY** lists the lights of your X-Plane 12
@@ -21,13 +21,17 @@ versions.
   open project's own objects; **Save as Variant** writes a copy, into the project's `objects` folder with its textures
   copied for anyone else's art, and can replace the placement it was opened from (one undoable edit). Open it from the
   menu, **Edit Lights** in PROPERTIES, or `--lighting-editor <file.obj>`; the light icon's size is in **Edit ›
-  Preferences › Interface**. Leaving puts the panels, scene, camera and lighting back as they were.
+  Preferences › Interface**. Leaving puts the panels, scene, camera and lighting back as they were. Before unsaved light
+  edits would be lost (leaving, opening another object, **File › Exit**, closing the window, installing an update) it
+  asks to save or discard them.
   For developers: `SceneryEditorX/xplane/xp_light_edit.*` (an OBJ's lights as an editable document written back into its
   text) and `xp_light_info.*` (the library and the overlay's shapes) are standard library only and covered by
   `LightEditTests.cpp` in `XPlaneFormatTests`; `ObjectAsset::RequestPrivate` loads an object from text (reusing a donor's
   textures), `SceneObjects::ReplaceAsset` / `ReloadFile` swap and reload placements, `DatarefEnvironment` gains
   `forceLightsOff` / `steadyLights`, and `EditorVisibility::SetStage` hides everything but one root for the session.
-  `--lighting-selftest` drives the workspace on a temporary object (53 checks; 55 with `--project`).
+  `Application::SetCloseRequestHandler` lets the editor ask before the window closes, and `EditChanges::Publish` draws a
+  project object again when an edit (or its undo) gives it another file (`EditorProjects::RefreshObjectItem`).
+  `--lighting-selftest` drives the workspace on a temporary object (61 checks; 68 with `--project`).
 
 ## 0.2.147.648 - 2026-11-28
 

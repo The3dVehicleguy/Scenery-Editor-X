@@ -67,6 +67,7 @@ namespace SceneryEditorX::LightingEditor
 		constexpr const char *LOG_TAG = "Lighting";
 		constexpr double RELOAD_DELAY_SECONDS = 0.25;	// After the last edit: a slider drag reloads once it pauses
 		constexpr size_t MAX_UNDO = 200;
+		constexpr size_t MAX_UNDO_BYTES = size_t(256) << 20;	// Snapshots are whole texts: a large object keeps fewer steps
 		constexpr float DUPLICATE_OFFSET = 0.5f;
 
 		struct Snapshot
@@ -80,7 +81,12 @@ namespace SceneryEditorX::LightingEditor
 		{
 			bool active = false;
 			bool layoutRequested = false;
-			bool leavePending = false;
+
+			// Waiting for Save / Discard / Cancel: what to do once the unsaved edits are saved or dropped
+			PendingAction pending = PendingAction::None;
+			fs::path pendingFile;				// Open
+			uint64_t pendingPlacement = 0;
+			std::function<void()> pendingQuit;	// Quit
 
 			// Kept on entering, put back on leaving
 			bool hadRig = false;
@@ -132,6 +138,17 @@ namespace SceneryEditorX::LightingEditor
 			return duration<double>(steady_clock::now().time_since_epoch()).count();
 		}
 
+		/* @brief What each light resolves to against lights.txt. */
+		void ResolveLights(State &s)
+		{
+			s.resolved.assign(s.document.lights.size(), {});
+			for (size_t i = 0; i < s.document.lights.size(); ++i)
+			{
+				if (s.catalog)
+					s.catalog->Resolve(XPlane::ToObj8Light(s.document.lights[i]), s.resolved[i]);
+			}
+		}
+
 		/* @brief Re-reads the document from the text (after an edit, undo, redo or opening). */
 		bool Rebuild(State &s, std::string *error)
 		{
@@ -153,15 +170,22 @@ namespace SceneryEditorX::LightingEditor
 			}
 			s.data = std::move(data);
 			s.document = std::move(document);
-			s.resolved.assign(s.document.lights.size(), {});
-			for (size_t i = 0; i < s.document.lights.size(); ++i)
-			{
-				if (s.catalog)
-					s.catalog->Resolve(XPlane::ToObj8Light(s.document.lights[i]), s.resolved[i]);
-			}
+			ResolveLights(s);
 			if (s.selected >= static_cast<int>(s.document.lights.size()))
 				s.selected = -1;
 			return true;
+		}
+
+		/* @brief Drops the oldest undo steps beyond MAX_UNDO or MAX_UNDO_BYTES (the latest one always stays). */
+		void TrimUndo(State &s)
+		{
+			size_t bytes = 0;
+			for (const Snapshot &snapshot : s.undo)
+				bytes += snapshot.text.size();
+			size_t drop = 0;
+			while (drop + 1 < s.undo.size() && (s.undo.size() - drop > MAX_UNDO || bytes > MAX_UNDO_BYTES))
+				bytes -= s.undo[drop++].text.size();
+			s.undo.erase(s.undo.begin(), s.undo.begin() + static_cast<std::ptrdiff_t>(drop));
 		}
 
 		/* @brief Replaces the text with an edited one, then reloads the stage's copy a moment later. */
@@ -270,6 +294,51 @@ namespace SceneryEditorX::LightingEditor
 			s.fromPlacement = 0;
 			s.fromItem.clear();
 		}
+
+		/* @brief Opens an OBJ file, dropping the open one (OpenFile() asked first). */
+		bool OpenNow(State &s, const fs::path &file, const uint64_t fromPlacement, std::string *error)
+		{
+			std::string text;
+			std::string readError;
+			if (!VFS::ReadFile(file, text, &readError))
+			{
+				s.status = "Could not read " + ToUtf8(file.filename()) + ": " + readError;
+				if (error)
+					*error = s.status;
+				return false;
+			}
+
+			const std::string keepSwapItem = s.swapItem;
+			const std::string keepSwapResource = s.swapResource;
+			CloseDocument(s);
+			s.swapItem = keepSwapItem;
+			s.swapResource = keepSwapResource;
+			s.file = file;
+			s.originalText = text;
+			s.text = std::move(text);
+			s.catalog = XPlane::ObjectAsset::GetLightCatalog(file);
+			std::string parseError;
+			if (!Rebuild(s, &parseError))
+			{
+				s.status = "Could not open " + ToUtf8(file.filename()) + ": " + parseError;
+				if (error)
+					*error = s.status;
+				CloseDocument(s);
+				return false;
+			}
+			s.open = true;
+			s.lastFile = file;
+			s.fromPlacement = fromPlacement;
+			s.fromItem = fromPlacement != 0 ? EditorProjects::FindItemForEntity(fromPlacement) : std::string();
+			s.reloadAt = Now();
+			s.frameWhenShown = true;
+			LightingStage::ClearObject();
+			s.status = "Opened " + ToUtf8(file.filename()) + ": " + std::to_string(s.document.lights.size()) + " lights";
+			if (!s.catalog)
+				s.status += " (no lights.txt found: set the X-Plane 12 folder to see named lights)";
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{}", s.status);
+			return true;
+		}
 	}
 
 	// Workspace ----------------------------------------------
@@ -303,7 +372,7 @@ namespace SceneryEditorX::LightingEditor
 			context->selectedEntity = 0;
 
 		s.active = true;
-		s.leavePending = false;
+		CancelPending();
 		s.layoutRequested = true;
 		SEDX_CORE_INFO_TAG(LOG_TAG, "Entered the Lighting Editor");
 
@@ -329,10 +398,10 @@ namespace SceneryEditorX::LightingEditor
 			return true;
 		if (!force && s.open && HasUnsavedChanges())
 		{
-			s.leavePending = true;
+			s.pending = PendingAction::Leave;
 			return false;
 		}
-		s.leavePending = false;
+		CancelPending();
 
 		ApplyVariantSwap(s);
 		if (s.open)
@@ -356,14 +425,47 @@ namespace SceneryEditorX::LightingEditor
 		return true;
 	}
 
-	bool IsLeaveConfirmationPending()
+	PendingAction GetPendingAction()
 	{
-		return S().leavePending;
+		return S().pending;
 	}
 
-	void CancelLeave()
+	void ContinuePending(EditorContext *context)
 	{
-		S().leavePending = false;
+		State &s = S();
+		const PendingAction action = s.pending;
+		const fs::path file = s.pendingFile;
+		const uint64_t placement = s.pendingPlacement;
+		const std::function<void()> quit = s.pendingQuit;
+		CancelPending();
+		switch (action)
+		{
+			case PendingAction::Leave:	Leave(context, true); break;
+			case PendingAction::Open:	OpenNow(s, file, placement, nullptr); break;
+			case PendingAction::Quit:	if (quit) quit(); break;
+			case PendingAction::None:	break;
+		}
+	}
+
+	void CancelPending()
+	{
+		State &s = S();
+		s.pending = PendingAction::None;
+		s.pendingFile.clear();
+		s.pendingPlacement = 0;
+		s.pendingQuit = nullptr;
+	}
+
+	bool ConfirmQuit(std::function<void()> quit)
+	{
+		State &s = S();
+		if (!s.active || !HasUnsavedChanges())
+			return true;
+		s.pending = PendingAction::Quit;
+		s.pendingFile.clear();
+		s.pendingPlacement = 0;
+		s.pendingQuit = std::move(quit);
+		return false;
 	}
 
 	void Shutdown()
@@ -371,6 +473,7 @@ namespace SceneryEditorX::LightingEditor
 		State &s = S();
 		if (s.active)
 			Leave(nullptr, true);
+		CancelPending();
 		CloseDocument(s);
 		LightingStage::Destroy();
 		s.catalog.reset();
@@ -429,46 +532,19 @@ namespace SceneryEditorX::LightingEditor
 	bool OpenFile(const fs::path &file, const uint64_t fromPlacement, std::string *error)
 	{
 		State &s = S();
-		std::string text;
-		std::string readError;
-		if (!VFS::ReadFile(file, text, &readError))
+		if (HasUnsavedChanges())
 		{
-			s.status = "Could not read " + ToUtf8(file.filename()) + ": " + readError;
+			// Asked first: Save, Save as Variant, Discard (then it opens) or Cancel
+			s.pending = PendingAction::Open;
+			s.pendingFile = file;
+			s.pendingPlacement = fromPlacement;
+			s.pendingQuit = nullptr;
+			s.status = ToUtf8(s.file.filename()) + " has unsaved light edits: save or discard them to open " + ToUtf8(file.filename());
 			if (error)
 				*error = s.status;
 			return false;
 		}
-
-		const std::string keepSwapItem = s.swapItem;
-		const std::string keepSwapResource = s.swapResource;
-		CloseDocument(s);
-		s.swapItem = keepSwapItem;
-		s.swapResource = keepSwapResource;
-		s.file = file;
-		s.originalText = text;
-		s.text = std::move(text);
-		s.catalog = XPlane::ObjectAsset::GetLightCatalog(file);
-		std::string parseError;
-		if (!Rebuild(s, &parseError))
-		{
-			s.status = "Could not open " + ToUtf8(file.filename()) + ": " + parseError;
-			if (error)
-				*error = s.status;
-			CloseDocument(s);
-			return false;
-		}
-		s.open = true;
-		s.lastFile = file;
-		s.fromPlacement = fromPlacement;
-		s.fromItem = fromPlacement != 0 ? EditorProjects::FindItemForEntity(fromPlacement) : std::string();
-		s.reloadAt = Now();
-		s.frameWhenShown = true;
-		LightingStage::ClearObject();
-		s.status = "Opened " + ToUtf8(file.filename()) + ": " + std::to_string(s.document.lights.size()) + " lights";
-		if (!s.catalog)
-			s.status += " (no lights.txt found: set the X-Plane 12 folder to see named lights)";
-		SEDX_CORE_INFO_TAG(LOG_TAG, "{}", s.status);
-		return true;
+		return OpenNow(s, file, fromPlacement, error);
 	}
 
 	bool OpenLibraryAsset(const std::string &virtualPath, std::string *error)
@@ -566,11 +642,20 @@ namespace SceneryEditorX::LightingEditor
 		if (!merge)
 		{
 			s.undo.push_back({ s.text, s.selected, label });
-			if (s.undo.size() > MAX_UNDO)
-				s.undo.erase(s.undo.begin());
+			TrimUndo(s);
 		}
 		s.redo.clear();
 		s.lastCoalesce = coalesce;
+
+		// Lights changed in place (a slider dragged): the object needn't be parsed again
+		if (XPlane::UpdateLightsInPlace(s.document, copy, s.data))
+		{
+			s.text = std::move(out);
+			s.document = std::move(copy);
+			ResolveLights(s);
+			s.reloadAt = Now() + RELOAD_DELAY_SECONDS;
+			return true;
+		}
 		return SetText(s, std::move(out));
 	}
 
@@ -818,7 +903,7 @@ namespace SceneryEditorX::LightingEditor
 		// Editing goes on in the variant
 		const uint64_t fromPlacement = s.fromPlacement;
 		const std::string fromItem = s.fromItem;
-		OpenFile(written, fromPlacement);
+		OpenNow(s, written, fromPlacement, nullptr);	// Saved: nothing to ask about
 		s.fromItem = fromItem;
 		s.status = "Saved the variant " + ToUtf8(written.filename()) + (s.swapItem.empty() ? std::string() : " (it replaces the placement when you leave)");
 		SEDX_CORE_INFO_TAG(LOG_TAG, "{}", s.status);

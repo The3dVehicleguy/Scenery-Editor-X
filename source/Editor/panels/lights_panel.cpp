@@ -175,6 +175,9 @@ namespace SceneryEditorX
 				ImGui::TableSetupColumn(Tr("Position"), ImGuiTableColumnFlags_WidthStretch, 0.35f);
 				ImGui::TableSetupColumn(Tr("LODs"), ImGuiTableColumnFlags_WidthStretch, 0.15f);
 				ImGui::TableHeadersRow();
+				// A row's menu edits the list only after the table is drawn: the rows read the document as it is
+				int duplicate = -1;
+				int remove = -1;
 				for (int i = 0; i < static_cast<int>(document.lights.size()); ++i)
 				{
 					const XPlane::EditableLight &light = document.lights[static_cast<size_t>(i)];
@@ -207,9 +210,9 @@ namespace SceneryEditorX
 						LightingEditor::Select(i);
 						ImGui::BeginDisabled(light.readOnly);
 						if (ImGui::MenuItem(Tr("Duplicate")))
-							LightingEditor::DuplicateLight(i);
+							duplicate = i;
 						if (ImGui::MenuItem(Tr("Delete"), "Del"))
-							LightingEditor::DeleteLight(i);
+							remove = i;
 						ImGui::EndDisabled();
 						ImGui::EndPopup();
 					}
@@ -223,6 +226,10 @@ namespace SceneryEditorX
 					ImGui::PopID();
 				}
 				ImGui::EndTable();
+				if (duplicate >= 0)
+					LightingEditor::DuplicateLight(duplicate);
+				if (remove >= 0)
+					LightingEditor::DeleteLight(remove);
 			}
 
 			// The Custom light state: the object's datarefs, set on the stage's copy only
@@ -581,7 +588,8 @@ namespace SceneryEditorX
 			if (intensity > 0.0f)
 			{
 				EditorUI::PropertyLabel("Intensity");
-				ImGui::Text("%.0f cd", intensity);
+				// TRANSLATORS: a light's intensity in candelas
+				ImGui::TextUnformatted(TrF("{:.0f} cd", intensity).c_str());
 			}
 			EditorUI::EndPropertyGrid();
 		}

@@ -77,13 +77,32 @@ namespace SceneryEditorX::LightingEditor
 
 	/**
 	 * @brief Leaves the workspace, putting back what entering kept. With unsaved edits and !force it asks first
-	 * (IsLeaveConfirmationPending()) and returns false.
+	 * (GetPendingAction() == PendingAction::Leave) and returns false.
 	 */
 	bool Leave(EditorContext *context, bool force = false);
 
-	/* @brief A Leave() waiting for Save / Discard / Cancel (the workspace UI asks, then calls Leave(context, true)). */
-	[[nodiscard]] bool IsLeaveConfirmationPending();
-	void CancelLeave();
+	/* @brief What waits for Save / Discard / Cancel because the object has unsaved edits (the workspace UI asks). */
+	enum class PendingAction : uint8_t
+	{
+		None,
+		Leave,	// Leaving the workspace
+		Open,	// Opening another object (Open, a library drop, Edit Lights)
+		Quit	// Quitting the editor
+	};
+
+	[[nodiscard]] PendingAction GetPendingAction();
+
+	/* @brief Goes on with the waiting action, dropping the unsaved edits (none after a Save). */
+	void ContinuePending(EditorContext *context);
+
+	/* @brief Drops the waiting action: the edits stay. */
+	void CancelPending();
+
+	/**
+	 * @brief Quitting the editor: true when it may go now (no unsaved light edits). Otherwise asks first
+	 * (PendingAction::Quit) and returns false; `quit` runs once the edits are saved or discarded, not on Cancel.
+	 */
+	bool ConfirmQuit(std::function<void()> quit);
 
 	/* @brief Leaves without asking and releases everything (editor shutdown, before the renderer goes). */
 	void Shutdown();
@@ -96,7 +115,10 @@ namespace SceneryEditorX::LightingEditor
 
 	// Document -----------------------------------------------
 
-	/* @brief Opens an OBJ file. fromPlacement: the project placement it came from ("Edit Lights"), 0 for none. */
+	/**
+	 * @brief Opens an OBJ file. fromPlacement: the project placement it came from ("Edit Lights"), 0 for none. With
+	 * unsaved edits it asks first (PendingAction::Open) and returns false; discarding them opens it.
+	 */
 	bool OpenFile(const std::filesystem::path &file, uint64_t fromPlacement = 0, std::string *error = nullptr);
 
 	/* @brief Opens a library asset by its virtual path (lib/...). */

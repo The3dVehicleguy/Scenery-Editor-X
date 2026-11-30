@@ -207,7 +207,9 @@ namespace SceneryEditorX::LightingWorkspaceUI
 			ImGui::OpenPopup(VARIANT_POPUP);
 			s.variantRequested = false;
 		}
-		if (LightingEditor::IsLeaveConfirmationPending() && !ImGui::IsPopupOpen(LEAVE_POPUP))
+		using LightingEditor::PendingAction;
+		const PendingAction pending = LightingEditor::GetPendingAction();
+		if (pending != PendingAction::None && !ImGui::IsPopupOpen(LEAVE_POPUP))
 			ImGui::OpenPopup(LEAVE_POPUP);
 
 		if (ImGui::BeginPopupModal(VARIANT_POPUP, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
@@ -241,35 +243,50 @@ namespace SceneryEditorX::LightingWorkspaceUI
 
 		if (ImGui::BeginPopupModal(LEAVE_POPUP, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
 		{
+			// What the edits are saved or dropped for: leaving, opening another object or quitting
+			const char *saveLabel = Tr("Save and leave");
+			const char *discardLabel = Tr("Discard and leave");
+			if (pending == PendingAction::Open)
+			{
+				saveLabel = Tr("Save and open");
+				discardLabel = Tr("Discard and open");
+			}
+			else if (pending == PendingAction::Quit)
+			{
+				saveLabel = Tr("Save and quit");
+				discardLabel = Tr("Discard and quit");
+			}
 			ImGui::TextUnformatted(TrF("{} has light edits that aren't saved.", LightingEditor::GetFile().filename().string()).c_str());
+			if (pending == PendingAction::None)
+				ImGui::CloseCurrentPopup();		// Answered another way
 			if (LightingEditor::CanSaveInPlace())
 			{
-				if (ImGui::Button(Tr("Save and leave")))
+				if (ImGui::Button(saveLabel))
 				{
 					if (LightingEditor::Save())
-						LightingEditor::Leave(context, true);
+						LightingEditor::ContinuePending(context);
 					else
-						LightingEditor::CancelLeave();
+						LightingEditor::CancelPending();
 					ImGui::CloseCurrentPopup();
 				}
 				ImGui::SameLine();
 			}
 			if (ImGui::Button(Tr("Save as Variant...")))
 			{
-				LightingEditor::CancelLeave();
+				LightingEditor::CancelPending();
 				ImGui::CloseCurrentPopup();
 				RequestSaveVariant();
 			}
 			ImGui::SameLine();
-			if (ImGui::Button(Tr("Discard and leave")))
+			if (ImGui::Button(discardLabel))
 			{
-				LightingEditor::Leave(context, true);
+				LightingEditor::ContinuePending(context);
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::SameLine();
 			if (ImGui::Button(Tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape))
 			{
-				LightingEditor::CancelLeave();
+				LightingEditor::CancelPending();
 				ImGui::CloseCurrentPopup();
 			}
 			ImGui::EndPopup();

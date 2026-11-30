@@ -1177,7 +1177,7 @@ namespace SceneryEditorX::XPlane
 		return rootId;
 	}
 
-	bool SceneObjects::ReplaceAsset(const uint64_t rootId, const Ref<ObjectAsset> &asset)
+	bool SceneObjects::ReplaceAsset(const uint64_t rootId, const Ref<ObjectAsset> &asset, const std::string *virtualPath)
 	{
 		entt::registry *registry = GetRegistry();
 		const entt::entity rootHandle = registry ? FindHandle(*registry, rootId) : entt::null;
@@ -1193,7 +1193,7 @@ namespace SceneryEditorX::XPlane
 		// A fresh component that keeps the placement's own settings
 		XPlaneObjectComponent replaced;
 		replaced.asset = asset;
-		replaced.virtualPath = object->virtualPath;
+		replaced.virtualPath = virtualPath ? *virtualPath : object->virtualPath;
 		replaced.logPlacement = object->logPlacement;
 		replaced.placedOnTerrain = object->placedOnTerrain;
 		replaced.visible = object->visible;

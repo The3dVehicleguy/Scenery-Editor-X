@@ -1426,7 +1426,7 @@ namespace SceneryEditorX::EditorVisibility
 			"Hide everything but the selection and the ground under it", hasSelection, nullptr,
 			[](EditorContext *context) { HideUnselected(context); } });
 		EditorCommands::Register({ "view.show_all", "Show All", SEDX_ICON_EYE, keys.showAll, "Show everything hidden in the view",
-			[](EditorContext *) { return AnyHidden(); }, nullptr,
+			[](EditorContext *) { return !IsStaged() && AnyHidden(); }, nullptr,	// Not behind a stage (the Lighting Editor's)
 			[](EditorContext *context) { ShowAll(context); } });
 		EditorCommands::Register({ "view.isolate", "Isolate Selection", SEDX_ICON_BULLSEYE, keys.isolate,
 			"Show only the selection and the ground under it, until isolation ends (the same key)",
@@ -1447,7 +1447,7 @@ namespace SceneryEditorX::EditorVisibility
 				SetLocked(context, selected, lock);
 			} });
 		EditorCommands::Register({ "view.unlock_all", "Unlock All", SEDX_ICON_UNLOCK, "", "Unlock everything locked",
-			[](EditorContext *) { return AnyLocked(); }, nullptr,
+			[](EditorContext *) { return !IsStaged() && AnyLocked(); }, nullptr,
 			[](EditorContext *context) { UnlockAll(context); } });
 	}
 

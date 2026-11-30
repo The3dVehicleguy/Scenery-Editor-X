@@ -29,6 +29,8 @@
  * -------------------------------------------------------
  */
 #include "lighting_editor_selftest.h"
+#include "edit_changes.h"
+#include "editor_history.h"
 #include "editor_project.h"
 #include "editor_visibility.h"
 #include "lighting_editor.h"
@@ -84,6 +86,9 @@ namespace SceneryEditorX::LightingSelfTest
 			WaitBroken,
 			Leave,
 			CheckLeft,
+			SwapItem,
+			SwapCheck,
+			Finish,
 			Done
 		};
 
@@ -112,6 +117,12 @@ namespace SceneryEditorX::LightingSelfTest
 			int added = -1;
 			float addedWorld[3] = { 0.0f, 0.0f, 0.0f };
 			float addedPosition[3] = { 0.0f, 0.0f, 0.0f };
+			// A project object item given another item's file (what a light variant for a placement does)
+			std::string swapItem;
+			std::string swapFrom;		// Its resource
+			std::string swapTo;			// The other item's
+			fs::path swapFromFile;
+			fs::path swapToFile;
 		};
 
 		State &S()
@@ -401,8 +412,25 @@ namespace SceneryEditorX::LightingSelfTest
 						edited.lights[static_cast<size_t>(light)].position[2] += 1.0f;
 					return true;
 				});
-				Check(!LightingEditor::Leave(context, false) && LightingEditor::IsLeaveConfirmationPending(), "leaving with unsaved edits asks first");
-				LightingEditor::CancelLeave();
+				using LightingEditor::PendingAction;
+				// Opening another object asks first and keeps the edits until they're dropped
+				const fs::path other = s.folder / "pack" / "objects" / "other.obj";
+				VFS::WriteFileAtomic(other, "I\r\n800\r\nOBJ\r\n\r\nPOINT_COUNTS 0 0 0 0\r\n");
+				Check(!LightingEditor::OpenFile(other) && LightingEditor::GetPendingAction() == PendingAction::Open, "opening another object with unsaved edits asks first");
+				Check(LightingEditor::GetFile() == s.object && LightingEditor::HasUnsavedChanges(), "the edits stay while it asks");
+				LightingEditor::CancelPending();
+				Check(LightingEditor::GetPendingAction() == PendingAction::None && LightingEditor::GetFile() == s.object, "cancelling keeps the object open");
+				// Quitting asks first; quitting happens only once the edits are saved or dropped
+				bool quit = false;
+				Check(!LightingEditor::ConfirmQuit([&quit] { quit = true; }) && LightingEditor::GetPendingAction() == PendingAction::Quit && !quit,
+					"quitting with unsaved edits asks first");
+				LightingEditor::CancelPending();
+				Check(!quit && LightingEditor::GetPendingAction() == PendingAction::None, "cancelling the quit keeps the editor running");
+				Check(!LightingEditor::ConfirmQuit([&quit] { quit = true; }), "quitting asks again");
+				LightingEditor::ContinuePending(context);
+				Check(quit && LightingEditor::IsActive(), "discarding the edits lets the quit go on");
+				Check(!LightingEditor::Leave(context, false) && LightingEditor::GetPendingAction() == PendingAction::Leave, "leaving with unsaved edits asks first");
+				LightingEditor::CancelPending();
 				Check(LightingEditor::Leave(context, true), "leaving without saving goes");
 				Advance(s, Step::CheckLeftInFlight);
 				break;
@@ -494,7 +522,14 @@ namespace SceneryEditorX::LightingSelfTest
 				// An object that parses but has nothing to draw: its load fails, and that must leave everything as it was
 				const fs::path broken = s.folder / "pack" / "objects" / "broken.obj";
 				VFS::WriteFileAtomic(broken, "I\r\n800\r\nOBJ\r\n\r\nPOINT_COUNTS 0 0 0 0\r\n");
-				Check(LightingEditor::OpenFile(broken), "an object without lights or triangles opens (nothing to edit)");
+				// An unsaved edit in the variant, dropped to open another object
+				const float at[3] = { 0.0f, 2.0f, 0.0f };
+				LightingEditor::AddCustomLight(XPlane::Obj8Light::Kind::SpillCustom, at);
+				Check(!LightingEditor::OpenFile(broken) && LightingEditor::GetPendingAction() == LightingEditor::PendingAction::Open,
+					"another object waits while the variant has unsaved edits");
+				LightingEditor::ContinuePending(context);
+				Check(LightingEditor::GetFile() == broken && !LightingEditor::HasUnsavedChanges() && LightingEditor::GetDocument() != nullptr,
+					"discarding the edits opens it: an object without lights or triangles opens (nothing to edit)");
 				std::string error;
 				const fs::path garbage = s.folder / "pack" / "objects" / "garbage.obj";
 				VFS::WriteFileAtomic(garbage, "not an object");
@@ -521,6 +556,84 @@ namespace SceneryEditorX::LightingSelfTest
 				if (s.frames < APPLY_FRAMES)
 					break;
 				CheckRestored(s.before, "after leaving");
+				Advance(s, Step::SwapItem);
+				break;
+
+			case Step::SwapItem:
+			{
+				// With a project that has nothing unsaved (the test drops its edit by reverting it afterwards): an object
+				// item given another file, as a light variant for its placement does, is drawn with that file
+				Advance(s, Step::Finish);
+				if (!s.waitForProject || s.before.dirty || !EditorProjects::GetDocument())
+				{
+					if (s.waitForProject)
+						EDITOR_WARN_TAG(LOG_TAG, "SKIP lighting: the project has unsaved changes, so no item is changed");
+					break;
+				}
+				const ProjectFile::SceneryItem *first = nullptr;
+				const ProjectFile::SceneryItem *second = nullptr;
+				const ProjectFile::ProjectDocument &project = *EditorProjects::GetDocument();
+				project.GetProject().ForEachItem([&](const ProjectFile::SceneryItem &item, int)
+				{
+					const XPlane::XPlaneObjectComponent *object = item.kind == ProjectFile::ItemKind::Object && !item.hidden
+						? XPlane::SceneObjects::FindObject(EditorProjects::GetPlacedEntity(item.id)) : nullptr;
+					if (!object || !object->asset)
+						return true;
+					if (!first)
+						first = &item;
+					else if (item.resource != first->resource)
+						second = &item;
+					return second == nullptr;
+				});
+				if (!second)
+				{
+					EDITOR_WARN_TAG(LOG_TAG, "SKIP lighting: the project doesn't place two different objects");
+					break;
+				}
+				s.swapItem = first->id;
+				s.swapFrom = first->resource;
+				s.swapTo = second->resource;
+				s.swapFromFile = EditorProjects::ResolveResourceFile(s.swapFrom);
+				s.swapToFile = EditorProjects::ResolveResourceFile(s.swapTo);
+
+				ProjectFile::SceneryItem *item = EditorProjects::GetDocument()->FindItem(s.swapItem);
+				EditChanges::ChangeSet changes = EditChanges::Begin();
+				const ProjectFile::SceneryItem before = *item;
+				item->resource = s.swapTo;
+				item->library.clear();
+				changes.items.push_back({ before, *item });
+				EditChanges::Publish(changes);
+				EditChanges::Record("Use another object (lighting self-test)", std::move(changes));
+				Advance(s, Step::SwapCheck);
+				break;
+			}
+
+			case Step::SwapCheck:
+			{
+				if (s.frames < APPLY_FRAMES)
+					break;
+				const auto drawn = [&s]() -> const XPlane::XPlaneObjectComponent *
+				{
+					return XPlane::SceneObjects::FindObject(EditorProjects::GetPlacedEntity(s.swapItem));
+				};
+				const XPlane::XPlaneObjectComponent *object = drawn();
+				Check(object && object->asset && XPlane::ObjectAsset::IsSameFile(object->asset->GetPath(), s.swapToFile) && object->virtualPath == s.swapTo,
+					"a project object given another file draws it (" + s.swapTo + ")");
+				Check(EditorHistory::Undo(), "the change undoes");
+				object = drawn();
+				Check(object && object->asset && XPlane::ObjectAsset::IsSameFile(object->asset->GetPath(), s.swapFromFile) && object->virtualPath == s.swapFrom,
+					"undoing draws its own file again (" + s.swapFrom + ")");
+				object = EditorHistory::Redo() ? drawn() : nullptr;
+				Check(object && object->asset && XPlane::ObjectAsset::IsSameFile(object->asset->GetPath(), s.swapToFile), "redoing draws the other file again");
+				// Back to the project as saved: no recovery data kept for the test's edit
+				if (!EditorProjects::Revert(context))
+					EditorProjects::Close(context, true);
+				Check(!EditorProjects::IsDirty(), "the project is back as it was saved");
+				Advance(s, Step::Finish);
+				break;
+			}
+
+			case Step::Finish:
 				{
 					std::error_code ec;
 					fs::remove_all(s.folder, ec);

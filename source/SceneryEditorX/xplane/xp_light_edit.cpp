@@ -476,6 +476,97 @@ namespace SceneryEditorX::XPlane
 		return true;
 	}
 
+	namespace
+	{
+		/* @brief A word the parser reads back as written: one word, not a comment. */
+		bool IsPlainWord(const std::string_view word)
+		{
+			return !word.empty() && word.find_first_of(" \t\r\n#") == std::string_view::npos;
+		}
+
+		bool SameWords(const EditableLight &a, const EditableLight &b)
+		{
+			return a.kind == b.kind && a.name == b.name && a.args == b.args && std::equal(a.position, a.position + 3, b.position);
+		}
+	}
+
+	bool UpdateLightsInPlace(const LightDocument &current, const LightDocument &edited, Obj8Data &data)
+	{
+		if (edited.lights.size() != current.lights.size() || edited.originalLines != current.originalLines || edited.crlf != current.crlf ||
+			edited.bands.size() != current.bands.size())
+			return false;
+
+		std::vector<size_t> changed;
+		for (size_t i = 0; i < edited.lights.size(); ++i)
+		{
+			const EditableLight &before = current.lights[i];
+			const EditableLight &after = edited.lights[i];
+			if (after.lines != before.lines || after.lods != before.lods || after.node != before.node || after.kind != before.kind ||
+				after.readOnly != before.readOnly)
+				return false;
+			if (SameWords(before, after))
+				continue;
+			if (after.readOnly || after.lines.empty())
+				return false;
+			if (PositionIndex(after.kind) == 2 && !IsPlainWord(after.name))
+				return false;
+			if (after.kind == Obj8Light::Kind::Named && !after.args.empty())
+				return false;
+			for (const std::string &arg : after.args)
+			{
+				if (!IsPlainWord(arg))
+					return false;
+			}
+			for (const float value : after.position)
+			{
+				if (!std::isfinite(value))
+					return false;	// Written as 0: it wouldn't read back
+			}
+			changed.push_back(i);
+		}
+
+		// A light made the same as another could read back as its copy (LOD copies are grouped by their words)
+		for (const size_t i : changed)
+		{
+			for (size_t j = 0; j < edited.lights.size(); ++j)
+			{
+				if (j != i && SameWords(edited.lights[i], edited.lights[j]))
+					return false;
+			}
+		}
+
+		// Every copy's parsed light, found before anything changes
+		std::unordered_map<uint32_t, size_t> byLine;
+		for (size_t i = 0; i < data.lights.size(); ++i)
+		{
+			if (data.lights[i].kind != Obj8Light::Kind::Legacy)
+				byLine.emplace(data.lights[i].line, i);
+		}
+		std::vector<std::pair<size_t, const EditableLight *>> updates;
+		for (const size_t i : changed)
+		{
+			for (const uint32_t line : edited.lights[i].lines)
+			{
+				const auto found = byLine.find(line);
+				if (found == byLine.end())
+					return false;
+				updates.emplace_back(found->second, &edited.lights[i]);
+			}
+		}
+
+		for (const auto &[index, light] : updates)
+		{
+			Obj8Light &target = data.lights[index];
+			Obj8Light fresh = ToObj8Light(*light);
+			fresh.node = target.node;
+			fresh.lod = target.lod;
+			fresh.visibility = std::move(target.visibility);
+			fresh.line = target.line;
+			target = std::move(fresh);
+		}
+		return true;
+	}
+
 	Obj8Light ToObj8Light(const EditableLight &light)
 	{
 		Obj8Light out;

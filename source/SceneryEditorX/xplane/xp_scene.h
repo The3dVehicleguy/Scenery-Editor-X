@@ -165,9 +165,10 @@ namespace SceneryEditorX::XPlane
 		 * @brief Swaps a placement's asset: what was built under its root (animation groups, meshes, spill lights) is
 		 * destroyed and built again from `asset` (at once when it is ready, else once it loads). The root, its UUID,
 		 * transform, parent and the placement's own settings (visibility, LOD override, dataref overrides) stay.
+		 * @param virtualPath The placement's new library / project path (another file, not a reload); null keeps it.
 		 * @return False when rootId isn't an X-Plane object's root or asset is null.
 		 */
-		static bool ReplaceAsset(uint64_t rootId, const Ref<ObjectAsset> &asset);
+		static bool ReplaceAsset(uint64_t rootId, const Ref<ObjectAsset> &asset, const std::string *virtualPath = nullptr);
 
 		/**
 		 * @brief Reads an OBJ file again after it changed on disk: its cached asset is dropped, and every placement of

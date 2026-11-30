@@ -300,13 +300,17 @@ namespace SceneryEditorX::LightingOverlay
 				// Into the light's own space: the inverse of its animation group's world transform now
 				const Point3 moved = Transform(s.delta, ToPoint(s.dragStart));
 				const int light = s.dragLight;
-				const int node = document->lights[static_cast<size_t>(light)].node;
+				// The document may have changed under the drag (an undo by key): the light must still be there
+				const bool present = light >= 0 && static_cast<size_t>(light) < document->lights.size() && !document->lights[static_cast<size_t>(light)].readOnly;
+				const int node = present ? document->lights[static_cast<size_t>(light)].node : -1;
 				xMath::Matrix world;
 				if (!LightingEditor::GetNodeWorld(node, world))
 					LightingEditor::GetNodeWorld(-1, world);
 				const Point3 local = TransformPoint(world.Inverted(), moved);
 				LightingEditor::Edit("Move light", [light, local](XPlane::LightDocument &edited)
 				{
+					if (light < 0 || static_cast<size_t>(light) >= edited.lights.size() || edited.lights[static_cast<size_t>(light)].readOnly)
+						return false;
 					XPlane::EditableLight &target = edited.lights[static_cast<size_t>(light)];
 					target.position[0] = static_cast<float>(local.x);
 					target.position[1] = static_cast<float>(local.y);

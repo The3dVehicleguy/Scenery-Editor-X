@@ -816,6 +816,14 @@ namespace SceneryEditorX::XPlane
 			++at;
 		if (at == keyword || (at < row.size() && !IsBlank(row[at])))
 			return NONE;
+		// TEXTURE_MAP <usage> <path>: the usage word (normal, material_gloss, gloss) comes first
+		if (row.substr(keyword, at - keyword) == "TEXTURE_MAP")
+		{
+			while (at < row.size() && IsBlank(row[at]))
+				++at;
+			while (at < row.size() && !IsBlank(row[at]))
+				++at;
+		}
 		// Numbers before the path (TEXTURE_NORMAL <ratio>, DECAL <scale>...)
 		for (;;)
 		{
@@ -828,12 +836,23 @@ namespace SceneryEditorX::XPlane
 				break;
 			at = end;
 		}
+		// The path runs to the end of the row (it may hold spaces), or, in decal rows, to the numbers after it
 		size_t end = row.size();
-		while (end > at && IsBlank(row[end - 1]))
-			--end;
-		if (end == at || !IsImageFile(row.substr(at, end - at)))
-			return NONE;
-		return { at, end - at };
+		for (;;)
+		{
+			while (end > at && IsBlank(row[end - 1]))
+				--end;
+			if (end == at)
+				return NONE;
+			if (IsImageFile(row.substr(at, end - at)))
+				return { at, end - at };
+			size_t start = end;
+			while (start > at && !IsBlank(row[start - 1]))
+				--start;
+			if (start == at || !IsNumber(row.substr(start, end - start)))
+				return NONE;
+			end = start;	// A trailing number: the path ends before it
+		}
 	}
 
 	bool CopyFacadeFiles(FacadeAsset &asset, const std::filesystem::path &facadeFile, const std::filesystem::path &folder, FacadeFileCopy *report, std::string *error)

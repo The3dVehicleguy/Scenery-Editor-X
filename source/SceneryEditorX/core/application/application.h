@@ -129,6 +129,12 @@ namespace SceneryEditorX
 		// -------------------------------------------------------
 
 		void SetEventCallback(const EventCallbackFn& eventCallback) { m_EventCallbacks.push_back(eventCallback); }
+
+		/**
+		 * @brief Asked when the window is closed (its close button, Alt+F4, the OS): returning false keeps the editor
+		 * running, and the handler quits later (Stop()) once the user has answered. nullptr removes it.
+		 */
+		void SetCloseRequestHandler(std::function<bool()> handler) { m_CloseRequestHandler = std::move(handler); }
 		void SyncEvents();
 		void ProcessEvents();
 
@@ -201,6 +207,7 @@ namespace SceneryEditorX
 		std::deque<std::pair<bool, std::function<void()>>> m_EventQueue;
 		std::mutex m_EventQueueMutex;
 		std::vector<EventCallbackFn> m_EventCallbacks;
+		std::function<bool()> m_CloseRequestHandler;
 		RenderThread m_RenderThread;
 		uint32_t m_CurrentFrameIndex = 0;
 	protected:

@@ -111,7 +111,7 @@ Under **WHAT IT DRAWS** you see the light's sprite from the lights texture, how 
 
 ## Undo
 
-<kbd>Ctrl+Z</kbd> and <kbd>Ctrl+Y</kbd> undo and redo light edits while the Lighting Editor is open. A slider drag is one step. This history is separate from your project's.
+<kbd>Ctrl+Z</kbd> and <kbd>Ctrl+Y</kbd>, and **Edit › Undo** and **Redo**, undo and redo light edits while the Lighting Editor is open. A slider drag is one step. This history is separate from your project's. On very large objects the oldest steps are dropped first, so that the history stays within about 256 MB.
 
 ## Saving
 
@@ -141,6 +141,14 @@ After saving a variant, you go on editing the variant.
 ## Leaving
 
 If there are edits you haven't saved, the Lighting Editor asks first: **Save and leave**, **Save as Variant…**, **Discard and leave** or **Cancel**.
+
+It also asks before your unsaved edits would be lost another way:
+
+- Opening another object (**Open Object…**, dropping one from the library, **Edit Lights**): **Save and open**, **Save as Variant…**, **Discard and open** or **Cancel**.
+- Quitting the editor (**File › Exit**, the window's close button, <kbd>Alt+F4</kbd>): **Save and quit**, **Save as Variant…**, **Discard and quit** or **Cancel**. After that, **File › Exit** asks about your project's unsaved changes too, as it always does.
+- **Download and Install** (a new version) waits until the light edits are saved or discarded.
+
+**Save as Variant…** saves the variant and keeps you in the Lighting Editor. Then do what you were doing again.
 
 ## Preferences
 

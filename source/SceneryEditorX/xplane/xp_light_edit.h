@@ -112,6 +112,18 @@ namespace SceneryEditorX::XPlane
 	 */
 	bool ApplyLightEdits(std::string_view text, const LightDocument &document, std::string &out, std::string *error = nullptr);
 
+	/**
+	 * @brief After ApplyLightEdits changed lights in place (the same lights on the same lines, in the same animation
+	 * groups and LODs, no word that reads back as two, none made the same as another light), brings the parse up to
+	 * date without parsing the new text: `edited` is then the document BuildLightDocument would read from it and
+	 * `data`'s lights what ParseObj8 would give (a slider dragged on a large object).
+	 * @param current The document the edit started from (built from `data`).
+	 * @param edited The edited copy of it.
+	 * @param data The object parsed from the text `current` was built from: its edited lights are updated.
+	 * @return False, `data` untouched, when the edit isn't in place: parse the new text instead.
+	 */
+	bool UpdateLightsInPlace(const LightDocument &current, const LightDocument &edited, Obj8Data &data);
+
 	/* @brief The OBJ light an editable light stands for (node and LOD left at -1), for LightCatalog::Resolve(). */
 	Obj8Light ToObj8Light(const EditableLight &light);
 

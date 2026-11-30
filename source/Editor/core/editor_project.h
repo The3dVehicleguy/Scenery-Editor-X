@@ -172,6 +172,13 @@ namespace SceneryEditorX::EditorProjects
 	/* @brief Where an item sits in the hierarchy: its container's id (empty at the top level) and its position there. */
 	bool FindItemLocation(const std::string &itemId, std::string &parentId, size_t &index);
 
+	/**
+	 * @brief Draws an object item with the file its resource now names (after the resource changed: a light variant put
+	 * in its place, the edit's undo and redo). The placement keeps its entity, transform and settings.
+	 * @return False when the item isn't a placed object or its file can't be found.
+	 */
+	bool RefreshObjectItem(const std::string &itemId);
+
 	/* @brief Puts an item (back) into the project at a position and into the scene (objects placed, the rest drawn). */
 	bool InsertItem(ProjectFile::SceneryItem item, const std::string &parentId, size_t index);
 

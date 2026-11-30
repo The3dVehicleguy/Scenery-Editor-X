@@ -410,3 +410,189 @@ TEST_CASE("Catalog groups sort without regard to case", "[xplane][light-edit]")
 	CHECK(lights[2].group == "other");
 	CHECK(lights[3].group == "taxi");
 }
+
+TEST_CASE("Texture references are found in TEXTURE_MAP and decal rows", "[xplane][light-edit]")
+{
+	const auto reference = [](const std::string_view row)
+	{
+		const auto [start, length] = FindTextureReference(row);
+		return start == std::string_view::npos ? std::string("<none>") : std::string(row.substr(start, length));
+	};
+	// TEXTURE_MAP <usage> <path>: the usage word isn't part of the path (X-Plane 12 normal / material maps)
+	CHECK(reference("TEXTURE_MAP material_gloss ../tex/m.png") == "../tex/m.png");
+	CHECK(reference("TEXTURE_MAP normal my maps/n.png\r") == "my maps/n.png");
+	// Decals: numbers, the texture, then numbers again
+	CHECK(reference("DECAL_PARAMS 4 0 0 0 1 1 1 0 grit.png 1") == "grit.png");
+	CHECK(reference("NORMAL_DECAL_PARAMS 4 noise normal.dds 0.5") == "noise normal.dds");	// As the parser reads it: paths may hold spaces
+	// Rows that already worked keep working
+	CHECK(reference("TEXTURE ../textures/wall.png") == "../textures/wall.png");
+	CHECK(reference("TEXTURE_NORMAL 1.0 wall_NML.png") == "wall_NML.png");
+	CHECK(reference("POINT_COUNTS 0 0 0 0") == "<none>");
+}
+
+TEST_CASE("Variant copies bring TEXTURE_MAP and decal textures", "[xplane][light-edit]")
+{
+	namespace fs = std::filesystem;
+	const fs::path root = fs::temp_directory_path() / "sedx_light_variant_maps";
+	std::error_code ec;
+	fs::remove_all(root, ec);
+	fs::create_directories(root / "pack" / "objects");
+	fs::create_directories(root / "pack" / "textures");
+	const auto write = [](const fs::path &path, const std::string &bytes)
+	{
+		std::ofstream file(path, std::ios::binary);
+		file << bytes;
+	};
+	write(root / "pack" / "textures" / "m.png", "material bytes");
+	write(root / "pack" / "textures" / "grit.png", "decal bytes");
+	const std::string text = "I\n800\nOBJ\n\nTEXTURE_MAP material_gloss ../textures/m.png\nDECAL_PARAMS 4 0 0 0 1 1 1 0 ../textures/grit.png 1\n"
+							 "POINT_COUNTS 0 0 0 0\nLIGHT_NAMED a 0 0 0\n";
+	write(root / "pack" / "objects" / "a.obj", text);
+
+	fs::path written;
+	std::string error;
+	REQUIRE(CopyObjectWithTextures(text, root / "pack" / "objects" / "a.obj", root / "out", "a_lit", written, nullptr, &error));
+	CHECK(fs::exists(root / "out" / "m.png"));
+	CHECK(fs::exists(root / "out" / "grit.png"));
+	std::ifstream file(written, std::ios::binary);
+	const std::string out((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	file.close();
+	CHECK(out.find("TEXTURE_MAP material_gloss m.png\n") != std::string::npos);
+	CHECK(out.find("DECAL_PARAMS 4 0 0 0 1 1 1 0 grit.png 1\n") != std::string::npos);
+	fs::remove_all(root, ec);
+}
+
+namespace
+{
+	/* @brief Two documents hold the same lights, copies, bands and line endings. */
+	void CheckSameDocument(const LightDocument &actual, const LightDocument &expected)
+	{
+		REQUIRE(actual.lights.size() == expected.lights.size());
+		for (size_t i = 0; i < actual.lights.size(); ++i)
+		{
+			INFO("light " << i);
+			const EditableLight &a = actual.lights[i];
+			const EditableLight &e = expected.lights[i];
+			CHECK(a.kind == e.kind);
+			CHECK(a.name == e.name);
+			CHECK(std::equal(a.position, a.position + 3, e.position));
+			CHECK(a.args == e.args);
+			CHECK(a.node == e.node);
+			CHECK(a.lods == e.lods);
+			CHECK(a.lines == e.lines);
+			CHECK(a.readOnly == e.readOnly);
+		}
+		REQUIRE(actual.bands.size() == expected.bands.size());
+		for (size_t i = 0; i < actual.bands.size(); ++i)
+		{
+			CHECK(actual.bands[i].lod == expected.bands[i].lod);
+			CHECK(actual.bands[i].lastLightLine == expected.bands[i].lastLightLine);
+			CHECK(actual.bands[i].lastCommandLine == expected.bands[i].lastCommandLine);
+		}
+		CHECK(actual.originalLines == expected.originalLines);
+		CHECK(actual.crlf == expected.crlf);
+	}
+
+	/* @brief Two parses hold the same lights. */
+	void CheckSameLights(const std::vector<Obj8Light> &actual, const std::vector<Obj8Light> &expected)
+	{
+		REQUIRE(actual.size() == expected.size());
+		for (size_t i = 0; i < actual.size(); ++i)
+		{
+			INFO("parsed light " << i);
+			const Obj8Light &a = actual[i];
+			const Obj8Light &e = expected[i];
+			CHECK(a.kind == e.kind);
+			CHECK(a.name == e.name);
+			CHECK(std::equal(a.position, a.position + 3, e.position));
+			CHECK(a.params == e.params);
+			CHECK(a.extraArgs == e.extraArgs);
+			CHECK(a.dataref == e.dataref);
+			CHECK(a.node == e.node);
+			CHECK(a.lod == e.lod);
+			CHECK(a.visibility == e.visibility);
+			CHECK(a.line == e.line);
+		}
+	}
+
+	const std::string IN_PLACE_TEXT =
+		"I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\n"
+		"ATTR_LOD 0 1000\n"
+		"LIGHT_NAMED airplane_nav_left_size 1 2 3\n"
+		"LIGHT_PARAM full_custom_halo 0 1 0 1 1 1 150cd 0 0 1 0.9\n"
+		"LIGHT_CUSTOM 0 0 0 1 1 1 1 0.5 0 0 1 1 sim/lights/beacon\n"
+		"ANIM_begin\n"
+		"\tLIGHT_SPILL_CUSTOM 0 0 0 1 0.5 0 1 10 0 0 -1 0.8 none\n"
+		"ANIM_end\n"
+		"ATTR_LOD 1000 5000\n"
+		"LIGHT_NAMED airplane_nav_left_size 1 2 3\n";
+}
+
+TEST_CASE("Light edits in place update the document and the parse as a new parse would", "[xplane][light-edit]")
+{
+	Obj8Data data;
+	const LightDocument document = BuildDocument(IN_PLACE_TEXT, &data);
+	REQUIRE(document.lights.size() == 4);
+
+	LightDocument edited = document;
+	edited.lights[0].position[1] = 2.5f;		// Both LOD copies
+	edited.lights[1].args[3] = "300cd";
+	edited.lights[1].position[2] = -1.25f;
+	edited.lights[2].args[0] = "0.5";
+	edited.lights[3].position[0] = 0.75f;		// In its animation group
+	std::string out;
+	REQUIRE(ApplyLightEdits(IN_PLACE_TEXT, edited, out));
+
+	Obj8Data expectedData;
+	const LightDocument expected = BuildDocument(out, &expectedData);
+	REQUIRE(UpdateLightsInPlace(document, edited, data));
+	CheckSameDocument(edited, expected);
+	CheckSameLights(data.lights, expectedData.lights);
+}
+
+TEST_CASE("Light edits that add, delete, split or merge lights aren't done in place", "[xplane][light-edit]")
+{
+	Obj8Data data;
+	const LightDocument document = BuildDocument(IN_PLACE_TEXT, &data);
+	const std::vector<Obj8Light> before = data.lights;
+
+	SECTION("A new light")
+	{
+		LightDocument edited = document;
+		EditableLight light;
+		light.name = "airplane_beacon";
+		edited.lights.push_back(light);
+		CHECK_FALSE(UpdateLightsInPlace(document, edited, data));
+	}
+	SECTION("A deleted light")
+	{
+		LightDocument edited = document;
+		edited.lights.erase(edited.lights.begin() + 2);
+		CHECK_FALSE(UpdateLightsInPlace(document, edited, data));
+	}
+	SECTION("A word that reads back as two")
+	{
+		LightDocument edited = document;
+		edited.lights[1].args[0] = "1 2";
+		CHECK_FALSE(UpdateLightsInPlace(document, edited, data));
+	}
+	SECTION("A comment in a word")
+	{
+		LightDocument edited = document;
+		edited.lights[1].args[0] = "1#";
+		CHECK_FALSE(UpdateLightsInPlace(document, edited, data));
+	}
+	SECTION("A light made the same as one in another LOD (read back as its copy)")
+	{
+		const std::string text = "I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\nATTR_LOD 0 1000\nLIGHT_NAMED a 0 0 0\nATTR_LOD 1000 5000\nLIGHT_NAMED a 1 0 0\n";
+		Obj8Data twoData;
+		const LightDocument two = BuildDocument(text, &twoData);
+		REQUIRE(two.lights.size() == 2);
+		LightDocument edited = two;
+		edited.lights[1].position[0] = 0.0f;
+		const std::vector<Obj8Light> twoBefore = twoData.lights;
+		CHECK_FALSE(UpdateLightsInPlace(two, edited, twoData));
+		CheckSameLights(twoData.lights, twoBefore);
+	}
+	CheckSameLights(data.lights, before);	// Untouched when refused
+}

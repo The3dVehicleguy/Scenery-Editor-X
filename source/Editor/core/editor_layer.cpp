@@ -315,6 +315,9 @@ namespace SceneryEditorX
 		FacadeAuthoring::RegisterCommands();
 		EditorVisibility::RegisterCommands();	// After FacadeTool's: its item.lock covers every kind of target
 		LightingEditor::RegisterCommands();		// Plugins > Lighting Editor and its toolbar
+		// Closing the window (its close button, Alt+F4, the OS) with unsaved light edits asks first; the project's
+		// unsaved work needn't: it's kept as recovery data (EditorProjects::Shutdown)
+		Application::Get().SetCloseRequestHandler([] { return LightingEditor::ConfirmQuit([] { Application::Get().Stop(); }); });
 		BuildMainMenus();
 		// The viewports drive the camera (keymaps, several viewports): the engine camera reads no input of its own
 		Camera::SetInputExternal(true);
@@ -342,6 +345,7 @@ namespace SceneryEditorX
 	void EditorLayer::OnDetach()
 	{
 		// The UI layer (an overlay) detaches first, so ImGui is already gone here: no ImGui calls.
+		Application::Get().SetCloseRequestHandler(nullptr);
 		Camera::SetInputEnabled(true);
 		Camera::SetInputExternal(false);
 		EditorUpdates::Shutdown();	// Stops a check or download in progress
@@ -615,12 +619,26 @@ namespace SceneryEditorX
 
 	void EditorLayer::DrawEditMenu()
 	{
-		const std::string undo = EditorHistory::CanUndo() ? "Undo " + EditorHistory::GetUndoLabel() : std::string("Undo");
-		const std::string redo = EditorHistory::CanRedo() ? "Redo " + EditorHistory::GetRedoLabel() : std::string("Redo");
-		if (ImGui::MenuItem(undo.c_str(), "Ctrl+Z", false, EditorHistory::CanUndo()))
-			EditorHistory::Undo();
-		if (ImGui::MenuItem(redo.c_str(), "Ctrl+Y", false, EditorHistory::CanRedo()))
-			EditorHistory::Redo();
+		// The Lighting Editor keeps its own history while it is open (its Ctrl+Z / Ctrl+Y too)
+		const bool lighting = LightingEditor::IsActive();
+		const bool canUndo = lighting ? LightingEditor::CanUndo() : EditorHistory::CanUndo();
+		const bool canRedo = lighting ? LightingEditor::CanRedo() : EditorHistory::CanRedo();
+		const std::string undo = canUndo ? "Undo " + (lighting ? LightingEditor::GetUndoLabel() : EditorHistory::GetUndoLabel()) : std::string("Undo");
+		const std::string redo = canRedo ? "Redo " + (lighting ? LightingEditor::GetRedoLabel() : EditorHistory::GetRedoLabel()) : std::string("Redo");
+		if (ImGui::MenuItem(undo.c_str(), "Ctrl+Z", false, canUndo))
+		{
+			if (lighting)
+				LightingEditor::Undo();
+			else
+				EditorHistory::Undo();
+		}
+		if (ImGui::MenuItem(redo.c_str(), "Ctrl+Y", false, canRedo))
+		{
+			if (lighting)
+				LightingEditor::Redo();
+			else
+				EditorHistory::Redo();
+		}
 		ImGui::Separator();
 		if (ImGui::MenuItem("Delete", "Del", false, !EditorSelection::IsEmpty()))
 			DeleteSelectedEntity();

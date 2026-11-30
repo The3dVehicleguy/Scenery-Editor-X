@@ -52,7 +52,8 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   installs (`InstallFinderTests.cpp`: `xp_install_finder.*` install lists, Steam libraryfolders.vdf / appmanifests,
   uninstall entries and usual folders, deduplicated and ranked complete / newest version / most recently run first),
   the Lighting Editor's core (`LightEditTests.cpp`: `xp_light_edit.*` an OBJ's lights as an editable list written back
-  with only its light lines changed, LOD copies edited as one, new lights in every LOD band, LIGHT_PARAM defaults;
+  with only its light lines changed, LOD copies edited as one, new lights in every LOD band, LIGHT_PARAM defaults, in-place edits
+  brought up to date without parsing the object again (`UpdateLightsInPlace`);
   `xp_light_info.*` the lights.txt library grouped by prefix and the overlay's reach / beam shapes; variants' textures
   copied by `CopyObjectWithTextures`),
   and the split-sum BRDF table (`BrdfLutTests.cpp`: `environment/brdf_lut.*`, GGX with height-correlated Smith; with an
