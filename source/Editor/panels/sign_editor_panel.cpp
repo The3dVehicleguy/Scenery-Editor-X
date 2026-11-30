@@ -111,15 +111,42 @@ namespace SceneryEditorX
 		ApplyFloatRequest();
 		if (EditorUI::BeginPanel("SIGN EDITOR###SignEditor", &isOpen))
 		{
+			m_KeyOwner = ImGui::GetID("##SignEditorKeys");
+			// The panel's own history while it has focus (Ctrl+Z elsewhere undoes the scene; an active text field
+			// undoes its own text)
+			if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Z, ImGuiInputFlags_Repeat))
+				UndoStep(false);
+			if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_Y, ImGuiInputFlags_Repeat) ||
+				ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z, ImGuiInputFlags_Repeat))
+				UndoStep(true);
+
 			ConsumeRequests();
 			RefreshAtlas();
 			FollowSelection();
 			ClampEditState();
+			UpdateKeyboard();
+			HandleKeyboard();
+			m_ShownRun = m_HoveredRun;
+			m_HoveredRun.reset();
+
 			DrawToolbar();
 			if (ImGui::GetContentRegionAvail().x >= WIDE_LAYOUT_WIDTH * UiScale())
 				DrawWideLayout();
 			else
 				DrawCompactLayout();
+
+			UpdateDrag();
+			// A click on the panel's empty space takes the keyboard away from the strips
+			if (m_Keyboard && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
+				ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) && !ImGui::IsAnyItemHovered())
+				m_Keyboard = false;
+			ClaimKeyboard();
+		}
+		else
+		{
+			m_Keyboard = false;
+			m_Press = {};
+			m_Drag = {};
 		}
 		EditorUI::EndPanel();
 	}
@@ -162,6 +189,7 @@ namespace SceneryEditorX
 		s_RequestedText.reset();
 		m_SourceDocument = nullptr;
 		ResetEditState();
+		ClearHistory();
 	}
 
 	void SignEditorPanel::RefreshAtlas()
@@ -187,6 +215,8 @@ namespace SceneryEditorX
 			m_AtlasMissing = VFS::ToUtf8(files.texture);
 			EDITOR_WARN_TAG(LOG_TAG, "Could not read the sign atlas {}: previews use labelled boxes", m_AtlasMissing);
 		}
+		else if (info.width > 0 && info.height > 0)
+			m_AtlasAspect = static_cast<float>(info.width) / static_cast<float>(info.height);
 	}
 
 	void SignEditorPanel::FollowSelection()
@@ -242,12 +272,14 @@ namespace SceneryEditorX
 		m_SourceDocument = document;
 		SetText(sign.text);
 		ResetEditState();
+		ClearHistory();
 	}
 
 	void SignEditorPanel::SetText(std::string text)
 	{
 		m_Working.text = std::move(text);
 		m_Working.parsed = XPlane::ParseSignText(m_Working.text);
+		++m_TextVersion;
 		UpdateLayout();
 	}
 
@@ -267,8 +299,9 @@ namespace SceneryEditorX
 		if (back == m_BackActive)
 			return;
 		m_BackActive = back;
-		m_Cursor = (back ? m_Working.parsed.back : m_Working.parsed.front).glyphs.size();
+		m_Cursor = FaceOf(back).glyphs.size();
 		m_Selection.clear();
+		m_Anchor.reset();
 	}
 
 	void SignEditorPanel::ResetEditState()
@@ -276,13 +309,242 @@ namespace SceneryEditorX
 		m_BackActive = false;
 		m_Cursor = m_Working.parsed.front.glyphs.size();
 		m_Selection.clear();
+		m_Anchor.reset();
+		m_Press = {};
+		m_Drag = {};
 	}
 
 	void SignEditorPanel::ClampEditState()
 	{
-		const size_t count = (m_BackActive ? m_Working.parsed.back : m_Working.parsed.front).glyphs.size();
+		const bool editable = IsEditable();
+		const size_t count = ActiveFace().glyphs.size();
 		m_Cursor = std::min(m_Cursor, count);
+		std::sort(m_Selection.begin(), m_Selection.end());
+		m_Selection.erase(std::unique(m_Selection.begin(), m_Selection.end()), m_Selection.end());
 		std::erase_if(m_Selection, [count](const size_t index) { return index >= count; });
+		if (m_Anchor && *m_Anchor >= count)
+			m_Anchor.reset();
+
+		// A press or drag only outlives no change of the text: its indices would name other glyphs
+		if (m_Press.active && (m_Press.version != m_TextVersion || !editable))
+		{
+			m_Press.glyph.reset();
+			m_Press.selectOnRelease = false;
+		}
+		if (m_Drag.active && (m_Drag.version != m_TextVersion || !editable))
+			m_Drag = {};
+
+		for (std::optional<RunHighlight> *run : { &m_HoveredRun, &m_ShownRun })
+		{
+			if (*run && (*run)->first + (*run)->count > FaceOf((*run)->back).glyphs.size())
+				run->reset();
+		}
+
+		if (!editable)
+		{
+			m_Selection.clear();
+			m_Anchor.reset();
+			m_Keyboard = false;
+		}
+	}
+
+	const XPlane::SignSide &SignEditorPanel::FaceOf(const bool back) const
+	{
+		return back ? m_Working.parsed.back : m_Working.parsed.front;
+	}
+
+	const XPlane::SignSide &SignEditorPanel::ActiveFace() const
+	{
+		return FaceOf(m_BackActive);
+	}
+
+	bool SignEditorPanel::IsEditable() const
+	{
+		return m_Working.parsed.errors.empty() || XPlane::IsEmptySign(m_Working.parsed);
+	}
+
+	// -------------------------------------------------------
+	// Editing
+
+	bool SignEditorPanel::ApplyEdit(const std::function<XPlane::SignEditResult(XPlane::SignText &)> &edit)
+	{
+		XPlane::SignText work = m_Working.parsed;
+		const XPlane::SignEditResult result = edit(work);
+		SetHint(result.message, !result.changed);
+		if (!result.changed)
+			return false;
+		PushUndo(TakeSnapshot());
+		SetText(XPlane::WriteSignText(work));
+		m_Working.dirty = true;
+		return true;
+	}
+
+	void SignEditorPanel::InsertAtCursor(const std::string_view name, const XPlane::SignColor color)
+	{
+		const bool back = m_BackActive;
+		const size_t slot = m_Cursor;
+		if (!ApplyEdit([&](XPlane::SignText &text) { return XPlane::InsertGlyph(text, back, slot, name, color); }))
+			return;
+
+		// The glyph is at the slot, or one before it when the divider before the slot had to go
+		const std::vector<XPlane::SignGlyph> &glyphs = FaceOf(back).glyphs;
+		const XPlane::SignColor expected = XPlane::CanShowGlyph(name, XPlane::SignColor::Fixed) ?
+			XPlane::SignColor::Fixed : color;
+		const auto isNew = [&](const size_t i)
+		{
+			return i < glyphs.size() && glyphs[i].name == name && (name == "|" || glyphs[i].color == expected);
+		};
+		const size_t at = !isNew(slot) && slot > 0 && isNew(slot - 1) ? slot - 1 : slot;
+		m_Cursor = at + 1;
+		ClearSelection();
+		ClampEditState();
+	}
+
+	void SignEditorPanel::DeleteAtCursor(const bool forward)
+	{
+		const bool back = m_BackActive;
+		const size_t count = ActiveFace().glyphs.size();
+		std::vector<size_t> indices = m_Selection;
+		size_t cursor = m_Cursor;
+		if (!indices.empty())
+			cursor = indices.front();
+		else if (forward && m_Cursor < count)
+			indices.push_back(m_Cursor);
+		else if (!forward && m_Cursor > 0)
+			indices.push_back(--cursor);
+		else
+			return;
+
+		if (!ApplyEdit([&](XPlane::SignText &text) { return XPlane::RemoveGlyphs(text, back, indices); }))
+			return;
+		m_Cursor = cursor;
+		ClearSelection();
+		ClampEditState();
+	}
+
+	void SignEditorPanel::RecolorGlyphs(const bool back, std::vector<size_t> indices, const XPlane::SignColor color)
+	{
+		std::sort(indices.begin(), indices.end());
+		indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+		if (indices.empty() ||
+			!ApplyEdit([&](XPlane::SignText &text) { return XPlane::SetGlyphColor(text, back, indices, color); }))
+			return;
+		m_BackActive = back;
+		m_Selection = indices;
+		m_Anchor = indices.front();
+		m_Cursor = indices.back() + 1;
+		ClampEditState();
+	}
+
+	void SignEditorPanel::MoveGlyphsTo(const bool fromBack, std::vector<size_t> indices, const bool toBack,
+		const size_t slot)
+	{
+		std::sort(indices.begin(), indices.end());
+		indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+		if (indices.empty() || !ApplyEdit([&](XPlane::SignText &text)
+			{ return XPlane::MoveGlyphs(text, fromBack, indices, toBack, slot); }))
+			return;
+
+		// Where they landed: the slot, less the moved glyphs that stood before it on the same face
+		size_t start = slot;
+		if (fromBack == toBack)
+			start -= static_cast<size_t>(std::count_if(indices.begin(), indices.end(),
+				[slot](const size_t index) { return index < slot; }));
+		m_BackActive = toBack;
+		m_Selection.clear();
+		for (size_t i = 0; i < indices.size(); ++i)
+			m_Selection.push_back(start + i);
+		m_Anchor = start;
+		m_Cursor = start + indices.size();
+		ClampEditState();
+	}
+
+	void SignEditorPanel::ChooseColor(const XPlane::SignColor color)
+	{
+		m_Color = color;
+		const int tab = static_cast<int>(color);		// The colour tabs come in SignColor's order
+		if (tab != m_PaletteTab)
+		{
+			m_PaletteTab = tab;
+			m_PaletteTabRequest = tab;
+		}
+		if (!m_Selection.empty() && IsEditable())
+			RecolorGlyphs(m_BackActive, m_Selection, color);
+	}
+
+	void SignEditorPanel::SelectOnly(const size_t glyph)
+	{
+		m_Selection = { glyph };
+		m_Anchor = glyph;
+	}
+
+	void SignEditorPanel::ClearSelection()
+	{
+		m_Selection.clear();
+		m_Anchor.reset();
+	}
+
+	void SignEditorPanel::SetHint(std::string hint, const bool warning)
+	{
+		m_Hint = std::move(hint);
+		m_HintWarning = warning && !m_Hint.empty();
+	}
+
+	// -------------------------------------------------------
+	// Undo
+
+	SignEditorPanel::Snapshot SignEditorPanel::TakeSnapshot() const
+	{
+		return { m_Working.name, m_Working.text, m_Working.size, m_BackActive, m_Cursor };
+	}
+
+	void SignEditorPanel::PushUndo(Snapshot snapshot)
+	{
+		m_Undo.push_back(std::move(snapshot));
+		if (m_Undo.size() > UNDO_LIMIT)
+			m_Undo.erase(m_Undo.begin());
+		m_Redo.clear();
+	}
+
+	void SignEditorPanel::UndoStep(const bool redo)
+	{
+		std::vector<Snapshot> &from = redo ? m_Redo : m_Undo;
+		std::vector<Snapshot> &to = redo ? m_Undo : m_Redo;
+		if (from.empty())
+		{
+			SetHint(redo ? Tr("Nothing to redo") : Tr("Nothing to undo"), false);
+			return;
+		}
+		to.push_back(TakeSnapshot());
+		if (to.size() > UNDO_LIMIT)
+			to.erase(to.begin());
+		const Snapshot snapshot = std::move(from.back());
+		from.pop_back();
+		Restore(snapshot);
+		SetHint(redo ? Tr("Redone") : Tr("Undone"), false);
+	}
+
+	void SignEditorPanel::Restore(const Snapshot &snapshot)
+	{
+		// Undo keeps where the sign came from; it is a change of the working sign like any other
+		m_Working.name = snapshot.name;
+		m_Working.size = snapshot.size;
+		SetText(snapshot.text);
+		m_Working.dirty = true;
+		m_BackActive = snapshot.back;
+		m_Cursor = snapshot.cursor;
+		ClearSelection();
+		m_Press = {};
+		m_Drag = {};
+		ClampEditState();
+	}
+
+	void SignEditorPanel::ClearHistory()
+	{
+		m_Undo.clear();
+		m_Redo.clear();
+		m_NameEdit.reset();
+		SetHint("", false);
 	}
 
 	// -------------------------------------------------------
@@ -307,6 +569,18 @@ namespace SceneryEditorX
 		ImGui::SameLine();
 		ImGui::SetNextItemWidth(oneRow ? nameRoom : -FLT_MIN);
 		ImGui::InputTextWithHint("##Name", Tr("Sign name"), &m_Working.name);
+		// One undo step per edit of the field, not per keystroke
+		if (ImGui::IsItemActivated())
+			m_NameEdit = TakeSnapshot();
+		if (ImGui::IsItemDeactivated())
+		{
+			if (m_NameEdit && m_NameEdit->name != m_Working.name)
+			{
+				PushUndo(std::move(*m_NameEdit));
+				m_Working.dirty = true;
+			}
+			m_NameEdit.reset();
+		}
 		EditorUI::ItemTooltip("The sign's name in the sign library and on its preview");
 		if (oneRow)
 			ImGui::SameLine();
@@ -321,6 +595,7 @@ namespace SceneryEditorX
 			{
 				if (ImGui::Selectable(SizeLabel(code).c_str(), code == m_Working.size) && code != m_Working.size)
 				{
+					PushUndo(TakeSnapshot());
 					SetSize(code);
 					m_Working.dirty = true;
 				}
@@ -355,13 +630,15 @@ namespace SceneryEditorX
 
 		if (ImGui::BeginChild("##SignViews", ImVec2(0.0f, 0.0f)))
 		{
-			// Both views as large as the footer leaves room for, at most a little wider than high
+			// Both views as large as the edit bar and footer leave room for, at most a little wider than high
 			const ImVec2 avail = ImGui::GetContentRegionAvail();
 			const float viewWidth = std::floor((avail.x - style.ItemSpacing.x) * 0.5f);
 			const float stripHeight = ImGui::GetFontSize() + 14.0f * scale + style.ItemSpacing.y;
+			const float editBarHeight = ImGui::GetFrameHeightWithSpacing() +
+				ImGui::GetTextLineHeightWithSpacing() * 2.0f;
 			const float footerHeight = ImGui::GetFrameHeightWithSpacing() * 6.0f + style.ItemSpacing.y * 2.0f;
 			const float smallest = 160.0f * scale;
-			const float viewHeight = std::min(std::max(avail.y - stripHeight - footerHeight, smallest),
+			const float viewHeight = std::min(std::max(avail.y - stripHeight - editBarHeight - footerHeight, smallest),
 				std::max(smallest, viewWidth * 0.62f));
 			const ImVec2 viewSize(viewWidth, viewHeight);
 
@@ -375,6 +652,7 @@ namespace SceneryEditorX
 			DrawFaceStrip(true, viewWidth);
 			ImGui::EndGroup();
 
+			DrawEditBar();
 			ImGui::Separator();
 			DrawFooter();
 		}
@@ -388,6 +666,7 @@ namespace SceneryEditorX
 		DrawCompactPreview(ImVec2(width, std::clamp(width * 0.72f, 150.0f * scale, 340.0f * scale)));
 		DrawFaceStrip(false, width);
 		DrawFaceStrip(true, width);
+		DrawEditBar();
 		ImGui::Separator();
 		DrawFooter();
 		DrawSections(true);
@@ -395,15 +674,15 @@ namespace SceneryEditorX
 
 	void SignEditorPanel::DrawSections(const bool compact)
 	{
-		const auto layout = []
+		const auto layout = [this]
 		{
 			if (EditorUI::SectionHeader("SIGN LAYOUT"))
-				Placeholder("One row per coloured segment of each face, to recolour, move or delete it: coming next");
+				DrawLayoutRows();
 		};
-		const auto glyphs = []
+		const auto glyphs = [this]
 		{
 			if (EditorUI::SectionHeader("GLYPHS"))
-				Placeholder("Glyph tiles in yellow, red, location, distance and symbols: coming next");
+				DrawPalette();
 		};
 		if (compact)
 		{
@@ -433,7 +712,10 @@ namespace SceneryEditorX
 		const ImVec2 max(min.x + size.x, min.y + size.y);
 		ImGui::InvisibleButton(id, size);
 		if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+		{
 			SetActiveFace(back);
+			TakeKeyboard();
+		}
 		EditorUI::ItemTooltip(back ? Text("Click to edit the back") : Text("Click to edit the front"));
 
 		const std::string label = GetViewLabel(back, false);
@@ -442,8 +724,12 @@ namespace SceneryEditorX
 		options.scale = UiScale();
 		options.label = label;
 		options.outline = m_BackActive == back ? SignPreview::Outline::Active : SignPreview::Outline::Normal;
-		SignPreview::DrawSignElevation(ImGui::GetWindowDrawList(), min, max, m_Working.parsed, m_Layout,
-			GetAtlasTexture(), options);
+		ImDrawList *draw = ImGui::GetWindowDrawList();
+		const SignPreview::FaceGeometry geometry = SignPreview::DrawSignElevation(draw, min, max, m_Working.parsed,
+			m_Layout, GetAtlasTexture(), options);
+		draw->PushClipRect(min, max, true);
+		DrawGlyphMarks(draw, geometry, back);
+		draw->PopClipRect();
 	}
 
 	void SignEditorPanel::DrawCompactPreview(const ImVec2 size)
@@ -460,6 +746,7 @@ namespace SceneryEditorX
 			const bool inInset = mouse.x >= insetMin.x && mouse.x < insetMax.x && mouse.y >= insetMin.y &&
 				mouse.y < insetMax.y;
 			SetActiveFace(inInset);
+			TakeKeyboard();
 		}
 		EditorUI::ItemTooltip("Click the sign to edit the front, the corner view to edit the back");
 
@@ -472,7 +759,11 @@ namespace SceneryEditorX
 		front.reserveTop = insetMax.y - min.y;
 		front.label = frontLabel;
 		front.outline = m_BackActive ? SignPreview::Outline::Normal : SignPreview::Outline::Active;
-		SignPreview::DrawSignElevation(draw, min, max, m_Working.parsed, m_Layout, atlas, front);
+		const SignPreview::FaceGeometry frontGeometry = SignPreview::DrawSignElevation(draw, min, max,
+			m_Working.parsed, m_Layout, atlas, front);
+		draw->PushClipRect(min, max, true);
+		DrawGlyphMarks(draw, frontGeometry, false);
+		draw->PopClipRect();
 
 		const std::string backLabel = GetViewLabel(true, true);
 		SignPreview::Options back;
@@ -481,7 +772,30 @@ namespace SceneryEditorX
 		back.scale = scale;
 		back.label = backLabel;
 		back.outline = m_BackActive ? SignPreview::Outline::Active : SignPreview::Outline::Normal;
-		SignPreview::DrawSignElevation(draw, insetMin, insetMax, m_Working.parsed, m_Layout, atlas, back);
+		const SignPreview::FaceGeometry backGeometry = SignPreview::DrawSignElevation(draw, insetMin, insetMax,
+			m_Working.parsed, m_Layout, atlas, back);
+		draw->PushClipRect(insetMin, insetMax, true);
+		DrawGlyphMarks(draw, backGeometry, true);
+		draw->PopClipRect();
+	}
+
+	void SignEditorPanel::DrawGlyphMarks(ImDrawList *draw, const SignPreview::FaceGeometry &geometry,
+		const bool back) const
+	{
+		if (!geometry.drawn)
+			return;
+		const float thickness = std::max(1.0f, std::round(2.0f * UiScale()));
+		for (const SignPreview::GlyphRect &rect : geometry.glyphs)
+		{
+			const bool selected = back == m_BackActive &&
+				std::binary_search(m_Selection.begin(), m_Selection.end(), rect.glyph);
+			const bool highlighted = m_ShownRun && m_ShownRun->back == back && rect.glyph >= m_ShownRun->first &&
+				rect.glyph < m_ShownRun->first + m_ShownRun->count;
+			if (selected)
+				SignPreview::DrawOutline(draw, rect.min, rect.max, Palette::Accent, thickness);
+			else if (highlighted)
+				SignPreview::DrawOutline(draw, rect.min, rect.max, Palette::Text, 1.0f);
+		}
 	}
 
 	std::string SignEditorPanel::GetViewLabel(const bool back, const bool inset) const
@@ -498,52 +812,6 @@ namespace SceneryEditorX
 		}
 		// TRANSLATORS: The faces of a sign, in the SIGN EDITOR's views and face strips
 		return back ? Tr("BACK") : Tr("FRONT");
-	}
-
-	void SignEditorPanel::DrawFaceStrip(const bool back, const float width)
-	{
-		const float scale = UiScale();
-		const float chipHeight = ImGui::GetFontSize() + 6.0f * scale;
-		const float height = chipHeight + 8.0f * scale;
-		const ImVec2 min = ImGui::GetCursorScreenPos();
-		const ImVec2 max(min.x + width, min.y + height);
-		ImGui::InvisibleButton(back ? "##BackStrip" : "##FrontStrip", ImVec2(width, height));
-		if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-			SetActiveFace(back);
-		EditorUI::ItemTooltip(back ? Text("The back's glyphs: click to edit the back") :
-			Text("The front's glyphs: click to edit the front"));
-
-		ImDrawList *draw = ImGui::GetWindowDrawList();
-		const bool active = m_BackActive == back;
-		draw->AddRectFilled(min, max, ToU32(Palette::Frame), 3.0f);
-		draw->AddRect(min, max, ToU32(active ? Palette::Accent : Palette::Border), 3.0f, 0,
-			active ? std::max(1.0f, std::round(2.0f * scale)) : 1.0f);
-		draw->PushClipRect(min, max, true);
-
-		const float textY = std::round(min.y + (height - ImGui::GetFontSize()) * 0.5f);
-		const ImU32 labelColor = ToU32(active ? Palette::Text : Palette::TextLabel);
-		float x = min.x + 8.0f * scale;
-		draw->AddText(ImVec2(x, textY), labelColor, back ? Tr("BACK") : Tr("FRONT"));
-		x += std::max(ImGui::CalcTextSize(Tr("FRONT")).x, ImGui::CalcTextSize(Tr("BACK")).x) + 10.0f * scale;
-
-		const std::vector<XPlane::SignGlyph> &glyphs = (back ? m_Working.parsed.back : m_Working.parsed.front).glyphs;
-		if (glyphs.empty())
-			draw->AddText(ImVec2(x, textY), ToU32(Palette::TextDisabled), Tr("(empty)"));
-		for (const XPlane::SignGlyph &glyph : glyphs)
-		{
-			const SignPreview::BoxColors colors = SignPreview::ColorsOf(glyph.color);
-			const float textWidth = ImGui::CalcTextSize(glyph.name.c_str()).x;
-			const float chipWidth = std::max(chipHeight * 0.75f, textWidth + 8.0f * scale);
-			const ImVec2 chipMin(x, min.y + 4.0f * scale);
-			const ImVec2 chipMax(x + chipWidth, chipMin.y + chipHeight);
-			draw->AddRectFilled(chipMin, chipMax, ToU32(colors.background), 2.0f);
-			if (colors.framed)
-				draw->AddRect(chipMin, chipMax, ToU32(SignPreview::SignYellow()), 2.0f);
-			draw->AddText(ImVec2(std::round(x + (chipWidth - textWidth) * 0.5f), textY), ToU32(colors.text),
-				glyph.name.c_str());
-			x += chipWidth + 2.0f * scale;
-		}
-		draw->PopClipRect();
 	}
 
 	// -------------------------------------------------------
@@ -579,6 +847,18 @@ namespace SceneryEditorX
 			ImGui::TextDisabled("%s", Tr("Empty sign: nothing to draw yet"));
 		else
 		{
+			// Text the glyph tools can't take: start again from an empty sign (one undo step)
+			const std::string clear = EditorUI::IconLabel(SEDX_ICON_ERASER, "Clear sign");
+			if (ImGui::SmallButton(clear.c_str()))
+			{
+				PushUndo(TakeSnapshot());
+				SetText("");
+				m_Working.dirty = true;
+				ResetEditState();
+				SetHint("", false);
+			}
+			EditorUI::ItemTooltip("Start again from an empty sign (Ctrl+Z brings the text back)");
+			ImGui::SameLine();
 			const XPlane::SignError &error = m_Working.parsed.errors.front();
 			ImGui::PushStyleColor(ImGuiCol_Text, ToStyle(Palette::Error));
 			ImGui::TextWrapped("%s %s", SEDX_ICON_EXCLAMATION_TRIANGLE,

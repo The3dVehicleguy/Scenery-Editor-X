@@ -174,6 +174,17 @@ namespace SceneryEditorX::XPlane
 	/* @brief The atlas tile of one glyph without run margins or frame ends; all zero when it cannot be shown. */
 	SignAtlasRect GetGlyphAtlasRect(std::string_view name, SignColor color);
 
+	/* @brief A run of a face: consecutive glyphs of one colour (dividers in it), or a single symbol. */
+	struct SignRun
+	{
+		SignColor color = SignColor::Yellow;
+		size_t first = 0;							/* Index of its first glyph in the face */
+		size_t count = 0;
+	};
+
+	/* @brief A face's runs, left to right: each symbol (SignColor::Fixed) is a run of its own; none when empty. */
+	std::vector<SignRun> GetSignRuns(const SignSide &side);
+
 	/* @brief The outcome of a sign edit: whether the text changed, and why it was refused or what was repaired. */
 	struct SignEditResult
 	{

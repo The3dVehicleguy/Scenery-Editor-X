@@ -767,6 +767,45 @@ TEST_CASE("Sign palette and classification", "[xplane][sign]")
 	CHECK(layout.front.quads[2].glyph == -1);
 }
 
+TEST_CASE("Sign runs: one per colour segment, one per symbol", "[xplane][sign]")
+{
+	// "first+count colour" of each run, Y R L B for the colours and S for a symbol
+	const auto runs = [](const SignSide &side)
+	{
+		std::string out;
+		for (const SignRun &run : GetSignRuns(side))
+		{
+			constexpr std::string_view letters = "YRLBS";
+			if (!out.empty())
+				out += ' ';
+			out += std::to_string(run.first) + "+" + std::to_string(run.count);
+			out += letters[static_cast<size_t>(run.color)];
+		}
+		return out;
+	};
+
+	const SignText mixed = ParseSignText("{@Y}A|B{@R}22-4{hazard}{critical}{@L}C");
+	REQUIRE(mixed.errors.empty());
+	CHECK(runs(mixed.front) == "0+3Y 3+4R 7+1S 8+1S 9+1L");
+	CHECK(runs(mixed.back).empty());
+
+	const SignText twoFaces = ParseSignText("{@L}H{@@,@Y,^l}A{^r}");
+	REQUIRE(twoFaces.errors.empty());
+	CHECK(runs(twoFaces.front) == "0+1L");
+	CHECK(runs(twoFaces.back) == "0+3Y");
+
+	// A restated colour doesn't start a run; a divider stays in its neighbours' run
+	CHECK(runs(ParseSignText("{@Y}A{@Y}B").front) == "0+2Y");
+	CHECK(runs(ParseSignText("{@L}A|B").front) == "0+3L");
+	CHECK(runs(ParseSignText("{@B}12{@Y}C").front) == "0+2B 2+1Y");
+	CHECK(GetSignRuns(SignSide{}).empty());
+
+	// After a recolour the repaired divider joins the new colour's run
+	SignText recoloured = ParseSignText("{@Y}A|BC");
+	REQUIRE(SetGlyphColor(recoloured, false, { 0, 1, 2 }, SignColor::Red).changed);
+	CHECK(runs(recoloured.front) == "0+3R 3+1Y");
+}
+
 TEST_CASE("Sign atlas rectangles of the palette", "[xplane][sign]")
 {
 	const auto check = [](const SignAtlasRect &rect, const float x0, const float x1, const int band)

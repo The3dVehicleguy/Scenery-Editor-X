@@ -921,6 +921,21 @@ namespace SceneryEditorX::XPlane
 		}
 	}
 
+	std::vector<SignRun> GetSignRuns(const SignSide &side)
+	{
+		std::vector<SignRun> runs;
+		for (size_t i = 0; i < side.glyphs.size(); ++i)
+		{
+			const SignColor color = side.glyphs[i].color;
+			// A divider has its neighbours' colour, so it joins their run; symbols never share one
+			if (!runs.empty() && color != SignColor::Fixed && runs.back().color == color)
+				++runs.back().count;
+			else
+				runs.push_back({ color, i, 1 });
+		}
+		return runs;
+	}
+
 	SignKind ClassifySign(const SignText &text)
 	{
 		bool yellow = false;

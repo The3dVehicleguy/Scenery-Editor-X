@@ -33,8 +33,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <SceneryEditorX/renderer/ui/editor_panel.h>
 #include <SceneryEditorX/renderer/vulkan/image_resource.h>
@@ -44,6 +46,11 @@
 
 namespace SceneryEditorX
 {
+	namespace SignPreview
+	{
+		struct FaceGeometry;
+	}
+
 	/**
 	 * @class SignEditorPanel
 	 * @brief "SIGN EDITOR": builds an airport sign (apt.dat row 20) in a working sign of its own, drawn as flat front
@@ -53,6 +60,11 @@ namespace SceneryEditorX
 	 * collapsible sections. Selecting a sign in the scene loads it unless the working sign has unsaved changes. The
 	 * panel never changes the scene by itself: Place in scene / Update selected sign do (one undo step each). The
 	 * drawing is SignPreview's (sign_preview.h); the panel holds the state, follows the selection and lays it out.
+	 *
+	 * Editing: every gesture runs one of xp_sign's edit operations on a copy of the parsed sign and, when it changed,
+	 * writes it back as the working text (WriteSignText), one step of the panel's own undo (Ctrl+Z / Ctrl+Y while the
+	 * panel has focus). The face strips, keyboard and drag are in sign_editor_strips.cpp; the colour bar, palette and
+	 * sign layout rows in sign_editor_tools.cpp.
 	 */
 	class SignEditorPanel : public UI::EditorPanel
 	{
@@ -80,6 +92,44 @@ namespace SceneryEditorX
 		};
 
 	private:
+		/* @brief What undo / redo bring back: the working sign's name, text and size, and the face and cursor. */
+		struct Snapshot
+		{
+			std::string name;
+			std::string text;
+			int size = 2;
+			bool back = false;
+			size_t cursor = 0;
+		};
+
+		/* @brief A press on a face strip, until the mouse button is released. */
+		struct StripPress
+		{
+			bool active = false;
+			bool back = false;
+			std::optional<size_t> glyph;				/* The glyph pressed; none for the space between glyphs */
+			bool selectOnRelease = false;				/* A selected glyph: only it is selected unless it is dragged */
+			bool dragged = false;
+			uint64_t version = 0;						/* m_TextVersion when pressed */
+		};
+
+		/* @brief Selected glyphs being dragged to a slot of either face. */
+		struct GlyphDrag
+		{
+			bool active = false;
+			bool back = false;							/* The face they come from */
+			std::vector<size_t> indices;
+			uint64_t version = 0;						/* m_TextVersion when it started: any change cancels it */
+		};
+
+		/* @brief The glyphs of a sign layout row under the mouse, outlined in the strips and views. */
+		struct RunHighlight
+		{
+			bool back = false;
+			size_t first = 0;
+			size_t count = 0;
+		};
+
 		/* @brief UI scale: 1 at the default 15 px font. */
 		[[nodiscard]] static float UiScale();
 
@@ -110,14 +160,117 @@ namespace SceneryEditorX
 		/* @brief A new working sign: the front is edited, the cursor at its end, nothing selected. */
 		void ResetEditState();
 
-		/* @brief Keeps the cursor and selection inside the active face (texts change under the panel). */
+		/**
+		 * @brief Keeps every index into the faces valid (run each frame and after each change): the cursor and
+		 * selection of the active face, the shift-click anchor, a press, a drag (cancelled when the text changed since
+		 * it began) and the highlighted layout row. Text that can't be edited drops the selection, drag and keyboard.
+		 */
 		void ClampEditState();
+
+		[[nodiscard]] const XPlane::SignSide &FaceOf(bool back) const;
+		[[nodiscard]] const XPlane::SignSide &ActiveFace() const;
+
+		/* @brief The glyph tools work: the text parses, or it is just empty (xp_sign's edits take it). */
+		[[nodiscard]] bool IsEditable() const;
+
+		// Editing (sign_editor_panel.cpp)
+
+		/**
+		 * @brief Runs one edit on a copy of the parsed sign; when it changed the sign, the copy is written back as the
+		 * working text (one undo step, dirty). Its message, a refusal or a repair note, goes to the hint line.
+		 */
+		bool ApplyEdit(const std::function<XPlane::SignEditResult(XPlane::SignText &)> &edit);
+
+		/* @brief Inserts a glyph at the cursor of the active face; the cursor goes after it. */
+		void InsertAtCursor(std::string_view name, XPlane::SignColor color);
+
+		/* @brief Backspace / Delete: the selection, else the glyph before / after the cursor. */
+		void DeleteAtCursor(bool forward);
+
+		/* @brief Recolours glyphs of a face (SetGlyphColor) and selects them there. */
+		void RecolorGlyphs(bool back, std::vector<size_t> indices, XPlane::SignColor color);
+
+		/* @brief Moves glyphs (MoveGlyphs, the slot counted before the move) and selects them where they land. */
+		void MoveGlyphsTo(bool fromBack, std::vector<size_t> indices, bool toBack, size_t slot);
+
+		/* @brief The colour tabs and buttons: the current colour, and the selection's colour when there is one. */
+		void ChooseColor(XPlane::SignColor color);
+
+		void SelectOnly(size_t glyph);
+		void ClearSelection();
+		void SetHint(std::string hint, bool warning);
+
+		/* @brief The working sign as it is now, for the undo stacks. */
+		[[nodiscard]] Snapshot TakeSnapshot() const;
+
+		/* @brief Records the sign before a change (at most UNDO_LIMIT steps); a new change clears the redo stack. */
+		void PushUndo(Snapshot snapshot);
+
+		void UndoStep(bool redo);
+		void Restore(const Snapshot &snapshot);
+		void ClearHistory();
+
+		// Face strips and keyboard (sign_editor_strips.cpp)
+
+		/* @brief Typing goes to the active face's strip from now on (a click on a strip or a view). */
+		void TakeKeyboard();
+
+		/* @brief Drops the keyboard when the panel lost focus, a text field took it or the text can't be edited. */
+		void UpdateKeyboard();
+
+		/* @brief Typing, Backspace / Delete, Left / Right / Home / End, Tab and Esc, on keys claimed last frame. */
+		void HandleKeyboard();
+
+		/**
+		 * @brief While a strip has the keyboard: asks for text input (io.WantTextInput next frame, as a focused text
+		 * field does; SDL then sends characters) and owns the strip's keys so ImGui's navigation and global
+		 * shortcuts don't see them. Called last in the panel's frame.
+		 */
+		void ClaimKeyboard();
+
+		/* @brief A typed character: A-Z (a-z), 0-9, - . , / * _ | in the current colour; a space types '_'. */
+		void TypeCharacter(unsigned int character);
+
+		/* @brief A press on a strip: face, keyboard, the cursor and click / Shift / Ctrl selection. */
+		void PressStrip(bool back, std::optional<size_t> glyph, size_t slot);
+
+		/* @brief The strip's button let go: a click on a selected glyph that wasn't dragged selects only it. */
+		void ReleaseStrip(bool back);
+
+		/* @brief Ends a drag released outside both strips, shows what is dragged. */
+		void UpdateDrag();
+
+		/* @brief A glyph chip (strips, layout rows): its box in the glyph's colours and name; returns its width. */
+		static float DrawGlyphChip(ImDrawList *draw, ImVec2 pos, float height, const XPlane::SignGlyph &glyph,
+			float alpha);
+		[[nodiscard]] static float GlyphChipWidth(const XPlane::SignGlyph &glyph, float height);
+
+		// Colour bar, palette and sign layout rows (sign_editor_tools.cpp)
+
+		/* @brief The colour buttons (the current colour), undo / redo, then the hint line. */
+		void DrawEditBar();
+
+		/* @brief The last edit's refusal (warning colour) or repair note, else what the strips do. */
+		void DrawHintLine();
+
+		/* @brief Tabs Yellow / Red / Location / Distance / Symbols of glyph tiles that insert at the cursor. */
+		void DrawPalette();
+		[[nodiscard]] float PaletteTileWidth(const std::string &name, XPlane::SignColor color, float height) const;
+
+		/* @brief One tile: the glyph's atlas art in the tab's colour; greyed when that colour can't show it. */
+		void DrawPaletteTile(const std::string &name, XPlane::SignColor color, float height);
+
+		/* @brief Swap faces, Clear face, then one row per run of the front and of the back. */
+		void DrawLayoutRows();
+
+		/* @brief A run's row: colour, glyph chips, move left / right, delete. True when it changed the sign. */
+		bool DrawRunRow(bool back, const std::vector<XPlane::SignRun> &runs, size_t index);
 
 		void DrawToolbar();
 		void DrawWideLayout();
 		void DrawCompactLayout();
 
-		/* @brief The sections later steps fill: Sign layout, Glyphs, Sign library (compact: Glyphs first). */
+		/* @brief Sign layout, Glyphs, Sign library (its placeholder; compact: Glyphs first). */
 		void DrawSections(bool compact);
 
 		/* @brief The sign atlas for this frame's draw lists (ImTextureID_Invalid without one: labelled boxes). */
@@ -129,22 +282,50 @@ namespace SceneryEditorX
 		/* @brief The compact preview: the front with the back inset in its top-left corner. */
 		void DrawCompactPreview(ImVec2 size);
 
+		/* @brief Outlines the selected glyphs and the highlighted layout row on a drawn face. */
+		void DrawGlyphMarks(ImDrawList *draw, const SignPreview::FaceGeometry &geometry, bool back) const;
+
 		/* @brief "FRONT · seen looking 091°" (without the angle when the sign isn't from the scene). */
 		[[nodiscard]] std::string GetViewLabel(bool back, bool inset) const;
 
-		/* @brief A face's glyphs as chips; a click makes the face the active one. */
+		/* @brief A face's glyphs as chips with the cursor: click / Shift / Ctrl select, drag moves, typing edits. */
 		void DrawFaceStrip(bool back, float width);
 
 		/* @brief Name, size in metres, the written text, status, the "Currently editing" bar, Update / Place. */
 		void DrawFooter();
 		void DrawEditingBar();
 
+		static constexpr size_t UNDO_LIMIT = 100;
+
 		EditorContext *m_Context = nullptr;
 		WorkingSign m_Working;
 		XPlane::SignLayout m_Layout;					/* LayoutSign(m_Working.parsed, m_Working.size) */
+		uint64_t m_TextVersion = 0;						/* Counts SetText calls: a drag or press outlives no change */
 		bool m_BackActive = false;						/* The face being edited */
 		size_t m_Cursor = 0;							/* Insertion slot in the active face */
-		std::vector<size_t> m_Selection;				/* Selected glyphs of the active face */
+		std::vector<size_t> m_Selection;				/* Selected glyphs of the active face, sorted */
+		std::optional<size_t> m_Anchor;					/* Where a Shift+click range starts (active face) */
+		XPlane::SignColor m_Color = XPlane::SignColor::Yellow;	/* Typed glyphs' colour; set by the colour tabs */
+
+		bool m_Keyboard = false;						/* A face strip takes the keys (until focus moves away) */
+		bool m_KeyboardLive = false;					/* ... and the panel has focus (not one of its popups) */
+		ImGuiID m_KeyOwner = 0;							/* Owner id of the keys the strips claim */
+		ImVec2 m_Caret = ImVec2(0.0f, 0.0f);			/* The active strip's cursor on screen (IME position) */
+		float m_StripScroll[2] = { 0.0f, 0.0f };		/* Front / back strip scrolled this far (long faces) */
+		StripPress m_Press;
+		GlyphDrag m_Drag;
+		std::optional<RunHighlight> m_HoveredRun;		/* The layout row under the mouse this frame */
+		std::optional<RunHighlight> m_ShownRun;			/* ... last frame's, outlined (rows draw after the strips) */
+
+		int m_PaletteTab = 0;							/* Palette tab: Yellow, Red, Location, Distance, Symbols */
+		std::optional<int> m_PaletteTabRequest;			/* A tab to select (the colour changed elsewhere) */
+
+		std::vector<Snapshot> m_Undo;
+		std::vector<Snapshot> m_Redo;
+		std::optional<Snapshot> m_NameEdit;				/* The sign before the name field was activated */
+		std::string m_Hint;								/* The last edit's refusal or repair note */
+		bool m_HintWarning = false;
+
 		std::optional<uint32_t> m_SelectedSign;			/* The sign selected in the scene, when one is */
 		std::optional<uint32_t> m_LastSelectedSign;		/* Last frame's, to notice a new selection */
 		const void *m_SourceDocument = nullptr;			/* The airport document the source sign belongs to */
@@ -152,6 +333,7 @@ namespace SceneryEditorX
 		Ref<ImageResource> m_Atlas;						/* taxi.dds, held by the panel (released before the device) */
 		std::filesystem::path m_AtlasFile;
 		std::string m_AtlasMissing;						/* Why there is no atlas (FindSignAtlas's "missing") */
+		float m_AtlasAspect = 2.0f;						/* Its width over its height (palette tiles keep its shape) */
 		uint64_t m_AtlasGeneration = 0;
 		bool m_AtlasResolved = false;
 
