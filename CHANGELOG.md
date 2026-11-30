@@ -11,7 +11,7 @@ versions.
 
 - **Lighting Editor** (0.2.183.684, #110; review follow-up 0.2.184.685: variant names follow the portable-name rules
   (no `..`, trailing dots or spaces, or Windows device names), and a new light that has no command is refused instead
-  of writing blank lines). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
+  of writing blank lines; 0.2.185.686: a new light in a file with no lines is refused instead of being dropped). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
   lights: the scene (your project, airport and terrain) is hidden but stays loaded, and the object stands on a blank
   stage with the grid and a plain lit ground. Every light gets an icon, and the selected one (or every one) shows how far
   its spill reaches and fades, its beam, and its sprite's size. The **LIGHT LIBRARY** lists the lights of your X-Plane 12

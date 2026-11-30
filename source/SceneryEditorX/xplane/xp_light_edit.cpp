@@ -437,6 +437,11 @@ namespace SceneryEditorX::XPlane
 				SetError(error, "A new light can't be a legacy LIGHTS entry (it has no command of its own)");
 				return false;
 			}
+			if (lines.empty())
+			{
+				SetError(error, "The file has no lines to put a new light after");
+				return false;
+			}
 			for (const LightLodBand &band : document.bands)
 			{
 				uint32_t anchor = band.lastLightLine != 0 ? band.lastLightLine : band.lastCommandLine;

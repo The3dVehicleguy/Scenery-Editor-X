@@ -20,9 +20,11 @@
 #include <SceneryEditorX/xplane/xp_obj8.h>
 #include <SceneryEditorX/xplane/xp_text.h>
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <string>
 #include <string_view>
 
@@ -611,4 +613,57 @@ TEST_CASE("A new light that can't be written is refused instead of writing blank
 	CHECK_FALSE(ApplyLightEdits(text, document, out, &error));
 	CHECK(out == "unchanged");
 	CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("Every finite light number prints in fixed notation and reads back", "[xplane][light-edit]")
+{
+	// The widest fixed texts a float has: the largest values and the smallest denormal
+	for (const float value : { std::numeric_limits<float>::max(), -std::numeric_limits<float>::max(), 1e38f,
+							   std::numeric_limits<float>::min(), std::numeric_limits<float>::denorm_min(), -1.17549435e-38f })
+	{
+		INFO(value);
+		const std::string text = FormatLightNumber(value);
+		CHECK(text != "0");
+		CHECK(text.find('e') == std::string::npos);
+		CHECK(std::strtof(text.c_str(), nullptr) == value);
+	}
+}
+
+TEST_CASE("A new light in a file without lines is refused, not dropped", "[xplane][light-edit]")
+{
+	LightDocument document;
+	document.bands.push_back({});
+	EditableLight light;
+	light.name = "airplane_beacon";
+	document.lights.push_back(light);
+
+	std::string out = "unchanged";
+	std::string error;
+	CHECK_FALSE(ApplyLightEdits("", document, out, &error));
+	CHECK(out == "unchanged");
+	CHECK_FALSE(error.empty());
+}
+
+TEST_CASE("A new light takes the place of a band's deleted lights", "[xplane][light-edit]")
+{
+	const std::string head = "I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\n";
+	const std::string text = head + "ATTR_LOD 0 1000\nLIGHT_NAMED a 0 0 0\nATTR_LOD 1000 5000\nLIGHT_NAMED b 1 0 0\n";
+	LightDocument document = BuildDocument(text);
+	REQUIRE(document.lights.size() == 2);
+
+	document.lights.erase(document.lights.begin());	// Band 0's only light
+	EditableLight light;
+	light.name = "c";
+	light.position[0] = 2.0f;
+	document.lights.push_back(light);
+
+	std::string out;
+	REQUIRE(ApplyLightEdits(text, document, out));
+	CHECK(out == head + "ATTR_LOD 0 1000\nLIGHT_NAMED c 2 0 0\nATTR_LOD 1000 5000\nLIGHT_NAMED b 1 0 0\nLIGHT_NAMED c 2 0 0\n");
+
+	const LightDocument reread = BuildDocument(out);
+	REQUIRE(reread.lights.size() == 2);
+	CHECK(reread.lights[0].name == "c");
+	CHECK(reread.lights[0].lines.size() == 2);	// One light in both LODs
+	CHECK(reread.lights[1].name == "b");
 }
