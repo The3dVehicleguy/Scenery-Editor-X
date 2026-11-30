@@ -596,3 +596,19 @@ TEST_CASE("Light edits that add, delete, split or merge lights aren't done in pl
 	}
 	CheckSameLights(data.lights, before);	// Untouched when refused
 }
+
+TEST_CASE("A new light that can't be written is refused instead of writing blank lines", "[xplane][light-edit]")
+{
+	const std::string text =
+		"I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\nATTR_LOD 0 1000\nLIGHT_NAMED a 0 0 0\nATTR_LOD 1000 5000\nLIGHT_NAMED a 0 0 0\n";
+	LightDocument document = BuildDocument(text);
+	EditableLight legacy;
+	legacy.kind = Obj8Light::Kind::Legacy;	// Legacy LIGHTS rows have no command of their own
+	document.lights.push_back(legacy);
+
+	std::string out = "unchanged";
+	std::string error;
+	CHECK_FALSE(ApplyLightEdits(text, document, out, &error));
+	CHECK(out == "unchanged");
+	CHECK_FALSE(error.empty());
+}

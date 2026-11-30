@@ -9,7 +9,9 @@ versions.
 
 ### Added
 
-- **Lighting Editor** (0.2.183.684, #110). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
+- **Lighting Editor** (0.2.183.684, #110; review follow-up 0.2.184.685: variant names follow the portable-name rules
+  (no `..`, trailing dots or spaces, or Windows device names), and a new light that has no command is refused instead
+  of writing blank lines). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
   lights: the scene (your project, airport and terrain) is hidden but stays loaded, and the object stands on a blank
   stage with the grid and a plain lit ground. Every light gets an icon, and the selected one (or every one) shows how far
   its spill reaches and fades, its beam, and its sprite's size. The **LIGHT LIBRARY** lists the lights of your X-Plane 12
@@ -31,7 +33,7 @@ versions.
   `forceLightsOff` / `steadyLights`, and `EditorVisibility::SetStage` hides everything but one root for the session.
   `Application::SetCloseRequestHandler` lets the editor ask before the window closes, and `EditChanges::Publish` draws a
   project object again when an edit (or its undo) gives it another file (`EditorProjects::RefreshObjectItem`).
-  `--lighting-selftest` drives the workspace on a temporary object (61 checks; 68 with `--project`).
+  `--lighting-selftest` drives the workspace on a temporary object (64 checks; 71 with `--project`).
 
 - **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and the
   sign warnings are logged once; 0.2.153.654: merged with dev after the drape lift fix). Taxiway, runway and

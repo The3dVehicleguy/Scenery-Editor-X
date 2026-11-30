@@ -858,8 +858,12 @@ namespace SceneryEditorX::LightingEditor
 			return fail("No object is open");
 		if (stem.size() > 4 && XPlane::ToLower(stem.substr(stem.size() - 4)) == ".obj")
 			stem.resize(stem.size() - 4);
-		if (stem.empty() || stem.find_first_of("/\\:*?\"<>|") != std::string::npos)
-			return fail("A variant needs a file name without folders or the characters / \\ : * ? \" < > |");
+		// A name every platform can use (the VFS rules: no folders, reserved names, trailing dots...)
+		std::string problem = VFS::CheckPortableName(stem);
+		if (problem.empty())
+			problem = VFS::CheckPortableName(stem + ".obj");
+		if (!problem.empty())
+			return fail("Choose another name for the variant: " + problem);
 
 		const fs::path project = EditorProjects::GetDocument() ? EditorProjects::GetProjectFolder() : fs::path();
 		fs::path written;
@@ -895,9 +899,18 @@ namespace SceneryEditorX::LightingEditor
 		if (usePlacement && !s.fromItem.empty() && !project.empty() && IsInside(written, project))
 		{
 			std::error_code ec;
-			s.swapItem = s.fromItem;
-			s.swapResource = ToUtf8(fs::relative(written, project, ec));
-			std::ranges::replace(s.swapResource, '\\', '/');
+			const fs::path relative = fs::relative(written, project, ec);
+			if (!ec && !relative.empty())
+			{
+				s.swapItem = s.fromItem;
+				s.swapResource = ToUtf8(relative);
+				std::ranges::replace(s.swapResource, '\\', '/');
+			}
+			else
+			{
+				SEDX_CORE_WARN_TAG(LOG_TAG, "The variant {} can't be named relative to the project folder: the placement keeps its object",
+					ToUtf8(written.filename()));
+			}
 		}
 
 		// Editing goes on in the variant

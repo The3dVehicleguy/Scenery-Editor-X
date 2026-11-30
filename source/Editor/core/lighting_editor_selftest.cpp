@@ -471,6 +471,14 @@ namespace SceneryEditorX::LightingSelfTest
 				std::string error;
 				const fs::path out = s.folder / "out";
 				Check(!LightingEditor::CanSaveInPlace(), "another pack's object isn't saved in place");
+				// Names that don't work on every platform are refused before anything is written (Windows' reserved
+				// device names are covered by the VFS tests: a build without the check would write to the device)
+				for (const char *name : { "..", "name.", "name " })
+				{
+					std::string refused;
+					const bool ok = !LightingEditor::SaveVariant(name, false, &refused, out) && !refused.empty() && LightingEditor::GetFile() == s.object;
+					Check(ok, std::string("the variant name '") + name + "' is refused (" + refused + ")");	// After the call: it fills refused
+				}
 				Check(LightingEditor::SaveVariant("lighting_test_lit", false, &error, out), "the variant saves (" + error + ")");
 				const fs::path written = LightingEditor::GetFile();
 				std::string text;

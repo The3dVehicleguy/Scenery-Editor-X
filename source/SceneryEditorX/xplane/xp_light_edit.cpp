@@ -432,6 +432,11 @@ namespace SceneryEditorX::XPlane
 			if (light.readOnly || !light.lines.empty())
 				continue;
 			const std::string command = FormatLightCommand(light);
+			if (command.empty())
+			{
+				SetError(error, "A new light can't be a legacy LIGHTS entry (it has no command of its own)");
+				return false;
+			}
 			for (const LightLodBand &band : document.bands)
 			{
 				uint32_t anchor = band.lastLightLine != 0 ? band.lastLightLine : band.lastCommandLine;
@@ -484,7 +489,7 @@ namespace SceneryEditorX::XPlane
 			return !word.empty() && word.find_first_of(" \t\r\n#") == std::string_view::npos;
 		}
 
-		bool SameWords(const EditableLight &a, const EditableLight &b)
+		bool SameLightWords(const EditableLight &a, const EditableLight &b)
 		{
 			return a.kind == b.kind && a.name == b.name && a.args == b.args && std::equal(a.position, a.position + 3, b.position);
 		}
@@ -504,7 +509,7 @@ namespace SceneryEditorX::XPlane
 			if (after.lines != before.lines || after.lods != before.lods || after.node != before.node || after.kind != before.kind ||
 				after.readOnly != before.readOnly)
 				return false;
-			if (SameWords(before, after))
+			if (SameLightWords(before, after))
 				continue;
 			if (after.readOnly || after.lines.empty())
 				return false;
@@ -530,7 +535,7 @@ namespace SceneryEditorX::XPlane
 		{
 			for (size_t j = 0; j < edited.lights.size(); ++j)
 			{
-				if (j != i && SameWords(edited.lights[i], edited.lights[j]))
+				if (j != i && SameLightWords(edited.lights[i], edited.lights[j]))
 					return false;
 			}
 		}
