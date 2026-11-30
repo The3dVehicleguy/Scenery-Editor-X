@@ -162,6 +162,21 @@ versions.
 
 ### Fixed
 
+- Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655; review follow-up 0.2.158.659: the
+  airport scene's row filter maps the pads' overlay kind to their runway too; 0.2.160.661: a runway's chevron meshes
+  share one part; nothing drawn changes in either; 0.2.173.674: merged with dev after the jetways; 0.2.178.679: merged with dev after the runway
+  stripe sizes, the chevrons now 1.25 m wide as X-Plane 12 paints them; 0.2.180.681: merged with dev after the
+  runway-end markings). A blast pad (the length past a
+  runway end in apt.dat's 100 row) used to be a flat light-grey slab with no markings, and the slab ran under the whole
+  runway, so hovering it outlined the full runway. Each pad now gets X-Plane 12's own blast pad art for the runway's
+  surface (`lib/airport/default_runways/<family>/blastpad*.pol`: the runway's texture, continuing from it) with the
+  yellow chevrons on top: 1.25 m stripes (the width X-Plane 12 paints them) at 45 degrees, the point on the centerline toward the runway, the first at the
+  runway end and then every 100 ft while it fits. The chevron layout follows FAA AC 150/5340-1 and was checked against
+  X-Plane 12 reference shots of KGON, KBTV and KPVD. Like X-Plane's pads they sit in the `shoulders` layer, so taxiway pavement
+  that overlaps a pad covers it. Without an X-Plane 12 install a pad is drawn in the runway's flat colour, past its end
+  only. For developers: `OverlayKind::BlastPad`, `OverlayBuilder::GetBlastPadLibraryPolygon`, `AppendBlastPadMarkings`
+  (`xplane/xp_overlay.*`) and `GetBlastPadCorners` (`xplane/xp_apt_geometry.*`), tested in `OverlayTests.cpp` and
+  `AirportTests.cpp`.
 - Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.170.671; first
   drawn in 0.2.163.664 from far-away reference shots, then matched to X-Plane 12 close-ups; 0.2.171.672: no marking's
   border reaches past the runway end onto the pad; 0.2.174.675: merged with dev after the jetways; 0.2.179.680: and
