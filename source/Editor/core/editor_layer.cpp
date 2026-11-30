@@ -51,6 +51,7 @@
 #include "facade_authoring.h"
 #include "facade_tool.h"
 #include "lighting_editor.h"
+#include "lighting_editor_selftest.h"
 #include "lighting_workspace_ui.h"
 #include "viewport_menus.h"
 #include <SceneryEditorX/core/localization.h>
@@ -463,6 +464,7 @@ namespace SceneryEditorX
 			EditorProjects::Tick(&m_Context);
 			FacadeAuthoring::Tick();	// The facade editor's live preview
 			LightingEditor::Tick(&m_Context);	// The Lighting Editor's stage: its object's private copy reloaded after edits
+			LightingSelfTest::Tick(&m_Context);	// --lighting-selftest
 		}
 
 		// Asset thumbnails the panels asked for last frame: finished ones uploaded, workers started
@@ -1288,6 +1290,8 @@ namespace SceneryEditorX
 			}
 			else if (args[i] == "--entity-bench")
 				m_EntityBenchPending = true; // Entity handle lookups / copies, once the scene has settled
+			else if (args[i] == "--lighting-selftest")
+				LightingSelfTest::Enable(); // drives the Lighting Editor on a temporary object and logs PASS / FAIL
 			else if (args[i] == "--tools-selftest")
 				ToolsSelfTest::Enable(); // drives the viewport tools (picking, moves, node edits, undo) and logs PASS / FAIL
 			else if (args[i] == "--tools-selftest-showcase")

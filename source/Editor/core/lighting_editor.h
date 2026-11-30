@@ -173,8 +173,10 @@ namespace SceneryEditorX::LightingEditor
 	 * objects/ folder with its textures copied (a folder dialog without a project). Editing goes on in the variant.
 	 * @param usePlacement Use the variant for the placement the editor was opened from, as one project edit when the
 	 * workspace closes.
+	 * @param folder Where a variant of another pack's object goes instead of the project's objects/ folder or a folder
+	 * dialog (scripted runs, the self-test). Ignored for the project's own files.
 	 */
-	bool SaveVariant(std::string stem, bool usePlacement, std::string *error = nullptr);
+	bool SaveVariant(std::string stem, bool usePlacement, std::string *error = nullptr, const std::filesystem::path &folder = {});
 
 	/* @brief The placement the object was opened from is a project item (the variant can replace it). */
 	[[nodiscard]] bool CameFromProjectItem();

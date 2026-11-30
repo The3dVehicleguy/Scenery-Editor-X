@@ -759,7 +759,7 @@ namespace SceneryEditorX::LightingEditor
 		return true;
 	}
 
-	bool SaveVariant(std::string stem, const bool usePlacement, std::string *error)
+	bool SaveVariant(std::string stem, const bool usePlacement, std::string *error, const fs::path &targetFolder)
 	{
 		State &s = S();
 		const auto fail = [&s, error](std::string message)
@@ -791,7 +791,7 @@ namespace SceneryEditorX::LightingEditor
 		}
 		else
 		{
-			fs::path folder = project.empty() ? fs::path() : project / "objects";
+			fs::path folder = !targetFolder.empty() ? targetFolder : project.empty() ? fs::path() : project / "objects";
 			if (folder.empty())
 			{
 				const std::string chosen = pfd::select_folder("Choose a folder for the variant (its textures are copied there too)", ToUtf8(s.file.parent_path())).result();
