@@ -107,11 +107,22 @@ namespace SceneryEditorX::XPlane
 			return used;
 		}
 
+		/* @brief The kit glyph named name in the options; nullptr when it isn't one. */
+		const SignKitGlyphName *FindKitGlyph(const SignParseOptions &options, const std::string_view name)
+		{
+			for (const SignKitGlyphName &glyph : options.kitGlyphs)
+			{
+				if (glyph.name == name && IsKitGlyphName(glyph.name))
+					return &glyph;
+			}
+			return nullptr;
+		}
+
 		/* @brief One parse: fills the sign and keeps the modal state (side, colour). */
 		class Parser
 		{
 		public:
-			explicit Parser(SignText &sign) : m_Sign(sign) {}
+			Parser(SignText &sign, const SignParseOptions &options) : m_Sign(sign), m_Options(options) {}
 
 			void Run(const std::string_view text)
 			{
@@ -219,6 +230,8 @@ namespace SceneryEditorX::XPlane
 					AddGlyph(std::string(item), SignColor::Fixed, column);
 				else if (Contains(kColouredNames, item))
 					AddColouredGlyph(item, column);
+				else if (const SignKitGlyphName *kit = FindKitGlyph(m_Options, item))
+					AddKitGlyph(*kit, column);
 				else if (item[0] == '^')
 					Error(column, "Unknown glyph '" + std::string(item) + "'");
 				else
@@ -279,6 +292,12 @@ namespace SceneryEditorX::XPlane
 						+ "' is not allowed on a distance-remaining sign (@B takes 0-9)");
 				else
 					AddGlyph(std::string(item), color, column);
+			}
+
+			/* @brief A kit glyph: a fixed one has its own art, a coloured one takes any colour (the kit decides). */
+			void AddKitGlyph(const SignKitGlyphName &glyph, const size_t column)
+			{
+				AddGlyph(glyph.name, glyph.fixed ? SignColor::Fixed : Colour(column), column);
 			}
 
 			void AddGlyph(std::string name, const SignColor color, const size_t column)
@@ -356,6 +375,7 @@ namespace SceneryEditorX::XPlane
 			}
 
 			SignText &m_Sign;
+			const SignParseOptions &m_Options;
 			bool m_OnBack = false;
 			bool m_HaveColour = false;
 			SignColor m_Colour = SignColor::Yellow;
@@ -390,10 +410,30 @@ namespace SceneryEditorX::XPlane
 		return errors.empty() && (!front.glyphs.empty() || !back.glyphs.empty());
 	}
 
+	bool IsKitGlyphName(const std::string_view name)
+	{
+		if (name.size() < 2 || name == "comma" || Contains(kColouredNames, name) || Contains(kFixedNames, name))
+			return false;
+		bool letter = false;
+		for (const char c : name)
+		{
+			const bool lower = c >= 'a' && c <= 'z';
+			if (!lower && !IsDigit(c) && c != '_' && c != '-')
+				return false;
+			letter = letter || lower;
+		}
+		return letter;
+	}
+
 	SignText ParseSignText(const std::string_view text)
 	{
+		return ParseSignText(text, SignParseOptions{});
+	}
+
+	SignText ParseSignText(const std::string_view text, const SignParseOptions &options)
+	{
 		SignText sign;
-		Parser(sign).Run(text);
+		Parser(sign, options).Run(text);
 		return sign;
 	}
 

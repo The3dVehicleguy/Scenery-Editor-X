@@ -356,6 +356,7 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BlockCompressTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/LightEditTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/Obj8WriterTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/SignKitTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/brdf_lut.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/season_model.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
@@ -368,6 +369,7 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_apt.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign_library.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign_kit.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_apt_geometry.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_airport_index.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_gateway_types.cpp

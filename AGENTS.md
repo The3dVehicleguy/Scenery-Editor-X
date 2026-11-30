@@ -93,7 +93,11 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   `[edit]`; `SameSignGlyphs`, palette glyphs and atlas tiles, `ClassifySign` and `GetSignRuns`), and the saved sign
   library (`xp_sign_library.*`: the signs as JSON, written and parsed with defaults and refusals, and the one change
   each editor applies to the file as just read, by name (`PutSignLibraryEntry`, `RenameSignLibraryEntry`,
-  `RemoveSignLibraryEntry`), `SignTests.cpp` tag `[library]`)
+  `RemoveSignLibraryEntry`), `SignTests.cpp` tag `[library]`), and modular sign kits (`SignKitTests.cpp`:
+  `xp_sign_kit.*` the `signkit.json` manifest with every refusal, kit glyph names such as `{logo}` parsed only through
+  `SignParseOptions`, a sign laid out as kit pieces from a made-up kit the test writes; with `SEDX_AEP_SIGN_KIT` (a
+  local AEP kit folder, never committed) and `SEDX_AEP_LIVE_DIR` set, every sign X-Codr's AEP-Live generated is
+  laid out piece for piece the same, tag `[sign-kit-aep]`, skipped otherwise)
   (`SceneryEditorX/xplane/xp_obj8.*`, `xp_library.*`, `xp_lights.*`, `xp_apt.*`, `xp_apt_geometry.*`,
   `xp_airport_index.*`, `xp_gateway_types.*`, `xp_dsf.*`, `xp_7z.*`, `xp_assets.*`, `xp_overlay.*`, `xp_terrain.*`,
   `xp_terrain_mesh.*`, `xp_sign.*`, `xp_sign_library.*`, plus `filesystem/vfs.*`,
@@ -265,6 +269,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/Tests/xplane_tests/DsfWriterTests.cpp source/Tests/xplane_tests/FacadeTests.cpp \
     source/Tests/xplane_tests/FacadeWriterTests.cpp source/Tests/xplane_tests/InstallFinderTests.cpp \
     source/Tests/xplane_tests/SignTests.cpp \
+    source/Tests/xplane_tests/SignKitTests.cpp source/SceneryEditorX/xplane/xp_sign_kit.cpp \
     source/Tests/xplane_tests/LightEditTests.cpp source/SceneryEditorX/xplane/xp_light_edit.cpp source/SceneryEditorX/xplane/xp_light_info.cpp \
     source/Tests/xplane_tests/Obj8WriterTests.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/xplane_tests/BrdfLutTests.cpp source/SceneryEditorX/environment/brdf_lut.cpp source/SceneryEditorX/environment/season_model.cpp \
