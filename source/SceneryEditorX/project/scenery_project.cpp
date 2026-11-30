@@ -676,6 +676,15 @@ namespace SceneryEditorX::ProjectFile
 	}
 
 	// -------------------------------------------------------
+	// Sign kits
+
+	std::string ResolveSignKitId(const XPlane::AptSign &sign, const ProjectAirport &airport)
+	{
+		const std::string &kit = sign.kit.empty() ? airport.defaultSignKit : sign.kit;
+		return XPlane::IsXPlaneSignKitId(kit) ? std::string() : kit;
+	}
+
+	// -------------------------------------------------------
 	// Road networks
 
 	std::vector<std::pair<SceneryItem *, bool>> FindRoadsAt(SceneryProject &project, const std::string_view nodeId)

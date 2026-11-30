@@ -414,6 +414,30 @@ TEST_CASE("Sign kit manifest", "[sign][kit]")
 		CHECK(names[1].fixed);
 	}
 
+	SECTION("The id xplane names X-Plane's own signs: no kit can take it, in any case")
+	{
+		CHECK(std::string(XPLANE_SIGN_KIT_ID) == "xplane");
+		for (const std::string_view id : { "xplane", "XPlane", "XPLANE", "xPlAnE" })
+		{
+			INFO(id);
+			CHECK(IsXPlaneSignKitId(id));
+			const SignKitLoadResult result = ParseSignKit(Edited("\"test-kit\"", "\"" + std::string(id) + "\""));
+			CHECK_FALSE(result.kit);
+			REQUIRE(result.errors.size() == 1);
+			CHECK(result.errors.front() == "id must not be \"xplane\" in any case (it names X-Plane's own signs)");
+		}
+		for (const std::string_view id : { "xplane-kit", "x-plane", "xplanes", "my.xplane", "" })
+			CHECK_FALSE(IsXPlaneSignKitId(id));
+		CHECK(ParseSignKit(Edited("\"test-kit\"", "\"xplane-kit\"")).kit);
+
+		// From a folder too
+		TempDir dir;
+		WriteTestKit(dir, Edited("\"test-kit\"", "\"XPlane\""));
+		const SignKitLoadResult loaded = LoadSignKit(dir.path);
+		CHECK_FALSE(loaded.kit);
+		CHECK(HasError(loaded.errors, "id must not be \"xplane\""));
+	}
+
 	SECTION("Not JSON, not an object, nothing in it")
 	{
 		const SignKitLoadResult broken = ParseSignKit("{ \"format\": 1, ");
@@ -633,6 +657,43 @@ TEST_CASE("Sign kit layouts", "[sign][kit]")
 			std::string::npos);
 		CHECK(Describe(LayoutKitSign(kit, odd, 2, start), SignKitPart::Face, 0.02f).find("~W/Blank_1.obj@8.5") !=
 			std::string::npos);
+	}
+
+	SECTION("A row-20 sign's own padding choice")
+	{
+		const SignText text = Parse(kit, "{@Y}A{@@}{@Y}AB");
+		const auto faces = [&text](const SignKit &with, const SignKitLayoutOptions &options)
+		{
+			const SignKitLayout layout = LayoutKitSign(with, text, 1, options);
+			INFO(Joined(layout.errors));
+			REQUIRE(layout.errors.empty());
+			return Describe(layout, SignKitPart::Face, 0.01f);
+		};
+		SignKitLayoutOptions atStart;
+		atStart.shorterFace = SignKitPadSide::Start;
+		SignKitLayoutOptions atEnd;
+		atEnd.shorterFace = SignKitPadSide::End;
+		REQUIRE(faces(kit, atStart) != faces(kit, atEnd));
+
+		AptSign sign;
+		CHECK(sign.kitPadding == AptSignKitPadding::Default);
+		CHECK_FALSE(GetSignKitLayoutOptions(sign).shorterFace);
+		sign.kitPadding = AptSignKitPadding::Start;
+		CHECK(GetSignKitLayoutOptions(sign).shorterFace == SignKitPadSide::Start);
+		CHECK(faces(kit, GetSignKitLayoutOptions(sign)) == faces(kit, atStart));
+		sign.kitPadding = AptSignKitPadding::End;
+		CHECK(GetSignKitLayoutOptions(sign).shorterFace == SignKitPadSide::End);
+		CHECK(faces(kit, GetSignKitLayoutOptions(sign)) == faces(kit, atEnd));
+
+		// Default is the kit's choice, whichever it is; the sign's own choice wins over it
+		const SignKitLoadResult startKit =
+			ParseSignKit(Edited("\"shorterFace\": \"end\"", "\"shorterFace\": \"start\""));
+		REQUIRE(startKit.kit);
+		sign.kitPadding = AptSignKitPadding::Default;
+		CHECK(faces(kit, GetSignKitLayoutOptions(sign)) == faces(kit, atEnd));
+		CHECK(faces(*startKit.kit, GetSignKitLayoutOptions(sign)) == faces(kit, atStart));
+		sign.kitPadding = AptSignKitPadding::End;
+		CHECK(faces(*startKit.kit, GetSignKitLayoutOptions(sign)) == faces(kit, atEnd));
 	}
 
 	SECTION("Kit glyphs and dividers")

@@ -331,6 +331,9 @@ namespace SceneryEditorX::XPlane
 			{
 				if (kit.id.empty() || !std::all_of(kit.id.begin(), kit.id.end(), IsIdCharacter))
 					reader.Error("id", "must be letters, digits, '.', '_' and '-' (it names the kit's export folder)");
+				else if (IsXPlaneSignKitId(kit.id))
+					reader.Error("id", "must not be \"" + std::string(XPLANE_SIGN_KIT_ID) +
+						"\" in any case (it names X-Plane's own signs)");
 			}
 			if (reader.String(root, "name", "name", kit.name, true) && kit.name.empty())
 				reader.Error("name", "must not be empty");
@@ -1058,6 +1061,23 @@ namespace SceneryEditorX::XPlane
 			std::vector<std::string> &m_Errors;
 			std::vector<Item> m_Items;
 		};
+	}
+
+	SignKitLayoutOptions GetSignKitLayoutOptions(const AptSign &sign)
+	{
+		SignKitLayoutOptions options;
+		switch (sign.kitPadding)
+		{
+			case AptSignKitPadding::Start:
+				options.shorterFace = SignKitPadSide::Start;
+				break;
+			case AptSignKitPadding::End:
+				options.shorterFace = SignKitPadSide::End;
+				break;
+			case AptSignKitPadding::Default:
+				break;
+		}
+		return options;
 	}
 
 	SignKitLayout LayoutKitSign(const SignKit &kit, const SignText &text, const int sizeCode)

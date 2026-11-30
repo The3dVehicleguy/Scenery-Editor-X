@@ -114,8 +114,25 @@ A kit is a folder holding `signkit.json` and the art. The manifest (my call, set
   and placements and no row 20, WED warning.
 - Viewport: headless captures at KHVN with the AEP kit, day and night.
 
+## Decisions made while building (2026-11-30)
+
+- **Padding of the shorter face (user):** a kit sign has its own option, pad the shorter face at its start or its end
+  (AEP-Live's `l` / `r`: 703 / 77 of its signs), defaulting to the kit's `shorterFace`. Stored with the sign's kit in
+  `.edX` / `.sex`, edited in PROPERTIES.
+- **X-Plane's text rules, not AEP-Live's quirks (user):** a kit sign means what its text means to X-Plane. No empty
+  location frame for a bare `{@L}`, no `half` piece substituted on same-digit distance signs.
+- Supports are separate objects unless the kit says `support.merge` (AEP-Live places them separately); a kit can name
+  one atlas for all its signs (`textures`, like AEP's RULES) (my calls, Task 3).
+- `AptSign::kit`: `""` follows the airport's default kit, `"xplane"` is X-Plane's own row-20 sign, anything else a kit
+  id; kit ids can't be `xplane` (my call, Task 4). `ProjectAirport::defaultSignKit` `""` is X-Plane's signs (an
+  `"xplane"` read from a file means the same and is kept as written). `.edX`: `kit` / `kit-padding` on signs,
+  `default-sign-kit` on airports (after `other-properties`: new fields are appended), a `SignKits` section; `.sex`: a
+  `SKIT` chunk written only when the project has kits. A project without kits saves byte-identical `.edX`.
+- Checking that signs name a kit the project lists, and that kit folders stay inside the project, is validation
+  (Task 7).
+
 ## Open questions (to settle while building)
 
 - AEP's support spacing and pads per size code (supports are separate objects in AEP-Live's output).
-- What the trailing `l` / `r` of AEP-Live's file codes means (side of the taxiway?).
+- Whether size 5 (small distance) centres the shorter face like size 4.
 - Atlas kits' glyph table layout (next slice).

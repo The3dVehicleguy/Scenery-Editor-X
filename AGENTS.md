@@ -114,6 +114,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   BuildProjectDsf, written and read tiles within the pool quantization), Scenery Gateway submissions cloned into a project
   folder (`GatewayCloneTests.cpp`: `project/gateway_clone.*` the airport and its DSF placements as items, the folder's
   files, names / folders / hostile archive names checked before writing, several tiles merged with `XPlane::AppendDsf`),
+  sign kits in projects (`SignKitProjectTests.cpp`: the project's kits, an airport's default kit and a sign's kit and
+  padding through .edX / .sex, a kit-less project byte for byte as the editor wrote it before kits, older files and readers,
+  apt.dat rows without the kit, `ResolveSignKitId`, WED export as X-Plane's signs with a warning),
   and the viewport node
   editor's bezier core (`SplineEditTests.cpp`:
   `project/spline_edit.*` round trips apt.dat chains and project rings bit for bit, de Casteljau inserts, handles,
@@ -304,7 +307,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/SceneryEditorX/project/project_dsf.cpp source/SceneryEditorX/xplane/xp_apt.cpp \
     source/SceneryEditorX/xplane/xp_sign.cpp \
     source/Tests/project_tests/DsfImportTests.cpp source/Tests/project_tests/GatewayCloneTests.cpp \
-    source/SceneryEditorX/project/gateway_clone.cpp \
+    source/Tests/project_tests/SignKitProjectTests.cpp source/SceneryEditorX/project/gateway_clone.cpp \
     source/SceneryEditorX/xplane/xp_library.cpp source/SceneryEditorX/xplane/xp_apt_geometry.cpp \
     source/SceneryEditorX/xplane/xp_dsf.cpp source/SceneryEditorX/xplane/xp_7z.cpp source/SceneryEditorX/xplane/xp_assets.cpp \
     source/SceneryEditorX/xplane/xp_autogen.cpp source/SceneryEditorX/xplane/xp_facade.cpp source/SceneryEditorX/xplane/xp_overlay.cpp $LIBS \

@@ -1210,7 +1210,16 @@ namespace SceneryEditorX::ProjectFile
 				else if (cls == "WED_Windsock")
 					airport.windsocks.push_back({ latitude, longitude, AttrBool(Sub(object, "windsock"), "lit"), Name(object) });
 				else if (cls == "WED_AirportSign")
-					airport.signs.push_back({ latitude, longitude, heading, Enum(SIGN_SIZES, AttrText(Sub(object, "airport_sign"), "size", "Medium Taxiway"), 2, "sign size"), Name(object) });
+				{
+					AptSign sign;	// WED has no sign kits: the sign follows its airport's default
+					sign.latitude = latitude;
+					sign.longitude = longitude;
+					sign.heading = heading;
+					const std::string size = AttrText(Sub(object, "airport_sign"), "size", "Medium Taxiway");
+					sign.size = Enum(SIGN_SIZES, size, 2, "sign size");
+					sign.text = Name(object);
+					airport.signs.push_back(std::move(sign));
+				}
 				else if (cls == "WED_LightFixture")
 				{
 					const XmlElement *attrs = Sub(object, "light_fixture");
@@ -2157,11 +2166,19 @@ namespace SceneryEditorX::ProjectFile
 					Point(w, windsock.latitude, windsock.longitude);
 					Element(w, "windsock").Set("lit", windsock.lit ? "1" : "0");
 				}
+				bool kitSigns = false;
 				for (const AptSign &sign : airport.signs)
 				{
+					// A kit sign is written as X-Plane's sign with the same text and size: WED has no sign kits
+					kitSigns |= !ResolveSignKitId(sign, *project).empty();
 					const int s = Add("WED_AirportSign", id, sign.text);
 					PointHeading(s, sign.latitude, sign.longitude, sign.heading);
 					Element(s, "airport_sign").Set("style", "Default").Set("size", Named(SIGN_SIZES, sign.size, "Medium Taxiway", "sign size"));
+				}
+				if (kitSigns)
+				{
+					Warn(airport.id + ": WED has no sign kits; signs drawn with one were written as X-Plane's own "
+						"signs (the project keeps their kits)");
 				}
 				for (const AptLightFixture &fixture : airport.lightFixtures)
 				{

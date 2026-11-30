@@ -56,9 +56,9 @@ namespace SceneryEditorX::ProjectFile
 	 *   32  chunk table  per chunk: char tag[4], uint32 version, uint64 offset, uint64 size, uint32 CRC-32, uint32 0
 	 *   ... chunk payloads, each encoded with BinaryWriter (project_archive.h)
 	 *
-	 * Chunks: INFO (project header, datum, preferences, properties), LIBS (library references), APRT (one per
-	 * airport, in order), ITEM (the scene hierarchy), LIBR (library projects' library.txt). Unknown tags are skipped,
-	 * so newer editors can add chunks without breaking older ones.
+	 * Chunks: INFO (project header, datum, preferences, properties), LIBS (library references), SKIT (sign kits, only
+	 * when the project lists some), APRT (one per airport, in order), ITEM (the scene hierarchy), LIBR (library
+	 * projects' library.txt). Unknown tags are skipped, so newer editors can add chunks without breaking older ones.
 	 */
 
 	inline constexpr uint16_t SEX_FORMAT_MAJOR = 1;

@@ -207,6 +207,11 @@ namespace SceneryEditorX::XPlane
 	const char *GetLightFixtureName(const int type) { return LookupIndex(LIGHT_FIXTURES, type); }
 	const char *GetHelipadEdgeLightsName(const int code) { return code == 0 ? "None" : (code == 1 ? "Yellow" : "Unknown"); }
 
+	bool IsXPlaneSignKitId(const std::string_view id)
+	{
+		return ToLower(id) == XPLANE_SIGN_KIT_ID;
+	}
+
 	const char *GetLineTypeName(const int type)
 	{
 		if (type >= 100)

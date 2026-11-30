@@ -267,7 +267,29 @@ namespace SceneryEditorX::XPlane
 		std::string name;
 	};
 
-	/* @brief Row 20: a taxiway sign. text uses X-Plane's sign syntax ("{@Y}A{@L}22{^r}"). */
+	/**
+	 * @brief The sign kit id that names X-Plane's own row-20 sign: a sign whose kit is this draws X-Plane's sign
+	 * whatever its airport's default kit is. No sign kit can take this id (compared ignoring case).
+	 */
+	inline constexpr const char *XPLANE_SIGN_KIT_ID = "xplane";
+
+	/* @brief True when a kit id names X-Plane's own signs (XPLANE_SIGN_KIT_ID in any case). */
+	bool IsXPlaneSignKitId(std::string_view id);
+
+	/* @brief Where a kit sign pads its shorter face (the kit's own choice unless the sign makes one). */
+	enum class AptSignKitPadding : uint8_t
+	{
+		Default,							// The kit's shorterFace
+		Start,								// At the start of the face, in its reading order
+		End									// At its end
+	};
+
+	/**
+	 * @brief Row 20: a taxiway sign. text uses X-Plane's sign syntax ("{@Y}A{@L}22{^r}").
+	 *
+	 * kit and kitPadding are the project's, not apt.dat's: row 20 has no field for them, so ParseAptDat leaves them at
+	 * their defaults and WriteAptAirport writes the row without them.
+	 */
 	struct AptSign
 	{
 		double latitude = 0.0;
@@ -275,6 +297,8 @@ namespace SceneryEditorX::XPlane
 		float heading = 0.0f;				// Orientation of the sign face
 		int size = 2;						// GetSignSizeName
 		std::string text;
+		std::string kit;					// "": its airport's default; XPLANE_SIGN_KIT_ID: X-Plane's; else a kit id
+		AptSignKitPadding kitPadding = AptSignKitPadding::Default;	// Kit signs: where the shorter face is padded
 	};
 
 	/* @brief Row 21: VASI / PAPI / wig-wag. */

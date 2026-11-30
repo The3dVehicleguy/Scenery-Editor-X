@@ -397,6 +397,8 @@ namespace SceneryEditorX::ProjectFile
 		a.Field("longitude", v.longitude);
 		a.Field("heading", v.heading);
 		a.Field("size", v.size);
+		a.FieldIf("kit", v.kit, std::string());
+		a.FieldIf("kit-padding", v.kitPadding, XPlane::AptSignKitPadding::Default);
 	}
 
 	template<typename A> void Visit(A &a, XPlane::AptLightFixture &v)
@@ -595,6 +597,14 @@ namespace SceneryEditorX::ProjectFile
 		a.FieldIf("has-atc", v.hasAtc, true);
 		a.FieldIf("scenery-id", v.sceneryId, -1);
 		a.Properties("other-properties", v.properties);
+		a.FieldIf("default-sign-kit", v.defaultSignKit, std::string());
+	}
+
+	template<typename A> void Visit(A &a, SignKitReference &v)
+	{
+		a.Field("id", v.id);
+		a.Field("name", v.name);
+		a.Field("folder", v.folder);
 	}
 
 	// library.txt (XPlane::LibraryFile)

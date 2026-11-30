@@ -760,7 +760,7 @@ namespace SceneryEditorX::ToolsSelfTest
 		bool SameSign(const XPlane::AptSign &a, const XPlane::AptSign &b)
 		{
 			return a.latitude == b.latitude && a.longitude == b.longitude && a.heading == b.heading &&
-				a.size == b.size && a.text == b.text;
+				a.size == b.size && a.text == b.text && a.kit == b.kit && a.kitPadding == b.kitPadding;
 		}
 
 		const XPlane::AptSign *FindSign(const uint32_t index)

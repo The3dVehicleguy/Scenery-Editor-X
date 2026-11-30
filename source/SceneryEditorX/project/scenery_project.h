@@ -260,6 +260,22 @@ namespace SceneryEditorX::ProjectFile
 		bool hasAtc = true;					// Header flag WorldEditor writes (X-Plane 9 era, still round-tripped)
 		int sceneryId = -1;					// Scenery Gateway submission it came from, -1 when none
 		PropertyList properties;			// "other-properties" (for example "MagVar")
+		/* The sign kit its signs use when they name none (AptSign::kit ""): a kit id, or "" for X-Plane's own signs
+		 * (what the editor writes; XPlane::XPLANE_SIGN_KIT_ID read from a file means the same) */
+		std::string defaultSignKit;
+	};
+
+	/**
+	 * @brief A sign kit the project uses (doc: "SignKits"). Signs (XPlane::AptSign::kit) and airports
+	 * (ProjectAirport::defaultSignKit) name it by id.
+	 */
+	struct SignKitReference
+	{
+		std::string id;						// The id in its signkit.json (never XPlane::XPLANE_SIGN_KIT_ID)
+		std::string name;					// Its name there, for lists while the kit can't be read
+		std::string folder;					// Holds its signkit.json; relative to the project folder, '/' separated
+
+		bool operator==(const SignKitReference &) const = default;
 	};
 
 	/**
@@ -313,6 +329,7 @@ namespace SceneryEditorX::ProjectFile
 		PropertyList properties;						// "other-properties"
 		std::vector<LibraryFilter> libraryFilters;		// The library browser's saved filters (not in WorldEditor files)
 		ProjectViewState view;							// What the editor's view hides and locks (not in WorldEditor files)
+		std::vector<SignKitReference> signKits;			// Sign kits the airports' signs use (not in WorldEditor files)
 
 		[[nodiscard]] ProjectAirport *FindAirport(std::string_view id);
 		[[nodiscard]] const ProjectAirport *FindAirport(std::string_view id) const;
@@ -388,6 +405,16 @@ namespace SceneryEditorX::ProjectFile
 
 	/* @brief Library virtual paths and pack-relative files the items use, sorted and unique. */
 	std::vector<std::string> CollectResources(const SceneryProject &project);
+
+	// -------------------------------------------------------
+	// Sign kits
+
+	/**
+	 * @brief The id of the sign kit a sign is drawn with: its own kit, else its airport's default. "" for X-Plane's own
+	 * row-20 sign: a sign whose kit is XPlane::XPLANE_SIGN_KIT_ID (in any case, whatever the airport's default), or
+	 * whose airport's default is X-Plane's. Whether the project lists the kit (SceneryProject::signKits) isn't checked.
+	 */
+	std::string ResolveSignKitId(const XPlane::AptSign &sign, const ProjectAirport &airport);
 
 	// -------------------------------------------------------
 	// Road networks

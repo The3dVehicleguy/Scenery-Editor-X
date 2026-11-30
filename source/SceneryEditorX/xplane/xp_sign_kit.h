@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "xp_apt.h"
 #include "xp_obj8.h"
 #include "xp_sign.h"
 #include <array>
@@ -58,7 +59,8 @@ namespace SceneryEditorX::XPlane
 	 * Format 1 of signkit.json (unknown fields are ignored; every path is relative and '/' separated, and the folders
 	 * and pieces are joined as <size folder>/<colour folder>/<piece>):
 	 *
-	 *   format 1, id (letters, digits . _ -), name, kind "modular", author / notes (optional)
+	 *   format 1, id (letters, digits . _ -; never XPLANE_SIGN_KIT_ID in any case), name, kind "modular",
+	 *   author / notes (optional)
 	 *   sizes        { "1".."5": { folder, unit (m), centreShorterFace (bool) } }
 	 *   shorterFace  "start" | "end": where the shorter face's blank goes (reading order) unless its size centres it
 	 *   loneEndPad   false: a run of one glyph that follows another run and ends a face gets no end pad
@@ -237,6 +239,9 @@ namespace SceneryEditorX::XPlane
 	{
 		std::optional<SignKitPadSide> shorterFace;
 	};
+
+	/* @brief A row-20 sign's own choices (AptSign::kitPadding; Default leaves the kit's shorterFace). */
+	SignKitLayoutOptions GetSignKitLayoutOptions(const AptSign &sign);
 
 	/**
 	 * @brief Lays a sign out with a kit. Reading order is the viewer's: the front from -x to +x, the back from +x to

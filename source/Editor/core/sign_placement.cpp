@@ -159,10 +159,10 @@ namespace SceneryEditorX::SignPlacement
 			return a.latitude == b.latitude && a.longitude == b.longitude && a.heading == b.heading;
 		}
 
-		/* @brief Two sign rows hold the same text and size code. */
+		/* @brief Two sign rows hold the same text, size code and sign kit choices. */
 		bool SameLook(const XPlane::AptSign &a, const XPlane::AptSign &b)
 		{
-			return a.text == b.text && a.size == b.size;
+			return a.text == b.text && a.size == b.size && a.kit == b.kit && a.kitPadding == b.kitPadding;
 		}
 	}
 
