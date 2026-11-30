@@ -1649,6 +1649,16 @@ msgstr[0] ""
 msgid "Place in scene: click the ground to add the sign there, its front read looking the way the view looks  |  Esc or right-click: cancel"
 msgstr ""
 
+#. Why the SIGN EDITOR can't place a sign: the airport is locked (OUTLINER / PROPERTIES)
+#: source/Editor/core/sign_placement.cpp
+msgid "The airport is locked: unlock it to add signs to it"
+msgstr ""
+
+#. Why the SIGN EDITOR can't write into the selected sign: it is locked (OUTLINER / PROPERTIES)
+#: source/Editor/core/sign_placement.cpp
+msgid "The selected sign is locked: unlock it to write into it"
+msgstr ""
+
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/properties_panel.cpp
@@ -3873,6 +3883,12 @@ msgstr "ssao/shadow_multiplier"
 msgid "ssao/shadow_power"
 msgstr "ssao/shadow_power"
 
+#. Renaming or deleting a saved sign that another running editor renamed or deleted
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "\"{}\" isn't in your sign library any more: another editor changed it"
+msgstr ""
+
 #: source/Editor/panels/sign_editor_library.cpp
 msgid "A sign needs a name"
 msgstr ""
@@ -4194,6 +4210,10 @@ msgid "The face's width and height (the housing is a little larger)"
 msgstr ""
 
 #: source/Editor/panels/sign_editor_panel.cpp
+msgid "The selected sign already shows this"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
 msgid "The sign's name in the sign library and on its preview"
 msgstr ""
 
@@ -4225,8 +4245,10 @@ msgstr ""
 msgid "Wait for the airport's scene to load"
 msgstr ""
 
+#. Update selected sign's tooltip: the row it writes into and the airport ("sign 38 of KHVN")
 #: source/Editor/panels/sign_editor_panel.cpp
-msgid "Write this sign's text and size into the sign selected in the scene (one undo step)"
+#, python-brace-format
+msgid "Write into sign {} of {}, the sign selected in the scene: this sign's text and size (one undo step)"
 msgstr ""
 
 #: source/Editor/panels/sign_editor_panel.cpp
@@ -4453,11 +4475,11 @@ msgid "Symbols with art of their own; they keep it whatever the colour"
 msgstr ""
 
 #: source/Editor/panels/sign_editor_tools.cpp
-msgid "Typing into the back: A-Z, 0-9, - . , / * (a space types _); Tab switches faces, Esc stops"
+msgid "Typing into the back: A-Z, 0-9, - . , / * | (a space types _); Tab switches faces, Esc stops"
 msgstr ""
 
 #: source/Editor/panels/sign_editor_tools.cpp
-msgid "Typing into the front: A-Z, 0-9, - . , / * (a space types _); Tab switches faces, Esc stops"
+msgid "Typing into the front: A-Z, 0-9, - . , / * | (a space types _); Tab switches faces, Esc stops"
 msgstr ""
 
 #: source/Editor/panels/sign_editor_tools.cpp

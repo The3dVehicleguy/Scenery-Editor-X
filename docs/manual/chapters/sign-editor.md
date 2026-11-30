@@ -40,14 +40,14 @@ The label on a view, for example **FRONT · seen looking 091°**, says which way
 
 The footer shows the sign's size in meters (width and height).
 
-Click a view to choose the face you are editing; its outline turns to the accent color. The glyphs under the mouse, the selected glyphs and the cursor are marked on the view and on the face strips.
+Click a view to choose the face you are editing; its outline turns to the accent color. The selected glyphs, and the glyphs of the **SIGN LAYOUT** row under the mouse, are outlined on the views and on the face strips. The cursor is shown in the face strips only.
 
 ## The face strips
 
 Under each view is a strip showing that face's glyphs as a row of tiles. This is where you type.
 
 - **Click a strip** to type into it. A cursor shows where the next glyph goes. Clicking between two glyphs puts the cursor there.
-- **Type** A to Z, 0 to 9 and `-` `.` `,` `/` `*`. Lower case is upper-cased, and <kbd>Space</kbd> types a blank (`_`). Anything else is refused, and the hint line says what signs take. The typed glyph takes the **current color** (see [Colors](#colors)).
+- **Type** A to Z, 0 to 9 and `-` `.` `,` `/` `*` `|` (the divider). Lower case is upper-cased, and <kbd>Space</kbd> types a blank (`_`). Anything else is refused, and the hint line says what signs take. The typed glyph takes the **current color** (see [Colors](#colors)).
 - <kbd>Backspace</kbd> and <kbd>Delete</kbd> remove the glyph before or after the cursor, or the selected glyphs.
 - <kbd>←</kbd> <kbd>→</kbd> <kbd>Home</kbd> <kbd>End</kbd> move the cursor.
 - <kbd>Tab</kbd> switches between the front and the back.
@@ -115,6 +115,8 @@ If a sign loaded from the scene has text the editor can't read, the glyph tools 
 
 The SIGN EDITOR has its own undo, separate from the scene's: the undo and redo buttons at the right end of the color bar, and <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> while the panel has focus. It covers the glyphs, colors, name and size of the working sign. Editing the working sign never goes onto the scene's undo list, because it never touches the scene.
 
+Loading a sign is a step of this undo too. When you select a sign in the scene, press **Load selected sign** or click a library card, the sign you had is one <kbd>Ctrl+Z</kbd> away, so a sign replaced by mistake comes back. Two things start the panel's undo afresh: the sign you are editing changed somewhere else (in **PROPERTIES**, or by undo or redo in the scene) while you hadn't changed it in the panel, so its undo can't bring back text the scene has moved past; and `--sign-editor` on the command line.
+
 ## Putting the sign in the scene
 
 Two buttons at the foot of the panel. Both need a sign that is valid and not empty.
@@ -127,11 +129,22 @@ Two buttons at the foot of the panel. Both need a sign that is valid and not emp
 2. Click the ground where the sign goes. The sign is added there, facing the way the camera looks, so its front is read looking in the direction of the view, and it is selected.
 3. To stop without placing, press the button again, press <kbd>Esc</kbd>, or right-click in the viewport (without dragging).
 
-Moving the camera does not cancel. The click goes to the placement and nothing else, so it picks and moves nothing. Placing a sign is one undo step in the scene: undo removes it. The button is off, with a tooltip, until an airport is open and its scene has loaded.
+Moving the camera does not cancel. The click goes to the placement and nothing else, so it picks and moves nothing, even when you click while dragging the camera. Placing a sign is one undo step in the scene: undo removes it. The button is off, with a tooltip, until an airport is open and its scene has loaded, and while the airport is locked (see [Hiding, isolating and locking](selecting-and-editing.md#hiding-isolating-and-locking)): the new sign would be one of its rows. Locking the airport, or opening the Lighting Editor, while a placement waits for its click cancels it.
 
-**Update selected sign** writes the working sign's text and size into the sign selected in the scene, as one undo step. It is on only while a sign is selected.
+**Update selected sign** writes the working sign's text and size into the sign selected in the scene, as one undo step. Its tooltip names the sign it writes into, for example *Write into sign 38 of KHVN*: that is always the selected sign, even while the bar says you are editing another one. It is on only while a sign is selected, and it stays off, with a tooltip saying why:
+
+- for a locked sign, or one under a locked row, until you unlock it;
+- when the selected sign already shows the working sign: the same glyphs in the same colors and the same size. Its text is then left exactly as it is written, so a sign you didn't edit is never rewritten in the editor's spelling.
+
+To put a library sign into a sign of the scene, select the target sign first, then click the library card, then press **Update selected sign**. Selecting a sign loads it, so a card loaded first would be replaced when you select the target (<kbd>Ctrl+Z</kbd> brings the card back).
 
 When you select a sign in the scene, the panel loads it into the working sign and shows **Currently editing: Sign 37 of KHVN** (the sign's row and the airport). If the working sign has changes of its own, the panel doesn't discard them: it shows **Another sign is selected in the scene** and a **Load selected sign** button. Loading and selecting never change a sign's text; only **Update selected sign** does.
+
+The panel keeps track of the sign it is editing by what that sign holds (its text, size, position and heading), not only by its row number:
+
+- Deleting or restoring other signs moves the sign to another row. The panel finds it there, and the bar shows its new number.
+- An edit of that sign elsewhere (in **PROPERTIES**, or by undo or redo in the scene) is taken into the working sign if you haven't changed it in the panel. Moving or turning the sign keeps it as the sign being edited.
+- If the sign is deleted, the panel stops calling it the sign being edited, and the working sign stays as it was. It never turns into the sign that now has that row number, so a placement you started places the sign you built, even if you deleted the original first.
 
 ## SIGN LIBRARY
 
@@ -140,9 +153,11 @@ Signs you want again live in your sign library, kept by name. It is one file for
 - **Save current sign to library** keeps the working sign under its name. A saved sign with the same name is replaced, and the hint line says whether the sign was saved or replaced. A sign must be valid, not empty, and have a name.
 - **Search saved signs** matches the name or the sign's text.
 - The filter chips show one kind of sign: **All**, **Location**, **Direction**, **Mandatory**, **Distance** or **Symbols**. The kind comes from the sign's colors.
-- Each card shows a small preview, the name, the kind and the size. **Click a card** to load it into the working sign. **Right-click** it for **Rename…** and **Delete**. A new name can't be empty or the name of another saved sign.
+- Each card shows a small preview, the name, the kind and the size code (for example *Direction · 2*); its tooltip adds the size's name and the sign's text. **Click a card** to load it into the working sign (the sign you had is one <kbd>Ctrl+Z</kbd> away). **Right-click** it for **Rename…** and **Delete**. A new name can't be empty or the name of another saved sign.
 
 The library is `sign_library.json`, in the editor's settings folder (see [Where Scenery Editor X keeps files](file-locations.md)). It is written whole and replaced in one step, so a crash can't leave half a file.
+
+Several copies of the editor can share the library. Each save, rename and delete reads the file again first, makes that one change to what it read, writes it and then shows the result, so signs another editor saved in the meantime are kept and appear in the list. A rename or delete finds its sign by name; if another editor renamed or deleted it already, the change is refused and the hint line says so.
 
 If the file can't be read, the editor doesn't overwrite it. It sets the damaged file aside as `sign_library.broken.json` (or `sign_library.broken.1.json`, `sign_library.broken.2.json` and so on, never replacing an earlier one), starts with an empty library, and tells you under **Save current sign to library**. If the file can't be set aside either, saving is turned off for the session, and the panel says so, so your old signs can't be lost.
 

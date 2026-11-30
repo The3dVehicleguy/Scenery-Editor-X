@@ -230,8 +230,8 @@ namespace SceneryEditorX
 		}
 		const char *help = !IsEditable() ? Tr("Fix or clear the sign text first: the glyph tools are off") :
 			m_KeyboardLive ? (m_BackActive ?
-				Tr("Typing into the back: A-Z, 0-9, - . , / * (a space types _); Tab switches faces, Esc stops") :
-				Tr("Typing into the front: A-Z, 0-9, - . , / * (a space types _); Tab switches faces, Esc stops")) :
+				Tr("Typing into the back: A-Z, 0-9, - . , / * | (a space types _); Tab switches faces, Esc stops") :
+				Tr("Typing into the front: A-Z, 0-9, - . , / * | (a space types _); Tab switches faces, Esc stops")) :
 			Tr("Click a face strip to type into it; click glyphs to select them, drag them to move them");
 		ImGui::PushStyleColor(ImGuiCol_Text, ToStyle(Palette::TextDisabled));
 		ImGui::TextWrapped("%s", help);

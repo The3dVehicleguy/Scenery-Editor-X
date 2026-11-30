@@ -14,7 +14,7 @@ versions.
   **GLYPHS** and **SIGN LIBRARY**; the front view; the back view) with the name, size, text and buttons under both
   views; narrow, it stacks one preview (the back as an inset), both face strips and collapsible sections. Each face is a
   flat front elevation labelled with the way it is seen (a sign's heading is that of someone looking at the front).
-  Click a face strip and type A-Z, 0-9 and `- . , / *` (a space types a blank), move with the arrow keys, Home and End,
+  Click a face strip and type A-Z, 0-9 and `- . , / * |` (a space types a blank), move with the arrow keys, Home and End,
   switch faces with Tab; click, Shift-click and Ctrl-click glyphs to select them and drag them along the strip
   or onto the other face; click a glyph tile in the **Yellow / Red / Location / Distance / Symbols** tabs (tiles a colour
   can't show are greyed out), or pick a colour to recolour the selection. **SIGN LAYOUT** lists each coloured segment with
@@ -22,14 +22,21 @@ versions.
   side's end, next to a divider or symbol, between colours) is removed in the same step and the hint line says so. The
   panel has its own undo (Ctrl+Z / Ctrl+Y while it has focus), separate from the scene's, and
   never changes the scene until you press **Place in scene** (click the ground to add the sign, facing the camera; Esc,
-  a right click or the button again cancels; one undo step) or **Update selected sign** (one undo step). The **SIGN
-  LIBRARY** keeps your signs by name in `sign_library.json` in the settings folder, the same in every project: search,
-  kind chips, cards, save or replace by name, rename, delete; a damaged file is set aside and replaced by an empty
-  library. Without an X-Plane install the glyphs are labelled boxes. Custom sign kits come later (**Custom set…** is
+  a right click or the button again cancels; one undo step; off while the airport is locked) or **Update selected
+  sign** (one undo step; its tooltip names the sign it writes; off for a locked sign and for one that already shows the
+  same glyphs and size, so a sign you didn't edit is never respelled). Selecting a sign loads it as one step of the
+  panel's undo, so the sign you had is one Ctrl+Z away. The sign being edited is known by what its row holds, so
+  deleting or restoring other signs never turns it into another sign. The **SIGN LIBRARY** keeps your signs by name in
+  `sign_library.json` in the settings folder, the same in every project: search, kind chips, cards, save or replace by
+  name, rename, delete; each change reads the file again first, so editors running side by side keep each other's
+  signs; a damaged file is set aside and replaced by an empty library. Without an X-Plane install the glyphs are
+  labelled boxes. Custom sign kits come later (**Custom set…** is
   disabled). Manual chapter: [Building airport signs](docs/manual/chapters/sign-editor.md). `--sign-editor "<text>"` opens
   the panel on a sign, `--sign-editor-float <width>` floats it (captures), `--sign-selftest` drives placing, **Update
   selected sign** and undo on the open airport. For developers: `xp_sign.*` gains `WriteSignText`, the edit operations,
-  `GetPaletteGlyphs` / `GetGlyphAtlasRect` and `ClassifySign`, `xp_sign_library.*` reads and writes the library, and
+  `GetPaletteGlyphs` / `GetGlyphAtlasRect`, `ClassifySign` and `SameSignGlyphs`, `xp_sign_library.*` reads and writes
+  the library and applies one change by name (`PutSignLibraryEntry`, `RenameSignLibraryEntry`, `RemoveSignLibraryEntry`),
+  and
   `SignPlacement` (`Editor/core/sign_placement.*`) is the viewport side of **Place in scene**; the `xp_sign*` code is std-only
   and covered by `XPlaneFormatTests`.
 - **Lighting Editor** (0.2.183.684, #110; review follow-up 0.2.184.685: variant names follow the portable-name rules
