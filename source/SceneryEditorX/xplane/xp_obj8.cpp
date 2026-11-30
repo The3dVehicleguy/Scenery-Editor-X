@@ -697,6 +697,7 @@ namespace SceneryEditorX::XPlane
 					Obj8Lod lod;
 					lod.nearDistance = arg(1, 0.0f);
 					lod.farDistance = arg(2, 0.0f);
+					lod.line = m_Line;
 					if (lod.farDistance <= lod.nearDistance)
 						Warn("ATTR_LOD with far <= near");
 
