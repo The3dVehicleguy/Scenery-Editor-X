@@ -214,6 +214,9 @@ public [[vk::binding(3)]] Texture2D tex_velocity : register(t3);
 public [[vk::binding(4)]] Texture2D tex_depth : register(t4);
 public [[vk::binding(5)]] Texture2D tex_emissive : register(t5);	// emissive nits x pre-exposure
 public [[vk::binding(54)]] Texture2D tex_weather : register(t54);	// weather receptivity (rain, puddles, snow, ice)
+// the drape the g-buffer left on top: drape_key(), 0 = none. A sampled image's format stays unknown (Texture2D<uint2> alone
+// declares Rg32ui, which needs the StorageImageExtendedFormats capability)
+public [[vk::binding(74)]] [vk::image_format("unknown")] Texture2D<uint2> tex_drape_order : register(t74);
 
 // other
 public [[vk::binding(6)]] Texture2D tex_ssao : register(t6);
@@ -274,7 +277,7 @@ public struct DrawData
     public uint is_transparent;
     public uint aabb_index;
     public uint pick_id;    // editor picking: entity index + 1, 0 = not pickable (gbuffer_pick, ScenePicking)
-    public uint drape_rank; // position among the frame's visible drapes (1 = lowest), 0 = not draped (apply_drape_depth)
+    public uint drape_rank; // position among the frame's visible drapes (1 = lowest), 0 = not draped (apply_drape_depth, drape_key)
     public uint padding0;   // scalars: a uint3 would be 16-byte aligned under std430 and make the stride 176, not 160
     public uint padding1;
     public uint padding2;

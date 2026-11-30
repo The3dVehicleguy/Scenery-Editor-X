@@ -60,6 +60,8 @@ namespace SceneryEditorX
 		gbuffer_pick,				// R32_UINT: pick id (entity index + 1) of the surface in each pixel, 0 for none (ScenePicking)
 		gbuffer_emissive,			// RGBA16F: emissive luminance (nits) x pre-exposure (X-Plane LIT textures)
 		gbuffer_weather,			// RGBA8: weather receptivity (R rain / damp, G puddles, B snow 0.5 + 0.5 s, A ice)
+		gbuffer_drape_order,		// RG32_UINT: the drape the g-buffer left on top in each pixel: (drape rank, provoking vertex), 0 for none
+		gbuffer_depth_drapeless,	// D32F: the depth before the drapes' (terrain and objects), what blended drapes are tested against
 		lut_brdf_specular,
 		lut_atmosphere_transmittance,	// 256x64: transmittance to space by height and view zenith (atmosphere_luts.slang)
 		lut_atmosphere_multiscatter,	// 32x32: Hillaire's multiple-scattering transfer
@@ -580,6 +582,9 @@ namespace SceneryEditorX
 		ocean_displacement = 71,	// the baked cascades: displacement and foam (or one mip of it, for the next)
 		ocean_slopes       = 72,	// slopes and their squares
 		water_opaque       = 73,	// the frame composed before the water (frame_render_opaque)
+
+		// drapes (forward_transparent.slang): the drape the g-buffer left on top in each pixel (gbuffer_drape_order)
+		drape_order        = 74,
 
 		// restir reservoir srv bindings (for temporal/spatial read)
 		reservoir_prev0    = 21,

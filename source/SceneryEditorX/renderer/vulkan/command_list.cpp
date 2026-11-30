@@ -2000,10 +2000,10 @@ namespace SceneryEditorX
 		for (uint32_t mipIndex = 0; mipIndex < copyRegionCount; mipIndex++)
 		{
 			VkImageCopy& copyRegion              = copyRegions[mipIndex];
-			copyRegion.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			copyRegion.srcSubresource.aspectMask = GetAspectMaskFromFormat(src->GetFormat());	// depth images copy their depth
 			copyRegion.srcSubresource.mipLevel   = mipIndex;
 			copyRegion.srcSubresource.layerCount = 1;
-			copyRegion.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+			copyRegion.dstSubresource.aspectMask = GetAspectMaskFromFormat(dst->GetFormat());
 			copyRegion.dstSubresource.mipLevel   = mipIndex;
 			copyRegion.dstSubresource.layerCount = 1;
 			copyRegion.extent.width              = src->GetWidth()  >> mipIndex;

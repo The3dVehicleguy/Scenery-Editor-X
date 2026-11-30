@@ -8,6 +8,8 @@ Solutions to the problems testers run into most, and how to report one that isn'
 
 Scenery Editor X needs a graphics driver with Vulkan 1.3. Install the latest driver from your graphics card's maker ([NVIDIA](https://www.nvidia.com/drivers), [AMD](https://www.amd.com/support), [Intel](https://www.intel.com/content/www/us/en/support/detect.html)), then start the editor again. [Checking Vulkan](installing.md#checking-vulkan) explains each message; run `SceneryEditorX.exe --check-vulkan` to test without opening the editor.
 
+The same goes for a message that the graphics card can't draw to the 8 colour targets at once that Scenery Editor X needs. The card has Vulkan 1.3 but too small a limit. A newer driver may raise it; otherwise the card can't run the editor.
+
 On a laptop with two graphics chips, make sure the editor runs on the more capable one: **Windows Settings › System › Display › Graphics**, add `SceneryEditorX.exe` and choose **High performance**.
 
 ### The editor closes during startup without a message

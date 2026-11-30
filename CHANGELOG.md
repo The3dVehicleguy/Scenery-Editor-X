@@ -162,6 +162,33 @@ versions.
 
 ### Fixed
 
+- Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
+  review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
+  `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with
+  fewer than the g-buffer's 8 colour attachments (`GBUFFER_COLOR_TARGET_COUNT`) is not picked, like one missing a
+  required feature, and the drapeless depth is used only by the forward pass of the view that copied it; 0.2.166.667:
+  on a PC whose Vulkan 1.3 graphics cards all allow fewer, the editor says so at startup instead of failing, and
+  `--check-vulkan` exits 6, which setup now explains; the drapeless depth is copied only when blended drapes are in
+  view; 0.2.172.673: merged with dev after the jetways; 0.2.175.676: should a view ever have no fresh drapeless copy,
+  its blended drapes fall back to the whole depth with the rank nudge, exactly as before this fix; 0.2.177.678: merged
+  with dev after the runway threshold stripes; 0.2.180.681: after the threshold bars and arrows;
+  0.2.181.682: after the blast pads).
+  At KPVD the yellow lines of a runway hold position (`62_double_hold_wide_b.lin`) and the black-bordered taxiway
+  centerlines showed as black with yellow flecks, changing as the camera moved. A blended drape's texels with alpha
+  under 0.9 are drawn after lighting, in the forward pass, and were depth-tested against the opaque drapes already
+  drawn, so depth decided which showed. A `.lin`'s rows (here the black band and the yellow paint on it) lie in one
+  plane in one mesh, so it was a coin toss per pixel, and nudging the blended texels toward the camera would have put
+  lines over the taxi routes drawn above them. Drapes now stack in their drape order whatever their depths: the
+  g-buffer pass also writes which drape, and which of its triangles, it left on top in each pixel
+  (`gbuffer_drape_order`, RG32_UINT: drape rank and the provoking vertex's index, which follows draw order since
+  draping gives every triangle vertices of its own), and the forward pass discards a blended drape texel under a
+  later one. Blended drapes are depth-tested against the depth before the drapes' (`gbuffer_depth_drapeless`,
+  copied before the drape depth pass: terrain and objects), as the g-buffer tests the opaque ones. For developers:
+  `renderer_passes.cpp` (`Pass_GBuffer`, `Pass_Drape_Depth`, `Pass_Forward_Transparent`), `gbuffer.slang`,
+  `forward_transparent.slang`, `vertex_processing.slang` (`drape_key`, `drape_key_covered`); `CommandList::Copy` now
+  copies depth images (it took every image as colour).
+
+
 - Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655; review follow-up 0.2.158.659: the
   airport scene's row filter maps the pads' overlay kind to their runway too; 0.2.160.661: a runway's chevron meshes
   share one part; nothing drawn changes in either; 0.2.173.674: merged with dev after the jetways; 0.2.178.679: merged with dev after the runway
