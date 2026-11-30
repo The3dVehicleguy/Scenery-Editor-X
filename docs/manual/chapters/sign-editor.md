@@ -144,7 +144,7 @@ Signs you want again live in your sign library, kept by name. It is one file for
 
 The library is `sign_library.json`, in the editor's settings folder (see [Where Scenery Editor X keeps files](file-locations.md)). It is written whole and replaced in one step, so a crash can't leave half a file.
 
-If the file can't be read, the editor doesn't overwrite it. It sets the damaged file aside as `sign_library.broken.json` (or `sign_library.broken.2.json` and so on, never replacing an earlier one), starts with an empty library, and tells you under **Save current sign to library**. If the file can't be set aside either, saving is turned off for the session, and the panel says so, so your old signs can't be lost.
+If the file can't be read, the editor doesn't overwrite it. It sets the damaged file aside as `sign_library.broken.json` (or `sign_library.broken.1.json`, `sign_library.broken.2.json` and so on, never replacing an earlier one), starts with an empty library, and tells you under **Save current sign to library**. If the file can't be set aside either, saving is turned off for the session, and the panel says so, so your old signs can't be lost.
 
 ## What isn't here yet
 
