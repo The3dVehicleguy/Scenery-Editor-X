@@ -871,9 +871,9 @@ namespace SceneryEditorX::LightingEditor
 		{
 			// The project's own object: the copy goes beside it and shares its textures
 			written = s.file.parent_path() / FromUtf8(stem + ".obj");
-			std::error_code ec;
-			if (fs::exists(written, ec))
-				return fail(ToUtf8(written.filename()) + " already exists next to it: choose another name");
+			// Spelled differently is the same file on Windows and macOS (and in X-Plane there): no twin on Linux either
+			if (const std::optional<fs::path> existing = VFS::FindCaseInsensitive(written))
+				return fail(ToUtf8(existing->filename()) + " already exists next to it: choose another name");
 			std::string writeError;
 			if (!VFS::WriteFileAtomic(written, s.text, &writeError))
 				return fail("Could not save the variant: " + writeError);
@@ -896,10 +896,12 @@ namespace SceneryEditorX::LightingEditor
 				SEDX_CORE_WARN_TAG(LOG_TAG, "Variant {}: '{}' wasn't found next to the original, kept as named", ToUtf8(written.filename()), kept);
 		}
 
-		if (usePlacement && !s.fromItem.empty() && !project.empty() && IsInside(written, project))
+		// The placement it came from uses the variant on leaving, when the project can name it (inside its folder)
+		bool placementKept = false;
+		if (usePlacement && !s.fromItem.empty())
 		{
 			std::error_code ec;
-			const fs::path relative = fs::relative(written, project, ec);
+			const fs::path relative = !project.empty() && IsInside(written, project) ? fs::relative(written, project, ec) : fs::path();
 			if (!ec && !relative.empty())
 			{
 				s.swapItem = s.fromItem;
@@ -908,7 +910,11 @@ namespace SceneryEditorX::LightingEditor
 			}
 			else
 			{
-				SEDX_CORE_WARN_TAG(LOG_TAG, "The variant {} can't be named relative to the project folder: the placement keeps its object",
+				// Not an earlier variant either: the newest choice was this one
+				s.swapItem.clear();
+				s.swapResource.clear();
+				placementKept = true;
+				SEDX_CORE_WARN_TAG(LOG_TAG, "The variant {} isn't inside the project folder: the placement keeps its object",
 					ToUtf8(written.filename()));
 			}
 		}
@@ -918,7 +924,11 @@ namespace SceneryEditorX::LightingEditor
 		const std::string fromItem = s.fromItem;
 		OpenNow(s, written, fromPlacement, nullptr);	// Saved: nothing to ask about
 		s.fromItem = fromItem;
-		s.status = "Saved the variant " + ToUtf8(written.filename()) + (s.swapItem.empty() ? std::string() : " (it replaces the placement when you leave)");
+		s.status = "Saved the variant " + ToUtf8(written.filename());
+		if (!s.swapItem.empty())
+			s.status += " (it replaces the placement when you leave)";
+		else if (placementKept)
+			s.status += " (it's outside the project folder, so the placement keeps its object)";
 		SEDX_CORE_INFO_TAG(LOG_TAG, "{}", s.status);
 		return true;
 	}
