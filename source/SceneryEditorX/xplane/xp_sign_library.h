@@ -1,0 +1,114 @@
+/**
+ * -------------------------------------------------------
+ * Scenery Editor X
+ * -------------------------------------------------------
+ * Copyright (c) 2026 Thomas Ray
+ * Copyright (c) 2026 Coalition of Freeware Developers
+ * -------------------------------------------------------
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ * and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ * -------------------------------------------------------
+ * xp_sign_library.h
+ * -------------------------------------------------------
+ * Created: 29/11/2026
+ * -------------------------------------------------------
+ */
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+// -------------------------------------------------------
+
+namespace SceneryEditorX::XPlane
+{
+	/* @brief One saved sign: a name for the library, the sign text (apt.dat row 20) and its size code (1 to 5). */
+	struct SignLibraryEntry
+	{
+		std::string name;
+		std::string text;
+		int size = 2;
+	};
+
+	/* @brief The user's saved signs, in the order they were saved. */
+	struct SignLibrary
+	{
+		std::vector<SignLibraryEntry> signs;
+	};
+
+	/*
+	 * @brief Reads a sign library from JSON text. Clears out first. Returns false (out left empty, *error set when
+	 * error is non-null) for malformed JSON or a top level that is not an object with a "signs" array. Unknown fields
+	 * are ignored, entries without a string name or text are skipped, a size outside 1..5 becomes 2, and the version
+	 * is ignored.
+	 */
+	bool ParseSignLibrary(std::string_view json, SignLibrary &out, std::string *error = nullptr);
+
+	/*
+	 * @brief Writes a sign library as JSON: {"version": 1, "signs": [{"name", "text", "size"}]}, with a 4-space
+	 * indent and a trailing newline.
+	 */
+	std::string WriteSignLibrary(const SignLibrary &library);
+
+	/* @brief The text without a leading UTF-8 byte order mark (Notepad writes one). */
+	std::string_view SkipByteOrderMark(std::string_view text);
+
+	/* @brief A library name without the spaces and control characters around it. */
+	std::string TrimSignName(std::string_view name);
+
+	/* @brief Library names are the same when they differ only in the case of A-Z (ASCII folding is enough). */
+	bool SameSignName(std::string_view a, std::string_view b);
+
+	/* @brief The index of the entry named name (SameSignName), skipping entry `ignore`; npos when there is none. */
+	size_t FindSignLibraryName(const SignLibrary &library, std::string_view name,
+		size_t ignore = static_cast<size_t>(-1));
+
+	/**
+	 * The changes the SIGN EDITOR makes to a library, one at a time on the file as it was just read (several editors
+	 * may share it). Each names its entry by name (SameSignName), never by an index another editor may have shifted,
+	 * and leaves the library as it was when it refuses.
+	 */
+
+	/* @brief What a library change did, or why it changed nothing. */
+	enum class SignLibraryChange : uint8_t
+	{
+		Added,		/* A new entry, after the others */
+		Replaced,	/* The entry of that name took the new text and size (its name and place kept) */
+		Renamed,
+		Removed,
+		Missing,	/* No entry has that name (another editor renamed or deleted it) */
+		NameTaken,	/* Another entry already has the new name */
+		EmptyName	/* The name is empty once trimmed (TrimSignName) */
+	};
+
+	/* @brief True for the outcomes that changed the library. */
+	bool IsSignLibraryChanged(SignLibraryChange change);
+
+	/* @brief Adds a sign under its trimmed name, or gives the entry of that name its text and size. */
+	SignLibraryChange PutSignLibraryEntry(SignLibrary &library, const SignLibraryEntry &entry);
+
+	/* @brief Renames the entry named `from` to the trimmed `to` (a change of case only is allowed). */
+	SignLibraryChange RenameSignLibraryEntry(SignLibrary &library, std::string_view from, std::string_view to);
+
+	/* @brief Removes the entry named name. */
+	SignLibraryChange RemoveSignLibraryEntry(SignLibrary &library, std::string_view name);
+}
+
+// -------------------------------------------------------

@@ -44,6 +44,7 @@
 #include "editor_welcome.h"
 #include "project_dialogs.h"
 #include "project_hub.h"
+#include "sign_placement.h"
 #include "tools_selftest.h"
 #include "editor_theme.h"
 #include "editor_ui.h"
@@ -71,6 +72,7 @@
 #include <Editor/panels/scene_viewport.h>
 #include <Editor/panels/second_viewport_panel.h>
 #include <Editor/panels/settings_panels.h>
+#include <Editor/panels/sign_editor_panel.h>
 #include <Editor/panels/xplane_library_panel.h>
 #include <Editor/settings/editor_preferences.h>
 #include <Editor/settings/editor_settings.h>
@@ -142,6 +144,7 @@ namespace SceneryEditorX
 		constexpr PanelInfo PANEL_FACADES			= { "FacadeInspector",	"FACADES###FacadeInspector", TrNoop("Facades"),		SEDX_ICON_BUILDING_O };
 		constexpr PanelInfo PANEL_FACADE_EDITOR		= { "FacadeEditor",		"FACADE EDITOR###FacadeEditor", TrNoop("Facade Editor"),		SEDX_ICON_PICTURE_O };
 		constexpr PanelInfo PANEL_ENVIRONMENT		= { "Environment",		"ENVIRONMENT###Environment", TrNoop("Environment"),		SEDX_ICON_SUN_O };
+		constexpr PanelInfo PANEL_SIGN_EDITOR		= { "SignEditor",		"SIGN EDITOR###SignEditor", TrNoop("Sign Editor"),		SEDX_ICON_FLAG };
 		// The Lighting Editor workspace's panels (Plugins > Lighting Editor): open only while it is
 		constexpr PanelInfo PANEL_LIGHT_LIBRARY		= { "LightLibrary",	"LIGHT LIBRARY###LightLibrary", TrNoop("Light Library"),	SEDX_ICON_LIGHTBULB_O };
 		constexpr PanelInfo PANEL_LIGHTS			= { "Lights",			"LIGHTS###Lights", TrNoop("Lights"),				SEDX_ICON_LIST };
@@ -150,11 +153,13 @@ namespace SceneryEditorX
 
 		constexpr PanelInfo s_StripPanels[] =
 		{
-			PANEL_PROPERTIES, PANEL_OUTLINER, PANEL_PROJECT, PANEL_AIRPORTS, PANEL_XPLANE, PANEL_FACADES, PANEL_FACADE_EDITOR, PANEL_ENVIRONMENT, PANEL_ASSETS, PANEL_CONSOLE, PANEL_SCENE_SETTINGS, PANEL_CAMERA, PANEL_RENDERER, PANEL_VIEWPORT, PANEL_VIEWPORT2
+			PANEL_PROPERTIES, PANEL_OUTLINER, PANEL_PROJECT, PANEL_AIRPORTS, PANEL_XPLANE, PANEL_FACADES,
+			PANEL_FACADE_EDITOR, PANEL_SIGN_EDITOR, PANEL_ENVIRONMENT, PANEL_ASSETS, PANEL_CONSOLE,
+			PANEL_SCENE_SETTINGS, PANEL_CAMERA, PANEL_RENDERER, PANEL_VIEWPORT, PANEL_VIEWPORT2
 		};
 
 		/* Bump when the default layout changes so existing users get the new arrangement once. */
-		constexpr const char *DOCKSPACE_NAME = "SEDX_EditorDockspace_v8";
+		constexpr const char *DOCKSPACE_NAME = "SEDX_EditorDockspace_v9";
 
 		constexpr ImGuiWindowFlags SIDE_BAR_FLAGS = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
 
@@ -378,6 +383,7 @@ namespace SceneryEditorX
 		m_PanelManager->AddPanel<ProjectPanel>(PanelCategory::Editor, PANEL_PROJECT.id, PANEL_PROJECT.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeInspectorPanel>(PanelCategory::Editor, PANEL_FACADES.id, PANEL_FACADES.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeEditorPanel>(PanelCategory::Editor, PANEL_FACADE_EDITOR.id, PANEL_FACADE_EDITOR.name.text, false, &m_Context);
+		m_PanelManager->AddPanel<SignEditorPanel>(PanelCategory::Editor, PANEL_SIGN_EDITOR.id, PANEL_SIGN_EDITOR.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<EnvironmentPanel>(PanelCategory::Editor, PANEL_ENVIRONMENT.id, PANEL_ENVIRONMENT.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<LightLibraryPanel>(PanelCategory::Editor, PANEL_LIGHT_LIBRARY.id, PANEL_LIGHT_LIBRARY.name.text, false, &m_Context);
 		m_PanelManager->AddPanel<LightsPanel>(PanelCategory::Editor, PANEL_LIGHTS.id, PANEL_LIGHTS.name.text, false, &m_Context);
@@ -817,6 +823,10 @@ namespace SceneryEditorX
 			return;
 		}
 
+		// The workspace hides the SIGN EDITOR and draws its own viewport overlay: a sign placement armed before it
+		// would wait, unseen, for the next click on the ground after it closes
+		SignPlacement::Cancel();
+
 		if (!m_LightingPanelsShown)
 		{
 			m_PanelsBeforeLighting.clear();
@@ -1130,9 +1140,11 @@ namespace SceneryEditorX
 		//  |            |                          | OUTLINER/PROJECT |
 		//  | PROPERTIES |        VIEWPORT          +------------------+
 		//  |            |                          | SCENE SETTINGS / |
-		//  |            +--------------------------+ CAMERA /         |
-		//  |            | ASSETS / CONSOLE         | RENDERER/FACADES/|
-		//  |            |                          | FACADE EDITOR    |
+		//  |            |                          | CAMERA /         |
+		//  |            +--------------------------+ RENDERER/FACADES/|
+		//  |            | ASSETS / CONSOLE /       | FACADE EDITOR /  |
+		//  |            | X-PLANE LIBRARY/AIRPORTS | SIGN EDITOR /    |
+		//  |            |                          | ENVIRONMENT      |
 		//  +------------+--------------------------+------------------+
 		ImGuiID center = dockspaceId;
 		const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
@@ -1148,6 +1160,7 @@ namespace SceneryEditorX
 		ImGui::DockBuilderDockWindow(PANEL_RENDERER.window, rightBottom);
 		ImGui::DockBuilderDockWindow(PANEL_FACADES.window, rightBottom);
 		ImGui::DockBuilderDockWindow(PANEL_FACADE_EDITOR.window, rightBottom);
+		ImGui::DockBuilderDockWindow(PANEL_SIGN_EDITOR.window, rightBottom);
 		ImGui::DockBuilderDockWindow(PANEL_ENVIRONMENT.window, rightBottom);
 		ImGui::DockBuilderDockWindow(PANEL_ASSETS.window, bottom);
 		ImGui::DockBuilderDockWindow(PANEL_CONSOLE.window, bottom);
@@ -1331,6 +1344,12 @@ namespace SceneryEditorX
 				ToolsSelfTest::Enable();
 				ToolsSelfTest::EnableGizmoTests(args[i] == "--gizmo-showcase"); // only the gizmo checks, dragged with a scripted mouse (then held for screenshots)
 			}
+			else if (args[i] == "--sign-selftest")
+			{
+				// Only the SIGN EDITOR's ways into the scene (placing, Update selected sign, undo) on the open airport
+				ToolsSelfTest::Enable();
+				ToolsSelfTest::EnableSignTests();
+			}
 			else if (i + 1 >= args.size())
 				break;	// Every branch below reads a value, args[i + 1] (or args[++i]): this guard keeps it in range
 			else if (args[i] == "--xp-object")
@@ -1361,6 +1380,18 @@ namespace SceneryEditorX
 			}
 			else if (args[i] == "--focus-panel")
 				m_FocusPanel = args[++i];	// A panel id ("Environment", "RendererStats"...): its tab comes to the front
+			else if (args[i] == "--sign-editor")
+			{
+				// --sign-editor <text>: the SIGN EDITOR opens with this sign text (captures, checks)
+				SignEditorPanel::RequestText(args[++i]);
+				if (m_FocusPanel.empty())
+					m_FocusPanel = PANEL_SIGN_EDITOR.id;
+			}
+			else if (args[i] == "--sign-editor-float")
+			{
+				// --sign-editor-float <width>: the SIGN EDITOR floats this wide, centred in the window (captures)
+				SignEditorPanel::RequestFloat(std::strtof(args[++i].c_str(), nullptr));
+			}
 			else if (args[i] == "--xp-asset")
 				m_StartupAssets.push_back(args[++i]);
 			else if (args[i] == "--xp-time")

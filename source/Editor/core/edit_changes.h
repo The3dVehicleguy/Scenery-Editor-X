@@ -59,6 +59,7 @@ namespace SceneryEditorX::EditChanges
 		uint32_t index = 0;
 		AirportEdit::Snapshot before;
 		AirportEdit::Snapshot after;
+		bool rebuild = false;	// A point feature that changed how it looks (a sign's text): rebuilt, not just moved
 	};
 
 	struct ItemChange
