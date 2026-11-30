@@ -5,9 +5,9 @@ descriptions and the git history. Versions are `SEDX_VERSION_STRING` in `source/
 change set (so running builds can be told apart), not only at a release: entries in one section can name different
 versions.
 
-## 0.2.147.648 - 2026-11-28
+## Unreleased
 
-Added
+### Added
 
 - **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and the
   sign warnings are logged once; 0.2.153.654: merged with dev after the drape lift fix). Taxiway, runway and
@@ -23,6 +23,129 @@ Added
   specification's examples and errors, and its `[library-sweep]` case parses every sign in the install's Global
   Airports. First part of #116.
 
+- **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
+  straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
+  and an `[xplane-install]` test checks the 16 objects against X-Plane 12's library; 0.2.161.662: a tunnel length
+  outside the size's range is held at its end instead of turning the tunnel inside out; 0.2.164.665: the per-frame
+  dataref name check allocates nothing; 0.2.165.666: and runs once per object, not every frame; 0.2.167.668: keyed to a
+  generation the object's data gets each time it is filled, not its memory address; 0.2.168.669: the marker and the
+  selection bounds use the same held tunnel length as the jetway). At X-Plane 12 airports a jetway was only a flat pink ribbon and arrow on the apron.
+  For X-Plane 12, WorldEditor exports a jetway's fixed rotunda as a DSF facade and its moving tunnel and cabin as an
+  apt.dat 1500 row, and the editor never drew the row. Each 1500 row now places the library's animated jetway for its
+  style and size (`lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj` and the like), parked as the row says:
+  the tunnel stretched to its length, the cabin turned to its heading. Clicking the jetway selects its row. Moving it,
+  turning it or editing it in PROPERTIES updates the jetway. Turning a jetway with the Rotate tool now also turns its
+  cabin (the cabin heading used to stay where it was). Without X-Plane 12's library the pink marker stays. Custom
+  jetway objects (rows 1501 / 1502) aren't drawn yet. For developers: `GetJetwayObjectPath` / `GetJetwayDatarefs` in
+  `xplane/xp_apt.*` (tested in `AirportTests.cpp`), `OverlayBuilder::PlaceJetway`, and dataref values a placement holds
+  on its own (`SceneObjects::PlaceOptions::datarefs`, as X-Plane gives each jetway its own).
+  `SceneAirports::FindLightObjects` / `FindLightSource` are now `FindRowObjects` / `FindRowSource`.
+
+### Fixed
+
+- Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
+  review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
+  `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with
+  fewer than the g-buffer's 8 colour attachments (`GBUFFER_COLOR_TARGET_COUNT`) is not picked, like one missing a
+  required feature, and the drapeless depth is used only by the forward pass of the view that copied it; 0.2.166.667:
+  on a PC whose Vulkan 1.3 graphics cards all allow fewer, the editor says so at startup instead of failing, and
+  `--check-vulkan` exits 6, which setup now explains; the drapeless depth is copied only when blended drapes are in
+  view; 0.2.172.673: merged with dev after the jetways; 0.2.175.676: should a view ever have no fresh drapeless copy,
+  its blended drapes fall back to the whole depth with the rank nudge, exactly as before this fix; 0.2.177.678: merged
+  with dev after the runway threshold stripes; 0.2.180.681: after the threshold bars and arrows;
+  0.2.181.682: after the blast pads).
+  At KPVD the yellow lines of a runway hold position (`62_double_hold_wide_b.lin`) and the black-bordered taxiway
+  centerlines showed as black with yellow flecks, changing as the camera moved. A blended drape's texels with alpha
+  under 0.9 are drawn after lighting, in the forward pass, and were depth-tested against the opaque drapes already
+  drawn, so depth decided which showed. A `.lin`'s rows (here the black band and the yellow paint on it) lie in one
+  plane in one mesh, so it was a coin toss per pixel, and nudging the blended texels toward the camera would have put
+  lines over the taxi routes drawn above them. Drapes now stack in their drape order whatever their depths: the
+  g-buffer pass also writes which drape, and which of its triangles, it left on top in each pixel
+  (`gbuffer_drape_order`, RG32_UINT: drape rank and the provoking vertex's index, which follows draw order since
+  draping gives every triangle vertices of its own), and the forward pass discards a blended drape texel under a
+  later one. Blended drapes are depth-tested against the depth before the drapes' (`gbuffer_depth_drapeless`,
+  copied before the drape depth pass: terrain and objects), as the g-buffer tests the opaque ones. For developers:
+  `renderer_passes.cpp` (`Pass_GBuffer`, `Pass_Drape_Depth`, `Pass_Forward_Transparent`), `gbuffer.slang`,
+  `forward_transparent.slang`, `vertex_processing.slang` (`drape_key`, `drape_key_covered`); `CommandList::Copy` now
+  copies depth images (it took every image as colour).
+
+- Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655; review follow-up 0.2.158.659: the
+  airport scene's row filter maps the pads' overlay kind to their runway too; 0.2.160.661: a runway's chevron meshes
+  share one part; nothing drawn changes in either; 0.2.173.674: merged with dev after the jetways; 0.2.178.679: merged with dev after the runway
+  stripe sizes, the chevrons now 1.25 m wide as X-Plane 12 paints them; 0.2.180.681: merged with dev after the
+  runway-end markings). A blast pad (the length past a
+  runway end in apt.dat's 100 row) used to be a flat light-grey slab with no markings, and the slab ran under the whole
+  runway, so hovering it outlined the full runway. Each pad now gets X-Plane 12's own blast pad art for the runway's
+  surface (`lib/airport/default_runways/<family>/blastpad*.pol`: the runway's texture, continuing from it) with the
+  yellow chevrons on top: 1.25 m stripes (the width X-Plane 12 paints them) at 45 degrees, the point on the centerline toward the runway, the first at the
+  runway end and then every 100 ft while it fits. The chevron layout follows FAA AC 150/5340-1 and was checked against
+  X-Plane 12 reference shots of KGON, KBTV and KPVD. Like X-Plane's pads they sit in the `shoulders` layer, so taxiway pavement
+  that overlaps a pad covers it. Without an X-Plane 12 install a pad is drawn in the runway's flat colour, past its end
+  only. For developers: `OverlayKind::BlastPad`, `OverlayBuilder::GetBlastPadLibraryPolygon`, `AppendBlastPadMarkings`
+  (`xplane/xp_overlay.*`) and `GetBlastPadCorners` (`xplane/xp_apt_geometry.*`), tested in `OverlayTests.cpp` and
+  `AirportTests.cpp`.
+- Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.170.671; first
+  drawn in 0.2.163.664 from far-away reference shots, then matched to X-Plane 12 close-ups; 0.2.171.672: no marking's
+  border reaches past the runway end onto the pad; 0.2.174.675: merged with dev after the jetways; 0.2.179.680: and
+  after the stripe sizes below, the stripes starting behind the bar). Before, a displaced
+  threshold only moved the threshold stripes in, and nothing marked a threshold behind a blast pad. Now:
+  - a white **threshold bar** across the full runway width from the threshold on, whenever a blast pad or a displaced
+    threshold's area comes before it: 2.45 m deep, less on runways narrower than about 35 m (2.15 m on 30.48 m). The
+    threshold stripes then start right behind it, 3.2 m after the threshold instead of 6.1 m, and keep their far end;
+  - before a displaced threshold, a narrower white **bar across the runway end** (1.5 m), with or without a blast pad.
+    X-Plane draws no yellow demarcation bar there, so neither does the editor;
+  - in a displaced threshold's area, white **arrows** along the centerline (30 m long, the nearest tip 19.3 m before
+    the threshold, then one every 50 m back toward the runway end while a tip is at least 25 m in; one reaching past
+    the runway end is cut off there) and a row of **arrowheads** 1.5 m before the bar (one more per 50 ft of runway
+    width: 3 on 30.48 m, 4 on 45 m, 5 on 60 m), spread evenly between the edge stripes.
+
+  All of it comes from X-Plane 12's own marking atlas (`RWY_markings_*.dds`: the two-bar, arrow and arrowhead sprites),
+  laid out from X-Plane 12 shots taken straight down at KPVD 16 and 34, KGON 23 and 33 and LSZH 16: the editor's bars,
+  stripes and arrowheads land within about 0.3 m of X-Plane's, its arrows within about 1 m (X-Plane's arrowhead on an
+  arrow is a little shorter). The stripes themselves have X-Plane's sizes and counts since the entry below. For
+  developers: `AppendRunwayMarkings` (`xplane/xp_overlay.*`), tests in `OverlayTests.cpp` ("Runway markings from the
+  apt.dat marking codes").
+
+- Runway threshold stripes and edge stripes now have X-Plane 12's sizes and counts (0.2.176.677). They followed FAA
+  AC 150/5340-1 (1.75 m stripes a stripe's width apart, 12 on a 45 m runway; 0.91 m edge stripes set in from the edge),
+  while X-Plane 12 draws, as measured in its close-ups from straight above (KPVD 16 / 34, KGON 23 / 33, LSZH 16) and its
+  runway-level shots (LEBL 24R, KGON 05):
+  - **threshold stripes** 2.0 m wide on a 3.5 m pitch out from a 4 m gap at the centerline, as many each side as end at
+    least 1.5 m inside the runway edge: 6 on 30.48 m runways, 10 on 45.72 m, 16 on 60 m (at most 8 a side, its atlas's
+    block of long bars), for non-precision and precision codes (FAA and EASA) alike;
+  - **edge stripes** flush with the runway edge, 1.10 m wide on 30.48 m runways, 1.23 m on 45.72 m and 1.25 m on 60 m,
+    linear in between.
+  The stripe and edge-stripe sprites are now `RWY_markings_1.dds`'s paint (32 and 20 texels at X-Plane's 16 per meter):
+  the old rectangles were the black-bordered `RWY_markings_2.dds`'s narrower paint, so on the default asphalt atlas the
+  paint came out 7 % (stripes) and 43 % (edge stripes) wider than asked. On `RWY_markings_2.dds` (concrete) the white
+  is now 1.88 m inside a black border to 2.2 m, as at LSZH. Not measured: runways narrower than 30 m or wider than 61 m
+  (the same rule carries on: 4 stripes on 23 m, none under 11 m), UK codes 4 / 5 and EASA non-precision 6, the
+  stripes' length (still 45.72 m) and where they start. For developers: `AppendRunwayMarkings` in `xplane/xp_overlay.cpp`
+  (`GetThresholdBarsPerSide`, `EDGE_STRIPE_WIDTHS`); `OverlayTests.cpp` checks the counts and widths by runway width.
+
+- Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
+  them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
+  `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the
+  busiest airports DSF markings reached 0.39 m. Every drape (apt.dat pavement, runways and lines, DSF draped
+  polygons, lines and roads, `ATTR_draped` OBJ geometry, the tile's own scenery) was drawn at its place in the drape
+  stack, which grows 3 mm per apt.dat pavement row, while objects stand on the terrain. That height still decides
+  which drape covers which (the drape order), but a drape is now drawn `GetDrapeLift()` of it above the ground
+  (`xplane/xp_overlay.*`): 1 cm, the lift terrain border patches already had, plus a tenth, about 3.7 cm for KHVN's
+  sign bases and 6 cm at the top of the stack (was half a meter). Drapes still stand that far above the terrain, so
+  the lowest few centimetres of objects on pavement stay hidden. Inset light fixtures stand on the lines where they
+  are now drawn, and the tile's own scenery (1 - 6 mm up before) now sits just over the border patches instead of
+  under them, so the depth drapes write agrees with their order everywhere. (0.2.151.652; review follow-up
+  0.2.152.653: the overlay scene's terrain / no-terrain paths share one code path, no change in what is drawn)
+- Hovering the eye or lock icon on an OUTLINER row no longer opens Dear ImGui's red "Programmer error: N visible items
+  with conflicting ID!" popup (issues #114 and #115). Every row's eye button had the same ImGui ID, and so did every
+  row's lock button, because `OutlinerPanel::DrawToggles` scoped the two buttons by their column only. They now sit
+  under the row's entity ID. The tools self-test checks it (`OutlinerIds`): the scripted mouse goes down the eye, lock
+  and name columns, and ImGui's ID conflict check must find nothing. (0.2.148.649)
+
+## 0.2.147.648 - 2026-11-28
+
+### Added
+
 - **Signed releases** (0.2.141.642). The editor now installs an update only when the release's `SHA256SUMS.txt` is
   signed with Scenery Editor X's Ed25519 release key: the release workflow signs it (`ssh-keygen -Y sign -n scenery-editor-x-release`, key in the `release` environment's secret `SCENERY_EDITOR_X_RELEASE`) and publishes
   `SHA256SUMS.txt.sig`, and the editor checks that signature against the public keys built into it before it takes the
@@ -34,7 +157,7 @@ Added
   covered by `UpdateTests` with fixtures from throwaway `ssh-keygen` keys), Ed25519 and SHA-512 from Monocypher 4.0.2
   vendored in `dependency/monocypher` (CC0 / BSD-2), and `--update-test-key <key.pub>` to trust a throwaway key on a
   local test server.
-- **Update check and release pipeline** (0.2.128.629; review follow-up 0.2.129.630: a 404 from GitHub keeps an update found before, the client's thread is joined at exit; 0.2.130.631: setups named with a three-part version are found, the update thread can't start after shutdown, and on Windows the checked setup stays locked against changes until it runs, so it isn't hashed again on the main thread; 0.2.131.632: only a test server on this computer may use plain http or serve its own downloads, older system libcurl versions build, and a draft release for the tag stops the publish; 0.2.132.633: redirects only to https, download URLs exactly <tag></tag>/<file></file>, old setups cleaned up whatever their letter case, and the startup's cached answer never replaces a downloaded update or a check that is running; 0.2.133.634: with unsaved project changes, Install asks before it closes the editor, and small downloads (the release, checksum listings) time out after 30 s; 0.2.134.635: requests are only redirected to GitHub's hosts, and pre-releases are never offered; 0.2.135.636: a local test server may redirect to its own address, and Cancel stops the checksum of a large setup; 0.2.136.637: a checksum listing that can't be used is logged, and the release build checks LunarG's signature on every Vulkan SDK file it ships; 0.2.137.638: redirects to GitHub's user-content hosts (raw, gist, uploaded images) are refused, and Check for Updates pressed while the startup check reads its cache runs once that ends; 0.2.138.639: a setup downloads into a file nothing else may change, which is renamed into place through that same handle, over an older file instead of after deleting it, and the unit-test workflow compiles the update client on Linux, macOS and Windows; 0.2.139.640: a test server must be at the address 127.0.0.1 or [::1], not the name localhost; 0.2.140.641: the startup check goes straight on from its cached answer, the download's progress ignores GitHub's redirect, and where each request ended is checked against the same rule as its redirects; 0.2.147.648: a redirect to a relative address without a leading slash, such as `files/setup.exe`, is followed on the same host instead of refused). Release builds restore prebuilt vcpkg packages from the new `vcpkg-packages.yml` workflow (artifact `vcpkg-x64-windows`, rebuilt when `vcpkg.json` or the vcpkg submodule changes and every week) instead of compiling the ports for every tag; `spec/spec-process-cicd-vcpkg-packages.md` is its contract. A few seconds after it starts, at most once a day, the editor
+- **Update check and release pipeline** (0.2.128.629; review follow-up 0.2.129.630: a 404 from GitHub keeps an update found before, the client's thread is joined at exit; 0.2.130.631: setups named with a three-part version are found, the update thread can't start after shutdown, and on Windows the checked setup stays locked against changes until it runs, so it isn't hashed again on the main thread; 0.2.131.632: only a test server on this computer may use plain http or serve its own downloads, older system libcurl versions build, and a draft release for the tag stops the publish; 0.2.132.633: redirects only to https, download URLs exactly `<tag>/<file>`, old setups cleaned up whatever their letter case, and the startup's cached answer never replaces a downloaded update or a check that is running; 0.2.133.634: with unsaved project changes, Install asks before it closes the editor, and small downloads (the release, checksum listings) time out after 30 s; 0.2.134.635: requests are only redirected to GitHub's hosts, and pre-releases are never offered; 0.2.135.636: a local test server may redirect to its own address, and Cancel stops the checksum of a large setup; 0.2.136.637: a checksum listing that can't be used is logged, and the release build checks LunarG's signature on every Vulkan SDK file it ships; 0.2.137.638: redirects to GitHub's user-content hosts (raw, gist, uploaded images) are refused, and Check for Updates pressed while the startup check reads its cache runs once that ends; 0.2.138.639: a setup downloads into a file nothing else may change, which is renamed into place through that same handle, over an older file instead of after deleting it, and the unit-test workflow compiles the update client on Linux, macOS and Windows; 0.2.139.640: a test server must be at the address 127.0.0.1 or [::1], not the name localhost; 0.2.140.641: the startup check goes straight on from its cached answer, the download's progress ignores GitHub's redirect, and where each request ended is checked against the same rule as its redirects; 0.2.147.648: a redirect to a relative address without a leading slash, such as `files/setup.exe`, is followed on the same host instead of refused). Release builds restore prebuilt vcpkg packages from the new `vcpkg-packages.yml` workflow (artifact `vcpkg-x64-windows`, rebuilt when `vcpkg.json` or the vcpkg submodule changes and every week) instead of compiling the ports for every tag; `spec/spec-process-cicd-vcpkg-packages.md` is its contract. A few seconds after it starts, at most once a day, the editor
   asks GitHub whether a newer release of Scenery Editor X is out (**Edit › Preferences… › Updates** turns that off;
   **Help › Check for Updates…** and the About box ask at any time). When one is, the **Software Update** window opens
   once the startup windows are closed, with the release notes: on Windows, **Download and Install** downloads the
@@ -154,123 +277,6 @@ Added
 
 ### Fixed
 
-- Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
-  review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
-  `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with
-  fewer than the g-buffer's 8 colour attachments (`GBUFFER_COLOR_TARGET_COUNT`) is not picked, like one missing a
-  required feature, and the drapeless depth is used only by the forward pass of the view that copied it; 0.2.166.667:
-  on a PC whose Vulkan 1.3 graphics cards all allow fewer, the editor says so at startup instead of failing, and
-  `--check-vulkan` exits 6, which setup now explains; the drapeless depth is copied only when blended drapes are in
-  view; 0.2.172.673: merged with dev after the jetways; 0.2.175.676: should a view ever have no fresh drapeless copy,
-  its blended drapes fall back to the whole depth with the rank nudge, exactly as before this fix; 0.2.177.678: merged
-  with dev after the runway threshold stripes; 0.2.180.681: after the threshold bars and arrows;
-  0.2.181.682: after the blast pads).
-  At KPVD the yellow lines of a runway hold position (`62_double_hold_wide_b.lin`) and the black-bordered taxiway
-  centerlines showed as black with yellow flecks, changing as the camera moved. A blended drape's texels with alpha
-  under 0.9 are drawn after lighting, in the forward pass, and were depth-tested against the opaque drapes already
-  drawn, so depth decided which showed. A `.lin`'s rows (here the black band and the yellow paint on it) lie in one
-  plane in one mesh, so it was a coin toss per pixel, and nudging the blended texels toward the camera would have put
-  lines over the taxi routes drawn above them. Drapes now stack in their drape order whatever their depths: the
-  g-buffer pass also writes which drape, and which of its triangles, it left on top in each pixel
-  (`gbuffer_drape_order`, RG32_UINT: drape rank and the provoking vertex's index, which follows draw order since
-  draping gives every triangle vertices of its own), and the forward pass discards a blended drape texel under a
-  later one. Blended drapes are depth-tested against the depth before the drapes' (`gbuffer_depth_drapeless`,
-  copied before the drape depth pass: terrain and objects), as the g-buffer tests the opaque ones. For developers:
-  `renderer_passes.cpp` (`Pass_GBuffer`, `Pass_Drape_Depth`, `Pass_Forward_Transparent`), `gbuffer.slang`,
-  `forward_transparent.slang`, `vertex_processing.slang` (`drape_key`, `drape_key_covered`); `CommandList::Copy` now
-  copies depth images (it took every image as colour).
-
-
-- Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655; review follow-up 0.2.158.659: the
-  airport scene's row filter maps the pads' overlay kind to their runway too; 0.2.160.661: a runway's chevron meshes
-  share one part; nothing drawn changes in either; 0.2.173.674: merged with dev after the jetways; 0.2.178.679: merged with dev after the runway
-  stripe sizes, the chevrons now 1.25 m wide as X-Plane 12 paints them; 0.2.180.681: merged with dev after the
-  runway-end markings). A blast pad (the length past a
-  runway end in apt.dat's 100 row) used to be a flat light-grey slab with no markings, and the slab ran under the whole
-  runway, so hovering it outlined the full runway. Each pad now gets X-Plane 12's own blast pad art for the runway's
-  surface (`lib/airport/default_runways/<family>/blastpad*.pol`: the runway's texture, continuing from it) with the
-  yellow chevrons on top: 1.25 m stripes (the width X-Plane 12 paints them) at 45 degrees, the point on the centerline toward the runway, the first at the
-  runway end and then every 100 ft while it fits. The chevron layout follows FAA AC 150/5340-1 and was checked against
-  X-Plane 12 reference shots of KGON, KBTV and KPVD. Like X-Plane's pads they sit in the `shoulders` layer, so taxiway pavement
-  that overlaps a pad covers it. Without an X-Plane 12 install a pad is drawn in the runway's flat colour, past its end
-  only. For developers: `OverlayKind::BlastPad`, `OverlayBuilder::GetBlastPadLibraryPolygon`, `AppendBlastPadMarkings`
-  (`xplane/xp_overlay.*`) and `GetBlastPadCorners` (`xplane/xp_apt_geometry.*`), tested in `OverlayTests.cpp` and
-  `AirportTests.cpp`.
-- Runway ends with pavement before their threshold now get the markings X-Plane 12 paints there (0.2.170.671; first
-  drawn in 0.2.163.664 from far-away reference shots, then matched to X-Plane 12 close-ups; 0.2.171.672: no marking's
-  border reaches past the runway end onto the pad; 0.2.174.675: merged with dev after the jetways; 0.2.179.680: and
-  after the stripe sizes below, the stripes starting behind the bar). Before, a displaced
-  threshold only moved the threshold stripes in, and nothing marked a threshold behind a blast pad. Now:
-  - a white **threshold bar** across the full runway width from the threshold on, whenever a blast pad or a displaced
-    threshold's area comes before it: 2.45 m deep, less on runways narrower than about 35 m (2.15 m on 30.48 m). The
-    threshold stripes then start right behind it, 3.2 m after the threshold instead of 6.1 m, and keep their far end;
-  - before a displaced threshold, a narrower white **bar across the runway end** (1.5 m), with or without a blast pad.
-    X-Plane draws no yellow demarcation bar there, so neither does the editor;
-  - in a displaced threshold's area, white **arrows** along the centerline (30 m long, the nearest tip 19.3 m before
-    the threshold, then one every 50 m back toward the runway end while a tip is at least 25 m in; one reaching past
-    the runway end is cut off there) and a row of **arrowheads** 1.5 m before the bar (one more per 50 ft of runway
-    width: 3 on 30.48 m, 4 on 45 m, 5 on 60 m), spread evenly between the edge stripes.
-
-  All of it comes from X-Plane 12's own marking atlas (`RWY_markings_*.dds`: the two-bar, arrow and arrowhead sprites),
-  laid out from X-Plane 12 shots taken straight down at KPVD 16 and 34, KGON 23 and 33 and LSZH 16: the editor's bars,
-  stripes and arrowheads land within about 0.3 m of X-Plane's, its arrows within about 1 m (X-Plane's arrowhead on an
-  arrow is a little shorter). The stripes themselves have X-Plane's sizes and counts since the entry below. For
-  developers: `AppendRunwayMarkings` (`xplane/xp_overlay.*`), tests in `OverlayTests.cpp` ("Runway markings from the
-  apt.dat marking codes").
-
-- Runway threshold stripes and edge stripes now have X-Plane 12's sizes and counts (0.2.176.677). They followed FAA
-  AC 150/5340-1 (1.75 m stripes a stripe's width apart, 12 on a 45 m runway; 0.91 m edge stripes set in from the edge),
-  while X-Plane 12 draws, as measured in its close-ups from straight above (KPVD 16 / 34, KGON 23 / 33, LSZH 16) and its
-  runway-level shots (LEBL 24R, KGON 05):
-  - **threshold stripes** 2.0 m wide on a 3.5 m pitch out from a 4 m gap at the centerline, as many each side as end at
-    least 1.5 m inside the runway edge: 6 on 30.48 m runways, 10 on 45.72 m, 16 on 60 m (at most 8 a side, its atlas's
-    block of long bars), for non-precision and precision codes (FAA and EASA) alike;
-  - **edge stripes** flush with the runway edge, 1.10 m wide on 30.48 m runways, 1.23 m on 45.72 m and 1.25 m on 60 m,
-    linear in between.
-  The stripe and edge-stripe sprites are now `RWY_markings_1.dds`'s paint (32 and 20 texels at X-Plane's 16 per meter):
-  the old rectangles were the black-bordered `RWY_markings_2.dds`'s narrower paint, so on the default asphalt atlas the
-  paint came out 7 % (stripes) and 43 % (edge stripes) wider than asked. On `RWY_markings_2.dds` (concrete) the white
-  is now 1.88 m inside a black border to 2.2 m, as at LSZH. Not measured: runways narrower than 30 m or wider than 61 m
-  (the same rule carries on: 4 stripes on 23 m, none under 11 m), UK codes 4 / 5 and EASA non-precision 6, the
-  stripes' length (still 45.72 m) and where they start. For developers: `AppendRunwayMarkings` in `xplane/xp_overlay.cpp`
-  (`GetThresholdBarsPerSide`, `EDGE_STRIPE_WIDTHS`); `OverlayTests.cpp` checks the counts and widths by runway width.
-
-- **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
-  straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
-  and an `[xplane-install]` test checks the 16 objects against X-Plane 12's library; 0.2.161.662: a tunnel length
-  outside the size's range is held at its end instead of turning the tunnel inside out; 0.2.164.665: the per-frame
-  dataref name check allocates nothing; 0.2.165.666: and runs once per object, not every frame; 0.2.167.668: keyed to a
-  generation the object's data gets each time it is filled, not its memory address; 0.2.168.669: the marker and the
-  selection bounds use the same held tunnel length as the jetway). At X-Plane 12 airports a jetway was only a flat pink ribbon and arrow on the apron.
-  For X-Plane 12, WorldEditor exports a jetway's fixed rotunda as a DSF facade and its moving tunnel and cabin as an
-  apt.dat 1500 row, and the editor never drew the row. Each 1500 row now places the library's animated jetway for its
-  style and size (`lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj` and the like), parked as the row says:
-  the tunnel stretched to its length, the cabin turned to its heading. Clicking the jetway selects its row. Moving it,
-  turning it or editing it in PROPERTIES updates the jetway. Turning a jetway with the Rotate tool now also turns its
-  cabin (the cabin heading used to stay where it was). Without X-Plane 12's library the pink marker stays. Custom
-  jetway objects (rows 1501 / 1502) aren't drawn yet. For developers: `GetJetwayObjectPath` / `GetJetwayDatarefs` in
-  `xplane/xp_apt.*` (tested in `AirportTests.cpp`), `OverlayBuilder::PlaceJetway`, and dataref values a placement holds
-  on its own (`SceneObjects::PlaceOptions::datarefs`, as X-Plane gives each jetway its own).
-  `SceneAirports::FindLightObjects` / `FindLightSource` are now `FindRowObjects` / `FindRowSource`.
-
-- Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
-  them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
-  `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the
-  busiest airports DSF markings reached 0.39 m. Every drape (apt.dat pavement, runways and lines, DSF draped
-  polygons, lines and roads, `ATTR_draped` OBJ geometry, the tile's own scenery) was drawn at its place in the drape
-  stack, which grows 3 mm per apt.dat pavement row, while objects stand on the terrain. That height still decides
-  which drape covers which (the drape order), but a drape is now drawn `GetDrapeLift()` of it above the ground
-  (`xplane/xp_overlay.*`): 1 cm, the lift terrain border patches already had, plus a tenth, about 3.7 cm for KHVN's
-  sign bases and 6 cm at the top of the stack (was half a meter). Drapes still stand that far above the terrain, so
-  the lowest few centimetres of objects on pavement stay hidden. Inset light fixtures stand on the lines where they
-  are now drawn, and the tile's own scenery (1 - 6 mm up before) now sits just over the border patches instead of
-  under them, so the depth drapes write agrees with their order everywhere. (0.2.151.652; review follow-up
-  0.2.152.653: the overlay scene's terrain / no-terrain paths share one code path, no change in what is drawn)
-- Hovering the eye or lock icon on an OUTLINER row no longer opens Dear ImGui's red "Programmer error: N visible items
-  with conflicting ID!" popup (issues #114 and #115). Every row's eye button had the same ImGui ID, and so did every
-  row's lock button, because `OutlinerPanel::DrawToggles` scoped the two buttons by their column only. They now sit
-  under the row's entity ID. The tools self-test checks it (`OutlinerIds`): the scripted mouse goes down the eye, lock
-  and name columns, and ImGui's ID conflict check must find nothing. (0.2.148.649)
 - Where runways cross, the more important runway's markings now go on straight through the intersection and the other
   runway's stop at its edges, like real paint (issue #99; ICAO Annex 14 5.2.1.3). They used to blend: at KGON, 15/33's
   centerline and edge stripes ran across 5/23's touchdown markings. Every runway's markings were drawn over every
