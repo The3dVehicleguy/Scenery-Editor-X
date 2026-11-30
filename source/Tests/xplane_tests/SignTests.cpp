@@ -591,3 +591,177 @@ TEST_CASE("Sign layout: both sides span the housing", "[xplane][sign]")
 		CHECK(housing.t1 == Catch::Approx(1 - 900 / 1024.f));
 	}
 }
+
+namespace
+{
+	/* @brief The (name, colour) pairs of both sides, with a marker between the sides. */
+	std::vector<std::pair<std::string, SignColor>> GlyphSequence(const SignText &sign)
+	{
+		std::vector<std::pair<std::string, SignColor>> out;
+		for (const SignGlyph &glyph : sign.front.glyphs)
+			out.emplace_back(glyph.name, glyph.color);
+		out.emplace_back("@@", SignColor::Fixed);
+		for (const SignGlyph &glyph : sign.back.glyphs)
+			out.emplace_back(glyph.name, glyph.color);
+		return out;
+	}
+
+	/* @brief True when text parses, writes and parses again to the same glyphs on each side, without errors. */
+	bool RoundTrips(const std::string &text)
+	{
+		const SignText first = ParseSignText(text);
+		if (!first.IsValid())
+			return false;
+		const SignText second = ParseSignText(WriteSignText(first));
+		return second.errors.empty() && GlyphSequence(first) == GlyphSequence(second);
+	}
+}
+
+TEST_CASE("Sign text writer", "[xplane][sign][write]")
+{
+	CHECK(WriteSignText(ParseSignText("{@L}H{@@,@Y,^l}A{^r}")) == "{@L}H{@@}{@Y}{^l}A{^r}");
+	CHECK(WriteSignText(ParseSignText("{@Y,^lu,TERMINAL,|,CARGO,^ru}")) == "{@Y}{^lu}TERMINAL|CARGO{^ru}");
+	CHECK(WriteSignText(ParseSignText("{@@,@Y,^l}YL")) == "{@@}{@Y}{^l}YL");
+	CHECK(WriteSignText(ParseSignText("{no-entry}")) == "{no-entry}");
+	CHECK(WriteSignText(ParseSignText("{@Y}A{comma}B")) == "{@Y}A{comma}B");
+	CHECK(WriteSignText(ParseSignText("{@Y}A{hazard}B")) == "{@Y}A{hazard}B");
+	CHECK(WriteSignText(SignText{}) == "");
+	// A divider takes the modal colour, which may differ from the glyph before it (a real Global Airports sign)
+	CHECK(RoundTrips("{@Y,^l}N|M5{^u,@L}N5{@Y}|N{^r}"));
+}
+
+TEST_CASE("Written sign text reads back as the same glyphs", "[xplane][sign][write]")
+{
+	const std::vector<std::string> texts =
+	{
+		"{@L}H{@@,@Y,^l}A{^r}",
+		"{@L}P2{@R}16-34CAT{r1}{@Y}{@@}{^lu}P2{@L}P2",
+		"{@Y,^lu,TERMINAL,|,CARGO,^ru}",
+		"{@Y,WEST_APRON,^r}",
+		"{@L}C{@Y}C5{^r}",
+		"{no-entry}",
+		"{@Y}A{hazard}B",
+		"{@@,@Y,^l}YL",
+		"{@L}C{@R}2-20{@@,@Y,^ld}A{@L}C",
+		"{@B}5",
+		"{@R}{r2}",
+		"{@L,A}"
+	};
+	REQUIRE(texts.size() == 12);
+	for (const std::string &text : texts)
+	{
+		INFO(text);
+		CHECK(RoundTrips(text));
+	}
+}
+
+TEST_CASE("Every Global Airports sign survives a write", "[xplane][sign][write][library-sweep]")
+{
+	const fs::path xplane = FindXPlane();
+	if (xplane.empty())
+	{
+		WARN("No X-Plane 12 install found (x-plane_install_12.txt): skipped");
+		return;
+	}
+	const fs::path aptDat = xplane / "Global Scenery" / "Global Airports" / "Earth nav data" / "apt.dat";
+	std::ifstream in(aptDat, std::ios::binary);
+	if (!in)
+	{
+		WARN("No Global Airports apt.dat at " << aptDat.string() << ": skipped");
+		return;
+	}
+
+	size_t signs = 0;
+	size_t valid = 0;
+	size_t mismatches = 0;
+	std::string firstMismatch;
+	std::string line;
+	while (std::getline(in, line))
+	{
+		if (line.size() < 3 || line[0] != '2' || line[1] != '0' || line[2] != ' ')
+			continue;
+		size_t pos = 0;
+		bool complete = true;
+		for (int field = 0; field < 6 && complete; ++field)
+		{
+			pos = line.find_first_not_of(" \t", pos);
+			if (pos != std::string::npos)
+				pos = line.find_first_of(" \t", pos);
+			complete = pos != std::string::npos;
+		}
+		if (!complete)
+			continue;
+		pos = line.find_first_not_of(" \t", pos);
+		std::string text = pos == std::string::npos ? std::string() : line.substr(pos);
+		if (!text.empty() && text.back() == '\r')
+			text.pop_back();
+
+		++signs;
+		if (!ParseSignText(text).IsValid())
+			continue;
+		++valid;
+		if (!RoundTrips(text))
+		{
+			if (mismatches++ == 0)
+				firstMismatch = text;
+		}
+	}
+	INFO(std::to_string(signs) + " signs, " + std::to_string(valid) + " valid, " + std::to_string(mismatches)
+		+ " mismatches; first: " + firstMismatch);
+	CHECK(valid > 100000);
+	CHECK(mismatches == 0);
+}
+
+TEST_CASE("Sign palette and classification", "[xplane][sign]")
+{
+	CHECK(GetPaletteGlyphs(SignColor::Distance).size() == 10);
+	CHECK(GetPaletteGlyphs(SignColor::Location).size() == 37);
+	CHECK(GetPaletteGlyphs(SignColor::Yellow).size() == 54);
+	CHECK(GetPaletteGlyphs(SignColor::Red) == GetPaletteGlyphs(SignColor::Yellow));
+	CHECK(GetPaletteGlyphs(SignColor::Fixed) == std::vector<std::string>{ "no-entry", "critical", "safety", "hazard" });
+
+	CHECK_FALSE(CanShowGlyph("^r", SignColor::Location));
+	CHECK_FALSE(CanShowGlyph("A", SignColor::Distance));
+	CHECK_FALSE(CanShowGlyph("|", SignColor::Distance));
+	CHECK(CanShowGlyph("|", SignColor::Location));
+	CHECK(CanShowGlyph("r2", SignColor::Red));
+	CHECK_FALSE(CanShowGlyph("hazard", SignColor::Yellow));
+	CHECK(CanShowGlyph("hazard", SignColor::Fixed));
+	CHECK_FALSE(CanShowGlyph("", SignColor::Yellow));
+
+	// Every palette entry of every colour can be shown and has a tile; the parser accepts it
+	for (const SignColor color : { SignColor::Yellow, SignColor::Red, SignColor::Location, SignColor::Distance,
+		SignColor::Fixed })
+	{
+		for (const std::string &name : GetPaletteGlyphs(color))
+		{
+			INFO(name);
+			CHECK(CanShowGlyph(name, color));
+			const SignAtlasRect rect = GetGlyphAtlasRect(name, color);
+			CHECK(rect.s1 > rect.s0);
+			CHECK(rect.t1 > rect.t0);
+		}
+	}
+
+	const SignAtlasRect a = GetGlyphAtlasRect("A", SignColor::Yellow);
+	CHECK(a.s0 == Catch::Approx(811 / 2048.f));
+	CHECK(a.s1 == Catch::Approx(898 / 2048.f));
+	const SignAtlasRect none = GetGlyphAtlasRect("^r", SignColor::Location);
+	CHECK(none.s0 == 0.0f);
+	CHECK(none.s1 == 0.0f);
+	CHECK(none.t0 == 0.0f);
+	CHECK(none.t1 == 0.0f);
+
+	CHECK(ClassifySign(ParseSignText("{@L}C{@R}2-20")) == SignKind::Mandatory);
+	CHECK(ClassifySign(ParseSignText("{@Y,^l}C{@L}D")) == SignKind::Direction);
+	CHECK(ClassifySign(ParseSignText("{@L}B")) == SignKind::Location);
+	CHECK(ClassifySign(ParseSignText("{@B}5")) == SignKind::Distance);
+	CHECK(ClassifySign(ParseSignText("{critical}")) == SignKind::Symbols);
+	CHECK(ClassifySign(ParseSignText("{no-entry}")) == SignKind::Mandatory);
+
+	const SignLayout layout = LayoutSign(ParseSignText("{@Y}A"), 2);
+	REQUIRE(layout.front.quads.size() == 3);
+	CHECK(layout.front.quads[0].glyph == -1);
+	CHECK(layout.front.quads[1].glyph == 0);
+	CHECK(layout.front.quads[2].glyph == -1);
+}

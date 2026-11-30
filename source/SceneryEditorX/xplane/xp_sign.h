@@ -119,6 +119,7 @@ namespace SceneryEditorX::XPlane
 		float x0 = 0.0f;
 		float x1 = 0.0f;
 		SignAtlasRect uv;
+		int glyph = -1;								/* Index into that face's glyphs; -1 for margins and fills */
 	};
 
 	/* @brief The quads of one face of a sign, left to right; they cover 0..width over the full face height. */
@@ -141,6 +142,31 @@ namespace SceneryEditorX::XPlane
 
 	/* @brief The atlas rectangle of the housing art (top, bottom, ends and legs). */
 	SignAtlasRect GetSignHousingRect();
+
+	/* @brief What a sign is for, from its glyphs. */
+	enum class SignKind : uint8_t
+	{
+		Location,		/* @L glyphs only (plus fixed symbols other than no-entry) */
+		Direction,		/* Has @Y glyphs, no red ones */
+		Mandatory,		/* Has @R glyphs or the no-entry symbol */
+		Distance,		/* Has @B glyphs, nothing yellow or red */
+		Symbols			/* Only critical, safety and hazard symbols (an empty sign too) */
+	};
+
+	/* @brief The kind of a sign. Precedence: Mandatory, Direction, Distance, Location, Symbols. */
+	SignKind ClassifySign(const SignText &text);
+
+	/* @brief The sign text of a parsed sign: ParseSignText(WriteSignText(t)) has the same glyphs; "" when empty. */
+	std::string WriteSignText(const SignText &text);
+
+	/* @brief True when the parser accepts the glyph name (a character, "|", "^lu", "r2", "no-entry") in that colour. */
+	bool CanShowGlyph(std::string_view name, SignColor color);
+
+	/* @brief The glyph names a palette offers for a colour, in palette order. */
+	std::vector<std::string> GetPaletteGlyphs(SignColor color);
+
+	/* @brief The atlas tile of one glyph without run margins or frame ends; all zero when it cannot be shown. */
+	SignAtlasRect GetGlyphAtlasRect(std::string_view name, SignColor color);
 
 }
 

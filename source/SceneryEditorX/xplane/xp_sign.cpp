@@ -461,11 +461,27 @@ namespace SceneryEditorX::XPlane
 			return rect;
 		}
 
+		/* @brief The x of the blank background of a run's colour and its band. */
+		void Blank(const SignColor color, float &x0, int &band)
+		{
+			if (color == SignColor::Distance)
+			{
+				x0 = static_cast<float>(kBlankDistanceX0);
+				band = kDistanceBand;
+			}
+			else
+			{
+				x0 = static_cast<float>(kBlankX0);
+				band = kYellowBand + (color == SignColor::Red ? kRedOffset : 0);
+			}
+		}
+
 		/* @brief A quad of the layout while its width is still counted in atlas pixels. */
 		struct PixelQuad
 		{
 			float width = 0.0f;
 			SignAtlasRect uv;
+			int glyph = -1;									/* Index in the side's glyphs, -1 for margins */
 		};
 
 		/* @brief Builds the pixel quads of one side. */
@@ -488,9 +504,9 @@ namespace SceneryEditorX::XPlane
 			}
 
 		private:
-			void Add(const float x0, const float x1, const int band)
+			void Add(const float x0, const float x1, const int band, const int glyph = -1)
 			{
-				m_Quads.push_back({ x1 - x0, AtlasRect(x0, x1, band) });
+				m_Quads.push_back({ x1 - x0, AtlasRect(x0, x1, band), glyph });
 			}
 
 			static bool IsDivider(const SignGlyph &glyph)
@@ -505,7 +521,7 @@ namespace SceneryEditorX::XPlane
 				{
 				case SignColor::Fixed:
 					for (size_t i = begin; i < end; ++i)
-						AddFixed(glyphs[i].name);
+						AddFixed(glyphs[i].name, static_cast<int>(i));
 					break;
 				case SignColor::Location:
 					AddLocationRun(glyphs, begin, end);
@@ -516,41 +532,26 @@ namespace SceneryEditorX::XPlane
 				}
 			}
 
-			void AddFixed(const std::string_view name)
+			void AddFixed(const std::string_view name, const int glyph)
 			{
 				for (const FixedCell &cell : kFixedCells)
 				{
 					if (cell.name == name)
-						Add(static_cast<float>(cell.x0), static_cast<float>(cell.x1), kFixedBand);
+						Add(static_cast<float>(cell.x0), static_cast<float>(cell.x1), kFixedBand, glyph);
 				}
 			}
 
-			/* @brief The x of the blank background of a run's colour and its band. */
-			static void Blank(const SignColor color, float &x0, int &band)
-			{
-				if (color == SignColor::Distance)
-				{
-					x0 = static_cast<float>(kBlankDistanceX0);
-					band = kDistanceBand;
-				}
-				else
-				{
-					x0 = static_cast<float>(kBlankX0);
-					band = kYellowBand + (color == SignColor::Red ? kRedOffset : 0);
-				}
-			}
-
-			void AddBlank(const SignColor color, const float width)
+			void AddBlank(const SignColor color, const float width, const int glyph = -1)
 			{
 				float x0 = 0.0f;
 				int band = 0;
 				Blank(color, x0, band);
-				Add(x0, x0 + width, band);
+				Add(x0, x0 + width, band, glyph);
 			}
 
-			void AddDivider()
+			void AddDivider(const int glyph)
 			{
-				Add(static_cast<float>(kDividerX0), static_cast<float>(kDividerX1), kYellowBand);
+				Add(static_cast<float>(kDividerX0), static_cast<float>(kDividerX1), kYellowBand, glyph);
 			}
 
 			/* @brief A yellow, red or distance run: margins at both ends, except where a divider takes their place. */
@@ -560,31 +561,31 @@ namespace SceneryEditorX::XPlane
 				if (!IsDivider(glyphs[begin]))
 					AddBlank(color, kRunMargin);
 				for (size_t i = begin; i < end; ++i)
-					AddRuledGlyph(glyphs[i], color);
+					AddRuledGlyph(glyphs[i], color, static_cast<int>(i));
 				if (!IsDivider(glyphs[end - 1]))
 					AddBlank(color, kRunMargin);
 			}
 
-			void AddRuledGlyph(const SignGlyph &glyph, const SignColor color)
+			void AddRuledGlyph(const SignGlyph &glyph, const SignColor color, const int index)
 			{
 				const int redBand = color == SignColor::Red ? kRedOffset : 0;
 				const int band = color == SignColor::Distance ? kDistanceBand : redBand;
 
 				if (IsDivider(glyph))
-					AddDivider();
+					AddDivider(index);
 				else if (glyph.name == "_")
-					AddBlank(color, kUnderscoreWidth);
+					AddBlank(color, kUnderscoreWidth, index);
 				else if (color == SignColor::Distance)
 				{
 					const size_t k = kDistanceIndex.find(glyph.name);
 					if (glyph.name.size() == 1 && k != std::string_view::npos)
 					{
 						const float x = 512.0f + static_cast<float>(k) * 128.0f;
-						Add(x + 4.0f, x + 124.0f, band);
+						Add(x + 4.0f, x + 124.0f, band, index);
 					}
 				}
 				else if (glyph.name.size() == 2 && glyph.name[0] == 'r' && glyph.name[1] >= '1' && glyph.name[1] <= '3')
-					AddRoman(glyph.name[1] - '0', color);
+					AddRoman(glyph.name[1] - '0', color, index);
 				else
 				{
 					for (const GlyphCell &cell : kGlyphCells)
@@ -592,7 +593,7 @@ namespace SceneryEditorX::XPlane
 						if (cell.name == glyph.name)
 						{
 							Add(static_cast<float>(cell.x0), static_cast<float>(cell.x1),
-								band + cell.row * kYellowBand);
+								band + cell.row * kYellowBand, index);
 							break;
 						}
 					}
@@ -600,7 +601,7 @@ namespace SceneryEditorX::XPlane
 			}
 
 			/* @brief r1..r3: the numeral I count times, neighbours sharing their bars (first / middle / last crops). */
-			void AddRoman(const int count, const SignColor color)
+			void AddRoman(const int count, const SignColor color, const int glyph)
 			{
 				const int band = kYellowBand + (color == SignColor::Red ? kRedOffset : 0);
 				const float overlap = static_cast<float>(kRomanOverlap);
@@ -608,7 +609,7 @@ namespace SceneryEditorX::XPlane
 				{
 					const float x0 = static_cast<float>(kRomanX0) + (i == 0 ? 0.0f : overlap);
 					const float x1 = static_cast<float>(kRomanX1) - (i == count - 1 ? 0.0f : overlap);
-					Add(x0, x1, band);
+					Add(x0, x1, band, glyph);
 				}
 			}
 
@@ -621,22 +622,22 @@ namespace SceneryEditorX::XPlane
 					if (i < end && !IsDivider(glyphs[i]))
 						continue;
 					for (size_t g = groupStart; g < i; ++g)
-						AddLocationGlyph(glyphs[g].name, g == groupStart, g + 1 == i);
+						AddLocationGlyph(glyphs[g].name, g == groupStart, g + 1 == i, static_cast<int>(g));
 					if (i < end)
-						AddDivider();
+						AddDivider(static_cast<int>(i));
 					groupStart = i + 1;
 				}
 			}
 
 			/* @brief One location glyph: a single glyph keeps both frame ends, otherwise first, middle or last. */
-			void AddLocationGlyph(const std::string_view name, const bool first, const bool last)
+			void AddLocationGlyph(const std::string_view name, const bool first, const bool last, const int glyph)
 			{
 				const size_t i = name.size() == 1 ? kLocationIndex.find(name) : std::string_view::npos;
 				if (i == std::string_view::npos)
 					return;
 				const float x = static_cast<float>(static_cast<int>(i % 16) * 128);
 				const int band = kLocationBand + static_cast<int>(i / 16) * 128;
-				Add(x + (first ? 4.0f : 12.0f), x + (last ? 124.0f : 116.0f), band);
+				Add(x + (first ? 4.0f : 12.0f), x + (last ? 124.0f : 116.0f), band, glyph);
 			}
 
 			std::vector<PixelQuad> &m_Quads;
@@ -653,13 +654,14 @@ namespace SceneryEditorX::XPlane
 
 			SignFaceLayout face;
 			float cursor = 0.0f;
-			const auto push = [&](const float widthPixels, const SignAtlasRect &uv)
+			const auto push = [&](const float widthPixels, const SignAtlasRect &uv, const int glyph = -1)
 			{
 				SignQuad quad;
 				quad.x0 = cursor * metresPerPixel;
 				cursor += widthPixels;
 				quad.x1 = cursor * metresPerPixel;
 				quad.uv = uv;
+				quad.glyph = glyph;
 				face.quads.push_back(quad);
 			};
 
@@ -673,7 +675,7 @@ namespace SceneryEditorX::XPlane
 			if (lead > 0.0f)
 				push(lead, fill);
 			for (const PixelQuad &quad : quads)
-				push(quad.width, quad.uv);
+				push(quad.width, quad.uv, quad.glyph);
 			if (lead > 0.0f)
 				push(lead, fill);
 			return face;
@@ -731,6 +733,199 @@ namespace SceneryEditorX::XPlane
 	SignAtlasRect GetSignHousingRect()
 	{
 		return AtlasRect(static_cast<float>(kHousingX0), static_cast<float>(kHousingX1), kFixedBand);
+	}
+
+	// -------------------------------------------------------
+	// Writing, palette and classification
+
+	namespace
+	{
+		constexpr std::array<std::string_view, 8> kArrowNames = { "^l", "^r", "^u", "^d", "^lu", "^ru", "^ld", "^rd" };
+
+		/* @brief The directive that sets a colour; empty for the fixed art, which has none. */
+		std::string_view Directive(const SignColor color)
+		{
+			switch (color)
+			{
+			case SignColor::Yellow:		return "{@Y}";
+			case SignColor::Red:		return "{@R}";
+			case SignColor::Location:	return "{@L}";
+			case SignColor::Distance:	return "{@B}";
+			default:					return {};
+			}
+		}
+
+		/* @brief Writes one side; modal is the parser's colour, restate writes the first directive even if equal. */
+		void WriteSide(const SignSide &side, std::string &out, SignColor &modal, bool &haveModal, bool restate)
+		{
+			for (const SignGlyph &glyph : side.glyphs)
+			{
+				// Fixed art has no colour of its own; the parser drops dividers after @B, so none is written there
+				if (glyph.color != SignColor::Fixed && !(glyph.name == "|" && glyph.color == SignColor::Distance))
+				{
+					if (restate || !haveModal || glyph.color != modal)
+						out += Directive(glyph.color);
+					modal = glyph.color;
+					haveModal = true;
+					restate = false;
+				}
+
+				if (glyph.name == ",")
+					out += "{comma}";
+				else if (glyph.name.size() > 1)
+					out += "{" + glyph.name + "}";
+				else
+					out += glyph.name;
+			}
+		}
+
+		bool IsSingle(const std::string_view name, const std::string_view set)
+		{
+			return name.size() == 1 && set.find(name[0]) != std::string_view::npos;
+		}
+
+		/* @brief The atlas tile of a yellow or red glyph: character, arrow, numeral, divider or the blank of '_'. */
+		SignAtlasRect YellowRedRect(const std::string_view name, const SignColor color)
+		{
+			const int redBand = color == SignColor::Red ? kRedOffset : 0;
+			if (name == "|")
+				return AtlasRect(static_cast<float>(kDividerX0), static_cast<float>(kDividerX1), kYellowBand);
+			if (name == "_")
+			{
+				float x0 = 0.0f;
+				int band = 0;
+				Blank(color, x0, band);
+				return AtlasRect(x0, x0 + kUnderscoreWidth, band);
+			}
+			if (name.size() == 2 && name[0] == 'r')
+				return AtlasRect(static_cast<float>(kRomanX0), static_cast<float>(kRomanX1), kYellowBand + redBand);
+			for (const GlyphCell &cell : kGlyphCells)
+			{
+				if (cell.name == name)
+				{
+					return AtlasRect(static_cast<float>(cell.x0), static_cast<float>(cell.x1),
+						redBand + cell.row * kYellowBand);
+				}
+			}
+			return {};
+		}
+	}
+
+	std::string WriteSignText(const SignText &text)
+	{
+		std::string out;
+		SignColor modal = SignColor::Yellow;
+		bool haveModal = false;
+		WriteSide(text.front, out, modal, haveModal, false);
+		if (!text.back.glyphs.empty())
+		{
+			out += "{@@}";
+			WriteSide(text.back, out, modal, haveModal, true);
+		}
+		return out;
+	}
+
+	bool CanShowGlyph(const std::string_view name, const SignColor color)
+	{
+		if (name.empty())
+			return false;
+		switch (color)
+		{
+		case SignColor::Fixed:
+			return Contains(kFixedNames, name);
+		case SignColor::Location:
+			return name == "|" || IsSingle(name, kLocationIndex);
+		case SignColor::Distance:
+			return IsSingle(name, kDistanceIndex);
+		default:
+			return name == "|" || Contains(kColouredNames, name) || (name.size() == 1 && IsGlyphCharacter(name[0]));
+		}
+	}
+
+	std::vector<std::string> GetPaletteGlyphs(const SignColor color)
+	{
+		std::vector<std::string> names;
+		const auto addAll = [&names](const std::string_view characters)
+		{
+			for (const char c : characters)
+				names.emplace_back(1, c);
+		};
+
+		switch (color)
+		{
+		case SignColor::Fixed:
+			names = { "no-entry", "critical", "safety", "hazard" };
+			break;
+		case SignColor::Location:
+			addAll(kLocationIndex);
+			names.emplace_back("|");
+			break;
+		case SignColor::Distance:
+			addAll("0123456789");
+			break;
+		default:
+			addAll("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-*.,/_");
+			for (const std::string_view arrow : kArrowNames)
+				names.emplace_back(arrow);
+			names.insert(names.end(), { "r1", "r2", "r3", "|" });
+			break;
+		}
+		return names;
+	}
+
+	SignAtlasRect GetGlyphAtlasRect(const std::string_view name, const SignColor color)
+	{
+		if (!CanShowGlyph(name, color))
+			return {};
+
+		switch (color)
+		{
+		case SignColor::Fixed:
+			for (const FixedCell &cell : kFixedCells)
+			{
+				if (cell.name == name)
+					return AtlasRect(static_cast<float>(cell.x0), static_cast<float>(cell.x1), kFixedBand);
+			}
+			return {};
+		case SignColor::Location:
+		{
+			if (name == "|")
+				return AtlasRect(static_cast<float>(kDividerX0), static_cast<float>(kDividerX1), kYellowBand);
+			const size_t i = kLocationIndex.find(name[0]);
+			const float x = static_cast<float>(static_cast<int>(i % 16) * 128);
+			return AtlasRect(x + 4.0f, x + 124.0f, kLocationBand + static_cast<int>(i / 16) * 128);
+		}
+		case SignColor::Distance:
+		{
+			const float x = 512.0f + static_cast<float>(kDistanceIndex.find(name[0])) * 128.0f;
+			return AtlasRect(x + 4.0f, x + 124.0f, kDistanceBand);
+		}
+		default:
+			return YellowRedRect(name, color);
+		}
+	}
+
+	SignKind ClassifySign(const SignText &text)
+	{
+		bool yellow = false;
+		bool distance = false;
+		bool location = false;
+		for (const SignSide *side : { &text.front, &text.back })
+		{
+			for (const SignGlyph &glyph : side->glyphs)
+			{
+				if (glyph.color == SignColor::Red || glyph.name == "no-entry")
+					return SignKind::Mandatory;
+				yellow = yellow || glyph.color == SignColor::Yellow;
+				distance = distance || glyph.color == SignColor::Distance;
+				location = location || glyph.color == SignColor::Location;
+			}
+		}
+		if (yellow)
+			return SignKind::Direction;
+		if (distance)
+			return SignKind::Distance;
+		return location ? SignKind::Location : SignKind::Symbols;
 	}
 
 }
