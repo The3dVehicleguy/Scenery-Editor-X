@@ -74,7 +74,7 @@ namespace SceneryEditorX::XPlane
 			std::string_view indent;
 			std::vector<std::string_view> words;
 			std::vector<std::string_view> spacing;	// After each word except the last (parallel to words, one shorter)
-			std::string_view comment;				// From the blanks before the first '#' word to the end, "" when none
+			std::string_view comment;				// From the blanks before the first '#' word to the end, else the trailing blanks
 		};
 
 		LineParts SplitLine(const std::string_view line)
@@ -103,12 +103,17 @@ namespace SceneryEditorX::XPlane
 				while (i < line.size() && IsBlank(line[i]))
 					++i;
 			}
+			if (parts.comment.empty() && !parts.words.empty())
+				parts.comment = line.substr(wordEnd);	// Trailing blanks stay when the line is rewritten
 			return parts;
 		}
 
-		bool IsLightCommand(const std::string_view word)
+		/* @brief A light line's command word as the parser reads it: LIGHTS for legacy entries, else an editable command. */
+		bool IsLightCommand(const std::string_view word, const bool legacy)
 		{
-			return word.starts_with("LIGHT");
+			if (legacy)
+				return word == "LIGHTS";
+			return word == "LIGHT_NAMED" || word == "LIGHT_PARAM" || word == "LIGHT_CUSTOM" || word == "LIGHT_SPILL_CUSTOM";
 		}
 
 		/* @brief Index of the first position word in a light command's words. */
@@ -304,7 +309,7 @@ namespace SceneryEditorX::XPlane
 
 			const LineParts parts = SplitLine(lines[light.line - 1].content);
 			const size_t position = PositionIndex(light.kind);
-			if (parts.words.size() < position + 3 || !IsLightCommand(parts.words[0]))
+			if (parts.words.size() < position + 3 || !IsLightCommand(parts.words[0], false))
 			{
 				SetError(error, ChangedLineError(light.line));
 				out = {};
@@ -389,7 +394,7 @@ namespace SceneryEditorX::XPlane
 					return false;
 				}
 				const LineParts parts = SplitLine(lines[line - 1].content);
-				if (parts.words.empty() || !IsLightCommand(parts.words[0]))
+				if (parts.words.empty() || !IsLightCommand(parts.words[0], light.readOnly))
 				{
 					SetError(error, ChangedLineError(line));
 					return false;

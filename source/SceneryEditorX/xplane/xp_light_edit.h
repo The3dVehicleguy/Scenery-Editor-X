@@ -101,9 +101,9 @@ namespace SceneryEditorX::XPlane
 
 	/**
 	 * @brief Writes the document's lights into the text it was built from: edited lights replace their lines (keeping
-	 * each line's indentation, word spacing, trailing # comment and line ending), deleted lights lose their lines, new
-	 * lights are inserted into every LOD band (after the band's last light, else after its last command). The rest of
-	 * the text is copied byte for byte.
+	 * each line's indentation, word spacing, trailing # comment or blanks and line ending), deleted lights lose their
+	 * lines, new lights are inserted into every LOD band (after the band's last light, else after its last command).
+	 * The rest of the text is copied byte for byte.
 	 * @param text The text the document was built from.
 	 * @param document The edited document.
 	 * @param out Receives the new text (untouched on failure).

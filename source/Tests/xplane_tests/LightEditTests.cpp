@@ -667,3 +667,34 @@ TEST_CASE("A new light takes the place of a band's deleted lights", "[xplane][li
 	CHECK(reread.lights[0].lines.size() == 2);	// One light in both LODs
 	CHECK(reread.lights[1].name == "b");
 }
+
+TEST_CASE("A rewritten light line keeps its trailing blanks", "[xplane][light-edit]")
+{
+	const std::string head = "I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\n";
+	const std::string text = head + "LIGHT_NAMED a 0 0 0   \t\n";
+	LightDocument document = BuildDocument(text);
+	REQUIRE(document.lights.size() == 1);
+	document.lights[0].position[0] = 1.0f;
+
+	std::string out;
+	REQUIRE(ApplyLightEdits(text, document, out));
+	CHECK(out == head + "LIGHT_NAMED a 1 0 0   \t\n");
+}
+
+TEST_CASE("Only the light commands X-Plane knows count as a light's line", "[xplane][light-edit]")
+{
+	const std::string head = "I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\n";
+	const LightDocument document = BuildDocument(head + "LIGHT_NAMED a 0 0 0\n");
+	REQUIRE(document.lights.size() == 1);
+
+	// The file changed on disk: line 6 now holds another command starting with LIGHT
+	for (const std::string &changed : { std::string("LIGHTNING_NAMED a 0 0 0\n"), std::string("LIGHTS 0 0 0 1 1 1 1\n") })
+	{
+		INFO(changed);
+		std::string out = "unchanged";
+		std::string error;
+		CHECK_FALSE(ApplyLightEdits(head + changed, document, out, &error));
+		CHECK(out == "unchanged");
+		CHECK(error.find("line 6") != std::string::npos);
+	}
+}
