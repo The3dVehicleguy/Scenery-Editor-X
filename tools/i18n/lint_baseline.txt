@@ -124,7 +124,6 @@ source/Editor/core/project_dialogs.cpp	Reference point
 source/Editor/core/project_dialogs.cpp	Reference point##hasReference
 source/Editor/core/project_dialogs.cpp	Region
 source/Editor/core/project_dialogs.cpp	Remove DSF tiles the project no longer places anything in
-source/Editor/core/project_dialogs.cpp	Removed %zu stale DSF tiles
 source/Editor/core/project_dialogs.cpp	Seattle Tacoma Intl
 source/Editor/core/project_dialogs.cpp	USA United States
 source/Editor/core/project_dialogs.cpp	Write

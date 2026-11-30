@@ -116,7 +116,11 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   files, names / folders / hostile archive names checked before writing, several tiles merged with `XPlane::AppendDsf`),
   sign kits in projects (`SignKitProjectTests.cpp`: the project's kits, an airport's default kit and a sign's kit and
   padding through .edX / .sex, a kit-less project byte for byte as the editor wrote it before kits, older files and readers,
-  apt.dat rows without the kit, `ResolveSignKitId`, WED export as X-Plane's signs with a warning),
+  apt.dat rows without the kit, `ResolveSignKitId`, WED export as X-Plane's signs with a warning) and in scenery pack
+  exports (`SignKitExportTests.cpp`: kit signs as one generated OBJ per distinct sign under `objects/signs/<kit id>`
+  with the kit's textures and supports copied beside it, DSF placements filtered to the airport and no row 20; X-Plane's
+  signs with a warning for apt.dat-only exports and kits that can't show a sign; same bytes twice, stale objects; with
+  `SEDX_AEP_SIGN_KIT` a few AEP signs exported, tag `[sign-kit-aep]`, skipped otherwise),
   and the viewport node
   editor's bezier core (`SplineEditTests.cpp`:
   `project/spline_edit.*` round trips apt.dat chains and project rings bit for bit, de Casteljau inserts, handles,
@@ -305,9 +309,11 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/SceneryEditorX/project/xml_document.cpp source/SceneryEditorX/project/project_io.cpp \
     source/SceneryEditorX/project/project_cache.cpp source/SceneryEditorX/project/project_document.cpp \
     source/SceneryEditorX/project/project_dsf.cpp source/SceneryEditorX/xplane/xp_apt.cpp \
-    source/SceneryEditorX/xplane/xp_sign.cpp \
+    source/SceneryEditorX/xplane/xp_sign.cpp source/SceneryEditorX/xplane/xp_sign_kit.cpp \
+    source/SceneryEditorX/xplane/xp_obj8.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/project_tests/DsfImportTests.cpp source/Tests/project_tests/GatewayCloneTests.cpp \
-    source/Tests/project_tests/SignKitProjectTests.cpp source/SceneryEditorX/project/gateway_clone.cpp \
+    source/Tests/project_tests/SignKitProjectTests.cpp source/Tests/project_tests/SignKitExportTests.cpp \
+    source/SceneryEditorX/project/gateway_clone.cpp \
     source/SceneryEditorX/xplane/xp_library.cpp source/SceneryEditorX/xplane/xp_apt_geometry.cpp \
     source/SceneryEditorX/xplane/xp_dsf.cpp source/SceneryEditorX/xplane/xp_7z.cpp source/SceneryEditorX/xplane/xp_assets.cpp \
     source/SceneryEditorX/xplane/xp_autogen.cpp source/SceneryEditorX/xplane/xp_facade.cpp source/SceneryEditorX/xplane/xp_overlay.cpp $LIBS \

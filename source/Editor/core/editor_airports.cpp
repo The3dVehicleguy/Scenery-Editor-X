@@ -179,6 +179,13 @@ namespace SceneryEditorX::EditorAirports
 			return kits;
 		}
 
+		/* @brief Row 20 can't name a sign kit: says how many of the airport's signs drawn with one became X-Plane's. */
+		void WarnKitSignsAsXPlaneSigns(const AptAirport &airport)
+		{
+			if (const size_t count = CountKitSigns(airport, SceneAirports::GetSignKits().defaultKit); count > 0)
+				EDITOR_WARN_TAG(LOG_TAG, "{}", DescribeKitSignsAsXPlaneSigns(airport.id, count));
+		}
+
 		bool OpenFileNow(const fs::path &aptDat, const std::string_view airportId, EditorContext *context)
 		{
 			auto document = std::make_unique<AirportDocument>();
@@ -612,6 +619,7 @@ namespace SceneryEditorX::EditorAirports
 		}
 		AirportManager::Rescan();
 		EDITOR_INFO_TAG(LOG_TAG, "Saved {} to {}", state.document->airport.id, state.document->GetAptDatPath().string());
+		WarnKitSignsAsXPlaneSigns(state.document->airport);
 		return true;
 	}
 
@@ -658,6 +666,7 @@ namespace SceneryEditorX::EditorAirports
 			EDITOR_WARN_TAG(LOG_TAG, "scenery_packs.ini not updated: {}", error);
 		IndexPackage(packageFolder);
 		EDITOR_INFO_TAG(LOG_TAG, "Saved {} to {}", state.document->airport.id, state.document->GetAptDatPath().string());
+		WarnKitSignsAsXPlaneSigns(state.document->airport);
 		return true;
 	}
 

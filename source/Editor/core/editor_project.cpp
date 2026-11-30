@@ -1466,12 +1466,15 @@ namespace SceneryEditorX::EditorProjects
 			return;
 		SyncFromScene();
 		std::string error;
-		if (!XPlane::SaveAptDat(FromUtf8(chosen), BuildAptFile(state.document.GetProject()), &error))
+		std::vector<std::string> kitSignWarnings;	// apt.dat can't name a sign kit: those signs are X-Plane's
+		if (!XPlane::SaveAptDat(FromUtf8(chosen), BuildAptFile(state.document.GetProject(), &kitSignWarnings), &error))
 		{
 			EDITOR_ERROR_TAG(LOG_TAG, "apt.dat export failed: {}", error);
 			return;
 		}
 		EDITOR_INFO_TAG(LOG_TAG, "Exported {} airports to {}", state.document.GetProject().airports.size(), chosen);
+		for (const std::string &warning : kitSignWarnings)
+			EDITOR_WARN_TAG(LOG_TAG, "apt.dat export: {}", warning);
 	}
 
 	void ImportLibrary()

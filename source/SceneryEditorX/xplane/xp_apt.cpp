@@ -218,6 +218,20 @@ namespace SceneryEditorX::XPlane
 		return IsXPlaneSignKitId(kit) ? std::string() : std::string(kit);
 	}
 
+	size_t CountKitSigns(const AptAirport &airport, const std::string_view airportDefault)
+	{
+		return static_cast<size_t>(std::count_if(airport.signs.begin(), airport.signs.end(),
+			[airportDefault](const AptSign &sign) { return !ResolveSignKit(sign, airportDefault).empty(); }));
+	}
+
+	std::string DescribeKitSignsAsXPlaneSigns(const std::string_view airportId, const size_t count)
+	{
+		const std::string signs = count == 1 ? std::string("1 sign drawn with a sign kit was") :
+			std::to_string(count) + " signs drawn with sign kits were";
+		return std::string(airportId) + ": " + signs + " written as X-Plane's own signs with the same text (apt.dat "
+			"can't name a sign kit; a scenery pack export with DSF tiles places them as their kit's objects)";
+	}
+
 	const char *GetLineTypeName(const int type)
 	{
 		if (type >= 100)

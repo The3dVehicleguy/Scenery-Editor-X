@@ -113,8 +113,17 @@ namespace SceneryEditorX::ProjectFile
 	// -------------------------------------------------------
 	// X-Plane files of a project
 
-	/* @brief The project's airports as an apt.dat (airports hidden in the hierarchy are left out). */
-	XPlane::AptFile BuildAptFile(const SceneryProject &project);
+	/* @brief The airports BuildAptFile writes, in its order: the project's, less those hidden in the hierarchy. */
+	std::vector<const ProjectAirport *> GetAptFileAirports(const SceneryProject &project);
+
+	/**
+	 * @brief The project's airports as an apt.dat (airports hidden in the hierarchy are left out). Row 20 can't name a
+	 * sign kit: signs drawn with one (ResolveSignKitId) are written as X-Plane's own signs with the same text, and
+	 * @p kitSignWarnings, when given, gets a line for each airport that has some
+	 * (XPlane::DescribeKitSignsAsXPlaneSigns). A scenery pack export with DSF tiles places them as their kit's objects
+	 * instead (ExportSceneryPack).
+	 */
+	XPlane::AptFile BuildAptFile(const SceneryProject &project, std::vector<std::string> *kitSignWarnings = nullptr);
 
 	/**
 	 * @brief Adds (or replaces, by airport id) the airports of an apt.dat to a project; new ones are placed at the

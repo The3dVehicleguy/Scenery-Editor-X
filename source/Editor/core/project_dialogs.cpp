@@ -255,6 +255,12 @@ namespace SceneryEditorX::ProjectDialogs
 
 			EDITOR_INFO_TAG(LOG_TAG, "Exported {} to {}: {} airports, {} DSF tiles ({} objects, {} polygons), {} art files copied, {} files written",
 				document->GetProject().info.name, VFS::ToUtf8(folder), report.airports, report.tiles, report.objects, report.polygons, report.assets, report.written.size());
+			if (report.kitSigns > 0 || report.kitSignsAsXPlaneSigns > 0)
+			{
+				EDITOR_INFO_TAG(LOG_TAG, "Export: {} kit sign(s) placed as objects ({} sign object(s) generated, {} support(s), "
+					"{} kit file(s) copied), {} written to apt.dat as X-Plane's own signs", report.kitSigns,
+					report.kitSignObjects, report.kitSignSupports, report.kitFiles, report.kitSignsAsXPlaneSigns);
+			}
 			for (const std::string &warning : report.warnings)
 				EDITOR_WARN_TAG(LOG_TAG, "Export: {}", warning);
 			if (!report.problems.empty())
@@ -732,8 +738,19 @@ namespace SceneryEditorX::ProjectDialogs
 				ImGui::SeparatorText("Exported");
 				ImGui::TextColored(Color(EditorTheme::Palette::Accent), "%s  %zu airports, %zu DSF tiles (%zu objects, %zu polygons), %zu art files copied, %zu files written",
 					SEDX_ICON_CHECK, report.airports, report.tiles, report.objects, report.polygons, report.assets, report.written.size());
+				if (report.kitSigns > 0)
+				{
+					// TRANSLATORS: {0} signs drawn with sign kits, {1} sign objects written for them, {2} sign posts
+					ImGui::Text("%s", TrNF("{0} kit sign placed as objects ({1} generated, {2} supports)",
+						"{0} kit signs placed as objects ({1} generated, {2} supports)",
+						static_cast<std::int64_t>(report.kitSigns), report.kitSignObjects, report.kitSignSupports).c_str());
+				}
 				if (!report.removed.empty())
-					ImGui::Text("Removed %zu stale DSF tiles", report.removed.size());
+				{
+					// TRANSLATORS: DSF tiles and sign objects an earlier export wrote that the project no longer uses
+					ImGui::Text("%s", TrNF("Removed {} stale file", "Removed {} stale files",
+						static_cast<std::int64_t>(report.removed.size())).c_str());
+				}
 				if (!report.warnings.empty() && ImGui::BeginChild("##exportWarnings", ImVec2(0.0f, std::min(160.0f, 22.0f * static_cast<float>(report.warnings.size()) + 8.0f) * dpi), ImGuiChildFlags_Borders))
 				{
 					for (const std::string &warning : report.warnings)

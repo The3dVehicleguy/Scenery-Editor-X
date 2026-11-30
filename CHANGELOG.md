@@ -18,7 +18,12 @@ versions.
   memory only (no UI for kits yet). Projects keep the sign kits they use and which kit each airport and sign is
   drawn with (`.edX`: `SignKits`, an airport's `default-sign-kit`, a sign's `kit` and `kit-padding`; `.sex`: an `SKIT`
   chunk). A project without kits saves byte for byte as before, and apt.dat output doesn't change. WorldEditor export
-  writes a kit sign as X-Plane's own sign and says so. For developers: `xp_obj8_writer.*` writes static OBJ8 objects
+  writes a kit sign as X-Plane's own sign and says so. **Export Scenery Pack** writes each kit sign as an object instead
+  of an apt.dat row: one OBJ per distinct sign in `objects/signs/<kit id>/` (the same file name every export), the
+  kit's textures and supports copied beside it, placed in the DSF tile with its supports and filtered to its airport.
+  An apt.dat written without the DSF tiles (and **Airports (apt.dat)…**, and an airport's **Save** / **Save As**)
+  writes kit signs as X-Plane's own signs with the same text and a warning, as does a sign whose kit is missing or
+  can't show it; **Remove DSF tiles…** also removes sign objects no sign uses any more. For developers: `xp_obj8_writer.*` writes static OBJ8 objects
   that read back the same, `xp_sign_kit.*` loads a kit (`LoadSignKit`; the id `xplane` is X-Plane's own signs and no
   kit can take it), lays a sign out with it (`LayoutKitSign`) and merges its pieces into one object
   (`BuildKitSignObject`), `ResolveSignKitId` (`XPlane::ResolveSignKit`) gives the kit a sign is drawn with, and

@@ -599,6 +599,15 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] size_t GetElementCount() const;
 	};
 
+	/* @brief How many of an airport's signs are drawn with a sign kit (ResolveSignKit with its default isn't ""). */
+	size_t CountKitSigns(const AptAirport &airport, std::string_view airportDefault);
+
+	/**
+	 * @brief What an export that writes apt.dat without placing sign kits' objects says about an airport's kit signs:
+	 * row 20 can't name a kit, so they are written as X-Plane's own signs with the same text.
+	 */
+	std::string DescribeKitSignsAsXPlaneSigns(std::string_view airportId, size_t count);
+
 	/* @brief A whole apt.dat. */
 	struct AptFile
 	{

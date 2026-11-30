@@ -33,13 +33,18 @@
 #include "project_io.h"
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/xplane/xp_airport_document.h>
+#include <SceneryEditorX/xplane/xp_apt_geometry.h>
 #include <SceneryEditorX/xplane/xp_dsf.h>
+#include <SceneryEditorX/xplane/xp_obj8_writer.h>
+#include <SceneryEditorX/xplane/xp_sign_kit.h>
 #include <SceneryEditorX/utils/float_chars.h>
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <map>
+#include <optional>
 #include <set>
 #include <unordered_map>
 
@@ -206,6 +211,406 @@ namespace SceneryEditorX::ProjectFile
 						return false;
 					if (EndsWithNoCase(path, ".dds") && !CopyAsset(vfs, base + ".png", copied, report, error, depth + 1))
 						return false;
+				}
+			}
+			return true;
+		}
+
+		// -------------------------------------------------------
+		// Signs drawn with sign kits (see scenery_pack.h)
+
+		constexpr const char *SIGN_OBJECTS = "objects/signs";	// Each kit's folder in the pack: objects/signs/<kit id>
+
+		/* @brief FNV-1a 64: the part of a generated sign object's name that tells signs apart. */
+		uint64_t Fnv1a64(const std::string_view text)
+		{
+			uint64_t hash = 14695981039346656037ull;
+			for (const char c : text)
+			{
+				hash ^= static_cast<uint8_t>(c);
+				hash *= 1099511628211ull;
+			}
+			return hash;
+		}
+
+		/* @brief True for "sign-<size digit>-<16 hex digits>.obj" (any case): a sign object an export generated. */
+		bool IsGeneratedSignObjectName(const std::string_view name)
+		{
+			const std::string lower = ToLowerAscii(std::string(name));
+			constexpr size_t DIGITS = 7;	// Where the hex digits start
+			if (lower.size() != DIGITS + 16 + 4 || !lower.starts_with("sign-") || lower[5] < '0' || lower[5] > '9' ||
+				lower[6] != '-' || !lower.ends_with(".obj"))
+			{
+				return false;
+			}
+			return std::all_of(lower.begin() + DIGITS, lower.begin() + DIGITS + 16,
+				[](const char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+		}
+
+		/* @brief A heading in [0, 360). */
+		double NormalizeHeading(const double heading)
+		{
+			const double wrapped = std::fmod(heading, 360.0);
+			return wrapped < 0.0 ? wrapped + 360.0 : wrapped;
+		}
+
+		/* @brief A layout error naming its kit, worded as the viewport words it ("kit 'x' can't show ..."). */
+		std::string KitProblem(const std::string &kitId, std::string message)
+		{
+			constexpr std::string_view THE_KIT = "The kit ";
+			if (message.starts_with(THE_KIT))
+				return "kit '" + kitId + "' " + message.substr(THE_KIT.size());
+			if (!message.empty() && message[0] >= 'A' && message[0] <= 'Z')
+				message[0] = static_cast<char>(message[0] - 'A' + 'a');
+			return "kit '" + kitId + "': " + message;
+		}
+
+		/* @brief A sign kit the export reads, by the id the project's signs name it by. */
+		struct ExportKit
+		{
+			std::optional<XPlane::SignKit> kit;		// Empty when none of its signs can be placed (problem says why)
+			XPlane::SignParseOptions parse;			// Accepts the kit's own glyph names
+			std::string problem;
+			std::string mount;						// Its folder, mounted read-only
+			std::string folder;						// Its files in the pack: "objects/signs/<kit id>"
+		};
+
+		/* @brief One distinct kit sign (kit, size, padding and text): its generated object, or why there is none. */
+		struct ExportSignObject
+		{
+			std::string kitId;
+			std::string path;						// In the pack: "objects/signs/<kit id>/sign-<size>-<hash>.obj"
+			std::string obj;						// The merged sign as OBJ8 text
+			std::string problem;
+			std::vector<XPlane::SignKitPlacement> supports;	// Placed as objects of their own (unless merged)
+		};
+
+		/* @brief An object the DSF places for a kit sign: its merged sign or one of its supports. */
+		struct ExportSignPlacement
+		{
+			std::string path;						// In the pack
+			double latitude = 0.0;
+			double longitude = 0.0;
+			double heading = 0.0;					// True degrees, [0, 360)
+			std::string airport;					// Its filter (sim/filter/aptid)
+		};
+
+		/* @brief Kit signs of one airport that can't be placed for one reason. */
+		struct KitSignProblem
+		{
+			size_t airport = 0;						// In GetAptFileAirports' order
+			std::string problem;
+			std::vector<size_t> signs;				// Their indices in the airport's signs
+		};
+
+		/* @brief What an export does with the signs drawn with sign kits. */
+		struct KitSignPlan
+		{
+			std::map<std::string, ExportKit> kits;						// By id
+			std::map<std::string, ExportSignObject> objects;			// By kit, size, padding and text
+			std::set<std::pair<std::string, std::string>> supports;		// (kit id, piece) of every support placed
+			std::vector<ExportSignPlacement> placements;
+			std::vector<std::set<size_t>> placed;						// Per airport: signs placed as objects
+			std::vector<std::string> warnings;
+			size_t placedSigns = 0;
+			size_t supportPlacements = 0;
+			size_t notPlaced = 0;										// Kit signs left as X-Plane's signs
+		};
+
+		/* @brief Reads the kit a sign names (once): one the project lists, a portable folder name, loaded, mounted. */
+		ExportKit &GetExportKit(KitSignPlan &plan, const std::string &id, const SceneryProject &project,
+			const fs::path &projectFolder, VFS::FileSystem &vfs, std::map<std::string, std::string> &folderOwners)
+		{
+			const auto [it, added] = plan.kits.try_emplace(id);
+			ExportKit &entry = it->second;
+			if (!added)
+				return entry;
+
+			// A kit listed twice is the last one, as the editor reads them
+			const auto reference = std::find_if(project.signKits.rbegin(), project.signKits.rend(),
+				[&id](const SignKitReference &kit) { return kit.id == id; });
+			if (reference == project.signKits.rend())
+			{
+				entry.problem = "kit '" + id + "' isn't one of the project's sign kits";
+				return entry;
+			}
+			if (const std::string why = VFS::CheckPortableName(id); !why.empty())
+			{
+				entry.problem = "kit '" + id + "' can't name a folder in " + SIGN_OBJECTS + ": " + why;
+				return entry;
+			}
+			if (projectFolder.empty())
+			{
+				entry.problem = "kit '" + id + "' can't be read: the project has no folder yet (save it first)";
+				return entry;
+			}
+			const fs::path folder = (projectFolder / VFS::FromUtf8(reference->folder)).lexically_normal();
+			XPlane::SignKitLoadResult loaded = XPlane::LoadSignKit(folder);
+			if (!loaded.kit)
+			{
+				entry.problem = "kit '" + id + "' could not be read from " + VFS::ToUtf8(folder);
+				if (!loaded.errors.empty())
+					entry.problem += ": " + loaded.errors.front();
+				if (loaded.errors.size() > 1)
+					entry.problem += " (and " + std::to_string(loaded.errors.size() - 1) + " more problems)";
+				return entry;
+			}
+			const auto [owner, first] = folderOwners.try_emplace(ToLowerAscii(id), id);
+			if (!first)
+			{
+				entry.problem = "kit '" + id + "' and kit '" + owner->second + "' would share the folder " +
+					SIGN_OBJECTS + "/" + id + " where letter case doesn't count (Windows, macOS): rename one";
+				return entry;
+			}
+			entry.mount = "signkit-" + std::to_string(plan.kits.size());
+			std::string error;
+			if (!vfs.Mount(entry.mount, folder, true, &error))
+			{
+				entry.problem = "kit '" + id + "' can't be read from " + VFS::ToUtf8(folder) + ": " + error;
+				return entry;
+			}
+			entry.parse = loaded.kit->GetParseOptions();
+			entry.folder = std::string(SIGN_OBJECTS) + "/" + id;
+			entry.kit = std::move(*loaded.kit);
+			return entry;
+		}
+
+		/* @brief Lays out, merges and writes one distinct kit sign, named "sign-<size>-<FNV-1a 64 of hashed>.obj". */
+		ExportSignObject MakeSignObject(const std::string &kitId, const ExportKit &kit, const XPlane::SignText &text,
+			const int size, const XPlane::SignKitPadSide padding, const std::string &hashed, const std::string &key,
+			XPlane::SignKitPieceCache &pieces, std::map<std::string, std::string> &names)
+		{
+			ExportSignObject made;
+			made.kitId = kitId;
+			XPlane::SignKitLayoutOptions options;
+			options.shorterFace = padding;
+			const XPlane::SignKitLayout layout = XPlane::LayoutKitSign(*kit.kit, text, size, options);
+			if (!layout.errors.empty())
+			{
+				made.problem = KitProblem(kitId, layout.errors.front());
+				return made;
+			}
+			XPlane::Obj8Data object;
+			std::string error;
+			if (!XPlane::BuildKitSignObject(*kit.kit, layout, pieces, object, &error))
+			{
+				made.problem = "kit '" + kitId + "': its pieces can't be merged: " + error;
+				return made;
+			}
+			if (!XPlane::WriteObj8(object, made.obj, &error))
+			{
+				made.obj.clear();
+				made.problem = "kit '" + kitId + "': the merged sign can't be written: " + error;
+				return made;
+			}
+
+			char name[48];
+			std::snprintf(name, sizeof(name), "sign-%d-%016llx.obj", size,
+				static_cast<unsigned long long>(Fnv1a64(hashed)));
+			made.path = kit.folder + "/" + name;
+			const auto [owner, added] = names.try_emplace(ToLowerAscii(made.path), key);
+			if (!added && owner->second != key)
+			{
+				made.obj.clear();
+				made.problem = "kit '" + kitId + "': " + name + " would hold two different signs (their names collide)";
+				return made;
+			}
+			if (!kit.kit->support.merge)
+			{
+				for (const XPlane::SignKitPlacement &placement : layout.pieces)
+				{
+					if (placement.part == XPlane::SignKitPart::Support)
+						made.supports.push_back(placement);
+				}
+			}
+			return made;
+		}
+
+		/**
+		 * @brief Plans the kit signs of the airports apt.dat gets (GetAptFileAirports): reads the kits they name, makes
+		 * one object per distinct sign and places it, with its supports, at each sign. Signs that can't be placed stay
+		 * X-Plane's signs, each reason a warning per airport.
+		 * @param aptDat Whether apt.dat is written (the warnings say what becomes of those signs).
+		 */
+		KitSignPlan PlanKitSigns(const SceneryProject &project, const std::vector<const ProjectAirport *> &airports,
+			const fs::path &projectFolder, VFS::FileSystem &vfs, const bool aptDat)
+		{
+			KitSignPlan plan;
+			plan.placed.resize(airports.size());
+			std::map<std::string, std::string> folderOwners;	// Lower-case kit id -> kit id
+			std::map<std::string, std::string> names;			// Lower-case object path -> its key
+			std::vector<KitSignProblem> problems;
+			XPlane::SignKitPieceCache pieces;
+
+			for (size_t a = 0; a < airports.size(); ++a)
+			{
+				const ProjectAirport &airport = *airports[a];
+				const std::vector<XPlane::AptSign> &signs = airport.airport.signs;
+				for (size_t i = 0; i < signs.size(); ++i)
+				{
+					const XPlane::AptSign &sign = signs[i];
+					const std::string kitId = ResolveSignKitId(sign, airport);
+					if (kitId.empty())
+						continue;
+					const ExportKit &kit = GetExportKit(plan, kitId, project, projectFolder, vfs, folderOwners);
+					std::string problem = kit.problem;
+					const ExportSignObject *object = nullptr;
+					if (kit.kit)
+					{
+						const XPlane::SignText text = XPlane::ParseSignText(sign.text, kit.parse);
+						if (!text.IsValid())
+						{
+							problem = text.errors.empty() ? std::string("the sign has no glyphs") :
+								"the sign text has errors: " + text.errors.front().message;
+						}
+						else
+						{
+							// One object for every sign showing the same glyphs at the same size and padding
+							const XPlane::SignKitPadSide padding =
+								XPlane::GetSignKitLayoutOptions(sign).shorterFace.value_or(kit.kit->shorterFace);
+							const std::string hashed = std::string(padding == XPlane::SignKitPadSide::Start ? "start" :
+								"end") + '\n' + XPlane::WriteSignText(text);
+							const std::string key = kitId + '\n' + std::to_string(sign.size) + '\n' + hashed;
+							auto it = plan.objects.find(key);
+							if (it == plan.objects.end())
+							{
+								it = plan.objects.emplace(key, MakeSignObject(kitId, kit, text, sign.size, padding,
+									hashed, key, pieces, names)).first;
+							}
+							if (it->second.problem.empty())
+								object = &it->second;
+							else
+								problem = it->second.problem;
+						}
+					}
+					if (!object)
+					{
+						++plan.notPlaced;
+						const auto same = std::find_if(problems.begin(), problems.end(),
+							[a, &problem](const KitSignProblem &known)
+							{
+								return known.airport == a && known.problem == problem;
+							});
+						if (same != problems.end())
+							same->signs.push_back(i);
+						else
+							problems.push_back({ a, problem, { i } });
+						continue;
+					}
+
+					// The merged sign at the sign; each support at its offset along the sign's +x turned by the
+					// heading, +180 degrees for a back piece (the viewport's RowObjectPosition, projected around the
+					// sign)
+					plan.placed[a].insert(i);
+					++plan.placedSigns;
+					plan.placements.push_back({ object->path, sign.latitude, sign.longitude,
+						NormalizeHeading(sign.heading), airport.airport.id });
+					const XPlane::GeoProjection around(sign.latitude, sign.longitude);
+					const XPlane::Point2 forward = XPlane::HeadingToDirection(sign.heading);
+					for (const XPlane::SignKitPlacement &support : object->supports)
+					{
+						const double x = static_cast<double>(support.x);
+						ExportSignPlacement &post = plan.placements.emplace_back();
+						post.path = kit.folder + "/" + support.piece;
+						around.ToGeo(XPlane::Point2{ -forward.z * x, forward.x * x }, post.latitude, post.longitude);
+						post.heading = NormalizeHeading(static_cast<double>(sign.heading) +
+							(support.back ? 180.0 : 0.0));
+						post.airport = airport.airport.id;
+						plan.supports.emplace(kitId, support.piece);
+						++plan.supportPlacements;
+					}
+				}
+			}
+
+			// What kept signs from being placed: once per airport and reason
+			for (const KitSignProblem &problem : problems)
+			{
+				const ProjectAirport &airport = *airports[problem.airport];
+				const size_t first = problem.signs.front();
+				const std::string &text = airport.airport.signs[first].text;
+				const std::string sign = "sign " + std::to_string(first + 1) + " (" + text + ")";
+				if (problem.signs.size() == 1)
+				{
+					plan.warnings.push_back(airport.airport.id + ": " + sign + " drawn with a sign kit was " +
+						(aptDat ? "written as X-Plane's own sign" : "left out (apt.dat isn't written)") + ": " +
+						problem.problem);
+				}
+				else
+				{
+					plan.warnings.push_back(airport.airport.id + ": " + std::to_string(problem.signs.size()) +
+						" signs drawn with sign kits (" + sign + " and " + std::to_string(problem.signs.size() - 1) +
+						" more) were " +
+						(aptDat ? "written as X-Plane's own signs" : "left out (apt.dat isn't written)") + ": " +
+						problem.problem);
+				}
+			}
+			return plan;
+		}
+
+		/* @brief Copies a kit file to the same path in the kit's folder in the pack, once. False when a copy fails. */
+		bool CopyKitFile(const VFS::FileSystem &vfs, const ExportKit &kit, const std::string &relative,
+			std::set<std::string> &copied, ExportReport &report, std::string *error)
+		{
+			const std::string to = VFS::MakeVirtualPath(PACK, kit.folder + "/" + relative);
+			if (!copied.insert(ToLowerAscii(to)).second)
+				return true;
+			const std::string from = VFS::MakeVirtualPath(kit.mount, relative);
+			const std::optional<fs::path> source = vfs.Find(from);
+			const std::optional<fs::path> target = vfs.Find(to);
+			std::error_code ec;
+			if (source && target && fs::equivalent(*source, *target, ec))
+				return true;	// The kit is kept in the pack at that very place
+			if (!vfs.Copy(from, to, true, error))
+				return false;
+			if (const std::optional<fs::path> written = vfs.Resolve(to))
+				report.written.push_back(*written);
+			++report.kitFiles;
+			return true;
+		}
+
+		/**
+		 * @brief Copies the textures a kit OBJ names (relative to its own folder in the kit), with the .dds / .png twin
+		 * X-Plane loads in place of the name. A texture in neither spelling, or outside the kit, is a warning (once).
+		 * @param where The OBJ's path in the kit ("" for a generated sign, which sits at the kit's root).
+		 * @param named What names it, for the warning.
+		 */
+		bool CopyKitTextures(const VFS::FileSystem &vfs, const std::string &kitId, const ExportKit &kit,
+			const std::string &where, const std::string &named, const std::string &obj, std::set<std::string> &copied,
+			std::set<std::string> &warned, ExportReport &report, std::string *error)
+		{
+			const size_t slash = where.rfind('/');
+			const std::string folder = slash == std::string::npos ? std::string() : where.substr(0, slash + 1);
+			for (const std::string &reference : FindAssetReferences(obj))
+			{
+				bool escaped = false;
+				const std::string path = VFS::NormalizeRelative(folder + reference, &escaped);
+				if (escaped || path.empty())
+				{
+					if (warned.insert(kitId + '\n' + reference).second)
+					{
+						report.warnings.push_back("kit '" + kitId + "': " + named + " names " + reference +
+							", which isn't in the kit folder: not copied");
+					}
+					continue;
+				}
+				std::vector<std::string> spellings = { path };
+				if (EndsWithNoCase(path, ".png"))
+					spellings.push_back(path.substr(0, path.size() - 4) + ".dds");
+				else if (EndsWithNoCase(path, ".dds"))
+					spellings.push_back(path.substr(0, path.size() - 4) + ".png");
+				bool found = false;
+				for (const std::string &spelling : spellings)
+				{
+					if (!vfs.Exists(VFS::MakeVirtualPath(kit.mount, spelling)))
+						continue;
+					found = true;
+					if (!CopyKitFile(vfs, kit, spelling, copied, report, error))
+						return false;
+				}
+				if (!found && warned.insert(kitId + '\n' + ToLowerAscii(path)).second)
+				{
+					report.warnings.push_back("kit '" + kitId + "': the texture " + path + " (named by " + named +
+						") isn't in the kit folder: they draw without it");
 				}
 			}
 			return true;
@@ -549,10 +954,46 @@ namespace SceneryEditorX::ProjectFile
 			return true;
 		};
 
+		// Signs drawn with sign kits: placed as their kit's objects with the DSF tiles, else X-Plane's own signs
+		const std::vector<const ProjectAirport *> aptAirports = GetAptFileAirports(project);
+		KitSignPlan kitPlan;
+		if (options.dsf)
+		{
+			kitPlan = PlanKitSigns(project, aptAirports, projectFolder, vfs, options.aptDat);
+			report.warnings.insert(report.warnings.end(), kitPlan.warnings.begin(), kitPlan.warnings.end());
+		}
+
 		// Earth nav data/apt.dat
 		if (options.aptDat)
 		{
-			const XPlane::AptFile apt = BuildAptFile(project);
+			std::vector<std::string> kitWarnings;
+			XPlane::AptFile apt = BuildAptFile(project, options.dsf ? nullptr : &kitWarnings);
+			if (options.dsf)
+			{
+				// A sign placed as its kit's objects isn't a row: X-Plane would draw its own sign in the same place
+				for (size_t a = 0; a < apt.airports.size() && a < kitPlan.placed.size(); ++a)
+				{
+					const std::set<size_t> &placed = kitPlan.placed[a];
+					std::vector<XPlane::AptSign> &signs = apt.airports[a].signs;
+					if (placed.empty())
+						continue;
+					std::vector<XPlane::AptSign> kept;
+					kept.reserve(signs.size());
+					for (size_t i = 0; i < signs.size(); ++i)
+					{
+						if (!placed.contains(i))
+							kept.push_back(std::move(signs[i]));
+					}
+					signs = std::move(kept);
+				}
+				report.kitSignsAsXPlaneSigns = kitPlan.notPlaced;
+			}
+			else
+			{
+				for (const ProjectAirport *airport : aptAirports)
+					report.kitSignsAsXPlaneSigns += XPlane::CountKitSigns(airport->airport, airport->defaultSignKit);
+				report.warnings.insert(report.warnings.end(), kitWarnings.begin(), kitWarnings.end());
+			}
 			if (apt.airports.empty())
 			{
 				if (!project.airports.empty())
@@ -567,7 +1008,7 @@ namespace SceneryEditorX::ProjectFile
 		}
 
 		// Earth nav data/<10x10>/<1x1>.dsf: the overlay, airport content filtered by its airport
-		std::set<std::string> tilesWritten;
+		std::set<std::string> tilesWritten, signObjectsWritten;
 		if (options.dsf)
 		{
 			DsfConversionOptions conversionOptions;
@@ -581,15 +1022,17 @@ namespace SceneryEditorX::ProjectFile
 			MapItemsToAirports(project.items, std::string(), owners);
 			std::map<std::string, int32_t> filters;
 			std::vector<std::pair<std::string, std::string>> filterProperties;
+			const auto filterOfAirport = [&](const std::string &airport) -> int32_t
+			{
+				const auto [it, added] = filters.try_emplace(airport, static_cast<int32_t>(filters.size()));
+				if (added)
+					filterProperties.emplace_back("sim/filter/aptid", airport);
+				return it->second;
+			};
 			const auto filterOf = [&](const std::string &itemId) -> int32_t
 			{
 				const auto owner = owners.find(itemId);
-				if (owner == owners.end())
-					return -1;
-				const auto [it, added] = filters.try_emplace(owner->second, static_cast<int32_t>(filters.size()));
-				if (added)
-					filterProperties.emplace_back("sim/filter/aptid", owner->second);
-				return it->second;
+				return owner == owners.end() ? -1 : filterOfAirport(owner->second);
 			};
 			for (size_t i = 0; i < conversion.dsf.objects.size() && i < conversion.objectItems.size(); ++i)
 				conversion.dsf.objects[i].filter = filterOf(conversion.objectItems[i]);
@@ -597,6 +1040,60 @@ namespace SceneryEditorX::ProjectFile
 				conversion.dsf.polygons[i].filter = filterOf(conversion.polygonItems[i]);
 			for (size_t i = 0; i < conversion.dsf.roads.size() && i < conversion.roadItems.size(); ++i)
 				conversion.dsf.roads[i].filter = filterOf(conversion.roadItems[i]);
+
+			// Kit signs' objects and supports, after the items', filtered to their airports
+			std::map<std::string, uint32_t> kitDefinitions;
+			for (const ExportSignPlacement &placement : kitPlan.placements)
+			{
+				auto [definition, added] = kitDefinitions.try_emplace(placement.path, 0u);
+				if (added)
+				{
+					std::vector<std::string> &definitions = conversion.dsf.objectDefinitions;
+					const auto known = std::find(definitions.begin(), definitions.end(), placement.path);
+					definition->second = static_cast<uint32_t>(known - definitions.begin());
+					if (known == definitions.end())
+						definitions.push_back(placement.path);
+				}
+				XPlane::DsfObjectPlacement &object = conversion.dsf.objects.emplace_back();
+				object.definition = definition->second;
+				object.latitude = placement.latitude;
+				object.longitude = placement.longitude;
+				object.heading = placement.heading;
+				object.filter = filterOfAirport(placement.airport);
+			}
+			report.kitSigns = kitPlan.placedSigns;
+			report.kitSignSupports = kitPlan.supportPlacements;
+
+			// Their files: the generated sign objects, and the kit's textures and support pieces beside them
+			std::set<std::string> kitCopied, kitWarned;
+			for (const auto &[key, object] : kitPlan.objects)
+			{
+				if (!object.problem.empty())
+					continue;
+				const std::string path = VFS::MakeVirtualPath(PACK, object.path);
+				if (!write(path, object.obj))
+					return false;
+				signObjectsWritten.insert(ToLowerAscii(path));
+				++report.kitSignObjects;
+				const ExportKit &kit = kitPlan.kits.at(object.kitId);
+				if (!CopyKitTextures(vfs, object.kitId, kit, std::string(), "its sign objects", object.obj, kitCopied,
+					kitWarned, report, error))
+				{
+					return false;
+				}
+			}
+			for (const auto &[kitId, piece] : kitPlan.supports)
+			{
+				const ExportKit &kit = kitPlan.kits.at(kitId);
+				if (!CopyKitFile(vfs, kit, piece, kitCopied, report, error))
+					return false;
+				std::string text;
+				if (vfs.Read(VFS::MakeVirtualPath(kit.mount, piece), text) &&
+					!CopyKitTextures(vfs, kitId, kit, piece, piece, text, kitCopied, kitWarned, report, error))
+				{
+					return false;
+				}
+			}
 
 			// WorldEditor's header: bounds (set per tile), planet, creation agent, overlay, airport filters, then exclusions
 			std::vector<std::pair<std::string, std::string>> properties = {
@@ -652,6 +1149,42 @@ namespace SceneryEditorX::ProjectFile
 				}
 				else
 					report.warnings.push_back(std::string(PACK_NAV_DATA) + "/" + folder.name + "/" + file.name + " is left from an earlier export: the project places nothing there now");
+			}
+		}
+
+		// Sign objects an earlier export generated that no sign uses now (only exports write sign-*.obj there; a kit's
+		// own files are never named so). Without the DSF tiles the old tiles still place them: left alone.
+		if (options.dsf)
+		{
+			for (const VFS::Entry &folder : vfs.List(VFS::MakeVirtualPath(PACK, SIGN_OBJECTS)))
+			{
+				if (!folder.directory)
+					continue;
+				size_t stale = 0;
+				for (const VFS::Entry &file : vfs.List(folder.path))
+				{
+					if (file.directory || !IsGeneratedSignObjectName(file.name) ||
+						signObjectsWritten.contains(ToLowerAscii(file.path)))
+					{
+						continue;
+					}
+					if (!options.removeStaleTiles)
+					{
+						++stale;
+						continue;
+					}
+					const std::optional<fs::path> physical = vfs.Find(file.path);
+					if (!vfs.Remove(file.path, error))
+						return false;
+					if (physical)
+						report.removed.push_back(*physical);
+				}
+				if (stale > 0)
+				{
+					report.warnings.push_back(std::string(SIGN_OBJECTS) + "/" + folder.name + ": " +
+						(stale == 1 ? std::string("1 sign object is") : std::to_string(stale) + " sign objects are") +
+						" left from an earlier export: no sign uses them now");
+				}
 			}
 		}
 
