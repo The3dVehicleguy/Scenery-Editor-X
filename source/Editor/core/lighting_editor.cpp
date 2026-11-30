@@ -574,6 +574,11 @@ namespace SceneryEditorX::LightingEditor
 		return SetText(s, std::move(out));
 	}
 
+	void BreakCoalesce()
+	{
+		S().lastCoalesce = 0;
+	}
+
 	int AddLight(const std::string &catalogName, const float position[3])
 	{
 		State &s = S();

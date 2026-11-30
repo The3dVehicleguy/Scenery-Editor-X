@@ -38,6 +38,7 @@
 #include <Editor/core/facade_tool.h>
 #include <Editor/core/lighting_editor.h>
 #include <Editor/core/lighting_overlay.h>
+#include <Editor/core/lighting_workspace_ui.h>
 #include <Editor/core/node_tool.h>
 #include <Editor/core/transform_tool.h>
 #include <Editor/core/viewport_menus.h>
@@ -233,7 +234,10 @@ namespace SceneryEditorX
 				hovered = canvasHovered || (toolHasMouse && imageHovered);
 
 				if (lighting)
+				{
 					LightingOverlay::Draw(view);
+					LightingWorkspaceUI::DrawViewportToolbar(m_Context, view);
+				}
 				else
 					EditorTools::EndViewport(m_Context, view, canvasHovered, renderWidth, renderHeight);
 				DrawOverlay(camera, imageMin);

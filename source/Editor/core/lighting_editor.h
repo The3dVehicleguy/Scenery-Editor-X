@@ -131,6 +131,9 @@ namespace SceneryEditorX::LightingEditor
 	 */
 	bool Edit(const std::string &label, const std::function<bool(XPlane::LightDocument &)> &edit, uint32_t coalesce = 0);
 
+	/* @brief The next Edit() starts a new undo step whatever its coalesce key (a slider was let go). */
+	void BreakCoalesce();
+
 	/* @brief Adds a lights.txt light (LIGHT_NAMED, or LIGHT_PARAM with default arguments) at an object-space position. */
 	int AddLight(const std::string &catalogName, const float position[3]);
 
