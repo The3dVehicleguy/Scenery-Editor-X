@@ -1457,19 +1457,31 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		}
 	}
 
-	SECTION("A newer version is kept; an older or odd one reads as 1")
+	SECTION("A newer version is kept; one this build can't use reads as 1 and is written back as it was")
 	{
 		SignLibrary out;
 		REQUIRE(ParseSignLibrary(R"({"version": 7, "signs": []})", out));
 		CHECK(out.signs.empty());
 		CHECK(out.version == 7);
 		CHECK(out.other.empty());
-		for (const char *text : {R"({"signs":[]})", R"({"version":0,"signs":[]})", R"({"version":"2","signs":[]})",
-			R"({"version":2.5,"signs":[]})", R"({"version":99999999999,"signs":[]})"})
+
+		REQUIRE(ParseSignLibrary(R"({"signs":[]})", out));
+		CHECK(out.version == 1);
+		CHECK(out.other.empty());
+		CHECK(WriteSignLibrary(out).starts_with("{\n    \"version\": 1,\n"));
+
+		for (const std::string kept : {"0", "-3", "\"2\"", "2.5", "99999999999", "18446744073709551615", "null",
+			"[1]"})
 		{
-			REQUIRE(ParseSignLibrary(text, out));
+			CAPTURE(kept);
+			REQUIRE(ParseSignLibrary(R"({"version":)" + kept + R"(,"signs":[],"note":1})", out));
 			CHECK(out.version == 1);
-			CHECK(out.other.empty());
+			CHECK(out.other == R"({"version":)" + kept + R"(,"note":1})");
+
+			SignLibrary again;
+			REQUIRE(ParseSignLibrary(WriteSignLibrary(out), again));
+			CHECK(again.other == out.other);
+			CHECK(WriteSignLibrary(out).starts_with("{\n    \"version\": " + (kept == "[1]" ? "[\n" : kept + ",\n")));
 		}
 	}
 
@@ -1561,7 +1573,8 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 		CHECK(library.signs.back().other == R"({"kit":"custom"})");
 	}
 
-	SECTION("Kept fields named like written ones, and kept text that isn't JSON, are left out; a kept size is written")
+	SECTION("Kept fields named like written ones, and kept text that isn't JSON, are left out; a kept size and version "
+		"are written")
 	{
 		SignLibrary odd;
 		odd.version = 0;
@@ -1571,8 +1584,12 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 
 		SignLibrary read;
 		REQUIRE(ParseSignLibrary(WriteSignLibrary(odd), read));
-		CHECK(read.version == 1);
+		CHECK(read.version == 9);
 		CHECK(read.other == R"({"note":"kept"})");
+
+		odd.other.clear();
+		REQUIRE(ParseSignLibrary(WriteSignLibrary(odd), read));
+		CHECK(read.version == 1);	// No kept version: version 0 is written as 1
 		REQUIRE(read.signs.size() == 2);
 		CHECK(read.signs[0].name == "A");
 		CHECK(read.signs[0].size == 5);

@@ -63,23 +63,29 @@ namespace SceneryEditorX::XPlane
 	{
 		std::vector<SignLibraryEntry> signs;
 		std::vector<std::string> unreadEntries = {};	/* Entries without a string name and text, as JSON */
-		std::string other = {};		/* Top-level fields besides "version" and "signs" (a JSON object), or empty */
-		int version = 1;			/* The file's version when it is a whole number above 1, else 1 */
+		/*
+		 * Top-level fields besides "version" and "signs" as a JSON object, or empty. A "version" here is the file's
+		 * own, one this build can't use (not a whole number from 1 to INT_MAX, so `version` reads 1): it is written
+		 * instead of `version`.
+		 */
+		std::string other = {};
+		int version = 1;			/* The file's version (1 when it has none or one this build can't use) */
 	};
 
 	/*
 	 * @brief Reads a sign library from JSON text. Clears out first. Returns false (out left as SignLibrary{}, *error
 	 * set when error is non-null) for malformed JSON or a top level that is not an object with a "signs" array.
-	 * Entries without a string name or text go to unreadEntries, fields it doesn't know to `other`, and a size that
-	 * isn't a whole number from 1 to 5 reads as 2 (the file's own goes to the entry's `other`).
+	 * Entries without a string name or text go to unreadEntries, fields it doesn't know to `other`, a size that isn't
+	 * a whole number from 1 to 5 reads as 2 (the file's own goes to the entry's `other`), and a version that isn't a
+	 * whole number from 1 to INT_MAX reads as 1 (the file's own goes to the library's `other`).
 	 */
 	bool ParseSignLibrary(std::string_view json, SignLibrary &out, std::string *error = nullptr);
 
 	/*
 	 * @brief Writes a sign library as JSON: {"version", "signs": [{"name", "text", "size", other fields}], other
-	 * fields}, with a 4-space indent and a trailing newline. The unread entries follow the signs, and an entry's kept
-	 * "size" is written as its size. Other fields named like the written ones ("version", "signs", "name", "text") and
-	 * kept text that isn't JSON are left out.
+	 * fields}, with a 4-space indent and a trailing newline. The unread entries follow the signs, an entry's kept
+	 * "size" is written as its size and a kept "version" as the version. Other fields named like the written ones
+	 * ("signs", "name", "text") and kept text that isn't JSON are left out.
 	 */
 	std::string WriteSignLibrary(const SignLibrary &library);
 

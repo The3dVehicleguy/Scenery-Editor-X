@@ -114,6 +114,8 @@ versions.
   `other`, `version`, `SignLibraryEntry::other`) and `WriteSignLibrary` writes them back: an entry's own fields
   first, then the others in their order, with unread entries after the signs. 0.2.191.692: a size that isn't a whole
   number from 1 to 5 still shows as 2, but the file's own is written back until the sign is saved with a new size.
+  0.2.193.694: a version that isn't a whole number from 1 to `INT_MAX` (a string, a fraction, a huge number) is written
+  back as it was instead of as 1.
 - Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
   review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
   `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with

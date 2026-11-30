@@ -116,14 +116,19 @@ namespace SceneryEditorX::XPlane
 		if (!root.is_object() || signs == root.end() || !signs->is_array())
 			return Refuse(out, error, "expected an object with a \"signs\" array");
 
+		// A version this build can't use reads as 1 and stays in `other`, so it is written back as it was
 		const auto version = root.find("version");
+		bool versionRead = version == root.end();
 		if (version != root.end() && version->is_number_integer())
 		{
 			const std::int64_t value = version->get<std::int64_t>();
-			if (value > 1 && value <= std::numeric_limits<int>::max())
+			if (value >= 1 && value <= std::numeric_limits<int>::max())
+			{
 				out.version = static_cast<int>(value);
+				versionRead = true;
+			}
 		}
-		out.other = OtherFields(root, { "version", "signs" });
+		out.other = versionRead ? OtherFields(root, { "version", "signs" }) : OtherFields(root, { "signs" });
 
 		for (const Json &item : *signs)
 		{
@@ -181,10 +186,13 @@ namespace SceneryEditorX::XPlane
 				signs.push_back(std::move(item));
 		}
 
+		const Json other = ParseFields(library.other);
+		const auto keptVersion = other.find("version");
+
 		Json root;
-		root["version"] = std::max(library.version, 1);
+		root["version"] = keptVersion != other.end() ? *keptVersion : Json(std::max(library.version, 1));
 		root["signs"] = std::move(signs);
-		AddOtherFields(root, ParseFields(library.other), { "version", "signs" });
+		AddOtherFields(root, other, { "version", "signs" });
 		return Dump(root, 4) + "\n";
 	}
 
