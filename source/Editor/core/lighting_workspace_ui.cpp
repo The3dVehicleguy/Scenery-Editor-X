@@ -100,8 +100,10 @@ namespace SceneryEditorX::LightingWorkspaceUI
 		if (!LightingEditor::IsActive())
 			return;
 		const float dpi = ImGui::GetStyle().FontScaleDpi;
-		ImGui::SetCursorScreenPos(ImVec2(view.imageMin.x + 8.0f * dpi, view.imageMin.y + 8.0f * dpi));
-		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.098f, 0.098f, 0.098f, 0.88f));
+		// Under the viewport's camera readout (its top-left box: a text line, 4 px padding, 8 px from the edge)
+		const float top = view.imageMin.y + 8.0f * dpi + ImGui::GetTextLineHeight() + 8.0f * dpi + 6.0f * dpi;
+		ImGui::SetCursorScreenPos(ImVec2(view.imageMin.x + 8.0f * dpi, top));
+		ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.098f, 0.098f, 0.098f, 0.92f));
 		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * dpi, 4.0f * dpi));
 		ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 3.0f * dpi);
 		const ImGuiChildFlags flags = ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding;
@@ -181,7 +183,7 @@ namespace SceneryEditorX::LightingWorkspaceUI
 			// What happened last
 			const std::string &status = LightingEditor::GetStatus();
 			if (!status.empty())
-				ImGui::TextDisabled("%s", status.c_str());
+				ImGui::TextColored(EditorTheme::Palette::TextLabel, "%s", status.c_str());
 		}
 		ImGui::EndChild();
 		ImGui::PopStyleVar(2);

@@ -148,6 +148,7 @@ namespace SceneryEditorX
 		// --entity-bench: Entity handle lookup / copy timing and allocation count once the scene has settled
 		bool m_EntityBenchPending = false;
 		std::string m_StartupLightingFile;	// --lighting-editor <file.obj>: the Lighting Editor opens on it
+		int m_StartupLightingFrames = 0;
 		std::vector<std::pair<std::string, bool>> m_PanelsBeforeLighting;	// Open flags the workspace put aside
 		bool m_LightingPanelsShown = false;
 		std::string m_FocusPanel;			// --focus-panel <id>: brought to the front once the layout exists

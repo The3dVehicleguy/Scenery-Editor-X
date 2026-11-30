@@ -116,8 +116,18 @@ namespace SceneryEditorX::XPlane
 			}
 			out.push_back(std::move(summary));
 		}
-		std::sort(out.begin(), out.end(), [](const LightSummary &a, const LightSummary &b)
+		// Case-insensitively ("airplane" among "CL", "HGV"... rather than after every capital)
+		const auto lower = [](std::string text)
 		{
+			for (char &c : text)
+				c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+			return text;
+		};
+		std::sort(out.begin(), out.end(), [&lower](const LightSummary &a, const LightSummary &b)
+		{
+			const std::string groupA = lower(a.group), groupB = lower(b.group);
+			if (groupA != groupB)
+				return groupA < groupB;
 			return a.group != b.group ? a.group < b.group : a.name < b.name;
 		});
 		return out;

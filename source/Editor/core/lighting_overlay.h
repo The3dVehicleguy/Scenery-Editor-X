@@ -57,7 +57,7 @@ namespace SceneryEditorX::LightingOverlay
 		bool reach = true;		// Spill reach + falloff
 		bool beams = true;		// Directional sprites' cones
 		bool sprites = true;	// Sprite size outlines
-		bool allLights = true;	// Shapes of every light, not just the selected one
+		bool allLights = false;	// Shapes of every light, not just the selected one (a busy object's reach spheres hide it)
 	};
 	Options &GetOptions();
 

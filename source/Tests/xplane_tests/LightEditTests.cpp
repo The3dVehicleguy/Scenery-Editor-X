@@ -396,3 +396,17 @@ TEST_CASE("Variant copies bring textures and their twins", "[xplane][light-edit]
 	file.close();
 	fs::remove_all(root, ec);
 }
+
+TEST_CASE("Catalog groups sort without regard to case", "[xplane][light-edit]")
+{
+	// lights.txt mixes capitalized prefixes (CL, HGV, PD...) with lower-case ones: one alphabet, not capitals first
+	LightCatalog catalog;
+	REQUIRE(catalog.Parse(std::string(LIBRARY_LIGHTS) + "BILLBOARD_HW\tCL_red\t1\t0\t0\t1\t15cd\t1 3 5\t0\t0\t0\t1\t0\t0\t0\t1\n"));
+
+	const std::vector<LightSummary> lights = SummarizeCatalog(catalog);
+	REQUIRE(lights.size() == 4);
+	CHECK(lights[0].group == "airplane");
+	CHECK(lights[1].group == "CL");
+	CHECK(lights[2].group == "other");
+	CHECK(lights[3].group == "taxi");
+}

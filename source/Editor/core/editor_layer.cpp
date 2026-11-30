@@ -811,17 +811,21 @@ namespace SceneryEditorX
 
 		// The workspace's panels take the places of PROPERTIES (left), OUTLINER (right top) and SCENE SETTINGS (right
 		// bottom) in whatever layout the user has, the first time they show (after that ImGui keeps where they were put)
-		const auto dock_of = [](const PanelInfo &info) -> ImGuiID
+		// A panel not drawn yet this session (the workspace opened from the command line) has its node in its saved settings.
+		const auto dock_of = [](const char *windowName) -> ImGuiID
 		{
-			const ImGuiWindow *window = ImGui::FindWindowByName(info.window);
-			return window ? window->DockId : 0;
+			ImGuiID node = 0;
+			if (const ImGuiWindow *window = ImGui::FindWindowByName(windowName))
+				node = window->DockId;
+			else if (const ImGuiWindowSettings *settings = ImGui::FindWindowSettingsByID(ImHashStr(windowName)))
+				node = settings->DockId;
+			return node != 0 && ImGui::DockBuilderGetNode(node) ? node : 0;
 		};
-		const std::pair<PanelInfo, ImGuiID> placements[] = { { PANEL_LIGHT_LIBRARY, dock_of(PANEL_PROPERTIES) },
-			{ PANEL_LIGHTS, dock_of(PANEL_OUTLINER) }, { PANEL_LIGHT_PROPERTIES, dock_of(PANEL_SCENE_SETTINGS) } };
+		const std::pair<PanelInfo, ImGuiID> placements[] = { { PANEL_LIGHT_LIBRARY, dock_of(PANEL_PROPERTIES.window) },
+			{ PANEL_LIGHTS, dock_of(PANEL_OUTLINER.window) }, { PANEL_LIGHT_PROPERTIES, dock_of(PANEL_SCENE_SETTINGS.window) } };
 		for (const auto &[info, node] : placements)
 		{
-			const ImGuiWindow *window = ImGui::FindWindowByName(info.window);
-			if ((!window || window->DockId == 0) && node != 0)
+			if (node != 0 && dock_of(info.window) == 0)
 				ImGui::DockBuilderDockWindow(info.window, node);
 		}
 
@@ -1542,7 +1546,8 @@ namespace SceneryEditorX
 				XPlane::SceneObjects::FrameObject(root); // placing at a position skips the framing
 		};
 
-		if (!m_StartupLightingFile.empty() && Scene::GetActive())
+		// After the normal layout has drawn a few frames, as entering from the menu does: its dock nodes are alive by then
+		if (!m_StartupLightingFile.empty() && Scene::GetActive() && ++m_StartupLightingFrames > 30)
 		{
 			LightingEditor::Enter(&m_Context);
 			LightingEditor::OpenFile(VFS::FromUtf8(m_StartupLightingFile));
