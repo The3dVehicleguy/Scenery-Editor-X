@@ -44,6 +44,7 @@
 #include "editor_welcome.h"
 #include "project_dialogs.h"
 #include "project_hub.h"
+#include "sign_placement.h"
 #include "tools_selftest.h"
 #include "editor_theme.h"
 #include "editor_ui.h"
@@ -821,6 +822,10 @@ namespace SceneryEditorX
 			m_PanelManager->Serialize();
 			return;
 		}
+
+		// The workspace hides the SIGN EDITOR and draws its own viewport overlay: a sign placement armed before it
+		// would wait, unseen, for the next click on the ground after it closes
+		SignPlacement::Cancel();
 
 		if (!m_LightingPanelsShown)
 		{

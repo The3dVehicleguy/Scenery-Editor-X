@@ -568,8 +568,10 @@ namespace SceneryEditorX::EditorTools
 
 		if (view.valid && renderWidth > 0.0f && renderHeight > 0.0f)
 		{
-			// A left press on the image that no tool took: a click (pick) or, once it moves, a box
-			if (!s.toolOwnsMouse && canvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt)
+			// A left press on the image that no tool took: a click (pick) or, once it moves, a box. Never while a sign
+			// placement is armed: a left click it didn't take (during a camera drag, say) reaches nothing else.
+			if (!s.toolOwnsMouse && canvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt &&
+				!SignPlacement::IsArmed())
 			{
 				s.pressed = true;
 				s.marquee = false;

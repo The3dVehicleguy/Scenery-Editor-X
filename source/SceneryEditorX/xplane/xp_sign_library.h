@@ -30,6 +30,7 @@
  */
 #pragma once
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -76,7 +77,38 @@ namespace SceneryEditorX::XPlane
 	bool SameSignName(std::string_view a, std::string_view b);
 
 	/* @brief The index of the entry named name (SameSignName), skipping entry `ignore`; npos when there is none. */
-	size_t FindSignLibraryName(const SignLibrary &library, std::string_view name, size_t ignore = static_cast<size_t>(-1));
+	size_t FindSignLibraryName(const SignLibrary &library, std::string_view name,
+		size_t ignore = static_cast<size_t>(-1));
+
+	/**
+	 * The changes the SIGN EDITOR makes to a library, one at a time on the file as it was just read (several editors
+	 * may share it). Each names its entry by name (SameSignName), never by an index another editor may have shifted,
+	 * and leaves the library as it was when it refuses.
+	 */
+
+	/* @brief What a library change did, or why it changed nothing. */
+	enum class SignLibraryChange : uint8_t
+	{
+		Added,		/* A new entry, after the others */
+		Replaced,	/* The entry of that name took the new text and size (its name and place kept) */
+		Renamed,
+		Removed,
+		Missing,	/* No entry has that name (another editor renamed or deleted it) */
+		NameTaken,	/* Another entry already has the new name */
+		EmptyName	/* The name is empty once trimmed (TrimSignName) */
+	};
+
+	/* @brief True for the outcomes that changed the library. */
+	bool IsSignLibraryChanged(SignLibraryChange change);
+
+	/* @brief Adds a sign under its trimmed name, or gives the entry of that name its text and size. */
+	SignLibraryChange PutSignLibraryEntry(SignLibrary &library, const SignLibraryEntry &entry);
+
+	/* @brief Renames the entry named `from` to the trimmed `to` (a change of case only is allowed). */
+	SignLibraryChange RenameSignLibraryEntry(SignLibrary &library, std::string_view from, std::string_view to);
+
+	/* @brief Removes the entry named name. */
+	SignLibraryChange RemoveSignLibraryEntry(SignLibrary &library, std::string_view name);
 }
 
 // -------------------------------------------------------

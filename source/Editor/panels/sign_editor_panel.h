@@ -30,6 +30,7 @@
  */
 #pragma once
 #include <Editor/core/editor_context.h>
+#include <Editor/core/sign_placement.h>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -63,10 +64,12 @@ namespace SceneryEditorX
 	 * and back elevations from X-Plane's sign atlas (labelled boxes without an X-Plane install). Wide, it is three
 	 * columns: sign layout / glyphs / library on the left, the front view in the middle, the back view on the right and
 	 * a footer under both; narrow (the default right dock) one preview with the back inset, both face strips and
-	 * collapsible sections. Selecting a sign in the scene loads it unless the working sign has unsaved changes. The
-	 * panel never changes the scene by itself: Place in scene / Update selected sign do (SignPlacement, one scene undo
-	 * step each), and the working sign then is that row of the scene. The drawing is SignPreview's (sign_preview.h);
-	 * the panel holds the state, follows the selection and lays it out.
+	 * collapsible sections. Selecting a sign in the scene loads it unless the working sign has unsaved changes (one
+	 * panel undo step: the sign before is one Ctrl+Z away). The panel never changes the scene by itself: Place in
+	 * scene / Update selected sign do (SignPlacement, one scene undo step each), and the working sign then is that row
+	 * of the scene. That row is found again by what it holds (SignPlacement::FollowSource), so deleting or restoring
+	 * other rows never turns the working sign into another sign. The drawing is SignPreview's (sign_preview.h); the
+	 * panel holds the state, follows the selection and lays it out.
 	 *
 	 * Editing: every gesture runs one of xp_sign's edit operations on a copy of the parsed sign and, when it changed,
 	 * writes it back as the working text (WriteSignText), one step of the panel's own undo (Ctrl+Z / Ctrl+Y while the
@@ -94,8 +97,7 @@ namespace SceneryEditorX
 			int size = 2;								/* apt.dat size code, 1 to 5 */
 			XPlane::SignText parsed;					/* ParseSignText(text) */
 			bool dirty = false;							/* Changed since it was loaded (from the scene, the library) */
-			std::optional<uint32_t> source;				/* Sign index of the open airport it was loaded from */
-			std::string sourceAirport;					/* That airport's id */
+			std::optional<SignPlacement::SignSource> source;	/* The open airport's sign it came from */
 		};
 
 	private:
@@ -160,21 +162,29 @@ namespace SceneryEditorX
 		/* @brief Finds and loads taxi.dds again when the X-Plane library changed (a folder set later). */
 		void RefreshAtlas();
 
-		/* @brief Follows the scene's selection and the source sign; drops a source that no longer exists. */
+		/**
+		 * @brief Follows the scene's selection and the source sign: finds the source again (FollowSource), drops it
+		 * when it is gone (the working sign stays as it is, with its history) and, without changes of its own, takes
+		 * an edit of that row made elsewhere (PROPERTIES, scene undo / redo; the panel's history starts again then).
+		 */
 		void FollowSelection();
 
-		/* @brief Loads the open airport's sign into the working sign (not dirty, remembered as the source). */
+		/**
+		 * @brief Loads the open airport's sign into the working sign (not dirty, remembered as the source). The sign
+		 * before is one panel undo step back (Ctrl+Z).
+		 */
 		void LoadSceneSign(uint32_t index);
 
 		/**
 		 * @brief The working sign is that row of the scene now (after Place in scene / Update selected sign): its
 		 * source, without changes, its text as the row spells it (the same glyphs). The panel's undo stays.
 		 */
-		void AdoptSceneSign(const XPlane::AirportDocument &document, uint32_t index);
+		void AdoptSceneSign(uint32_t index);
 
 		/**
-		 * @brief The panel's placement (SignPlacement): takes the sign the viewport placed for it as the source, keeps
-		 * the armed sign the working one, and disarms when that can't be placed (text not valid, no airport).
+		 * @brief The panel's placement (SignPlacement): takes the sign the viewport placed for it as the source (while
+		 * that row still holds what was placed), keeps the armed sign the working one, and disarms when that can't be
+		 * placed (text not valid, no airport, the airport locked).
 		 */
 		void FollowPlacement();
 
@@ -335,12 +345,28 @@ namespace SceneryEditorX
 
 		// The sign library (sign_editor_library.cpp)
 
-		/* @brief Reads user:/sign_library.json once. A missing file is an empty library; one that doesn't parse is kept
-		 * as sign_library.broken[.n].json and the library starts empty (a note says so until the next save). */
+		/* @brief Reads user:/sign_library.json when the panel first draws; one it can't read is never written over. */
 		void LoadLibrary();
 
-		/* @brief Writes the whole library file; on success it becomes the library, else the hint says why. */
-		bool StoreLibrary(XPlane::SignLibrary next);
+		/**
+		 * @brief Reads user:/sign_library.json. A missing file is an empty library; one that doesn't parse is kept as
+		 * sign_library.broken[.n].json (never over an earlier copy), removed, and read as empty (a note says so). False
+		 * (with a note) when it can't be read, or is damaged and can't be set aside (saving goes off then).
+		 * @param setAside Set when the damaged file was set aside (may be null).
+		 */
+		bool ReadLibraryFile(XPlane::SignLibrary &out, bool *setAside);
+
+		/**
+		 * @brief One change to the library, as several editors may share its file: reads the file again, applies the
+		 * change to what it read, writes it, and only then shows it (the cards follow the file). A refused change
+		 * writes nothing; the list still shows the file as read.
+		 * @return The change's outcome; none when the file couldn't be read or written (the hint says why).
+		 */
+		std::optional<XPlane::SignLibraryChange> ChangeLibrary(
+			const std::function<XPlane::SignLibraryChange(XPlane::SignLibrary &)> &change);
+
+		/* @brief Shows a library as read or written: the cards are made again. */
+		void ShowLibrary(XPlane::SignLibrary library);
 
 		/* @brief Parses and lays out every entry again (after the library changed). */
 		void RebuildLibraryCards();
@@ -357,9 +383,14 @@ namespace SceneryEditorX
 		/* @brief A card clicked: the working sign becomes that entry (one panel undo step). */
 		void LoadFromLibrary(size_t index);
 
-		/* @brief Renames an entry; refuses an empty name or one another entry has (the hint says so). */
-		bool RenameLibrarySign(size_t index, const std::string &name);
-		void DeleteLibrarySign(size_t index);
+		/**
+		 * @brief Renames the entry named `from` (as the file has it now); refuses an empty name, one another entry has,
+		 * or an entry another editor renamed or deleted (the hint says so).
+		 */
+		bool RenameLibrarySign(const std::string &from, const std::string &name);
+
+		/* @brief Deletes the entry of that name (as the file has it now). */
+		void DeleteLibrarySign(const std::string &name);
 
 		/* @brief The saved signs' cards, as a grid wrapped to the section's width. */
 		void DrawLibraryCards();
@@ -393,7 +424,7 @@ namespace SceneryEditorX
 		std::string m_LibraryNote;						/* Shown in the section until the next successful save */
 		std::string m_LibrarySearch;
 		int m_LibraryFilter = -1;						/* -1 all, else the SignKind shown */
-		size_t m_LibraryRenaming = 0;					/* The entry the rename popup is for */
+		std::string m_LibraryRenameFrom;				/* The name of the entry the rename popup is for */
 		std::string m_LibraryRenameText;
 		std::string m_LibraryRenameError;
 		bool m_LibraryOpenRename = false;				/* Open the rename popup this frame */
@@ -408,7 +439,6 @@ namespace SceneryEditorX
 
 		std::optional<uint32_t> m_SelectedSign;			/* The sign selected in the scene, when one is */
 		std::optional<uint32_t> m_LastSelectedSign;		/* Last frame's, to notice a new selection */
-		const void *m_SourceDocument = nullptr;			/* The airport document the source sign belongs to */
 		bool m_Placing = false;							/* The panel armed the viewport's placement (SignPlacement) */
 
 		Ref<ImageResource> m_Atlas;						/* taxi.dds, held by the panel (released before the device) */

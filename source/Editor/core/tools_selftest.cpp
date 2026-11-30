@@ -185,6 +185,8 @@ namespace SceneryEditorX::ToolsSelfTest
 			SignEscape,
 			SignUpdate,
 			SignUpdateCheck,
+			SignSource,
+			SignLocks,
 			SignEnd,
 			SignClick,
 			Finish,
@@ -351,6 +353,9 @@ namespace SceneryEditorX::ToolsSelfTest
 			uint64_t signHistory = 0;				// EditorHistory's revision before a step
 			uint64_t signEntity = 0;				// The sign's entity before an update
 			AirportEdit::Snapshot signRow;			// The sign before an update
+			std::optional<SignPlacement::SignSource> signSource;	// An airport sign kept as the SIGN EDITOR keeps one
+			XPlane::AptSign signLower;				// The sign deleted below it (compared after its undo)
+			size_t signsAtSource = 0;				// The airport's signs before those deletes
 		};
 
 		State &S()
@@ -750,6 +755,7 @@ namespace SceneryEditorX::ToolsSelfTest
 		constexpr const char *SIGN_ADDED = "{@L}H{@@}{@Y}{^l}A{^r}";	// A location sign, a direction sign on its back
 		constexpr const char *SIGN_CLICKED = "{@Y}B{^r}";
 		constexpr const char *SIGN_UPDATED = "{@R}22-4{@Y}{^l}B";
+		constexpr const char *SIGN_RESPELLED = "{@R}22-4{@Y,^l}B";		// SIGN_UPDATED's glyphs, spelled another way
 
 		bool SameSign(const XPlane::AptSign &a, const XPlane::AptSign &b)
 		{
@@ -767,6 +773,20 @@ namespace SceneryEditorX::ToolsSelfTest
 		{
 			const XPlane::AirportDocument *airport = EditorAirports::GetDocument();
 			return airport ? airport->airport.signs.size() : 0;
+		}
+
+		/* @brief A SignPlacement::SourceChange for the log. */
+		const char *SourceChangeName(const SignPlacement::SourceChange change)
+		{
+			switch (change)
+			{
+				case SignPlacement::SourceChange::Same:		return "same";
+				case SignPlacement::SourceChange::Shifted:	return "shifted";
+				case SignPlacement::SourceChange::Edited:	return "edited";
+				case SignPlacement::SourceChange::Moved:	return "moved";
+				case SignPlacement::SourceChange::Gone:		return "gone";
+			}
+			return "?";
 		}
 
 		/* @brief The camera's heading worked out on its own: its forward (+X east, -Z north), clockwise from north. */
@@ -3708,9 +3728,16 @@ namespace SceneryEditorX::ToolsSelfTest
 				Check(EditorHistory::GetRevision() != s.signHistory && EditorHistory::GetUndoLabel() == "Edit sign",
 					"signs: ... as one undo step, \"Edit sign\"");
 				const uint64_t revision = EditorHistory::GetRevision();
-				Check(SignPlacement::UpdateSign(s.signIndex, SIGN_UPDATED, 3) &&
+				Check(!SignPlacement::UpdateSign(s.signIndex, SIGN_UPDATED, 3) &&
 					EditorHistory::GetRevision() == revision,
 					"signs: writing what the sign holds already records nothing");
+				// The same glyphs spelled another way: the sign shows this already, its text isn't respelled
+				const bool respelled = SignPlacement::ShowsAlready(s.signIndex, SIGN_RESPELLED, 3) &&
+					!SignPlacement::UpdateSign(s.signIndex, SIGN_RESPELLED, 3);
+				const XPlane::AptSign *spelled = FindSign(s.signIndex);
+				Check(respelled && EditorHistory::GetRevision() == revision && spelled &&
+					spelled->text == SIGN_UPDATED, "signs: ... nor does the same sign spelled another way (its text "
+					"stays as it is)");
 				const size_t count = SignCount();
 				const bool refused = !SignPlacement::UpdateSign(s.signIndex, "{@Q}A", 3) &&
 					!SignPlacement::AddSign(context, old.latitude, old.longitude, 0.0f, "{@Q}A", 2);
@@ -3759,6 +3786,165 @@ namespace SceneryEditorX::ToolsSelfTest
 				const bool undone = EditorHistory::Undo();
 				sign = FindSign(s.signIndex);
 				Check(undone && sign && SameSign(*sign, s.signAdded), "signs: ... and Undo takes it back again");
+				s.wait = 5;
+				s.signPhase = 0;
+				s.step = Step::SignSource;
+				break;
+			}
+
+			case Step::SignSource:
+			{
+				// The SIGN EDITOR's source sign is known by what its row holds (SignPlacement::FollowSource): an edit
+				// of that row elsewhere is followed; deleting or restoring other rows finds it again at its new index
+				// and never takes the sign now at its old index for it (the working sign keeps its text); deleting it
+				// drops it. One phase a frame, the scene's undo list left as it was.
+				using SignPlacement::SourceChange;
+				const XPlane::AirportDocument *airport = EditorAirports::GetDocument();
+				if (!airport)
+				{
+					s.step = Step::SignEnd;
+					break;
+				}
+				switch (s.signPhase++)
+				{
+					case 0:
+					{
+						std::optional<SignPlacement::SignSource> source = SignPlacement::RememberSign(s.signIndex);
+						const SourceChange same = source ? SignPlacement::FollowSource(*source) : SourceChange::Gone;
+						Check(same == SourceChange::Same, std::format("signs: a source sign is found where it was ({})",
+							SourceChangeName(same)));
+						if (!source)
+							break;
+						const bool updated = SignPlacement::UpdateSign(s.signIndex, SIGN_UPDATED, 3);
+						const SourceChange edited = SignPlacement::FollowSource(*source);
+						Check(updated && edited == SourceChange::Edited && source->index == s.signIndex &&
+							source->row.text == SIGN_UPDATED && source->row.size == 3, std::format("signs: an edit of "
+							"the source's row elsewhere is followed as that row, edited ({})",
+							SourceChangeName(edited)));
+						const bool undone = EditorHistory::Undo();
+						const SourceChange back = SignPlacement::FollowSource(*source);
+						Check(undone && back == SourceChange::Edited && source->row.text == SIGN_ADDED &&
+							source->row.size == 2, std::format("signs: ... and so is its undo ({})",
+							SourceChangeName(back)));
+						s.wait = 5;
+						break;
+					}
+					case 1:
+					{
+						// An airport sign with one below and one above it: the sign below goes, through Del
+						Check(s.signsBefore >= 3, "signs: the airport has signs around a source to delete");
+						if (s.signsBefore < 3)
+						{
+							s.step = Step::SignLocks;
+							break;
+						}
+						s.signSource = SignPlacement::RememberSign(1);
+						s.signLower = airport->airport.signs[0];
+						s.signsAtSource = SignCount();
+						const XPlane::AptSign source = s.signSource->row;
+						EditorSelection::Select(context, Target::ForElement(AirportElementKind::Sign, 0));
+						const bool deleted = EditorTools::DeleteSelection(context);
+						Check(deleted && SignCount() == s.signsAtSource - 1 &&
+							EditorHistory::GetUndoLabel().starts_with("Delete"),
+							"signs: Del deletes the sign below the source, one undo step");
+						const SourceChange change = SignPlacement::FollowSource(*s.signSource);
+						Check(change == SourceChange::Shifted && s.signSource->index == 0 &&
+							SameSign(s.signSource->row, source), std::format("signs: ... and the source is found again "
+							"one row down, as it was: the working sign keeps its text ({})", SourceChangeName(change)));
+						const XPlane::AptSign *atOld = FindSign(1);
+						Check(atOld && !SameSign(*atOld, source), "signs: ... while its old row holds another sign "
+							"(the one the index alone would have followed)");
+						s.wait = 5;
+						break;
+					}
+					case 2:
+					{
+						// The source itself goes: dropped, the sign now at its row not taken for it (a sign with the
+						// same text and size there would count as it, moved: the working sign's text is the same then)
+						const SignPlacement::SignSource kept = *s.signSource;
+						EditorSelection::Select(context, Target::ForElement(AirportElementKind::Sign, kept.index));
+						const bool deleted = EditorTools::DeleteSelection(context);
+						SignPlacement::SignSource source = kept;
+						const SourceChange change = SignPlacement::FollowSource(source);
+						const XPlane::AptSign *now = FindSign(kept.index);
+						const bool lookAlike = now && now->text == kept.row.text && now->size == kept.row.size;
+						const bool dropped = change == SourceChange::Gone ||
+							(change == SourceChange::Moved && lookAlike);
+						Check(deleted && SignCount() == s.signsAtSource - 2 && dropped, std::format("signs: deleting "
+							"the source drops it; the sign now at its row isn't taken for it ({})",
+							SourceChangeName(change)));
+						s.wait = 5;
+						break;
+					}
+					default:
+					{
+						// Undone, the source is back where it was found, then one row up again with the sign below it
+						const bool undoSource = EditorHistory::Undo();
+						const SourceChange back = SignPlacement::FollowSource(*s.signSource);
+						Check(undoSource && back == SourceChange::Same && s.signSource->index == 0,
+							std::format("signs: undoing that delete brings the source back ({})",
+							SourceChangeName(back)));
+						const bool undoLower = EditorHistory::Undo();
+						const SourceChange up = SignPlacement::FollowSource(*s.signSource);
+						const XPlane::AptSign *lower = FindSign(0);
+						Check(undoLower && up == SourceChange::Shifted && s.signSource->index == 1 &&
+							SignCount() == s.signsAtSource && lower && SameSign(*lower, s.signLower),
+							std::format("signs: undoing the first delete puts the sign below back and finds the source "
+							"one row up ({})", SourceChangeName(up)));
+						Check(EditorHistory::GetUndoLabel() == "Add sign",
+							"signs: ... and the scene's undo list is as it was");
+
+						// A placement is taken as the SIGN EDITOR's source only while its row holds what was placed
+						SignPlacement::PlacedSign placed{ airport, airport->airport.id, s.signIndex, SIGN_ADDED, 2 };
+						const bool own = SignPlacement::IsPlacedRow(placed);
+						placed.index = 1;
+						Check(own && !SignPlacement::IsPlacedRow(placed),
+							"signs: a placed sign is adopted only while its row holds what was placed");
+						s.signSource.reset();
+						EditorSelection::Clear(context);
+						s.wait = 5;
+						s.step = Step::SignLocks;
+						break;
+					}
+				}
+				break;
+			}
+
+			case Step::SignLocks:
+			{
+				// Locked things are left alone (issue 104): Update selected sign doesn't write into a locked sign, and
+				// no sign is placed while the airport is locked. Each lock is undone again.
+				const XPlane::AptSign *found = FindSign(s.signIndex);
+				Check(found != nullptr, "signs: the added sign is there to lock");
+				if (!found)
+				{
+					s.step = Step::SignEnd;
+					break;
+				}
+				const XPlane::AptSign old = *found;
+				const Target sign = Target::ForElement(AirportElementKind::Sign, s.signIndex);
+				EditorVisibility::SetLocked(context, { sign }, true);
+				uint64_t revision = EditorHistory::GetRevision();
+				std::string why;
+				const bool readOnly = SignPlacement::IsSignReadOnly(s.signIndex, &why) && !why.empty();
+				const bool refused = !SignPlacement::UpdateSign(s.signIndex, SIGN_UPDATED, 3);
+				const XPlane::AptSign *kept = FindSign(s.signIndex);
+				Check(readOnly && refused && kept && SameSign(*kept, old) && EditorHistory::GetRevision() == revision,
+					"signs: Update selected sign refuses a locked sign, which stays as it was");
+				Check(EditorHistory::Undo() && !SignPlacement::IsSignReadOnly(s.signIndex),
+					"signs: ... unlocked again (Undo)");
+
+				const uint64_t root = XPlane::SceneAirports::GetRootId();
+				EditorVisibility::SetLocked(context, { EditorVisibility::ForEntity(root) }, true);
+				revision = EditorHistory::GetRevision();
+				const size_t count = SignCount();
+				std::string airportWhy;
+				const bool locked = root != 0 && SignPlacement::IsAirportLocked(&airportWhy) && !airportWhy.empty();
+				const bool notAdded = !SignPlacement::AddSign(context, old.latitude, old.longitude, 0.0f, SIGN_CLICKED,
+					1);
+				Check(locked && notAdded && SignCount() == count && EditorHistory::GetRevision() == revision,
+					"signs: no sign is added while the airport is locked (Place in scene is off)");
+				Check(EditorHistory::Undo() && !SignPlacement::IsAirportLocked(), "signs: ... unlocked again (Undo)");
 				s.wait = 5;
 				s.step = Step::SignEnd;
 				break;

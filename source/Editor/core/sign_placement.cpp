@@ -34,9 +34,11 @@
 #include "editor_airports.h"
 #include "editor_history.h"
 #include "editor_selection.h"
+#include "editor_visibility.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <vector>
 #include <SceneryEditorX/i18n/tr.h>
 #include <SceneryEditorX/logging/logging.hpp>
 #include <SceneryEditorX/xplane/xp_airport_document.h>
@@ -150,6 +152,18 @@ namespace SceneryEditorX::SignPlacement
 			const float wrapped = static_cast<float>(std::fmod(std::fmod(heading, 360.0) + 360.0, 360.0));
 			return wrapped >= 360.0f ? 0.0f : wrapped;
 		}
+
+		/* @brief Two sign rows stand at the same place, facing the same way (bit for bit, as undo puts rows back). */
+		bool SamePlace(const XPlane::AptSign &a, const XPlane::AptSign &b)
+		{
+			return a.latitude == b.latitude && a.longitude == b.longitude && a.heading == b.heading;
+		}
+
+		/* @brief Two sign rows hold the same text and size code. */
+		bool SameLook(const XPlane::AptSign &a, const XPlane::AptSign &b)
+		{
+			return a.text == b.text && a.size == b.size;
+		}
 	}
 
 	// -------------------------------------------------------
@@ -197,9 +211,9 @@ namespace SceneryEditorX::SignPlacement
 		}
 		if (!s.armed)
 			return false;
-		// Nothing to place a sign in any more: the airport closed or left the scene
+		// Nothing to place a sign in any more: the airport closed, left the scene or was locked
 		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
-		if (!document || !XPlane::SceneAirports::IsLoaded())
+		if (!document || !XPlane::SceneAirports::IsLoaded() || IsAirportLocked())
 		{
 			Cancel();
 			return false;
@@ -243,6 +257,11 @@ namespace SceneryEditorX::SignPlacement
 		XPlane::AirportDocument *document = EditorAirports::GetDocument();
 		if (!document)
 			return false;
+		if (IsAirportLocked())
+		{
+			EDITOR_WARN_TAG(LOG_TAG, "Not adding the sign \"{}\": {} is locked", text, document->airport.id);
+			return false;
+		}
 		if (!XPlane::ParseSignText(text).IsValid())
 		{
 			EDITOR_WARN_TAG(LOG_TAG, "Not adding the sign \"{}\": X-Plane can't read its text", text);
@@ -281,20 +300,68 @@ namespace SceneryEditorX::SignPlacement
 		return true;
 	}
 
+	bool IsAirportLocked(std::string *why)
+	{
+		const uint64_t root = XPlane::SceneAirports::GetRootId();
+		if (root == 0 || !EditorVisibility::IsLocked(EditorVisibility::ForEntity(root)))
+			return false;
+		if (why)
+		{
+			// TRANSLATORS: Why the SIGN EDITOR can't place a sign: the airport is locked (OUTLINER / PROPERTIES)
+			*why = Tr("The airport is locked: unlock it to add signs to it");
+		}
+		return true;
+	}
+
+	bool IsSignReadOnly(const uint32_t index, std::string *why)
+	{
+		const EditorSelection::Target target = EditorSelection::Target::ForElement(AirportElementKind::Sign, index);
+		std::string reason;
+		if (!EditorSelection::IsReadOnly(target, &reason))
+			return false;
+		if (why)
+		{
+			// TRANSLATORS: Why the SIGN EDITOR can't write into the selected sign: it is locked (OUTLINER / PROPERTIES)
+			const char *locked = Tr("The selected sign is locked: unlock it to write into it");
+			*why = EditorVisibility::IsLocked(target) ? std::string(locked) : reason;
+		}
+		return true;
+	}
+
+	bool ShowsAlready(const uint32_t index, const std::string &text, const int size)
+	{
+		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+		if (!document || index >= document->airport.signs.size())
+			return false;
+		const XPlane::AptSign &sign = document->airport.signs[index];
+		if (sign.size != std::clamp(size, 1, 5))
+			return false;
+		const XPlane::SignText shown = XPlane::ParseSignText(sign.text);
+		const XPlane::SignText next = XPlane::ParseSignText(text);
+		return shown.IsValid() && next.IsValid() && XPlane::SameSignGlyphs(shown, next);
+	}
+
 	bool UpdateSign(const uint32_t index, const std::string &text, const int size)
 	{
 		XPlane::AirportDocument *document = EditorAirports::GetDocument();
 		if (!document || index >= document->airport.signs.size())
 			return false;
+		std::string why;
+		if (IsSignReadOnly(index, &why))
+		{
+			EDITOR_WARN_TAG(LOG_TAG, "Not writing \"{}\" into sign {} of {}: {}", text, index + 1,
+				document->airport.id, why);
+			return false;
+		}
 		if (!XPlane::ParseSignText(text).IsValid())
 		{
 			EDITOR_WARN_TAG(LOG_TAG, "Not writing \"{}\" into sign {}: X-Plane can't read it", text, index + 1);
 			return false;
 		}
 		const int code = std::clamp(size, 1, 5);
+		if (ShowsAlready(index, text, code))
+			return false;	// The same glyphs and size: its text isn't respelled, and no undo step
 		XPlane::AptSign &sign = document->airport.signs[index];
-		if (sign.text == text && sign.size == code)
-			return true;	// It holds them already: no undo step
 
 		EditChanges::ChangeSet changes = EditChanges::Begin();
 		EditChanges::RowChange row;
@@ -319,6 +386,70 @@ namespace SceneryEditorX::SignPlacement
 		std::optional<PlacedSign> placed = std::move(s.placed);
 		s.placed.reset();
 		return placed;
+	}
+
+	// -------------------------------------------------------
+	// The scene sign the SIGN EDITOR works from
+
+	std::optional<SignSource> RememberSign(const uint32_t index)
+	{
+		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+		if (!document || index >= document->airport.signs.size())
+			return std::nullopt;
+		return SignSource{ document, document->airport.id, index, document->airport.signs[index] };
+	}
+
+	SourceChange FollowSource(SignSource &source)
+	{
+		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+		if (!document || document != source.document || document->airport.id != source.airportId)
+			return SourceChange::Gone;
+		const std::vector<XPlane::AptSign> &signs = document->airport.signs;
+		const XPlane::AptSign *at = source.index < signs.size() ? &signs[source.index] : nullptr;
+		if (at && SamePlace(*at, source.row) && SameLook(*at, source.row))
+			return SourceChange::Same;
+
+		// Exactly that row elsewhere: rows before it were deleted or put back (the nearest of identical rows)
+		const auto distance = [&source](const uint32_t index)
+		{
+			return index > source.index ? index - source.index : source.index - index;
+		};
+		std::optional<uint32_t> found;
+		for (uint32_t i = 0; i < static_cast<uint32_t>(signs.size()); ++i)
+		{
+			if (SamePlace(signs[i], source.row) && SameLook(signs[i], source.row) &&
+				(!found || distance(i) < distance(*found)))
+				found = i;
+		}
+		if (found)
+		{
+			source.index = *found;
+			return SourceChange::Shifted;
+		}
+
+		// The row at its index changed: where it stood, its text or size (an edit of that row); with its text and
+		// size, its position or heading (that row moved). Both at once is another sign: the source was deleted.
+		if (at && SamePlace(*at, source.row))
+		{
+			source.row = *at;
+			return SourceChange::Edited;
+		}
+		if (at && SameLook(*at, source.row))
+		{
+			source.row = *at;
+			return SourceChange::Moved;
+		}
+		return SourceChange::Gone;
+	}
+
+	bool IsPlacedRow(const PlacedSign &placed)
+	{
+		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+		if (!document || document != placed.document || document->airport.id != placed.airportId ||
+			placed.index >= document->airport.signs.size())
+			return false;
+		const XPlane::AptSign &sign = document->airport.signs[placed.index];
+		return sign.text == placed.text && sign.size == placed.size;
 	}
 }
 

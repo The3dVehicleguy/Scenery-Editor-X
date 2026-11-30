@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <SceneryEditorX/xplane/xp_apt.h>
 
 // -------------------------------------------------------
 
@@ -59,6 +60,11 @@ namespace SceneryEditorX::SignPlacement
 	 *                          button again cancel. One sign per arm.
 	 *   Update selected sign   UpdateSign(): a text and size written into a sign (position and heading kept), the row
 	 *                          rebuilt.
+	 *
+	 * Both leave locked things alone (issue 104): no sign is added while the airport is locked, and none is written
+	 * while it is locked itself or under a locked row. The scene sign the panel's working sign came from is kept as a
+	 * SignSource and found again each frame (FollowSource): rows have no ids, and deleting or restoring a row shifts
+	 * the rows after it.
 	 *
 	 * State lives here, not in the panel, like the other viewport tools. Main thread only.
 	 */
@@ -101,20 +107,80 @@ namespace SceneryEditorX::SignPlacement
 	 * @brief Adds a sign after the open airport's other signs as one undo step ("Add sign"), and selects it once the
 	 * scene has built it (on a later frame).
 	 * @param heading True degrees a viewer of the sign's front looks along (apt.dat row 20's heading).
-	 * @return False without an open airport.
+	 * @return False without an open airport, while it is locked, or for text X-Plane can't read.
 	 */
 	bool AddSign(EditorContext *context, double latitude, double longitude, float heading, const std::string &text,
 		int size);
 
 	/**
+	 * @brief Whether the open airport is locked (itself, or as a locked project item or in a locked folder): no sign
+	 * is added to it then.
+	 * @param why The reason, translated, when it is locked (may be null).
+	 */
+	[[nodiscard]] bool IsAirportLocked(std::string *why = nullptr);
+
+	/**
+	 * @brief Whether a sign of the open airport is read-only to the tools (EditorSelection::IsReadOnly: locked itself
+	 * or under a locked row): no text is written into it then.
+	 * @param why The reason, translated, when it is (may be null).
+	 */
+	[[nodiscard]] bool IsSignReadOnly(uint32_t index, std::string *why = nullptr);
+
+	/**
+	 * @brief True when the sign shows this already: the same glyphs in the same colours on each face (in any
+	 * spelling) and the same size code. False for a sign that isn't there or whose own text X-Plane can't read.
+	 */
+	[[nodiscard]] bool ShowsAlready(uint32_t index, const std::string &text, int size);
+
+	/**
 	 * @brief Writes a text and size into a sign of the open airport (heading and position kept) as one undo step
-	 * ("Edit sign"); that row is rebuilt. Nothing is recorded when the row holds them already.
-	 * @return False when the open airport has no such sign.
+	 * ("Edit sign"); that row is rebuilt. A sign that shows this already (ShowsAlready, whatever its spelling) is left
+	 * as it is: no undo step, its text not rewritten.
+	 * @return True when it wrote the sign; false when it changed nothing: no such sign, a read-only one (locked), text
+	 * X-Plane can't read, or a sign that shows this already.
 	 */
 	bool UpdateSign(uint32_t index, const std::string &text, int size);
 
 	/* @brief The sign the last armed placement added, once. */
 	[[nodiscard]] std::optional<PlacedSign> TakePlaced();
+
+	// The scene sign the SIGN EDITOR works from ------------
+
+	/**
+	 * @brief A sign of the open airport the SIGN EDITOR's working sign came from (loaded, placed or updated): its row,
+	 * and what the row held when last seen. Rows have no ids, so the row is known by what it holds (FollowSource).
+	 */
+	struct SignSource
+	{
+		const XPlane::AirportDocument *document = nullptr;	/* The airport document it belongs to */
+		std::string airportId;
+		uint32_t index = 0;									/* Its row among the airport's signs now */
+		XPlane::AptSign row;								/* The row as last seen */
+	};
+
+	/* @brief What became of a source sign since it was last seen (FollowSource). */
+	enum class SourceChange : uint8_t
+	{
+		Same,		/* Its row holds what it held */
+		Shifted,	/* Exactly that row, at another index: rows before it were deleted or put back */
+		Edited,		/* The row at its index stands where it stood with another text or size (PROPERTIES, undo) */
+		Moved,		/* The row at its index has its text and size at another position or heading (Move, Rotate) */
+		Gone		/* None of these: it was deleted (another sign is at its index now) or the airport closed */
+	};
+
+	/* @brief The open airport's sign `index` as a source; none without that row. */
+	[[nodiscard]] std::optional<SignSource> RememberSign(uint32_t index);
+
+	/**
+	 * @brief Finds a source again in the open airport and updates it (its index, the row as it is now; nothing when
+	 * Gone). In this order: the same row at its index; exactly that row (text, size, position, heading) at another
+	 * index, the nearest; at its index, the same position and heading with another text or size (an edit of that
+	 * row); the same text and size at another position or heading (that row moved). Anything else is another sign.
+	 */
+	[[nodiscard]] SourceChange FollowSource(SignSource &source);
+
+	/* @brief True when the placed sign's row still holds what was placed (its text and size): not another sign. */
+	[[nodiscard]] bool IsPlacedRow(const PlacedSign &placed);
 }
 
 // -------------------------------------------------------

@@ -183,7 +183,6 @@ namespace SceneryEditorX
 		m_Working.dirty = true;		// Nothing in the scene holds it: a selection doesn't replace it unasked
 		SetText(std::move(*s_RequestedText));
 		s_RequestedText.reset();
-		m_SourceDocument = nullptr;
 		ResetEditState();
 		ClearHistory();
 	}
@@ -217,14 +216,18 @@ namespace SceneryEditorX
 
 	void SignEditorPanel::FollowSelection()
 	{
+		using SignPlacement::SourceChange;
 		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
 
-		// A source sign that is gone (another airport, an undo that shrank the list) is forgotten
-		if (m_Working.source && (!document || document != m_SourceDocument ||
-			document->airport.id != m_Working.sourceAirport || *m_Working.source >= document->airport.signs.size()))
+		// The source sign is found again by what its row holds: deleting or restoring an earlier row shifts the rows,
+		// and the row at its index may be another sign now. A source that is gone (deleted, another airport) is
+		// forgotten; the working sign stays as it is, with its history.
+		SourceChange change = SourceChange::Same;
+		if (m_Working.source)
 		{
-			m_Working.source.reset();
-			m_SourceDocument = nullptr;
+			change = SignPlacement::FollowSource(*m_Working.source);
+			if (change == SourceChange::Gone)
+				m_Working.source.reset();
 		}
 
 		m_SelectedSign.reset();
@@ -235,18 +238,20 @@ namespace SceneryEditorX
 		const bool newSelection = m_SelectedSign != m_LastSelectedSign;
 		m_LastSelectedSign = m_SelectedSign;
 
-		// A newly selected sign replaces a working sign without changes; with changes the bar offers it instead
-		if (newSelection && m_SelectedSign && m_SelectedSign != m_Working.source && !m_Working.dirty)
+		// A newly selected sign replaces a working sign without changes (one panel undo step); with changes the bar
+		// offers it instead
+		const bool selectedIsSource = m_SelectedSign && m_Working.source && *m_SelectedSign == m_Working.source->index;
+		if (newSelection && m_SelectedSign && !selectedIsSource && !m_Working.dirty)
 		{
 			LoadSceneSign(*m_SelectedSign);
 			return;
 		}
 
-		// Without changes of its own the working sign follows its source (PROPERTIES edits, scene undo / redo). Its
-		// undo starts again then, as after a load: it must never bring back text the scene has moved past.
-		if (m_Working.source && !m_Working.dirty)
+		// Without changes of its own the working sign takes an edit of its source made elsewhere (PROPERTIES, scene
+		// undo / redo). Its undo starts again then: it must never bring back text the scene has moved past.
+		if (change == SourceChange::Edited && m_Working.source && !m_Working.dirty)
 		{
-			const XPlane::AptSign &sign = document->airport.signs[*m_Working.source];
+			const XPlane::AptSign &sign = m_Working.source->row;
 			const bool follows = sign.size != m_Working.size || sign.text != m_Working.text;
 			if (sign.size != m_Working.size)
 				SetSize(sign.size);
@@ -259,35 +264,35 @@ namespace SceneryEditorX
 
 	void SignEditorPanel::LoadSceneSign(const uint32_t index)
 	{
-		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
-		if (!document || index >= document->airport.signs.size())
+		std::optional<SignPlacement::SignSource> source = SignPlacement::RememberSign(index);
+		if (!source)
 			return;
-		const XPlane::AptSign &sign = document->airport.signs[index];
+		// The sign it replaces is one Ctrl+Z away (a library card replaced by selecting the target first, say)
+		PushUndo(TakeSnapshot());
+		const XPlane::AptSign sign = source->row;
 		m_Working = WorkingSign{};
 		// TRANSLATORS: The name a sign loaded from the scene starts with: "Sign 37 of KHVN" (its row, the airport)
-		m_Working.name = TrF("Sign {} of {}", index + 1, document->airport.id);
+		m_Working.name = TrF("Sign {} of {}", index + 1, source->airportId);
 		m_Working.size = sign.size;
-		m_Working.source = index;
-		m_Working.sourceAirport = document->airport.id;
-		m_SourceDocument = document;
+		m_Working.source = std::move(source);
 		SetText(sign.text);
 		ResetEditState();
-		ClearHistory();
+		m_NameEdit.reset();
+		SetHint("", false);
 	}
 
-	void SignEditorPanel::AdoptSceneSign(const XPlane::AirportDocument &document, const uint32_t index)
+	void SignEditorPanel::AdoptSceneSign(const uint32_t index)
 	{
-		if (index >= document.airport.signs.size())
+		std::optional<SignPlacement::SignSource> source = SignPlacement::RememberSign(index);
+		if (!source)
 			return;
-		const XPlane::AptSign &sign = document.airport.signs[index];
-		m_Working.source = index;
-		m_Working.sourceAirport = document.airport.id;
-		m_Working.dirty = false;
-		m_SourceDocument = &document;
+		const XPlane::AptSign &sign = source->row;
 		if (sign.size != m_Working.size)
 			SetSize(sign.size);
 		if (sign.text != m_Working.text)
 			SetText(sign.text);		// The spelling written to apt.dat, so following the source changes nothing
+		m_Working.source = std::move(source);
+		m_Working.dirty = false;
 		ClampEditState();
 	}
 
@@ -295,25 +300,28 @@ namespace SceneryEditorX
 	{
 		if (!m_Placing)
 			return;
-		// The sign the viewport added for this panel's placement: the working sign is that row from now on
+		// The sign the viewport added for this panel's placement: the working sign is that row from now on, while the
+		// row still holds what was placed (the panel may have been hidden since, and the rows changed)
 		if (const std::optional<SignPlacement::PlacedSign> placed = SignPlacement::TakePlaced())
 		{
-			const XPlane::AirportDocument *document = EditorAirports::GetDocument();
-			if (document && document == placed->document && document->airport.id == placed->airportId)
-				AdoptSceneSign(*document, placed->index);
+			if (SignPlacement::IsPlacedRow(*placed))
+				AdoptSceneSign(placed->index);
 		}
 		if (!SignPlacement::IsArmed())
 		{
 			m_Placing = false;
 			return;
 		}
-		// Still armed: the click places the sign as it is then, and only a valid sign in an open airport
-		if (!m_Working.parsed.IsValid() || !EditorAirports::GetDocument())
+		// Still armed: the click places the sign as it is then, and only a valid sign in an open airport not locked
+		std::string locked;
+		if (!m_Working.parsed.IsValid() || !EditorAirports::GetDocument() || SignPlacement::IsAirportLocked(&locked))
 		{
 			SignPlacement::Cancel();
 			m_Placing = false;
 			if (!m_Working.parsed.IsValid())
 				SetHint(Tr("Placing stopped: only a valid sign can go into the scene"), true);
+			else if (!locked.empty())
+				SetHint(locked, true);
 			return;
 		}
 		SignPlacement::Arm(XPlane::WriteSignText(m_Working.parsed), m_Working.size);
@@ -840,10 +848,9 @@ namespace SceneryEditorX
 
 	std::string SignEditorPanel::GetViewLabel(const bool back, const bool inset) const
 	{
-		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
-		if (!inset && m_Working.source && document && *m_Working.source < document->airport.signs.size())
+		if (!inset && m_Working.source)
 		{
-			const double heading = document->airport.signs[*m_Working.source].heading + (back ? 180.0 : 0.0);
+			const double heading = m_Working.source->row.heading + (back ? 180.0 : 0.0);
 			const double wrapped = std::fmod(std::fmod(heading, 360.0) + 360.0, 360.0);
 			const int degrees = static_cast<int>(std::lround(wrapped)) % 360;
 			// TRANSLATORS: The SIGN EDITOR's views: the face shown and the heading its viewer looks along ("091°")
@@ -914,7 +921,7 @@ namespace SceneryEditorX
 
 	void SignEditorPanel::DrawEditingBar()
 	{
-		const bool otherSelected = m_SelectedSign && m_SelectedSign != m_Working.source;
+		const bool otherSelected = m_SelectedSign && (!m_Working.source || *m_SelectedSign != m_Working.source->index);
 		const bool offerLoad = m_Working.dirty && otherSelected;
 		if (!m_Working.source && !offerLoad)
 			return;
@@ -926,8 +933,8 @@ namespace SceneryEditorX
 			ImGui::AlignTextToFramePadding();
 			if (m_Working.source)
 			{
-				const uint32_t number = *m_Working.source + 1;
-				const std::string &airport = m_Working.sourceAirport;
+				const uint32_t number = m_Working.source->index + 1;
+				const std::string &airport = m_Working.source->airportId;
 				// TRANSLATORS: The SIGN EDITOR's bar while it edits a sign of the scene: "Sign 37 of KHVN"
 				const std::string bar = m_Working.dirty ?
 					TrF("Currently editing: Sign {} of {} (changed)", number, airport) :
@@ -961,27 +968,42 @@ namespace SceneryEditorX
 		const Text notValid = empty ? Text("The sign is empty: add glyphs to it first") :
 			Text("Fix the sign's text first: X-Plane can't read it");
 
-		// Update selected sign: this text and size into the sign selected in the scene
-		const bool canUpdate = valid && document && m_SelectedSign;
+		// Update selected sign: this text and size into the sign selected in the scene (the tooltip names it). Not into
+		// a locked sign, and not into one that shows this already (its spelling stays as it is).
+		const bool selected = document && m_SelectedSign;
+		const std::string written = valid ? XPlane::WriteSignText(m_Working.parsed) : std::string();
+		std::string readOnly;
+		const bool locked = selected && SignPlacement::IsSignReadOnly(*m_SelectedSign, &readOnly);
+		const bool same = selected && valid && SignPlacement::ShowsAlready(*m_SelectedSign, written, m_Working.size);
+		const bool canUpdate = valid && selected && !locked && !same;
 		const std::string update = EditorUI::IconLabel(SEDX_ICON_REFRESH, "Update selected sign");
 		ImGui::BeginDisabled(!canUpdate);
 		const bool updatePressed = ImGui::Button(update.c_str());
 		ImGui::EndDisabled();
-		if (!document || !m_SelectedSign)
+		if (!selected)
 			EditorUI::ItemTooltip("Select a sign in the scene to write this sign into it");
+		else if (locked)
+			EditorUI::ItemTooltip(readOnly);
 		else if (!valid)
 			EditorUI::ItemTooltip(notValid);
+		else if (same)
+			EditorUI::ItemTooltip("The selected sign already shows this");
 		else
-			EditorUI::ItemTooltip("Write this sign's text and size into the sign selected in the scene (one undo "
-				"step)");
-		if (updatePressed && canUpdate &&
-			SignPlacement::UpdateSign(*m_SelectedSign, XPlane::WriteSignText(m_Working.parsed), m_Working.size))
-			AdoptSceneSign(*document, *m_SelectedSign);
+		{
+			// TRANSLATORS: Update selected sign's tooltip: the row it writes into and the airport ("sign 38 of KHVN")
+			EditorUI::ItemTooltip(TrF("Write into sign {} of {}, the sign selected in the scene: this sign's text and "
+				"size (one undo step)", *m_SelectedSign + 1, document->airport.id));
+		}
+		if (updatePressed && canUpdate && SignPlacement::UpdateSign(*m_SelectedSign, written, m_Working.size))
+			AdoptSceneSign(*m_SelectedSign);
 		ImGui::SameLine();
 
-		// Place in scene: arms the viewport's placement; pressed again (or Esc, a right click there) it stops
+		// Place in scene: arms the viewport's placement; pressed again (or Esc, a right click there) it stops. Not
+		// while the airport is locked: the new sign would be a row of it.
 		const bool armed = SignPlacement::IsArmed();
-		const bool canPlace = valid && document && XPlane::SceneAirports::IsLoaded();
+		std::string airportLocked;
+		const bool lockedAirport = document && SignPlacement::IsAirportLocked(&airportLocked);
+		const bool canPlace = valid && document && XPlane::SceneAirports::IsLoaded() && !lockedAirport;
 		const std::string place = (armed ?
 			EditorUI::IconLabel(SEDX_ICON_MAP_MARKER, "Placing\xE2\x80\xA6 (Esc to cancel)") :
 			EditorUI::IconLabel(SEDX_ICON_MAP_MARKER, "Place in scene")) + "###PlaceInScene";
@@ -1001,6 +1023,8 @@ namespace SceneryEditorX
 				"right-click in the viewport to stop");
 		else if (!document)
 			EditorUI::ItemTooltip("Open an airport first: signs are placed in its scene");
+		else if (lockedAirport)
+			EditorUI::ItemTooltip(airportLocked);
 		else if (!valid)
 			EditorUI::ItemTooltip(notValid);
 		else if (!canPlace)

@@ -30,6 +30,7 @@
  */
 #include "xp_sign_library.h"
 #include <nlohmann/json.hpp>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
@@ -149,6 +150,52 @@ namespace SceneryEditorX::XPlane
 				return i;
 		}
 		return static_cast<size_t>(-1);
+	}
+
+	bool IsSignLibraryChanged(const SignLibraryChange change)
+	{
+		return change == SignLibraryChange::Added || change == SignLibraryChange::Replaced ||
+			change == SignLibraryChange::Renamed || change == SignLibraryChange::Removed;
+	}
+
+	SignLibraryChange PutSignLibraryEntry(SignLibrary &library, const SignLibraryEntry &entry)
+	{
+		std::string name = TrimSignName(entry.name);
+		if (name.empty())
+			return SignLibraryChange::EmptyName;
+		const size_t existing = FindSignLibraryName(library, name);
+		if (existing != static_cast<size_t>(-1))
+		{
+			library.signs[existing].text = entry.text;
+			library.signs[existing].size = entry.size;
+			return SignLibraryChange::Replaced;
+		}
+		library.signs.push_back({ std::move(name), entry.text, entry.size });
+		return SignLibraryChange::Added;
+	}
+
+	SignLibraryChange RenameSignLibraryEntry(SignLibrary &library, const std::string_view from,
+		const std::string_view to)
+	{
+		const size_t index = FindSignLibraryName(library, from);
+		if (index == static_cast<size_t>(-1))
+			return SignLibraryChange::Missing;
+		std::string name = TrimSignName(to);
+		if (name.empty())
+			return SignLibraryChange::EmptyName;
+		if (FindSignLibraryName(library, name, index) != static_cast<size_t>(-1))
+			return SignLibraryChange::NameTaken;
+		library.signs[index].name = std::move(name);
+		return SignLibraryChange::Renamed;
+	}
+
+	SignLibraryChange RemoveSignLibraryEntry(SignLibrary &library, const std::string_view name)
+	{
+		const size_t index = FindSignLibraryName(library, name);
+		if (index == static_cast<size_t>(-1))
+			return SignLibraryChange::Missing;
+		library.signs.erase(library.signs.begin() + static_cast<std::ptrdiff_t>(index));
+		return SignLibraryChange::Removed;
 	}
 }
 

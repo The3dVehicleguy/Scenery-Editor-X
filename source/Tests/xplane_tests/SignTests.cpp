@@ -1376,7 +1376,8 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		REQUIRE(out.signs.size() == 1);
 		CHECK(out.signs[0].size == 2);
 
-		REQUIRE(ParseSignLibrary(R"({"signs":[{"name":"Lo","text":"t","size":0},{"name":"Hi","text":"t","size":5}]})", out));
+		REQUIRE(ParseSignLibrary(
+			R"({"signs":[{"name":"Lo","text":"t","size":0},{"name":"Hi","text":"t","size":5}]})", out));
 		REQUIRE(out.signs.size() == 2);
 		CHECK(out.signs[0].size == 2);
 		CHECK(out.signs[1].size == 5);
@@ -1385,8 +1386,8 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 	SECTION("An entry without a string name or text is skipped")
 	{
 		SignLibrary out;
-		REQUIRE(ParseSignLibrary(
-		    R"({"signs":[{"name":"NoText"},{"text":"{@L}B"},{"name":3,"text":"x"},{"name":"Ok","text":"{@L}A"}]})", out));
+		REQUIRE(ParseSignLibrary(R"({"signs":[{"name":"NoText"},{"text":"{@L}B"},{"name":3,"text":"x"},)"
+			R"({"name":"Ok","text":"{@L}A"}]})", out));
 		REQUIRE(out.signs.size() == 1);
 		CHECK(out.signs[0].name == "Ok");
 		CHECK(out.signs[0].text == "{@L}A");
@@ -1456,4 +1457,106 @@ TEST_CASE("Sign library: byte order mark, names compared without case, lookups",
 		CHECK(FindSignLibraryName(library, "Bravo", 1) == static_cast<size_t>(-1));
 		CHECK(FindSignLibraryName(library, "Charlie") == static_cast<size_t>(-1));
 	}
+}
+
+TEST_CASE("Sign library: changes name their entry, as another editor left the file", "[xplane][sign][library]")
+{
+	// What each editor read: they apply their one change to the file as it is now, not to an old copy
+	SignLibrary file;
+	file.signs = {{"Alpha", "{@L}A", 2}, {"Bravo", "{@L}B", 2}};
+
+	SECTION("Put adds a new name after the others, trimmed")
+	{
+		CHECK(PutSignLibraryEntry(file, {"  Charlie ", "{@Y}C{^r}", 3}) == SignLibraryChange::Added);
+		REQUIRE(file.signs.size() == 3);
+		CHECK(file.signs[2].name == "Charlie");
+		CHECK(file.signs[2].text == "{@Y}C{^r}");
+		CHECK(file.signs[2].size == 3);
+		CHECK(file.signs[0].name == "Alpha");
+		CHECK(file.signs[1].name == "Bravo");
+	}
+
+	SECTION("Put on a name the file has replaces its text and size, keeping its name and place")
+	{
+		CHECK(PutSignLibraryEntry(file, {"alpha", "{@R}22", 1}) == SignLibraryChange::Replaced);
+		REQUIRE(file.signs.size() == 2);
+		CHECK(file.signs[0].name == "Alpha");
+		CHECK(file.signs[0].text == "{@R}22");
+		CHECK(file.signs[0].size == 1);
+	}
+
+	SECTION("Put refuses an empty name")
+	{
+		CHECK(PutSignLibraryEntry(file, {" \t", "{@L}A", 2}) == SignLibraryChange::EmptyName);
+		CHECK(file.signs.size() == 2);
+	}
+
+	SECTION("Two editors' saves both stay: each adds to what the other wrote")
+	{
+		SignLibrary mine = file, theirs = file;
+		CHECK(PutSignLibraryEntry(theirs, {"Yankee", "{@L}Y", 2}) == SignLibraryChange::Added);
+		// I read the file after they wrote it, then add mine
+		mine = theirs;
+		CHECK(PutSignLibraryEntry(mine, {"Xray", "{@L}X", 2}) == SignLibraryChange::Added);
+		REQUIRE(mine.signs.size() == 4);
+		CHECK(FindSignLibraryName(mine, "Yankee") == 2);
+		CHECK(FindSignLibraryName(mine, "Xray") == 3);
+	}
+
+	SECTION("Rename finds the entry by name, case-insensitively, and allows a change of case")
+	{
+		CHECK(RenameSignLibraryEntry(file, "BRAVO", " Bravo two ") == SignLibraryChange::Renamed);
+		CHECK(file.signs[1].name == "Bravo two");
+		CHECK(RenameSignLibraryEntry(file, "alpha", "ALPHA") == SignLibraryChange::Renamed);
+		CHECK(file.signs[0].name == "ALPHA");
+	}
+
+	SECTION("Rename refuses a missing entry, a taken name and an empty one, and changes nothing")
+	{
+		const SignLibrary before = file;
+		CHECK(RenameSignLibraryEntry(file, "Charlie", "Delta") == SignLibraryChange::Missing);
+		CHECK(RenameSignLibraryEntry(file, "Alpha", "bravo") == SignLibraryChange::NameTaken);
+		CHECK(RenameSignLibraryEntry(file, "Alpha", "  ") == SignLibraryChange::EmptyName);
+		REQUIRE(file.signs.size() == before.signs.size());
+		for (size_t i = 0; i < file.signs.size(); ++i)
+			CHECK(file.signs[i].name == before.signs[i].name);
+	}
+
+	SECTION("Remove finds the entry by name, and refuses one another editor already removed")
+	{
+		CHECK(RemoveSignLibraryEntry(file, "alpha") == SignLibraryChange::Removed);
+		REQUIRE(file.signs.size() == 1);
+		CHECK(file.signs[0].name == "Bravo");
+		CHECK(RemoveSignLibraryEntry(file, "Alpha") == SignLibraryChange::Missing);
+		CHECK(file.signs.size() == 1);
+	}
+
+	SECTION("Only the outcomes that change the library count as changes")
+	{
+		CHECK(IsSignLibraryChanged(SignLibraryChange::Added));
+		CHECK(IsSignLibraryChanged(SignLibraryChange::Replaced));
+		CHECK(IsSignLibraryChanged(SignLibraryChange::Renamed));
+		CHECK(IsSignLibraryChanged(SignLibraryChange::Removed));
+		CHECK_FALSE(IsSignLibraryChanged(SignLibraryChange::Missing));
+		CHECK_FALSE(IsSignLibraryChanged(SignLibraryChange::NameTaken));
+		CHECK_FALSE(IsSignLibraryChanged(SignLibraryChange::EmptyName));
+	}
+}
+
+TEST_CASE("Sign text: two spellings of one sign have the same glyphs", "[xplane][sign]")
+{
+	CHECK(SameSignGlyphs(ParseSignText("{@Y,^l}A"), ParseSignText("{@Y}{^l}A")));
+	CHECK(SameSignGlyphs(ParseSignText("{@L}H{@@,@Y,^l}A{^r}"), ParseSignText("{@L}H{@@}{@Y}{^l}A{^r}")));
+	CHECK(SameSignGlyphs(ParseSignText("{@Y,WEST_APRON}"), ParseSignText("{@Y}WEST_APRON")));
+	CHECK(SameSignGlyphs(ParseSignText(""), ParseSignText("{@Y}")));
+
+	// Another glyph, another colour, another face or one glyph more is another sign
+	CHECK_FALSE(SameSignGlyphs(ParseSignText("{@Y}A"), ParseSignText("{@Y}B")));
+	CHECK_FALSE(SameSignGlyphs(ParseSignText("{@Y}A"), ParseSignText("{@L}A")));
+	CHECK_FALSE(SameSignGlyphs(ParseSignText("{@Y}A"), ParseSignText("{@@,@Y}A")));
+	CHECK_FALSE(SameSignGlyphs(ParseSignText("{@Y}A"), ParseSignText("{@Y}AB")));
+
+	// A written sign has the glyphs of the text it was written from
+	const SignText parsed = ParseSignText("{@L}P2{@R}16-34CAT{r1}{@Y}{@@}{^lu}P2{@L}P2");
+	CHECK(SameSignGlyphs(parsed, ParseSignText(WriteSignText(parsed))));
 }

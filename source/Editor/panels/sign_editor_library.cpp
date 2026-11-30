@@ -46,10 +46,12 @@
 
 /**
  * The SIGN EDITOR's sign library: the user's saved signs, one file (user:/sign_library.json, the editor's settings
- * folder) shared by every project. Loaded once, when the panel first draws; every change writes the whole file through
- * the VFS (an atomic write) and only then replaces the in-memory library. A file that doesn't parse is copied to
- * sign_library.broken.json (or .broken.1.json, ...: never over an earlier copy) and removed, so the next save starts a
- * new one without losing the old; when it can't be copied it is left alone and saving is switched off.
+ * folder) shared by every project and by every editor running at once. Read when the panel first draws, and again
+ * before every change: Save, Rename and Delete apply their one change (by the entry's name, never an index) to the
+ * file as it is then, write the whole file through the VFS (an atomic write) and only then show it, so editors don't
+ * drop each other's saved signs. A file that doesn't parse is copied to sign_library.broken.json (or .broken.1.json,
+ * ...: never over an earlier copy) and removed, so the next save starts a new one without losing the old; when it
+ * can't be copied it is left alone and saving is switched off.
  */
 namespace SceneryEditorX
 {
@@ -62,7 +64,6 @@ namespace SceneryEditorX
 		constexpr const char *LOG_TAG = "SignEditor";
 		constexpr const char *LIBRARY_FILE = "user:/sign_library.json";
 		constexpr float CARD_MIN_WIDTH = 118.0f;		// At 100 % UI scale; cards share the width left over
-		constexpr size_t NO_ENTRY = static_cast<size_t>(-1);
 
 		struct KindInfo
 		{
@@ -131,40 +132,47 @@ namespace SceneryEditorX
 	void SignEditorPanel::LoadLibrary()
 	{
 		m_LibraryLoaded = true;
-		m_Library = {};
-		m_LibraryCards.clear();
+		XPlane::SignLibrary library;
+		if (ReadLibraryFile(library, nullptr))
+			ShowLibrary(std::move(library));
+		else
+		{
+			m_LibraryLocked = true;		// A file that couldn't be read is never written over
+			ShowLibrary({});
+		}
+	}
+
+	bool SignEditorPanel::ReadLibraryFile(XPlane::SignLibrary &out, bool *setAside)
+	{
+		out = {};
+		if (setAside)
+			*setAside = false;
 		const VFS::FileSystem &vfs = VFS::Get();
 		if (!vfs.Exists(LIBRARY_FILE))
-			return;		// Nothing saved yet
+			return true;	// Nothing saved yet (or another editor's copy was set aside): an empty library
 
 		std::string bytes, error;
 		if (!vfs.Read(LIBRARY_FILE, bytes, &error))
 		{
 			EDITOR_WARN_TAG(LOG_TAG, "Could not read the sign library {}: {}", PhysicalName(LIBRARY_FILE), error);
-			m_LibraryLocked = true;
 			m_LibraryNote = TrF("Your sign library couldn't be read: {}", error);
-			return;
+			return false;
 		}
 
-		XPlane::SignLibrary library;
-		if (XPlane::ParseSignLibrary(XPlane::SkipByteOrderMark(bytes), library, &error))
-		{
-			m_Library = std::move(library);
-			RebuildLibraryCards();
-			return;
-		}
+		if (XPlane::ParseSignLibrary(XPlane::SkipByteOrderMark(bytes), out, &error))
+			return true;
 
 		// Damaged: keep the file under another name (never over an earlier copy), then start empty
 		const std::string broken = FreeBrokenName();
 		std::string copyError;
 		if (!vfs.Copy(LIBRARY_FILE, broken, false, &copyError))
 		{
-			EDITOR_WARN_TAG(LOG_TAG, "The sign library {} is damaged ({}) and could not be copied to {}: {}; it is left "
-				"as it is and saving is off", PhysicalName(LIBRARY_FILE), error, PhysicalName(broken), copyError);
+			EDITOR_WARN_TAG(LOG_TAG, "The sign library {} is damaged ({}) and could not be copied to {}: {}; it is "
+				"left as it is and saving is off", PhysicalName(LIBRARY_FILE), error, PhysicalName(broken), copyError);
 			m_LibraryLocked = true;
 			m_LibraryNote = TrF("Your sign library couldn't be read and couldn't be set aside: saving is off so it "
 				"isn't overwritten ({})", error);
-			return;
+			return false;
 		}
 		std::string removeError;
 		if (!vfs.Remove(LIBRARY_FILE, &removeError))
@@ -173,23 +181,57 @@ namespace SceneryEditorX
 		EDITOR_WARN_TAG(LOG_TAG, "The sign library {} is damaged ({}): kept as {}, starting with an empty library",
 			PhysicalName(LIBRARY_FILE), error, PhysicalName(broken));
 		m_LibraryNote = TrF("Your sign library couldn't be read: it was kept as {}", LastPart(broken));
+		if (setAside)
+			*setAside = true;
+		out = {};
+		return true;
 	}
 
-	bool SignEditorPanel::StoreLibrary(XPlane::SignLibrary next)
+	std::optional<XPlane::SignLibraryChange> SignEditorPanel::ChangeLibrary(
+		const std::function<XPlane::SignLibraryChange(XPlane::SignLibrary &)> &change)
 	{
 		if (m_LibraryLocked)
-			return false;
+		{
+			SetHint(Tr("Saving is off: the sign library file couldn't be read or set aside, and saving would "
+				"overwrite it"), true);
+			return std::nullopt;
+		}
+		// The file as it is now: another editor may have saved, renamed or deleted signs since it was last read
+		// (unreadable: this change is refused and nothing is written; damaged and not set aside: saving goes off)
+		XPlane::SignLibrary library;
+		bool setAside = false;
+		if (!ReadLibraryFile(library, &setAside))
+		{
+			SetHint(m_LibraryNote, true);
+			return std::nullopt;
+		}
+
+		const XPlane::SignLibraryChange result = change(library);
+		if (!XPlane::IsSignLibraryChanged(result))
+		{
+			ShowLibrary(std::move(library));	// Nothing written: the list shows the file as it is
+			return result;
+		}
+
 		std::string error;
-		if (!VFS::Get().Write(LIBRARY_FILE, XPlane::WriteSignLibrary(next), &error))
+		if (!VFS::Get().Write(LIBRARY_FILE, XPlane::WriteSignLibrary(library), &error))
 		{
 			EDITOR_WARN_TAG(LOG_TAG, "Could not write the sign library {}: {}", PhysicalName(LIBRARY_FILE), error);
 			SetHint(TrF("The sign library couldn't be saved: {}", error), true);
-			return false;
+			if (setAside)
+				ShowLibrary({});	// The damaged file was set aside just now: there is no library on disk
+			return std::nullopt;
 		}
-		m_Library = std::move(next);
+		if (!setAside)
+			m_LibraryNote.clear();		// A damaged file set aside just now stays noted
+		ShowLibrary(std::move(library));
+		return result;
+	}
+
+	void SignEditorPanel::ShowLibrary(XPlane::SignLibrary library)
+	{
+		m_Library = std::move(library);
 		RebuildLibraryCards();
-		m_LibraryNote.clear();
-		return true;
 	}
 
 	void SignEditorPanel::RebuildLibraryCards()
@@ -233,20 +275,14 @@ namespace SceneryEditorX
 	{
 		if (!CanSaveToLibrary(nullptr))
 			return;
-		const std::string name = XPlane::TrimSignName(m_Working.name);
-		XPlane::SignLibrary next = m_Library;
-		const size_t existing = XPlane::FindSignLibraryName(next, name);
-		const std::string text = XPlane::WriteSignText(m_Working.parsed);
-		if (existing != NO_ENTRY)
-		{
-			next.signs[existing].text = text;
-			next.signs[existing].size = m_Working.size;
-		}
-		else
-			next.signs.push_back({ name, text, m_Working.size });
-		if (StoreLibrary(std::move(next)))
-			SetHint(existing != NO_ENTRY ? TrF("Replaced \"{}\" in the sign library", name) :
-				TrF("Saved \"{}\" to the sign library", name), false);
+		const XPlane::SignLibraryEntry entry{ XPlane::TrimSignName(m_Working.name),
+			XPlane::WriteSignText(m_Working.parsed), m_Working.size };
+		const std::optional<XPlane::SignLibraryChange> result = ChangeLibrary([&entry](XPlane::SignLibrary &library)
+			{ return XPlane::PutSignLibraryEntry(library, entry); });
+		if (result == XPlane::SignLibraryChange::Replaced)
+			SetHint(TrF("Replaced \"{}\" in the sign library", entry.name), false);
+		else if (result == XPlane::SignLibraryChange::Added)
+			SetHint(TrF("Saved \"{}\" to the sign library", entry.name), false);
 	}
 
 	void SignEditorPanel::LoadFromLibrary(const size_t index)
@@ -260,49 +296,52 @@ namespace SceneryEditorX
 		m_Working.size = std::clamp(entry.size, 1, 5);
 		SetText(entry.text);
 		m_Working.source.reset();
-		m_Working.sourceAirport.clear();
 		m_Working.dirty = false;
-		m_SourceDocument = nullptr;
 		m_NameEdit.reset();
 		ResetEditState();
 		SetHint(TrF("Loaded \"{}\" from the sign library", entry.name), false);
 	}
 
-	bool SignEditorPanel::RenameLibrarySign(const size_t index, const std::string &name)
+	bool SignEditorPanel::RenameLibrarySign(const std::string &from, const std::string &name)
 	{
-		if (index >= m_Library.signs.size())
-			return true;
 		const std::string trimmed = XPlane::TrimSignName(name);
-		if (trimmed.empty())
-			m_LibraryRenameError = Tr("A sign needs a name");
-		else if (XPlane::FindSignLibraryName(m_Library, trimmed, index) != NO_ENTRY)
-			m_LibraryRenameError = Tr("Another saved sign already has that name");
-		else
+		const std::optional<XPlane::SignLibraryChange> result = ChangeLibrary([&](XPlane::SignLibrary &library)
+			{ return XPlane::RenameSignLibraryEntry(library, from, trimmed); });
+		if (!result)
 		{
-			XPlane::SignLibrary next = m_Library;
-			next.signs[index].name = trimmed;
-			if (!StoreLibrary(std::move(next)))
-			{
-				m_LibraryRenameError = m_Hint;
-				return false;
-			}
-			m_LibraryRenameError.clear();
-			SetHint(TrF("Renamed to \"{}\"", trimmed), false);
-			return true;
+			m_LibraryRenameError = m_Hint;		// Not read or not written: why
+			return false;
+		}
+		switch (*result)
+		{
+			case XPlane::SignLibraryChange::Renamed:
+				m_LibraryRenameError.clear();
+				SetHint(TrF("Renamed to \"{}\"", trimmed), false);
+				return true;
+			case XPlane::SignLibraryChange::EmptyName:
+				m_LibraryRenameError = Tr("A sign needs a name");
+				break;
+			case XPlane::SignLibraryChange::NameTaken:
+				m_LibraryRenameError = Tr("Another saved sign already has that name");
+				break;
+			default:
+				// TRANSLATORS: Renaming or deleting a saved sign that another running editor renamed or deleted
+				m_LibraryRenameError = TrF("\"{}\" isn't in your sign library any more: another editor changed it",
+					from);
+				break;
 		}
 		SetHint(m_LibraryRenameError, true);
 		return false;
 	}
 
-	void SignEditorPanel::DeleteLibrarySign(const size_t index)
+	void SignEditorPanel::DeleteLibrarySign(const std::string &name)
 	{
-		if (index >= m_Library.signs.size())
-			return;
-		XPlane::SignLibrary next = m_Library;
-		const std::string name = next.signs[index].name;
-		next.signs.erase(next.signs.begin() + static_cast<std::ptrdiff_t>(index));
-		if (StoreLibrary(std::move(next)))
+		const std::optional<XPlane::SignLibraryChange> result = ChangeLibrary([&name](XPlane::SignLibrary &library)
+			{ return XPlane::RemoveSignLibraryEntry(library, name); });
+		if (result == XPlane::SignLibraryChange::Removed)
 			SetHint(TrF("Deleted \"{}\" from the sign library", name), false);
+		else if (result == XPlane::SignLibraryChange::Missing)
+			SetHint(TrF("\"{}\" isn't in your sign library any more: another editor changed it", name), true);
 	}
 
 	// -------------------------------------------------------
@@ -320,8 +359,8 @@ namespace SceneryEditorX
 		const bool savePressed = ImGui::Button(save.c_str(), ImVec2(-FLT_MIN, 0.0f));
 		ImGui::EndDisabled();
 		if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled))
-			ImGui::SetTooltip("%s", canSave ? Tr("Keep this sign under its name in your sign library, the same in every "
-				"project (a sign with the same name is replaced)") : why);
+			ImGui::SetTooltip("%s", canSave ? Tr("Keep this sign under its name in your sign library, the same in "
+				"every project (a sign with the same name is replaced)") : why);
 		if (savePressed && canSave)
 			SaveToLibrary();
 
@@ -345,6 +384,7 @@ namespace SceneryEditorX
 		float used = 0.0f;
 		const auto chip = [&](const Msg &name, const int filter)
 		{
+			ImGui::PushID(filter);		// Each chip its own ID, whatever its translated label
 			const char *label = TrL(name);
 			const float width = ImGui::CalcTextSize(label, nullptr, true).x + style.FramePadding.x * 2.0f;
 			if (used > 0.0f)
@@ -369,6 +409,7 @@ namespace SceneryEditorX
 				m_LibraryFilter = filter;
 			if (active)
 				ImGui::PopStyleColor(3);
+			ImGui::PopID();
 		};
 		chip(ALL_SIGNS, -1);
 		for (const KindInfo &info : KINDS)
@@ -403,7 +444,8 @@ namespace SceneryEditorX
 		const std::string search = Lower(m_LibrarySearch);
 		ImDrawList *draw = ImGui::GetWindowDrawList();
 		const ImTextureID atlas = GetAtlasTexture();
-		std::optional<size_t> toLoad, toDelete;
+		std::optional<size_t> toLoad;
+		std::optional<std::string> toDelete;
 		int shown = 0;
 		for (size_t i = 0; i < m_LibraryCards.size(); ++i)
 		{
@@ -434,34 +476,39 @@ namespace SceneryEditorX
 				ImGui::EndTooltip();
 			}
 
-			draw->AddRectFilled(min, max, ToU32(hovered ? Palette::FrameHovered : Palette::Frame), 4.0f);
-			draw->AddRect(min, max, ToU32(hovered ? Palette::Accent : Palette::Border), 4.0f);
-			SignPreview::Options options;
-			options.back = card.backFace;
-			options.inset = true;
-			options.scale = scale;
-			SignPreview::DrawSignElevation(draw, ImVec2(min.x + pad, min.y + pad),
-				ImVec2(max.x - pad, min.y + pad + previewHeight), card.parsed, card.layout, atlas, options);
+			// Drawn only when in view (a long library scrolls): the layout above still advances for every card
+			if (ImGui::IsRectVisible(min, max))
+			{
+				draw->AddRectFilled(min, max, ToU32(hovered ? Palette::FrameHovered : Palette::Frame), 4.0f);
+				draw->AddRect(min, max, ToU32(hovered ? Palette::Accent : Palette::Border), 4.0f);
+				SignPreview::Options options;
+				options.back = card.backFace;
+				options.inset = true;
+				options.scale = scale;
+				SignPreview::DrawSignElevation(draw, ImVec2(min.x + pad, min.y + pad),
+					ImVec2(max.x - pad, min.y + pad + previewHeight), card.parsed, card.layout, atlas, options);
 
-			const float textTop = min.y + pad * 2.0f + previewHeight;
-			draw->PushClipRect(ImVec2(min.x + pad, textTop), ImVec2(max.x - pad, max.y), true);
-			draw->AddText(ImVec2(min.x + pad, textTop), ToU32(Palette::Text), card.entry.name.c_str());
-			draw->AddText(ImVec2(min.x + pad, textTop + lineHeight), ToU32(Palette::TextDisabled),
-				Tr(KindName(card.kind)));
-			draw->PopClipRect();
+				// The name, then the kind and the size code ("Direction · 2")
+				const float textTop = min.y + pad * 2.0f + previewHeight;
+				const std::string kind = std::format("{} \xC2\xB7 {}", Tr(KindName(card.kind)), card.entry.size);
+				draw->PushClipRect(ImVec2(min.x + pad, textTop), ImVec2(max.x - pad, max.y), true);
+				draw->AddText(ImVec2(min.x + pad, textTop), ToU32(Palette::Text), card.entry.name.c_str());
+				draw->AddText(ImVec2(min.x + pad, textTop + lineHeight), ToU32(Palette::TextDisabled), kind.c_str());
+				draw->PopClipRect();
+			}
 
 			if (ImGui::BeginPopupContextItem("##CardMenu"))
 			{
 				ImGui::BeginDisabled(m_LibraryLocked);
 				if (ImGui::MenuItem(TrL("Rename\xE2\x80\xA6##LibraryRename")))
 				{
-					m_LibraryRenaming = i;
+					m_LibraryRenameFrom = card.entry.name;
 					m_LibraryRenameText = card.entry.name;
 					m_LibraryRenameError.clear();
 					m_LibraryOpenRename = true;
 				}
 				if (ImGui::MenuItem(TrL("Delete##LibraryDelete")))
-					toDelete = i;
+					toDelete = card.entry.name;
 				ImGui::EndDisabled();
 				ImGui::EndPopup();
 			}
@@ -483,26 +530,22 @@ namespace SceneryEditorX
 		}
 		if (ImGui::BeginPopup("##LibraryRenamePopup"))
 		{
-			if (m_LibraryRenaming >= m_Library.signs.size())
+			// The entry is named, not counted: another editor's changes (read before each change) don't move it
+			ImGui::TextUnformatted(Tr("Rename sign"));
+			if (ImGui::IsWindowAppearing())
+				ImGui::SetKeyboardFocusHere();
+			ImGui::SetNextItemWidth(220.0f * scale);
+			const bool entered = ImGui::InputText("##LibraryRenameField", &m_LibraryRenameText,
+				ImGuiInputTextFlags_EnterReturnsTrue);
+			ImGui::SameLine();
+			const bool pressed = ImGui::Button(TrL("Rename##LibraryRenameOk"));
+			if ((entered || pressed) && RenameLibrarySign(m_LibraryRenameFrom, m_LibraryRenameText))
 				ImGui::CloseCurrentPopup();
-			else
+			if (!m_LibraryRenameError.empty())
 			{
-				ImGui::TextUnformatted(Tr("Rename sign"));
-				if (ImGui::IsWindowAppearing())
-					ImGui::SetKeyboardFocusHere();
-				ImGui::SetNextItemWidth(220.0f * scale);
-				const bool entered = ImGui::InputText("##LibraryRenameField", &m_LibraryRenameText,
-					ImGuiInputTextFlags_EnterReturnsTrue);
-				ImGui::SameLine();
-				const bool pressed = ImGui::Button(TrL("Rename##LibraryRenameOk"));
-				if ((entered || pressed) && RenameLibrarySign(m_LibraryRenaming, m_LibraryRenameText))
-					ImGui::CloseCurrentPopup();
-				if (!m_LibraryRenameError.empty())
-				{
-					ImGui::PushStyleColor(ImGuiCol_Text, ToStyle(Palette::Warning));
-					ImGui::TextUnformatted(m_LibraryRenameError.c_str());
-					ImGui::PopStyleColor();
-				}
+				ImGui::PushStyleColor(ImGuiCol_Text, ToStyle(Palette::Warning));
+				ImGui::TextUnformatted(m_LibraryRenameError.c_str());
+				ImGui::PopStyleColor();
 			}
 			ImGui::EndPopup();
 		}

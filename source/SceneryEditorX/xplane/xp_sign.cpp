@@ -375,6 +375,16 @@ namespace SceneryEditorX::XPlane
 		return true;
 	}
 
+	bool SameSignGlyphs(const SignText &a, const SignText &b)
+	{
+		const auto sameSide = [](const SignSide &x, const SignSide &y)
+		{
+			return std::equal(x.glyphs.begin(), x.glyphs.end(), y.glyphs.begin(), y.glyphs.end(),
+				[](const SignGlyph &g, const SignGlyph &h) { return g.name == h.name && g.color == h.color; });
+		};
+		return sameSide(a.front, b.front) && sameSide(a.back, b.back);
+	}
+
 	bool SignText::IsValid() const
 	{
 		return errors.empty() && (!front.glyphs.empty() || !back.glyphs.empty());

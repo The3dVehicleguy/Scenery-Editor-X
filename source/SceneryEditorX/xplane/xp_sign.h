@@ -97,10 +97,17 @@ namespace SceneryEditorX::XPlane
 	SignText ParseSignText(std::string_view text);
 
 	/**
-	 * @brief True when the sign has no glyphs and nothing else wrong: "", "{@Y}", "{@@}" or faces edited empty. Its only
-	 * errors (if any) are the parser's "empty" ones, so the edit operations still take it; any other error is not empty.
+	 * @brief True when the sign has no glyphs and nothing else wrong: "", "{@Y}", "{@@}" or faces edited empty. Its
+	 * only errors (if any) are the parser's "empty" ones, so the edit operations still take it; any other error is not
+	 * empty.
 	 */
 	bool IsEmptySign(const SignText &text);
+
+	/**
+	 * @brief True when both signs have the same glyphs on each face, in the same colours: different spellings of one
+	 * sign ("{@Y,^l}A" and "{@Y}{^l}A"). Columns and errors don't count.
+	 */
+	bool SameSignGlyphs(const SignText &a, const SignText &b);
 
 	/* @brief The size of a sign's face and housing in metres (sign sizes 1 to 5 of apt.dat row 20). */
 	struct SignDimensions
