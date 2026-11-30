@@ -33,6 +33,7 @@
 #include <Editor/core/editor_airports.h>
 #include <Editor/core/editor_theme.h>
 #include <Editor/core/editor_ui.h>
+#include <Editor/core/sign_placement.h>
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -122,6 +123,7 @@ namespace SceneryEditorX
 
 			ConsumeRequests();
 			RefreshAtlas();
+			FollowPlacement();
 			FollowSelection();
 			ClampEditState();
 			UpdateKeyboard();
@@ -246,14 +248,18 @@ namespace SceneryEditorX
 			return;
 		}
 
-		// Without changes of its own the working sign follows its source (PROPERTIES edits, undo / redo)
+		// Without changes of its own the working sign follows its source (PROPERTIES edits, scene undo / redo). Its
+		// undo starts again then, as after a load: it must never bring back text the scene has moved past.
 		if (m_Working.source && !m_Working.dirty)
 		{
 			const XPlane::AptSign &sign = document->airport.signs[*m_Working.source];
+			const bool follows = sign.size != m_Working.size || sign.text != m_Working.text;
 			if (sign.size != m_Working.size)
 				SetSize(sign.size);
 			if (sign.text != m_Working.text)
 				SetText(sign.text);
+			if (follows)
+				ClearHistory();
 		}
 	}
 
@@ -273,6 +279,50 @@ namespace SceneryEditorX
 		SetText(sign.text);
 		ResetEditState();
 		ClearHistory();
+	}
+
+	void SignEditorPanel::AdoptSceneSign(const XPlane::AirportDocument &document, const uint32_t index)
+	{
+		if (index >= document.airport.signs.size())
+			return;
+		const XPlane::AptSign &sign = document.airport.signs[index];
+		m_Working.source = index;
+		m_Working.sourceAirport = document.airport.id;
+		m_Working.dirty = false;
+		m_SourceDocument = &document;
+		if (sign.size != m_Working.size)
+			SetSize(sign.size);
+		if (sign.text != m_Working.text)
+			SetText(sign.text);		// The spelling written to apt.dat, so following the source changes nothing
+		ClampEditState();
+	}
+
+	void SignEditorPanel::FollowPlacement()
+	{
+		if (!m_Placing)
+			return;
+		// The sign the viewport added for this panel's placement: the working sign is that row from now on
+		if (const std::optional<SignPlacement::PlacedSign> placed = SignPlacement::TakePlaced())
+		{
+			const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+			if (document && document == placed->document && document->airport.id == placed->airportId)
+				AdoptSceneSign(*document, placed->index);
+		}
+		if (!SignPlacement::IsArmed())
+		{
+			m_Placing = false;
+			return;
+		}
+		// Still armed: the click places the sign as it is then, and only a valid sign in an open airport
+		if (!m_Working.parsed.IsValid() || !EditorAirports::GetDocument())
+		{
+			SignPlacement::Cancel();
+			m_Placing = false;
+			if (!m_Working.parsed.IsValid())
+				SetHint(Tr("Placing stopped: only a valid sign can go into the scene"), true);
+			return;
+		}
+		SignPlacement::Arm(XPlane::WriteSignText(m_Working.parsed), m_Working.size);
 	}
 
 	void SignEditorPanel::SetText(std::string text)
@@ -863,19 +913,7 @@ namespace SceneryEditorX
 		}
 
 		DrawEditingBar();
-
-		// Writing to the scene comes with the placement tool: drawn, not yet enabled
-		const std::string update = EditorUI::IconLabel(SEDX_ICON_REFRESH, "Update selected sign");
-		const std::string place = EditorUI::IconLabel(SEDX_ICON_MAP_MARKER, "Place in scene");
-		ImGui::BeginDisabled();
-		ImGui::Button(update.c_str());
-		ImGui::EndDisabled();
-		EditorUI::ItemTooltip("Write this sign's text and size into the sign selected in the scene (one undo step)");
-		ImGui::SameLine();
-		ImGui::BeginDisabled();
-		ImGui::Button(place.c_str());
-		ImGui::EndDisabled();
-		EditorUI::ItemTooltip("Click on the ground in the viewport to add this sign there (one undo step)");
+		DrawSceneButtons();
 	}
 
 	void SignEditorPanel::DrawEditingBar()
@@ -916,6 +954,77 @@ namespace SceneryEditorX
 		}
 		ImGui::EndChild();
 		ImGui::PopStyleColor();
+	}
+
+	void SignEditorPanel::DrawSceneButtons()
+	{
+		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+		const bool valid = m_Working.parsed.IsValid();
+		const bool empty = XPlane::IsEmptySign(m_Working.parsed);
+		// TRANSLATORS: Why the SIGN EDITOR's Update selected sign / Place in scene buttons are off
+		const Text notValid = empty ? Text("The sign is empty: add glyphs to it first") :
+			Text("Fix the sign's text first: X-Plane can't read it");
+
+		// Update selected sign: this text and size into the sign selected in the scene
+		const bool canUpdate = valid && document && m_SelectedSign;
+		const std::string update = EditorUI::IconLabel(SEDX_ICON_REFRESH, "Update selected sign");
+		ImGui::BeginDisabled(!canUpdate);
+		const bool updatePressed = ImGui::Button(update.c_str());
+		ImGui::EndDisabled();
+		if (!document || !m_SelectedSign)
+			EditorUI::ItemTooltip("Select a sign in the scene to write this sign into it");
+		else if (!valid)
+			EditorUI::ItemTooltip(notValid);
+		else
+			EditorUI::ItemTooltip("Write this sign's text and size into the sign selected in the scene (one undo "
+				"step)");
+		if (updatePressed && canUpdate &&
+			SignPlacement::UpdateSign(*m_SelectedSign, XPlane::WriteSignText(m_Working.parsed), m_Working.size))
+			AdoptSceneSign(*document, *m_SelectedSign);
+		ImGui::SameLine();
+
+		// Place in scene: arms the viewport's placement; pressed again (or Esc, a right click there) it stops
+		const bool armed = SignPlacement::IsArmed();
+		const bool canPlace = valid && document && XPlane::SceneAirports::IsLoaded();
+		const std::string place = (armed ?
+			EditorUI::IconLabel(SEDX_ICON_MAP_MARKER, "Placing\xE2\x80\xA6 (Esc to cancel)") :
+			EditorUI::IconLabel(SEDX_ICON_MAP_MARKER, "Place in scene")) + "###PlaceInScene";
+		if (armed)
+		{
+			ImGui::PushStyleColor(ImGuiCol_Button, ToStyle(Palette::Accent));
+			ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ToStyle(Palette::AccentHovered));
+			ImGui::PushStyleColor(ImGuiCol_ButtonActive, ToStyle(Palette::Accent));
+		}
+		ImGui::BeginDisabled(!armed && !canPlace);
+		const bool placePressed = ImGui::Button(place.c_str());
+		ImGui::EndDisabled();
+		if (armed)
+			ImGui::PopStyleColor(3);
+		if (armed)
+			EditorUI::ItemTooltip("Click on the ground in the viewport to add the sign there; click here, press Esc or "
+				"right-click in the viewport to stop");
+		else if (!document)
+			EditorUI::ItemTooltip("Open an airport first: signs are placed in its scene");
+		else if (!valid)
+			EditorUI::ItemTooltip(notValid);
+		else if (!canPlace)
+			EditorUI::ItemTooltip("Wait for the airport's scene to load");
+		else
+			EditorUI::ItemTooltip("Then click on the ground in the viewport to add this sign there, its front read "
+				"looking the way the view looks (one undo step)");
+		if (!placePressed)
+			return;
+		if (armed)
+		{
+			SignPlacement::Cancel();
+			m_Placing = false;
+		}
+		else if (canPlace)
+		{
+			SignPlacement::Arm(XPlane::WriteSignText(m_Working.parsed), m_Working.size);
+			m_Placing = SignPlacement::IsArmed();
+			DropKeyboard();		// Esc goes to the viewport now (it cancels the placement), not to the strips
+		}
 	}
 }
 

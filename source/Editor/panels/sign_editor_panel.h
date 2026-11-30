@@ -51,6 +51,11 @@ namespace SceneryEditorX
 		struct FaceGeometry;
 	}
 
+	namespace XPlane
+	{
+		class AirportDocument;
+	}
+
 	/**
 	 * @class SignEditorPanel
 	 * @brief "SIGN EDITOR": builds an airport sign (apt.dat row 20) in a working sign of its own, drawn as flat front
@@ -58,8 +63,9 @@ namespace SceneryEditorX
 	 * columns: sign layout / glyphs / library on the left, the front view in the middle, the back view on the right and
 	 * a footer under both; narrow (the default right dock) one preview with the back inset, both face strips and
 	 * collapsible sections. Selecting a sign in the scene loads it unless the working sign has unsaved changes. The
-	 * panel never changes the scene by itself: Place in scene / Update selected sign do (one undo step each). The
-	 * drawing is SignPreview's (sign_preview.h); the panel holds the state, follows the selection and lays it out.
+	 * panel never changes the scene by itself: Place in scene / Update selected sign do (SignPlacement, one scene undo
+	 * step each), and the working sign then is that row of the scene. The drawing is SignPreview's (sign_preview.h);
+	 * the panel holds the state, follows the selection and lays it out.
 	 *
 	 * Editing: every gesture runs one of xp_sign's edit operations on a copy of the parsed sign and, when it changed,
 	 * writes it back as the working text (WriteSignText), one step of the panel's own undo (Ctrl+Z / Ctrl+Y while the
@@ -147,6 +153,18 @@ namespace SceneryEditorX
 
 		/* @brief Loads the open airport's sign into the working sign (not dirty, remembered as the source). */
 		void LoadSceneSign(uint32_t index);
+
+		/**
+		 * @brief The working sign is that row of the scene now (after Place in scene / Update selected sign): its
+		 * source, without changes, its text as the row spells it (the same glyphs). The panel's undo stays.
+		 */
+		void AdoptSceneSign(const XPlane::AirportDocument &document, uint32_t index);
+
+		/**
+		 * @brief The panel's placement (SignPlacement): takes the sign the viewport placed for it as the source, keeps
+		 * the armed sign the working one, and disarms when that can't be placed (text not valid, no airport).
+		 */
+		void FollowPlacement();
 
 		void SetText(std::string text);
 		void SetSize(int size);
@@ -300,6 +318,9 @@ namespace SceneryEditorX
 		void DrawFooter();
 		void DrawEditingBar();
 
+		/* @brief Update selected sign and Place in scene: each on only when it can act (its tooltip says why not). */
+		void DrawSceneButtons();
+
 		static constexpr size_t UNDO_LIMIT = 100;
 
 		EditorContext *m_Context = nullptr;
@@ -333,6 +354,7 @@ namespace SceneryEditorX
 		std::optional<uint32_t> m_SelectedSign;			/* The sign selected in the scene, when one is */
 		std::optional<uint32_t> m_LastSelectedSign;		/* Last frame's, to notice a new selection */
 		const void *m_SourceDocument = nullptr;			/* The airport document the source sign belongs to */
+		bool m_Placing = false;							/* The panel armed the viewport's placement (SignPlacement) */
 
 		Ref<ImageResource> m_Atlas;						/* taxi.dds, held by the panel (released before the device) */
 		std::filesystem::path m_AtlasFile;

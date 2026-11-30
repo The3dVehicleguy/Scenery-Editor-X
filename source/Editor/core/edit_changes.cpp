@@ -57,7 +57,7 @@ namespace SceneryEditorX::EditChanges
 			bool pointsMoved = false;
 			for (const RowChange &change : changes.rows)
 			{
-				if (AirportEdit::IsPointKind(change.kind))
+				if (AirportEdit::IsPointKind(change.kind) && !change.rebuild)
 					pointsMoved = true;		// Their markers follow the rows without a rebuild
 				else
 					rebuilt.push_back({ change.kind, change.index });

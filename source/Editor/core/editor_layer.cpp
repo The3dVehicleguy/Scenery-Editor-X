@@ -1201,6 +1201,12 @@ namespace SceneryEditorX
 				ToolsSelfTest::Enable();
 				ToolsSelfTest::EnableGizmoTests(args[i] == "--gizmo-showcase"); // only the gizmo checks, dragged with a scripted mouse (then held for screenshots)
 			}
+			else if (args[i] == "--sign-selftest")
+			{
+				// Only the SIGN EDITOR's ways into the scene (placing, Update selected sign, undo) on the open airport
+				ToolsSelfTest::Enable();
+				ToolsSelfTest::EnableSignTests();
+			}
 			else if (i + 1 >= args.size())
 				break;	// Every branch below reads a value, args[i + 1] (or args[++i]): this guard keeps it in range
 			else if (args[i] == "--xp-object")
