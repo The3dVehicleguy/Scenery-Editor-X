@@ -14,6 +14,7 @@
 #include <catch2/catch_all.hpp>
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/xplane/xp_sign.h>
+#include <SceneryEditorX/xplane/xp_sign_library.h>
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -1182,4 +1183,105 @@ TEST_CASE("Sign edits: an empty sign is editable", "[xplane][sign][edit]")
 	const SignEditResult result = InsertGlyph(broken, false, 0, "A", SignColor::Yellow);
 	CHECK_FALSE(result.changed);
 	CHECK(result.message == "Fix the sign text first");
+}
+
+TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][library]")
+{
+	SECTION("Three signs survive a write and a parse")
+	{
+		SignLibrary library;
+		library.signs = {
+			{"Gate \"B\" 1", "{@L}B1", 2},
+			{"Hold 09", "{@Y}^lu|A{@@}{@R}09", 4},
+			{"Symbols", "{hazard}{@B}1,2", 5}
+		};
+
+		SignLibrary parsed;
+		std::string error = "unset";
+		REQUIRE(ParseSignLibrary(WriteSignLibrary(library), parsed, &error));
+		CHECK(error.empty());
+		REQUIRE(parsed.signs.size() == library.signs.size());
+		for (size_t i = 0; i < library.signs.size(); ++i)
+		{
+			CHECK(parsed.signs[i].name == library.signs[i].name);
+			CHECK(parsed.signs[i].text == library.signs[i].text);
+			CHECK(parsed.signs[i].size == library.signs[i].size);
+		}
+	}
+
+	SECTION("Written layout: version first, then signs with name, text and size")
+	{
+		SignLibrary library;
+		library.signs = {{"A", "{@L}A", 2}};
+		CHECK(WriteSignLibrary(library) == "{\n"
+		                                   "    \"version\": 1,\n"
+		                                   "    \"signs\": [\n"
+		                                   "        {\n"
+		                                   "            \"name\": \"A\",\n"
+		                                   "            \"text\": \"{@L}A\",\n"
+		                                   "            \"size\": 2\n"
+		                                   "        }\n"
+		                                   "    ]\n"
+		                                   "}\n");
+	}
+
+	SECTION("An empty library writes an empty signs array")
+	{
+		CHECK(WriteSignLibrary(SignLibrary{}) == "{\n    \"version\": 1,\n    \"signs\": []\n}\n");
+	}
+
+	SECTION("A size outside 1..5 becomes 2 and unknown fields are ignored")
+	{
+		SignLibrary out;
+		REQUIRE(ParseSignLibrary(R"({"version":1,"signs":[{"name":"X","text":"{@L}B","size":9,"extra":1}]})", out));
+		REQUIRE(out.signs.size() == 1);
+		CHECK(out.signs[0].size == 2);
+
+		REQUIRE(ParseSignLibrary(R"({"signs":[{"name":"Lo","text":"t","size":0},{"name":"Hi","text":"t","size":5}]})", out));
+		REQUIRE(out.signs.size() == 2);
+		CHECK(out.signs[0].size == 2);
+		CHECK(out.signs[1].size == 5);
+	}
+
+	SECTION("An entry without a string name or text is skipped")
+	{
+		SignLibrary out;
+		REQUIRE(ParseSignLibrary(
+		    R"({"signs":[{"name":"NoText"},{"text":"{@L}B"},{"name":3,"text":"x"},{"name":"Ok","text":"{@L}A"}]})", out));
+		REQUIRE(out.signs.size() == 1);
+		CHECK(out.signs[0].name == "Ok");
+		CHECK(out.signs[0].text == "{@L}A");
+		CHECK(out.signs[0].size == 2);
+	}
+
+	SECTION("Malformed input is refused with a reason and leaves the output empty")
+	{
+		for (const char *text : {"{not json", "", "[]", R"({"signs":3})", R"({"version":1})"})
+		{
+			SignLibrary out;
+			out.signs = {{"Stale", "{@L}S", 2}};
+			std::string error;
+			CHECK_FALSE(ParseSignLibrary(text, out, &error));
+			CHECK_FALSE(error.empty());
+			CHECK(out.signs.empty());
+		}
+	}
+
+	SECTION("The version is ignored on read")
+	{
+		SignLibrary out;
+		REQUIRE(ParseSignLibrary(R"({"version": 7, "signs": []})", out));
+		CHECK(out.signs.empty());
+	}
+
+	SECTION("Text that is not valid UTF-8 is written without throwing")
+	{
+		SignLibrary library;
+		library.signs = {{"Bad \xff name", "{@L}\xc3", 2}};
+		std::string json;
+		REQUIRE_NOTHROW(json = WriteSignLibrary(library));
+		SignLibrary parsed;
+		CHECK(ParseSignLibrary(json, parsed));
+		CHECK(parsed.signs.size() == 1);
+	}
 }
