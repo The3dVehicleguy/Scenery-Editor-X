@@ -30,7 +30,9 @@
  */
 #pragma once
 #include <Editor/core/editor_context.h>
+#include <string>
 #include <SceneryEditorX/renderer/ui/editor_panel.h>
+#include <SceneryEditorX/xplane/xp_light_edit.h>
 
 // -------------------------------------------------------
 
@@ -69,9 +71,14 @@ namespace SceneryEditorX
 
 	private:
 		void DrawLight(int index);
+		/* @brief A lights.txt name for a named / parameterized light (switching between the two as the definition needs). */
+		void DrawNamePicker(int index, const XPlane::EditableLight &light);
+		/* @brief The arguments: colors, directions, cone widths and candela intensities as such, the rest as numbers. */
+		void DrawArguments(int index, const XPlane::EditableLight &light);
 		void DrawResolved(int index);
 
 		EditorContext *m_Context = nullptr;
+		std::string m_NameFilter;
 	};
 }
 

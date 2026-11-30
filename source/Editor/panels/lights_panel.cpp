@@ -39,8 +39,13 @@
 #include <SceneryEditorX/i18n/tr.h>
 #include <SceneryEditorX/renderer/font/font_awesome.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/misc/cpp/imgui_stdlib.h>
+#include <SceneryEditorX/renderer/ui/ui_impl.h>
 #include <SceneryEditorX/xplane/xp_light_info.h>
+#include <SceneryEditorX/xplane/xp_object.h>
 #include <SceneryEditorX/xplane/xp_scene.h>
+#include <SceneryEditorX/xplane/xp_text.h>
+#include <string_view>
+#include <vector>
 
 // -------------------------------------------------------
 
@@ -269,7 +274,7 @@ namespace SceneryEditorX
 			if (light.kind == XPlane::Obj8Light::Kind::Named || light.kind == XPlane::Obj8Light::Kind::Param)
 			{
 				EditorUI::PropertyLabel("Name");
-				ImGui::TextUnformatted(light.name.c_str());
+				DrawNamePicker(index, light);
 			}
 
 			EditorUI::PropertyLabel(light.node >= 0 ? Text("Position (in its group)") : Text("Position"));
@@ -287,23 +292,7 @@ namespace SceneryEditorX
 				LightingEditor::BreakCoalesce();
 			EditorUI::ItemTooltip("Meters in the object's space: +X east, +Y up, +Z south");
 
-			// Arguments as written (Task 9 labels them with lights.txt's parameter names)
-			for (size_t a = 0; a < light.args.size(); ++a)
-			{
-				EditorUI::PropertyLabel(std::string("Argument ") + std::to_string(a + 1));
-				std::string value = light.args[a];
-				ImGui::SetNextItemWidth(-FLT_MIN);
-				ImGui::PushID(static_cast<int>(a));
-				if (ImGui::InputText("##Arg", &value, ImGuiInputTextFlags_EnterReturnsTrue) && !value.empty())
-				{
-					LightingEditor::Edit("Edit light", [index, a, value](XPlane::LightDocument &document)
-					{
-						document.lights[static_cast<size_t>(index)].args[a] = value;
-						return true;
-					});
-				}
-				ImGui::PopID();
-			}
+			DrawArguments(index, light);
 			EditorUI::EndPropertyGrid();
 		}
 		ImGui::EndDisabled();
@@ -311,11 +300,252 @@ namespace SceneryEditorX
 			ImGui::TextDisabled("%s", Tr("Legacy LIGHTS entries are read-only"));
 	}
 
+	namespace
+	{
+		constexpr float RAD_TO_DEG = 57.29577951308232f;
+
+		/* @brief An argument's number ("150cd" reads 150); 0 when it isn't one. */
+		float ArgValue(const std::string &arg)
+		{
+			std::string_view word = arg;
+			if (word.size() > 2 && word.ends_with("cd"))
+				word.remove_suffix(2);
+			return XPlane::ParseFloat(word);
+		}
+
+		/* @brief A number written back the way the argument was ("cd" kept on candela values). */
+		std::string ArgText(const float value, const std::string &like)
+		{
+			const bool candela = like.size() > 2 && like.ends_with("cd");
+			return XPlane::FormatLightNumber(value) + (candela ? "cd" : "");
+		}
+
+		/* @brief Writes arguments [first, first + count) of a light as one undo step (merged while the widget stays active). */
+		void SetArgs(const int index, const size_t first, const float *values, const size_t count, const char *label)
+		{
+			LightingEditor::Edit(label, [index, first, count, values = std::vector<float>(values, values + count)](XPlane::LightDocument &document)
+			{
+				std::vector<std::string> &args = document.lights[static_cast<size_t>(index)].args;
+				for (size_t i = 0; i < count && first + i < args.size(); ++i)
+					args[first + i] = ArgText(values[i], args[first + i]);
+				return true;
+			}, ImGui::GetItemID());
+		}
+
+		void EndEdit()
+		{
+			if (ImGui::IsItemDeactivated())
+				LightingEditor::BreakCoalesce();
+		}
+
+		/* @brief Where a parameter name sits in a definition's list (-1 when it doesn't). */
+		int Find(const std::vector<std::string> &params, const char *name, const size_t from = 0)
+		{
+			for (size_t i = from; i < params.size(); ++i)
+			{
+				if (params[i] == name)
+					return static_cast<int>(i);
+			}
+			return -1;
+		}
+
+		/* @brief A WIDTH's meaning in a tooltip: the cone it makes (photometric: cosine of the half angle). */
+		std::string ConeText(const float width)
+		{
+			if (width >= 1.0f)
+				return Tr("No cone: seen from every side");
+			if (width <= -1.0f)
+				return Tr("All around");
+			return TrF("A {:.0f} degree cone (photometric lights; older lights use it as a falloff term)", 2.0f * std::acos(width) * RAD_TO_DEG);
+		}
+
+		/* @brief Rows for the arguments named by `params` (a lights.txt definition, or the fixed LIGHT_CUSTOM layouts). */
+		void DrawNamedArgs(const int index, const XPlane::EditableLight &light, const std::vector<std::string> &params)
+		{
+			std::vector<bool> drawn(light.args.size(), false);
+			const auto numbers = [&light](const size_t first, const size_t count, float *out)
+			{
+				for (size_t i = 0; i < count; ++i)
+					out[i] = first + i < light.args.size() ? ArgValue(light.args[first + i]) : 0.0f;
+			};
+
+			// R G B (and A right after them): one color
+			if (const int r = Find(params, "R"); r >= 0 && Find(params, "G") == r + 1 && Find(params, "B") == r + 2 && static_cast<size_t>(r + 2) < light.args.size())
+			{
+				const bool alpha = Find(params, "A") == r + 3 && static_cast<size_t>(r + 3) < light.args.size();
+				float color[4];
+				numbers(static_cast<size_t>(r), alpha ? 4 : 3, color);
+				EditorUI::PropertyLabel(alpha ? Text("Color (R G B A)") : Text("Color (R G B)"));
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				const ImGuiColorEditFlags flags = ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR;
+				if (alpha ? ImGui::ColorEdit4("##Color", color, flags) : ImGui::ColorEdit3("##Color", color, flags))
+					SetArgs(index, static_cast<size_t>(r), color, alpha ? 4 : 3, "Light color");
+				EndEdit();
+				EditorUI::ItemTooltip("The tint; light adds up, so alpha only dims it. Values above 1 brighten");
+				for (int i = 0; i < (alpha ? 4 : 3); ++i)
+					drawn[static_cast<size_t>(r + i)] = true;
+			}
+
+			// DX DY DZ: a direction
+			if (const int dx = Find(params, "DX"); dx >= 0 && Find(params, "DY") == dx + 1 && Find(params, "DZ") == dx + 2 && static_cast<size_t>(dx + 2) < light.args.size())
+			{
+				float direction[3];
+				numbers(static_cast<size_t>(dx), 3, direction);
+				EditorUI::PropertyLabel("Direction");
+				const float button = ImGui::CalcTextSize(Tr("Normalize")).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+				ImGui::SetNextItemWidth(-(button + ImGui::GetStyle().ItemSpacing.x));
+				if (ImGui::DragFloat3("##Direction", direction, 0.01f, -10.0f, 10.0f, "%.3f"))
+					SetArgs(index, static_cast<size_t>(dx), direction, 3, "Light direction");
+				EndEdit();
+				EditorUI::ItemTooltip("Where it shines (0 0 1 is south, the front of a light). Older lights scale it to sharpen the beam");
+				ImGui::SameLine();
+				if (ImGui::Button(Tr("Normalize")))
+				{
+					const float length = std::sqrt(direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]);
+					if (length > 1e-6f)
+					{
+						for (float &d : direction)
+							d /= length;
+						LightingEditor::BreakCoalesce();
+						SetArgs(index, static_cast<size_t>(dx), direction, 3, "Normalize light direction");
+						LightingEditor::BreakCoalesce();
+					}
+				}
+				for (int i = 0; i < 3; ++i)
+					drawn[static_cast<size_t>(dx + i)] = true;
+			}
+
+			// The rest, one number each, labelled by name
+			for (size_t a = 0; a < light.args.size(); ++a)
+			{
+				if (drawn[a])
+					continue;
+				const std::string name = a < params.size() ? params[a] : "Argument " + std::to_string(a + 1);
+				ImGui::PushID(static_cast<int>(a));
+				EditorUI::PropertyLabel(name);
+				const std::string &arg = light.args[a];
+				float value = ArgValue(arg);
+				float numeric = 0.0f;
+				const bool isNumber = XPlane::TryParseFloat(arg.size() > 2 && arg.ends_with("cd") ? std::string_view(arg).substr(0, arg.size() - 2) : std::string_view(arg), numeric);
+				ImGui::SetNextItemWidth(-FLT_MIN);
+				if (!isNumber)
+				{
+					// A dataref or another word: as text
+					std::string text = arg;
+					if (ImGui::InputText("##Word", &text, ImGuiInputTextFlags_EnterReturnsTrue) && !text.empty())
+					{
+						LightingEditor::Edit("Edit light", [index, a, text](XPlane::LightDocument &document)
+						{
+							document.lights[static_cast<size_t>(index)].args[a] = text;
+							return true;
+						});
+					}
+				}
+				else
+				{
+					const bool candela = name == "INTENSITY" || (arg.size() > 2 && arg.ends_with("cd"));
+					const char *format = candela ? "%.0f cd" : "%.3f";
+					const float speed = candela ? 10.0f : 0.01f;
+					if (ImGui::DragFloat("##Value", &value, speed, 0.0f, 0.0f, format))
+						SetArgs(index, a, &value, 1, "Edit light");
+					EndEdit();
+					if (name == "WIDTH" || name == "semi")
+						EditorUI::ItemTooltip(ConeText(value));
+					else if (candela)
+						EditorUI::ItemTooltip("Photometric intensity in candela (X-Plane 12)");
+				}
+				ImGui::PopID();
+			}
+		}
+	}
+
+	void LightPropertiesPanel::DrawNamePicker(const int index, const XPlane::EditableLight &light)
+	{
+		const std::shared_ptr<const XPlane::LightCatalog> catalog = LightingEditor::GetCatalog();
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		if (!catalog || !ImGui::BeginCombo("##LightName", light.name.c_str(), ImGuiComboFlags_HeightLarge))
+			return;
+		if (ImGui::IsWindowAppearing())
+		{
+			m_NameFilter.clear();
+			ImGui::SetKeyboardFocusHere();
+		}
+		ImGui::SetNextItemWidth(-FLT_MIN);
+		ImGui::InputTextWithHint("##NameFilter", Tr("Search lights"), &m_NameFilter);
+		const std::string filter = XPlane::ToLower(m_NameFilter);
+		for (const XPlane::LightDefinition *definition : catalog->GetDefinitions())
+		{
+			if (!filter.empty() && XPlane::ToLower(definition->name).find(filter) == std::string::npos)
+				continue;
+			if (ImGui::Selectable(definition->name.c_str(), definition->name == light.name) && definition->name != light.name)
+			{
+				// Another definition: LIGHT_PARAM when it takes parameters (theirs by default), LIGHT_NAMED otherwise
+				const std::string name = definition->name;
+				const bool param = !definition->params.empty();
+				const std::vector<std::string> args = param ? XPlane::DefaultLightArgs(*definition) : std::vector<std::string>();
+				LightingEditor::Edit("Change light to " + name, [index, name, param, args](XPlane::LightDocument &document)
+				{
+					XPlane::EditableLight &target = document.lights[static_cast<size_t>(index)];
+					target.kind = param ? XPlane::Obj8Light::Kind::Param : XPlane::Obj8Light::Kind::Named;
+					target.name = name;
+					target.args = args;
+					return true;
+				});
+			}
+		}
+		ImGui::EndCombo();
+	}
+
+	void LightPropertiesPanel::DrawArguments(const int index, const XPlane::EditableLight &light)
+	{
+		switch (light.kind)
+		{
+			case XPlane::Obj8Light::Kind::Param:
+			{
+				const std::shared_ptr<const XPlane::LightCatalog> catalog = LightingEditor::GetCatalog();
+				const XPlane::LightDefinition *definition = catalog ? catalog->Find(light.name) : nullptr;
+				DrawNamedArgs(index, light, definition ? definition->params : std::vector<std::string>());
+				if (definition && definition->params.size() != light.args.size())
+					ImGui::TextColored(EditorTheme::Palette::Warning, "%s",
+						TrF("lights.txt gives {} parameters, the object {}", definition->params.size(), light.args.size()).c_str());
+				break;
+			}
+			case XPlane::Obj8Light::Kind::Custom:
+				// LIGHT_CUSTOM x y z r g b a s s1 t1 s2 t2 dataref: s1..t2 cut the sprite out of the object's own texture
+				DrawNamedArgs(index, light, { "R", "G", "B", "A", "SIZE", "s1", "t1", "s2", "t2", "dataref" });
+				break;
+			case XPlane::Obj8Light::Kind::SpillCustom:
+				// LIGHT_SPILL_CUSTOM x y z r g b a size dx dy dz semi dataref
+				DrawNamedArgs(index, light, { "R", "G", "B", "A", "SIZE", "DX", "DY", "DZ", "semi", "dataref" });
+				break;
+			default:
+				break;
+		}
+	}
+
 	void LightPropertiesPanel::DrawResolved(const int index)
 	{
 		const XPlane::ResolvedLight *resolved = LightingEditor::GetResolved(index);
 		if (!resolved || !EditorUI::SectionHeader("WHAT IT DRAWS"))
 			return;
+		// The first sprite as the lights texture holds it
+		for (const XPlane::LightBillboardSpec &billboard : resolved->billboards)
+		{
+			if (billboard.customTexture)
+				continue;
+			const Ref<ImageResource> atlas = XPlane::ObjectAsset::GetLightTexture();
+			const ImTextureID texture = atlas ? UI::GetTextureID(atlas.Get()) : ImTextureID_Invalid;
+			if (texture == ImTextureID_Invalid)
+				break;
+			const float size = 64.0f * ImGui::GetStyle().FontScaleDpi;
+			const ImVec2 start = ImGui::GetCursorScreenPos();
+			ImGui::GetWindowDrawList()->AddRectFilled(start, ImVec2(start.x + size, start.y + size), IM_COL32(0, 0, 0, 255), 3.0f);
+			ImGui::GetWindowDrawList()->AddImage(texture, start, ImVec2(start.x + size, start.y + size), ImVec2(billboard.uv[0], 1.0f - billboard.uv[3]),
+				ImVec2(billboard.uv[2], 1.0f - billboard.uv[1]));
+			ImGui::Dummy(ImVec2(size, size));
+			EditorUI::ItemTooltip("Its sprite in X-Plane's lights texture (1000_lights_close), before its tint");
+			break;
+		}
 		if (resolved->billboards.empty() && resolved->spills.empty())
 		{
 			ImGui::TextColored(EditorTheme::Palette::Warning, "%s", Tr("Nothing: the name isn't in lights.txt, or its arguments don't resolve"));
