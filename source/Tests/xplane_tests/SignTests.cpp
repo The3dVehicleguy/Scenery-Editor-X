@@ -1375,13 +1375,53 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		REQUIRE(ParseSignLibrary(R"({"version":1,"signs":[{"name":"X","text":"{@L}B","size":9,"extra":1}]})", out));
 		REQUIRE(out.signs.size() == 1);
 		CHECK(out.signs[0].size == 2);
-		CHECK(out.signs[0].other == R"({"extra":1})");
+		CHECK(out.signs[0].other == R"({"size":9,"extra":1})");
 
 		REQUIRE(ParseSignLibrary(
 			R"({"signs":[{"name":"Lo","text":"t","size":0},{"name":"Hi","text":"t","size":5}]})", out));
 		REQUIRE(out.signs.size() == 2);
 		CHECK(out.signs[0].size == 2);
+		CHECK(out.signs[0].other == R"({"size":0})");
 		CHECK(out.signs[1].size == 5);
+		CHECK(out.signs[1].other.empty());
+	}
+
+	SECTION("A size this build can't use is written back as it was, until a new size is put")
+	{
+		SignLibrary library;
+		REQUIRE(ParseSignLibrary(R"({"signs":[{"name":"Big","text":"{@L}B","size":7},)"
+			R"({"name":"Float","text":"{@L}F","size":2.5},{"name":"Word","text":"{@L}W","size":"large"},)"
+			R"({"name":"None","text":"{@L}N"}]})", library));
+		REQUIRE(library.signs.size() == 4);
+		for (const SignLibraryEntry &entry : library.signs)
+			CHECK(entry.size == 2);
+		CHECK(library.signs[3].other.empty());
+
+		const auto written = [](const SignLibrary &from)
+		{
+			SignLibrary read;
+			REQUIRE(ParseSignLibrary(WriteSignLibrary(from), read));
+			return read;
+		};
+		SignLibrary again = written(library);
+		REQUIRE(again.signs.size() == 4);
+		CHECK(again.signs[0].other == R"({"size":7})");
+		CHECK(again.signs[1].other == R"({"size":2.5})");
+		CHECK(again.signs[2].other == R"({"size":"large"})");
+		CHECK(again.signs[3].other.empty());
+		CHECK(WriteSignLibrary(again).find("\"size\": 2\n") != std::string::npos);	// "None" gets the default
+
+		CHECK(RenameSignLibraryEntry(library, "Big", "Bigger") == SignLibraryChange::Renamed);
+		CHECK(PutSignLibraryEntry(library, {"Float", "{@L}F", 3}) == SignLibraryChange::Replaced);
+		again = written(library);
+		CHECK(again.signs[0].name == "Bigger");
+		CHECK(again.signs[0].other == R"({"size":7})");
+		CHECK(again.signs[1].size == 3);
+		CHECK(again.signs[1].other.empty());
+
+		CHECK(PutSignLibraryEntry(library, {"New", "{@L}N", 4, R"({"size":9,"kit":"x"})"}) == SignLibraryChange::Added);
+		CHECK(library.signs.back().other == R"({"kit":"x"})");
+		CHECK(written(library).signs.back().size == 4);
 	}
 
 	SECTION("An entry without a string name or text is kept unread, not shown as a sign")
@@ -1521,7 +1561,7 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 		CHECK(library.signs.back().other == R"({"kit":"custom"})");
 	}
 
-	SECTION("Kept fields named like written ones, and kept text that isn't JSON, are left out")
+	SECTION("Kept fields named like written ones, and kept text that isn't JSON, are left out; a kept size is written")
 	{
 		SignLibrary odd;
 		odd.version = 0;
@@ -1535,7 +1575,7 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 		CHECK(read.other == R"({"note":"kept"})");
 		REQUIRE(read.signs.size() == 2);
 		CHECK(read.signs[0].name == "A");
-		CHECK(read.signs[0].size == 2);
+		CHECK(read.signs[0].size == 5);
 		CHECK(read.signs[0].other == R"({"color":"red"})");
 		CHECK(read.signs[1].other.empty());
 		CHECK(read.unreadEntries == std::vector<std::string>{R"({"kit":"x"})"});

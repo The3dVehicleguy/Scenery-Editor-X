@@ -73,20 +73,31 @@ namespace SceneryEditorX::XPlane
 			return other.empty() ? std::string() : Dump(other, -1);
 		}
 
-		/* @brief Adds the fields kept as JSON text to object, leaving out the ones named in `written`. */
-		void AddOtherFields(Json &object, const std::string &other,
-			const std::initializer_list<std::string_view> written)
+		/* @brief Fields kept as JSON text; an empty object when the text is empty or not a JSON object. */
+		Json ParseFields(const std::string &other)
 		{
 			if (other.empty())
-				return;
-			const Json fields = Json::parse(other, nullptr, false);
-			if (fields.is_discarded() || !fields.is_object())
-				return;
+				return Json::object();
+			Json fields = Json::parse(other, nullptr, false);
+			return fields.is_discarded() || !fields.is_object() ? Json::object() : fields;
+		}
+
+		/* @brief Adds the kept fields to object, leaving out the ones named in `written`. */
+		void AddOtherFields(Json &object, const Json &fields, const std::initializer_list<std::string_view> written)
+		{
 			for (const auto &[key, value] : fields.items())
 			{
 				if (std::find(written.begin(), written.end(), key) == written.end())
 					object[key] = value;
 			}
+		}
+
+		/* @brief Fields kept as JSON text without the one named key (empty when none are left). */
+		std::string WithoutField(const std::string &other, const std::string_view key)
+		{
+			Json fields = ParseFields(other);
+			fields.erase(std::string(key));
+			return fields.empty() ? std::string() : Dump(fields, -1);
 		}
 	}
 
@@ -129,14 +140,20 @@ namespace SceneryEditorX::XPlane
 			entry.name = name->get<std::string>();
 			entry.text = text->get<std::string>();
 
+			// A size this build can't use reads as 2 and stays in `other`, so it is written back as it was
 			const auto size = item.find("size");
+			bool sizeRead = size == item.end();
 			if (size != item.end() && size->is_number_integer())
 			{
 				const std::int64_t value = size->get<std::int64_t>();
 				if (value >= 1 && value <= 5)
+				{
 					entry.size = static_cast<int>(value);
+					sizeRead = true;
+				}
 			}
-			entry.other = OtherFields(item, { "name", "text", "size" });
+			entry.other = sizeRead ? OtherFields(item, { "name", "text", "size" }) :
+				OtherFields(item, { "name", "text" });
 			out.signs.push_back(std::move(entry));
 		}
 		return true;
@@ -147,11 +164,14 @@ namespace SceneryEditorX::XPlane
 		Json signs = Json::array();
 		for (const SignLibraryEntry &entry : library.signs)
 		{
+			const Json other = ParseFields(entry.other);
+			const auto keptSize = other.find("size");
+
 			Json sign;
 			sign["name"] = entry.name;
 			sign["text"] = entry.text;
-			sign["size"] = entry.size;
-			AddOtherFields(sign, entry.other, { "name", "text", "size" });
+			sign["size"] = keptSize != other.end() ? *keptSize : Json(entry.size);
+			AddOtherFields(sign, other, { "name", "text", "size" });
 			signs.push_back(std::move(sign));
 		}
 		for (const std::string &unread : library.unreadEntries)
@@ -164,7 +184,7 @@ namespace SceneryEditorX::XPlane
 		Json root;
 		root["version"] = std::max(library.version, 1);
 		root["signs"] = std::move(signs);
-		AddOtherFields(root, library.other, { "version", "signs" });
+		AddOtherFields(root, ParseFields(library.other), { "version", "signs" });
 		return Dump(root, 4) + "\n";
 	}
 
@@ -220,13 +240,16 @@ namespace SceneryEditorX::XPlane
 		if (name.empty())
 			return SignLibraryChange::EmptyName;
 		const size_t existing = FindSignLibraryName(library, name);
+		// The size given is the one written: a size kept from the file (one this build couldn't use) goes
 		if (existing != static_cast<size_t>(-1))
 		{
-			library.signs[existing].text = entry.text;
-			library.signs[existing].size = entry.size;
+			SignLibraryEntry &replaced = library.signs[existing];
+			replaced.text = entry.text;
+			replaced.size = entry.size;
+			replaced.other = WithoutField(replaced.other, "size");
 			return SignLibraryChange::Replaced;
 		}
-		library.signs.push_back({ std::move(name), entry.text, entry.size, entry.other });
+		library.signs.push_back({ std::move(name), entry.text, entry.size, WithoutField(entry.other, "size") });
 		return SignLibraryChange::Added;
 	}
 
