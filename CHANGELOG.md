@@ -9,6 +9,35 @@ versions.
 
 ### Added
 
+- **Lighting Editor** (0.2.183.684, #110; review follow-up 0.2.184.685: variant names follow the portable-name rules
+  (no `..`, trailing dots or spaces, or Windows device names), and a new light that has no command is refused instead
+  of writing blank lines; 0.2.185.686: a new light in a file with no lines is refused instead of being dropped;
+  0.2.186.687: a rewritten light line keeps its trailing blanks, and only X-Plane's light commands count as a light's
+  line when checking that the file hasn't changed; 0.2.187.688: a variant next to your own object is refused when a
+  file of that name exists in any spelling, and the status says when the placement keeps its object). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
+  lights: the scene (your project, airport and terrain) is hidden but stays loaded, and the object stands on a blank
+  stage with the grid and a plain lit ground. Every light gets an icon, and the selected one (or every one) shows how far
+  its spill reaches and fades, its beam, and its sprite's size. The **LIGHT LIBRARY** lists the lights of your X-Plane 12
+  `lights.txt` with their sprites; drag one onto the object to add it where it lands (in every LOD, as Laminar asks). The
+  **LIGHTS** and **LIGHT PROPERTIES** panels list and edit them (colors, directions, cone widths, candela intensities by
+  their `lights.txt` names), the move gizmo moves them, and the lights can be shown off, on, flashing, or with the
+  object's datarefs set by hand. Unsaved edits show through a private copy of the object, drawn exactly as saving would
+  write it. **Save** writes only the object's light lines (every other byte, line endings included, stays) and is for the
+  open project's own objects; **Save as Variant** writes a copy, into the project's `objects` folder with its textures
+  copied for anyone else's art, and can replace the placement it was opened from (one undoable edit). Open it from the
+  menu, **Edit Lights** in PROPERTIES, or `--lighting-editor <file.obj>`; the light icon's size is in **Edit ›
+  Preferences › Interface**. Leaving puts the panels, scene, camera and lighting back as they were. Before unsaved light
+  edits would be lost (leaving, opening another object, **File › Exit**, closing the window, installing an update) it
+  asks to save or discard them.
+  For developers: `SceneryEditorX/xplane/xp_light_edit.*` (an OBJ's lights as an editable document written back into its
+  text) and `xp_light_info.*` (the library and the overlay's shapes) are standard library only and covered by
+  `LightEditTests.cpp` in `XPlaneFormatTests`; `ObjectAsset::RequestPrivate` loads an object from text (reusing a donor's
+  textures), `SceneObjects::ReplaceAsset` / `ReloadFile` swap and reload placements, `DatarefEnvironment` gains
+  `forceLightsOff` / `steadyLights`, and `EditorVisibility::SetStage` hides everything but one root for the session.
+  `Application::SetCloseRequestHandler` lets the editor ask before the window closes, and `EditChanges::Publish` draws a
+  project object again when an edit (or its undo) gives it another file (`EditorProjects::RefreshObjectItem`).
+  `--lighting-selftest` drives the workspace on a temporary object (64 checks; 71 with `--project`).
+
 - **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and the
   sign warnings are logged once; 0.2.153.654: merged with dev after the drape lift fix). Taxiway, runway and
   distance-remaining signs (apt.dat row 20) are drawn as real signs instead of a pink arrow: the editor builds each one

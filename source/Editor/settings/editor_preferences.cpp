@@ -98,6 +98,12 @@ namespace SceneryEditorX
 					camera.orthographic = viewport->value("orthographic", camera.orthographic);
 					camera.preset = std::clamp(viewport->value("preset", camera.preset), 0, 6);
 				}
+				if (const auto lighting = root.find("lightingEditor"); lighting != root.end() && lighting->is_object())
+				{
+					out.lightIconScales = lighting->value("icon_scales_with_zoom", out.lightIconScales);
+					out.lightIconMeters = std::clamp(lighting->value("icon_meters", out.lightIconMeters), 0.01f, 10.0f);
+					out.lightIconPixels = std::clamp(lighting->value("icon_pixels", out.lightIconPixels), 2.0f, 64.0f);
+				}
 				if (const auto updates = root.find("updates"); updates != root.end() && updates->is_object())
 				{
 					if (const auto check = updates->find("check_at_startup"); check != updates->end() && check->is_boolean())
@@ -163,6 +169,7 @@ namespace SceneryEditorX
 			root["viewport2"] = { { "pivot", { camera.pivot[0], camera.pivot[1], camera.pivot[2] } }, { "distance", camera.distance }, { "yaw", camera.yaw },
 				{ "pitch", camera.pitch }, { "fov", camera.fovHorizontal }, { "orthographic", camera.orthographic }, { "preset", camera.preset } };
 		}
+		root["lightingEditor"] = { { "icon_scales_with_zoom", p.lightIconScales }, { "icon_meters", p.lightIconMeters }, { "icon_pixels", p.lightIconPixels } };
 		root["updates"] = { { "check_at_startup", p.checkForUpdates }, { "skipped_version", p.skippedUpdate } };
 
 		std::string error;

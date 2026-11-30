@@ -51,6 +51,11 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   texture (panel edges, roofs), type 2 sidewalks / curbs generated from a cross-section), and finding X-Plane 11 / 12
   installs (`InstallFinderTests.cpp`: `xp_install_finder.*` install lists, Steam libraryfolders.vdf / appmanifests,
   uninstall entries and usual folders, deduplicated and ranked complete / newest version / most recently run first),
+  the Lighting Editor's core (`LightEditTests.cpp`: `xp_light_edit.*` an OBJ's lights as an editable list written back
+  with only its light lines changed, LOD copies edited as one, new lights in every LOD band, LIGHT_PARAM defaults, in-place edits
+  brought up to date without parsing the object again (`UpdateLightsInPlace`);
+  `xp_light_info.*` the lights.txt library grouped by prefix and the overlay's reach / beam shapes; variants' textures
+  copied by `CopyObjectWithTextures`),
   and the split-sum BRDF table (`BrdfLutTests.cpp`: `environment/brdf_lut.*`, GGX with height-correlated Smith; with an
   X-Plane 12 install listed it is compared against `Resources/brdf_lookup`, tag `[xplane-install]`, about a second), and
   asset thumbnails (`ThumbnailTests.cpp`: `xp_thumbnail.*` BC1-BC5 DDS decoding and mip choice, the software rasterizer's
@@ -250,6 +255,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/Tests/xplane_tests/DsfWriterTests.cpp source/Tests/xplane_tests/FacadeTests.cpp \
     source/Tests/xplane_tests/FacadeWriterTests.cpp source/Tests/xplane_tests/InstallFinderTests.cpp \
     source/Tests/xplane_tests/SignTests.cpp \
+    source/Tests/xplane_tests/LightEditTests.cpp source/SceneryEditorX/xplane/xp_light_edit.cpp source/SceneryEditorX/xplane/xp_light_info.cpp \
     source/Tests/xplane_tests/BrdfLutTests.cpp source/SceneryEditorX/environment/brdf_lut.cpp source/SceneryEditorX/environment/season_model.cpp \
     source/Tests/xplane_tests/ThumbnailTests.cpp source/SceneryEditorX/xplane/xp_thumbnail.cpp \
     source/Tests/xplane_tests/BlockCompressTests.cpp source/SceneryEditorX/xplane/xp_block_compress.cpp \

@@ -156,6 +156,7 @@ namespace SceneryEditorX::EditorVisibility
 			TargetSet locked;							// Own lock toggles of what isn't a project item (items: SceneryItem::locked)
 			bool isolating = false;
 			std::vector<Target> isolated;				// What the isolation shows
+			uint64_t stageRoot = 0;						// SetStage(): only this root's subtree shows (session only, never saved)
 
 			// Applied to the scene (Apply)
 			std::unordered_set<uint64_t> flagged;		// Entities Entity::SetHidden(true) was called on
@@ -670,7 +671,7 @@ namespace SceneryEditorX::EditorVisibility
 		 * @brief The entities to hide so that only `keep` stays drawn (each kept entity with everything below it), plus the
 		 * base terrain, the scene's lights and cameras: the roots off the kept paths, and the siblings along them.
 		 */
-		void CollectOthers(const std::vector<Target> &keepTargets, std::unordered_set<uint64_t> &out)
+		void CollectOthers(const std::vector<Target> &keepTargets, std::unordered_set<uint64_t> &out, const bool keepTerrain = true)
 		{
 			entt::registry *registry = EditorScene::GetRegistry();
 			if (!registry)
@@ -684,7 +685,7 @@ namespace SceneryEditorX::EditorVisibility
 				EditorSelection::CollectEntities(target, entities);
 				keep.insert(entities.begin(), entities.end());
 			}
-			if (XPlane::SceneTerrain::IsLoaded())
+			if (keepTerrain && XPlane::SceneTerrain::IsLoaded())
 				keep.insert(XPlane::SceneTerrain::GetRootId());
 
 			// Every parent of what is kept: walked into, so its other children can be hidden
@@ -775,6 +776,8 @@ namespace SceneryEditorX::EditorVisibility
 			}
 			if (s.isolating)
 				CollectOthers(s.isolated, desired);
+			if (s.stageRoot != 0)
+				CollectOthers({ Target::ForEntity(s.stageRoot) }, desired, false);	// The terrain goes too: the stage is a blank scene
 
 			for (const uint64_t id : s.flagged)
 			{
@@ -1071,6 +1074,36 @@ namespace SceneryEditorX::EditorVisibility
 			Isolate(context);
 	}
 
+	// Stage ------------------------------------------------
+
+	void SetStage(const uint64_t rootId)
+	{
+		State &s = S();
+		if (s.stageRoot == rootId)
+			return;
+		if (rootId != 0)
+			EDITOR_INFO_TAG(LOG_TAG, "Stage: only entity {} shows", rootId);
+		else
+			EDITOR_INFO_TAG(LOG_TAG, "Stage cleared");
+		s.stageRoot = rootId;
+		Changed(s);
+	}
+
+	void ClearStage()
+	{
+		SetStage(0);
+	}
+
+	bool IsStaged()
+	{
+		return S().stageRoot != 0;
+	}
+
+	uint64_t GetStageRoot()
+	{
+		return S().stageRoot;
+	}
+
 	// Lock -------------------------------------------------
 
 	bool IsLockedSelf(const Target &target)
@@ -1357,7 +1390,7 @@ namespace SceneryEditorX::EditorVisibility
 			ApplyLockedItems(s);
 			PruneEntityKeys(s);	// Once a frame, not on every row of a drag down the OUTLINER
 		}
-		if (stateChanged || !s.hidden.empty() || s.isolating || !s.flagged.empty())
+		if (stateChanged || !s.hidden.empty() || s.isolating || s.stageRoot != 0 || !s.flagged.empty())
 			ApplyHidden(s);
 		if (stateChanged || !s.locked.empty() || !s.lockedItems.empty())
 			ApplyLockedEntities(s);
@@ -1384,7 +1417,8 @@ namespace SceneryEditorX::EditorVisibility
 		s.commandsKeymap = keymap;
 		const Keys keys = KeysFor(keymap);
 
-		const auto hasSelection = [](EditorContext *) { return !EditorSelection::IsEmpty(); };
+		// While a stage shows (the Lighting Editor) the scene's hide / isolate toggles wait: what they'd change is out of sight
+		const auto hasSelection = [](EditorContext *) { return !EditorSelection::IsEmpty() && !IsStaged(); };
 		EditorCommands::Register({ "view.hide_selected", "Hide Selected", SEDX_ICON_EYE_SLASH, keys.hideSelected,
 			"Hide the selection in the view (it is still exported)", hasSelection, nullptr,
 			[](EditorContext *context) { HideSelected(context); } });
@@ -1392,11 +1426,11 @@ namespace SceneryEditorX::EditorVisibility
 			"Hide everything but the selection and the ground under it", hasSelection, nullptr,
 			[](EditorContext *context) { HideUnselected(context); } });
 		EditorCommands::Register({ "view.show_all", "Show All", SEDX_ICON_EYE, keys.showAll, "Show everything hidden in the view",
-			[](EditorContext *) { return AnyHidden(); }, nullptr,
+			[](EditorContext *) { return !IsStaged() && AnyHidden(); }, nullptr,	// Not behind a stage (the Lighting Editor's)
 			[](EditorContext *context) { ShowAll(context); } });
 		EditorCommands::Register({ "view.isolate", "Isolate Selection", SEDX_ICON_BULLSEYE, keys.isolate,
 			"Show only the selection and the ground under it, until isolation ends (the same key)",
-			[](EditorContext *) { return IsIsolating() || !EditorSelection::IsEmpty(); },
+			[](EditorContext *) { return !IsStaged() && (IsIsolating() || !EditorSelection::IsEmpty()); },
 			[](EditorContext *) { return IsIsolating(); },
 			[](EditorContext *context) { ToggleIsolation(context); } });
 		EditorCommands::Register({ "item.lock", "Lock / Unlock", SEDX_ICON_LOCK, "",
@@ -1413,7 +1447,7 @@ namespace SceneryEditorX::EditorVisibility
 				SetLocked(context, selected, lock);
 			} });
 		EditorCommands::Register({ "view.unlock_all", "Unlock All", SEDX_ICON_UNLOCK, "", "Unlock everything locked",
-			[](EditorContext *) { return AnyLocked(); }, nullptr,
+			[](EditorContext *) { return !IsStaged() && AnyLocked(); }, nullptr,
 			[](EditorContext *context) { UnlockAll(context); } });
 	}
 

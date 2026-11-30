@@ -50,6 +50,9 @@
 #include "editor_xplane.h"
 #include "facade_authoring.h"
 #include "facade_tool.h"
+#include "lighting_editor.h"
+#include "lighting_editor_selftest.h"
+#include "lighting_workspace_ui.h"
 #include "viewport_menus.h"
 #include <SceneryEditorX/core/localization.h>
 #include <SceneryEditorX/i18n/tr.h>
@@ -60,6 +63,8 @@
 #include <Editor/panels/environment_panel.h>
 #include <Editor/panels/facade_editor_panel.h>
 #include <Editor/panels/facade_inspector_panel.h>
+#include <Editor/panels/light_library_panel.h>
+#include <Editor/panels/lights_panel.h>
 #include <Editor/panels/outliner_panel.h>
 #include <Editor/panels/project_panel.h>
 #include <Editor/panels/properties_panel.h>
@@ -137,6 +142,11 @@ namespace SceneryEditorX
 		constexpr PanelInfo PANEL_FACADES			= { "FacadeInspector",	"FACADES###FacadeInspector", TrNoop("Facades"),		SEDX_ICON_BUILDING_O };
 		constexpr PanelInfo PANEL_FACADE_EDITOR		= { "FacadeEditor",		"FACADE EDITOR###FacadeEditor", TrNoop("Facade Editor"),		SEDX_ICON_PICTURE_O };
 		constexpr PanelInfo PANEL_ENVIRONMENT		= { "Environment",		"ENVIRONMENT###Environment", TrNoop("Environment"),		SEDX_ICON_SUN_O };
+		// The Lighting Editor workspace's panels (Plugins > Lighting Editor): open only while it is
+		constexpr PanelInfo PANEL_LIGHT_LIBRARY		= { "LightLibrary",	"LIGHT LIBRARY###LightLibrary", TrNoop("Light Library"),	SEDX_ICON_LIGHTBULB_O };
+		constexpr PanelInfo PANEL_LIGHTS			= { "Lights",			"LIGHTS###Lights", TrNoop("Lights"),				SEDX_ICON_LIST };
+		constexpr PanelInfo PANEL_LIGHT_PROPERTIES	= { "LightProperties",	"LIGHT PROPERTIES###LightProperties", TrNoop("Light Properties"),	SEDX_ICON_SLIDERS };
+		constexpr PanelInfo s_LightingPanels[] = { PANEL_LIGHT_LIBRARY, PANEL_LIGHTS, PANEL_LIGHT_PROPERTIES };
 
 		constexpr PanelInfo s_StripPanels[] =
 		{
@@ -304,6 +314,10 @@ namespace SceneryEditorX
 		FacadeTool::RegisterCommands();
 		FacadeAuthoring::RegisterCommands();
 		EditorVisibility::RegisterCommands();	// After FacadeTool's: its item.lock covers every kind of target
+		LightingEditor::RegisterCommands();		// Plugins > Lighting Editor and its toolbar
+		// Closing the window (its close button, Alt+F4, the OS) with unsaved light edits asks first; the project's
+		// unsaved work needn't: it's kept as recovery data (EditorProjects::Shutdown)
+		Application::Get().SetCloseRequestHandler([] { return LightingEditor::ConfirmQuit([] { Application::Get().Stop(); }); });
 		BuildMainMenus();
 		// The viewports drive the camera (keymaps, several viewports): the engine camera reads no input of its own
 		Camera::SetInputExternal(true);
@@ -331,10 +345,13 @@ namespace SceneryEditorX
 	void EditorLayer::OnDetach()
 	{
 		// The UI layer (an overlay) detaches first, so ImGui is already gone here: no ImGui calls.
+		Application::Get().SetCloseRequestHandler(nullptr);
 		Camera::SetInputEnabled(true);
 		Camera::SetInputExternal(false);
 		EditorUpdates::Shutdown();	// Stops a check or download in progress
 		EditorSettingsSerializer::Shutdown();	// The tools' snapping and gizmo options, when they changed
+		ApplyLightingPanels(false);	// Quitting inside the Lighting Editor: the normal panels are saved as open
+		LightingEditor::Shutdown();	// Its stage leaves the scene, its environment and camera are put back
 		m_PanelManager.reset();
 		AssetThumbnails::Shutdown();	// Before the renderer frees the device: the thumbnail atlas is on the GPU
 		EditorProjects::Shutdown();	// Keeps unsaved project work as recovery data while the scene still exists
@@ -362,6 +379,9 @@ namespace SceneryEditorX
 		m_PanelManager->AddPanel<FacadeInspectorPanel>(PanelCategory::Editor, PANEL_FACADES.id, PANEL_FACADES.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeEditorPanel>(PanelCategory::Editor, PANEL_FACADE_EDITOR.id, PANEL_FACADE_EDITOR.name.text, false, &m_Context);
 		m_PanelManager->AddPanel<EnvironmentPanel>(PanelCategory::Editor, PANEL_ENVIRONMENT.id, PANEL_ENVIRONMENT.name.text, true, &m_Context);
+		m_PanelManager->AddPanel<LightLibraryPanel>(PanelCategory::Editor, PANEL_LIGHT_LIBRARY.id, PANEL_LIGHT_LIBRARY.name.text, false, &m_Context);
+		m_PanelManager->AddPanel<LightsPanel>(PanelCategory::Editor, PANEL_LIGHTS.id, PANEL_LIGHTS.name.text, false, &m_Context);
+		m_PanelManager->AddPanel<LightPropertiesPanel>(PanelCategory::Editor, PANEL_LIGHT_PROPERTIES.id, PANEL_LIGHT_PROPERTIES.name.text, false, &m_Context);
 		m_PanelManager->AddPanel<SceneSettingsPanel>(PanelCategory::Settings, PANEL_SCENE_SETTINGS.id, PANEL_SCENE_SETTINGS.name.text, true);
 		m_PanelManager->AddPanel<CameraSettingsPanel>(PanelCategory::Settings, PANEL_CAMERA.id, PANEL_CAMERA.name.text, true);
 		m_PanelManager->AddPanel<RendererStatsPanel>(PanelCategory::Settings, PANEL_RENDERER.id, PANEL_RENDERER.name.text, true);
@@ -373,6 +393,12 @@ namespace SceneryEditorX
 		// (Window > New Viewport, its strip button, --viewport2)
 		if (PanelData *panel = FindPanel(PANEL_VIEWPORT2.id))
 			panel->IsOpen = false;
+		// The Lighting Editor's panels open with its workspace only
+		for (const PanelInfo &info : s_LightingPanels)
+		{
+			if (PanelData *panel = FindPanel(info.id))
+				panel->IsOpen = false;
+		}
 	}
 
 	void EditorLayer::AttachLogSink()
@@ -441,6 +467,8 @@ namespace SceneryEditorX
 			SEDX_PERF_SCOPE("Main: EditorProjects::Tick");
 			EditorProjects::Tick(&m_Context);
 			FacadeAuthoring::Tick();	// The facade editor's live preview
+			LightingEditor::Tick(&m_Context);	// The Lighting Editor's stage: its object's private copy reloaded after edits
+			LightingSelfTest::Tick(&m_Context);	// --lighting-selftest
 		}
 
 		// Asset thumbnails the panels asked for last frame: finished ones uploaded, workers started
@@ -460,6 +488,8 @@ namespace SceneryEditorX
 		DrawToolStrip();
 		DrawPanelStrip();
 		DrawDockSpace();
+		if (LightingEditor::ConsumeLayoutRequest())
+			ApplyLightingPanels(LightingEditor::IsActive());
 
 		if (m_PanelManager)
 		{
@@ -536,6 +566,7 @@ namespace SceneryEditorX
 		DrawDebugWindows();
 		EditorAirports::DrawModals(&m_Context);
 		EditorProjects::DrawModals(&m_Context);
+		LightingWorkspaceUI::DrawModals(&m_Context);
 	}
 
 	void EditorLayer::BuildMainMenus()
@@ -547,6 +578,7 @@ namespace SceneryEditorX
 		m_MainMenus.emplace_back(Ctx("main-menu", "Scene"), [this]() { DrawSceneMenu(); });
 		m_MainMenus.emplace_back(Ctx("main-menu", "X-Plane"), [this]() { DrawXPlaneMenu(); });
 		m_MainMenus.emplace_back(Ctx("main-menu", "Facade"), [this]() { DrawFacadeMenu(); });
+		m_MainMenus.emplace_back(Ctx("main-menu", "Plugins"), [this]() { DrawPluginsMenu(); });
 		m_MainMenus.emplace_back(Ctx("main-menu", "Window"), [this]() { DrawWindowMenu(); });
 		m_MainMenus.emplace_back(Ctx("main-menu", "Viewport"), [this]() { DrawViewportMenu(); });
 		m_MainMenus.emplace_back(Ctx("main-menu", "Help"), [this]()
@@ -587,12 +619,26 @@ namespace SceneryEditorX
 
 	void EditorLayer::DrawEditMenu()
 	{
-		const std::string undo = EditorHistory::CanUndo() ? "Undo " + EditorHistory::GetUndoLabel() : std::string("Undo");
-		const std::string redo = EditorHistory::CanRedo() ? "Redo " + EditorHistory::GetRedoLabel() : std::string("Redo");
-		if (ImGui::MenuItem(undo.c_str(), "Ctrl+Z", false, EditorHistory::CanUndo()))
-			EditorHistory::Undo();
-		if (ImGui::MenuItem(redo.c_str(), "Ctrl+Y", false, EditorHistory::CanRedo()))
-			EditorHistory::Redo();
+		// The Lighting Editor keeps its own history while it is open (its Ctrl+Z / Ctrl+Y too)
+		const bool lighting = LightingEditor::IsActive();
+		const bool canUndo = lighting ? LightingEditor::CanUndo() : EditorHistory::CanUndo();
+		const bool canRedo = lighting ? LightingEditor::CanRedo() : EditorHistory::CanRedo();
+		const std::string undo = canUndo ? "Undo " + (lighting ? LightingEditor::GetUndoLabel() : EditorHistory::GetUndoLabel()) : std::string("Undo");
+		const std::string redo = canRedo ? "Redo " + (lighting ? LightingEditor::GetRedoLabel() : EditorHistory::GetRedoLabel()) : std::string("Redo");
+		if (ImGui::MenuItem(undo.c_str(), "Ctrl+Z", false, canUndo))
+		{
+			if (lighting)
+				LightingEditor::Undo();
+			else
+				EditorHistory::Undo();
+		}
+		if (ImGui::MenuItem(redo.c_str(), "Ctrl+Y", false, canRedo))
+		{
+			if (lighting)
+				LightingEditor::Redo();
+			else
+				EditorHistory::Redo();
+		}
 		ImGui::Separator();
 		if (ImGui::MenuItem("Delete", "Del", false, !EditorSelection::IsEmpty()))
 			DeleteSelectedEntity();
@@ -737,6 +783,83 @@ namespace SceneryEditorX
 		if (ImGui::MenuItem(EditorUI::IconLabel(SEDX_ICON_REFRESH, "Reload Facades").c_str(), nullptr, false, EditorProjects::GetDocument() != nullptr))
 			EditorProjects::ReloadArt();
 		EditorUI::ItemTooltip("Read the project's facades and other art again after editing them on disk, and redraw");
+	}
+
+	void EditorLayer::DrawPluginsMenu()
+	{
+		EditorCommands::MenuItem("lighting.editor", &m_Context);
+		EditorCommands::MenuItem("lighting.open", &m_Context);
+		EditorCommands::MenuItem("lighting.edit_selected", &m_Context);
+	}
+
+	void EditorLayer::ApplyLightingPanels(const bool active)
+	{
+		if (!m_PanelManager)
+			return;
+		if (!active)
+		{
+			if (!m_LightingPanelsShown)
+				return;
+			// The panels open before the workspace, and none of its own
+			for (const auto &[id, open] : m_PanelsBeforeLighting)
+			{
+				if (PanelData *panel = FindPanel(id.c_str()))
+					panel->IsOpen = open;
+			}
+			for (const PanelInfo &info : s_LightingPanels)
+			{
+				if (PanelData *panel = FindPanel(info.id))
+					panel->IsOpen = false;
+			}
+			m_PanelsBeforeLighting.clear();
+			m_LightingPanelsShown = false;
+			m_PanelManager->Serialize();
+			return;
+		}
+
+		if (!m_LightingPanelsShown)
+		{
+			m_PanelsBeforeLighting.clear();
+			for (const PanelInfo &info : s_StripPanels)
+			{
+				if (const PanelData *panel = FindPanel(info.id))
+					m_PanelsBeforeLighting.emplace_back(info.id, panel->IsOpen);
+			}
+		}
+
+		// The workspace's panels take the places of PROPERTIES (left), OUTLINER (right top) and SCENE SETTINGS (right
+		// bottom) in whatever layout the user has, the first time they show (after that ImGui keeps where they were put)
+		// A panel not drawn yet this session (the workspace opened from the command line) has its node in its saved settings.
+		const auto dock_of = [](const char *windowName) -> ImGuiID
+		{
+			ImGuiID node = 0;
+			if (const ImGuiWindow *window = ImGui::FindWindowByName(windowName))
+				node = window->DockId;
+			else if (const ImGuiWindowSettings *settings = ImGui::FindWindowSettingsByID(ImHashStr(windowName)))
+				node = settings->DockId;
+			return node != 0 && ImGui::DockBuilderGetNode(node) ? node : 0;
+		};
+		const std::pair<PanelInfo, ImGuiID> placements[] = { { PANEL_LIGHT_LIBRARY, dock_of(PANEL_PROPERTIES.window) },
+			{ PANEL_LIGHTS, dock_of(PANEL_OUTLINER.window) }, { PANEL_LIGHT_PROPERTIES, dock_of(PANEL_SCENE_SETTINGS.window) } };
+		for (const auto &[info, node] : placements)
+		{
+			if (node != 0 && dock_of(info.window) == 0)
+				ImGui::DockBuilderDockWindow(info.window, node);
+		}
+
+		// Only the viewport and the X-Plane library (objects to drag in) stay with them
+		for (const PanelInfo &info : s_StripPanels)
+		{
+			if (PanelData *panel = FindPanel(info.id))
+				panel->IsOpen = std::string_view(info.id) == PANEL_VIEWPORT.id || std::string_view(info.id) == PANEL_XPLANE.id;
+		}
+		for (const PanelInfo &info : s_LightingPanels)
+		{
+			if (PanelData *panel = FindPanel(info.id))
+				panel->IsOpen = true;
+		}
+		m_LightingPanelsShown = true;
+		m_FocusViewportFrames = 2;
 	}
 
 	void EditorLayer::DrawWindowMenu()
@@ -976,6 +1099,11 @@ namespace SceneryEditorX
 		{
 			BuildDefaultLayout(dockspaceId);
 			m_Context.requestLayoutReset = false;
+			if (LightingEditor::IsActive())
+			{
+				m_LightingPanelsShown = false;	// The layout opened every panel: take the snapshot again
+				ApplyLightingPanels(true);
+			}
 		}
 
 		ImGui::DockSpaceOverViewport(dockspaceId, ImGui::GetMainViewport(), ImGuiDockNodeFlags_None);
@@ -1081,6 +1209,14 @@ namespace SceneryEditorX
 	void EditorLayer::HandleShortcuts()
 	{
 		// Global routes lose to whatever has focus, so typing in a text field never triggers these.
+		// The Lighting Editor's workspace has keys of its own (its undo, Del, Esc, F, Ctrl+S); the camera's stay
+		if (LightingEditor::IsActive())
+		{
+			LightingWorkspaceUI::HandleShortcuts(&m_Context);
+			EditorCamera::HandleShortcuts(&m_Context);
+			return;
+		}
+
 		// Tools: Del, Esc and (over the viewport) Q W E R V, F, X
 		EditorTools::HandleShortcuts(&m_Context);
 
@@ -1176,6 +1312,8 @@ namespace SceneryEditorX
 			}
 			else if (args[i] == "--entity-bench")
 				m_EntityBenchPending = true; // Entity handle lookups / copies, once the scene has settled
+			else if (args[i] == "--lighting-selftest")
+				LightingSelfTest::Enable(); // drives the Lighting Editor on a temporary object and logs PASS / FAIL
 			else if (args[i] == "--tools-selftest")
 				ToolsSelfTest::Enable(); // drives the viewport tools (picking, moves, node edits, undo) and logs PASS / FAIL
 			else if (args[i] == "--tools-selftest-showcase")
@@ -1197,6 +1335,8 @@ namespace SceneryEditorX
 				break;	// Every branch below reads a value, args[i + 1] (or args[++i]): this guard keeps it in range
 			else if (args[i] == "--xp-object")
 				m_StartupObjectFiles.push_back(args[++i]);
+			else if (args[i] == "--lighting-editor")
+				m_StartupLightingFile = args[++i];	// Opens the Lighting Editor on this .obj once the scene exists
 			else if (args[i] == "--ao-quality")
 			{
 				// --ao-quality <0-4>: the QUALITY ambient occlusion level (X-Plane's renopt_SSAO_04: off .. highest at full resolution)
@@ -1423,6 +1563,14 @@ namespace SceneryEditorX
 			if (root != 0 && position)
 				XPlane::SceneObjects::FrameObject(root); // placing at a position skips the framing
 		};
+
+		// After the normal layout has drawn a few frames, as entering from the menu does: its dock nodes are alive by then
+		if (!m_StartupLightingFile.empty() && Scene::GetActive() && ++m_StartupLightingFrames > 30)
+		{
+			LightingEditor::Enter(&m_Context);
+			LightingEditor::OpenFile(VFS::FromUtf8(m_StartupLightingFile));
+			m_StartupLightingFile.clear();
+		}
 
 		for (const std::string &file : m_StartupObjectFiles)
 			frame(EditorXPlane::PlaceObjFile(file, std::string(), &m_Context, position));

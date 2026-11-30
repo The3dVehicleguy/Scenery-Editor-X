@@ -100,6 +100,14 @@ The menu ends with the X-Plane folder in use, or what's wrong with it.
 | Wall Labels | | Numbers, types and lengths of the selected facades' walls, in the viewport. |
 | Reload Facades | | Reads the project's facades and other art again after editing them on disk. |
 
+## Plugins
+
+| Item | What it does |
+|---|---|
+| Lighting Editor | Enters (or leaves) the Lighting Editor workspace. See [Editing an object's lights](lighting-editor.md). |
+| Open Object… | Opens an `.obj` in the Lighting Editor. |
+| Edit Lights | Opens the selected X-Plane object in the Lighting Editor. |
+
 ## Window
 
 | Item | What it does |
