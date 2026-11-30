@@ -56,6 +56,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   brought up to date without parsing the object again (`UpdateLightsInPlace`);
   `xp_light_info.*` the lights.txt library grouped by prefix and the overlay's reach / beam shapes; variants' textures
   copied by `CopyObjectWithTextures`),
+  the OBJ8 writer (`Obj8WriterTests.cpp`: `xp_obj8_writer.*` static meshes written and parsed back to the same object
+  and the same text; animation, manipulators, decals and line / light geometry refused with a reason; a sample of the
+  install's default scenery objects, tags `[xplane-install][library-sweep]`),
   and the split-sum BRDF table (`BrdfLutTests.cpp`: `environment/brdf_lut.*`, GGX with height-correlated Smith; with an
   X-Plane 12 install listed it is compared against `Resources/brdf_lookup`, tag `[xplane-install]`, about a second), and
   asset thumbnails (`ThumbnailTests.cpp`: `xp_thumbnail.*` BC1-BC5 DDS decoding and mip choice, the software rasterizer's
@@ -263,6 +266,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/Tests/xplane_tests/FacadeWriterTests.cpp source/Tests/xplane_tests/InstallFinderTests.cpp \
     source/Tests/xplane_tests/SignTests.cpp \
     source/Tests/xplane_tests/LightEditTests.cpp source/SceneryEditorX/xplane/xp_light_edit.cpp source/SceneryEditorX/xplane/xp_light_info.cpp \
+    source/Tests/xplane_tests/Obj8WriterTests.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/xplane_tests/BrdfLutTests.cpp source/SceneryEditorX/environment/brdf_lut.cpp source/SceneryEditorX/environment/season_model.cpp \
     source/Tests/xplane_tests/ThumbnailTests.cpp source/SceneryEditorX/xplane/xp_thumbnail.cpp \
     source/Tests/xplane_tests/BlockCompressTests.cpp source/SceneryEditorX/xplane/xp_block_compress.cpp \

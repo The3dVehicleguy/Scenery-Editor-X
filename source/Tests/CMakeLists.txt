@@ -355,10 +355,12 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/AutogenTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BlockCompressTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/LightEditTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/Obj8WriterTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/brdf_lut.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/season_model.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_obj8.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_obj8_writer.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_library.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_lights.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_light_edit.cpp
