@@ -99,6 +99,18 @@ namespace SceneryEditorX::EditorVisibility
 	void ExitIsolation();
 	void ToggleIsolation(EditorContext *context);
 
+	// Stage ------------------------------------------------
+
+	/**
+	 * @brief Shows only one root entity's subtree (the Lighting Editor's stage), the base terrain hidden too, on top of the
+	 * saved hide / isolation state. Session only: never saved with the project, no undo step, and the scene's hide /
+	 * isolate commands are off while it shows. 0 clears it (as ClearStage()), putting back exactly what showed before.
+	 */
+	void SetStage(uint64_t rootId);
+	void ClearStage();
+	bool IsStaged();
+	uint64_t GetStageRoot();
+
 	// Lock -------------------------------------------------
 
 	/* @brief The target's own lock toggle (a project item's SceneryItem::locked). */
