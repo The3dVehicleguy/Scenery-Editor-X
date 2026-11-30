@@ -928,6 +928,294 @@ namespace SceneryEditorX::XPlane
 		return location ? SignKind::Location : SignKind::Symbols;
 	}
 
+
+	namespace
+	{
+		SignSide &FaceOf(SignText &text, const bool back)
+		{
+			return back ? text.back : text.front;
+		}
+
+		/* @brief The colour named in a refusal: "'^r' can't go on a location sign". */
+		std::string_view ColorWord(const SignColor color)
+		{
+			switch (color)
+			{
+			case SignColor::Yellow:		return "yellow";
+			case SignColor::Red:		return "red";
+			case SignColor::Location:	return "location";
+			case SignColor::Distance:	return "distance";
+			default:					return "symbol";
+			}
+		}
+
+		std::string CannotShow(const std::string_view name, const SignColor color)
+		{
+			std::string message = "'";
+			message += name;
+			message += "' can't go on a ";
+			message += ColorWord(color);
+			message += " sign";
+			return message;
+		}
+
+		bool IsDivider(const SignGlyph &glyph)
+		{
+			return glyph.name == "|";
+		}
+
+		bool SameSide(const SignSide &a, const SignSide &b)
+		{
+			if (a.glyphs.size() != b.glyphs.size())
+				return false;
+			for (size_t i = 0; i < a.glyphs.size(); ++i)
+			{
+				if (a.glyphs[i].name != b.glyphs[i].name || a.glyphs[i].color != b.glyphs[i].color)
+					return false;
+			}
+			return true;
+		}
+
+		/* @brief Why the divider at index can't stay (it needs plain glyphs of one colour around it); "" if it can. */
+		std::string_view DividerFault(const std::vector<SignGlyph> &glyphs, const size_t index)
+		{
+			if (index == 0)
+				return "was at the start of a face";
+			if (index + 1 >= glyphs.size())
+				return "was at the end of a face";
+			const SignGlyph &prev = glyphs[index - 1];
+			const SignGlyph &next = glyphs[index + 1];
+			if (IsDivider(prev) || IsDivider(next))
+				return "sat next to another divider";
+			if (prev.color == SignColor::Fixed || next.color == SignColor::Fixed)
+				return "sat next to a symbol";
+			if (prev.color != next.color)
+				return "sat between two colours";
+			if (!CanShowGlyph("|", prev.color))
+				return "can't show on a distance sign";
+			return {};
+		}
+
+		/* @brief Removes illegal dividers (until none is left) and gives the others their neighbours' colour. */
+		void RepairSide(SignSide &side, std::vector<std::string> &notes)
+		{
+			std::vector<SignGlyph> &glyphs = side.glyphs;
+			for (size_t i = 0; i < glyphs.size();)
+			{
+				if (!IsDivider(glyphs[i]))
+				{
+					++i;
+					continue;
+				}
+				const std::string_view fault = DividerFault(glyphs, i);
+				if (fault.empty())
+				{
+					glyphs[i].color = glyphs[i - 1].color;
+					++i;
+					continue;
+				}
+				notes.push_back("Removed a divider that " + std::string(fault));
+				glyphs.erase(glyphs.begin() + static_cast<std::ptrdiff_t>(i));
+				i = i > 1 ? i - 2 : 0;		// A neighbour may have become illegal: look at them again
+			}
+		}
+
+		/* @brief Repairs both faces and commits the work copy when it differs from the text. */
+		SignEditResult Commit(SignText &text, SignText &work)
+		{
+			std::vector<std::string> notes;
+			RepairSide(work.front, notes);
+			RepairSide(work.back, notes);
+			for (SignSide *side : { &work.front, &work.back })
+			{
+				for (SignGlyph &glyph : side->glyphs)
+					glyph.column = 0;
+			}
+
+			SignEditResult result;
+			if (SameSide(text.front, work.front) && SameSide(text.back, work.back))
+				return result;
+
+			text = std::move(work);
+			result.changed = true;
+			for (const std::string &note : notes)
+			{
+				if (!result.message.empty())
+					result.message += "; ";
+				result.message += note;
+			}
+			return result;
+		}
+
+		SignEditResult Refuse(std::string message)
+		{
+			SignEditResult result;
+			result.message = std::move(message);
+			return result;
+		}
+
+		/* @brief Sorts the indices into a set; false (with the message) when one is out of range. */
+		bool NormalizeIndices(const SignSide &side, std::vector<size_t> &indices, std::string &message)
+		{
+			for (const size_t index : indices)
+			{
+				if (index >= side.glyphs.size())
+				{
+					message = "No glyph at position " + std::to_string(index);
+					return false;
+				}
+			}
+			std::sort(indices.begin(), indices.end());
+			indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+			return true;
+		}
+
+		bool IsKnownGlyph(const std::string_view name)
+		{
+			return CanShowGlyph(name, SignColor::Yellow) || CanShowGlyph(name, SignColor::Fixed);
+		}
+	}
+
+	SignEditResult InsertGlyph(SignText &text, const bool back, const size_t index, const std::string_view name,
+		SignColor color)
+	{
+		if (!text.errors.empty())
+			return Refuse("Fix the sign text first");
+		if (!IsKnownGlyph(name))
+			return Refuse("Unknown glyph '" + std::string(name) + "'");
+
+		SignText work = text;
+		std::vector<SignGlyph> &glyphs = FaceOf(work, back).glyphs;
+		if (index > glyphs.size())
+			return Refuse("No position " + std::to_string(index) + " on that face");
+
+		if (CanShowGlyph(name, SignColor::Fixed))
+		{
+			color = SignColor::Fixed;
+		}
+		else if (name == "|")
+		{
+			if (index == 0 || index == glyphs.size())
+				return Refuse("A divider needs a glyph on each side");
+			const SignGlyph &prev = glyphs[index - 1];
+			const SignGlyph &next = glyphs[index];
+			if (IsDivider(prev) || IsDivider(next) || prev.color == SignColor::Fixed || next.color == SignColor::Fixed)
+				return Refuse("A divider can't go next to another divider or a symbol");
+			if (prev.color != next.color)
+				return Refuse("A divider can't go between two colours");
+			color = prev.color;
+		}
+
+		if (!CanShowGlyph(name, color))
+			return Refuse(CannotShow(name, color));
+
+		SignGlyph glyph;
+		glyph.name = std::string(name);
+		glyph.color = color;
+		glyphs.insert(glyphs.begin() + static_cast<std::ptrdiff_t>(index), std::move(glyph));
+		return Commit(text, work);
+	}
+
+	SignEditResult RemoveGlyphs(SignText &text, const bool back, std::vector<size_t> indices)
+	{
+		if (!text.errors.empty())
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		std::vector<SignGlyph> &glyphs = FaceOf(work, back).glyphs;
+		std::string message;
+		if (!NormalizeIndices(FaceOf(work, back), indices, message))
+			return Refuse(std::move(message));
+
+		for (auto it = indices.rbegin(); it != indices.rend(); ++it)
+			glyphs.erase(glyphs.begin() + static_cast<std::ptrdiff_t>(*it));
+		return Commit(text, work);
+	}
+
+	SignEditResult MoveGlyphs(SignText &text, const bool fromBack, std::vector<size_t> indices, const bool toBack,
+		size_t toIndex)
+	{
+		if (!text.errors.empty())
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		std::vector<SignGlyph> &from = FaceOf(work, fromBack).glyphs;
+		std::string message;
+		if (!NormalizeIndices(FaceOf(work, fromBack), indices, message))
+			return Refuse(std::move(message));
+		if (toIndex > FaceOf(work, toBack).glyphs.size())
+			return Refuse("No position " + std::to_string(toIndex) + " on that face");
+
+		std::vector<SignGlyph> moved;
+		for (const size_t index : indices)
+			moved.push_back(from[index]);
+		if (fromBack == toBack)
+		{
+			// The slot is counted before the move: the glyphs taken from before it close the gap
+			toIndex -= static_cast<size_t>(std::count_if(indices.begin(), indices.end(),
+				[toIndex](const size_t index) { return index < toIndex; }));
+		}
+		for (auto it = indices.rbegin(); it != indices.rend(); ++it)
+			from.erase(from.begin() + static_cast<std::ptrdiff_t>(*it));
+
+		std::vector<SignGlyph> &to = FaceOf(work, toBack).glyphs;
+		to.insert(to.begin() + static_cast<std::ptrdiff_t>(toIndex), moved.begin(), moved.end());
+		return Commit(text, work);
+	}
+
+	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color)
+	{
+		if (!text.errors.empty())
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		std::vector<SignGlyph> &glyphs = FaceOf(work, back).glyphs;
+		std::string message;
+		if (!NormalizeIndices(FaceOf(work, back), indices, message))
+			return Refuse(std::move(message));
+		if (indices.empty())
+			return {};
+
+		bool anyPlain = false;
+		for (const size_t index : indices)
+		{
+			if (glyphs[index].color == SignColor::Fixed)
+				continue;
+			anyPlain = true;
+			if (!CanShowGlyph(glyphs[index].name, color))
+				return Refuse(CannotShow(glyphs[index].name, color));
+		}
+		if (!anyPlain)
+			return Refuse("Symbols keep their own colours");
+
+		for (const size_t index : indices)
+		{
+			if (glyphs[index].color != SignColor::Fixed)
+				glyphs[index].color = color;
+		}
+		return Commit(text, work);
+	}
+
+	SignEditResult SwapFaces(SignText &text)
+	{
+		if (!text.errors.empty())
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		std::swap(work.front, work.back);
+		return Commit(text, work);
+	}
+
+	SignEditResult ClearFace(SignText &text, const bool back)
+	{
+		if (!text.errors.empty())
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		FaceOf(work, back).glyphs.clear();
+		return Commit(text, work);
+	}
+
 }
 
 // -------------------------------------------------------

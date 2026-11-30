@@ -765,3 +765,398 @@ TEST_CASE("Sign palette and classification", "[xplane][sign]")
 	CHECK(layout.front.quads[1].glyph == 0);
 	CHECK(layout.front.quads[2].glyph == -1);
 }
+
+TEST_CASE("Sign atlas rectangles of the palette", "[xplane][sign]")
+{
+	const auto check = [](const SignAtlasRect &rect, const float x0, const float x1, const int band)
+	{
+		CHECK(rect.s0 == Catch::Approx(x0 / 2048.f));
+		CHECK(rect.s1 == Catch::Approx(x1 / 2048.f));
+		CHECK(rect.t0 == Catch::Approx(1.f - static_cast<float>(band + 124) / 1024.f));
+		CHECK(rect.t1 == Catch::Approx(1.f - static_cast<float>(band + 4) / 1024.f));
+	};
+
+	SECTION("The blank '_' is 56 px wide, red's band is 256 px lower")
+	{
+		check(GetGlyphAtlasRect("_", SignColor::Yellow), 1800, 1856, 128);
+		check(GetGlyphAtlasRect("_", SignColor::Red), 1800, 1856, 128 + 256);
+	}
+
+	SECTION("A location glyph crops 4 px off both sides of its 128 px cell")
+	{
+		check(GetGlyphAtlasRect("A", SignColor::Location), 4, 124, 512);
+		check(GetGlyphAtlasRect("H", SignColor::Location), 7 * 128 + 4, 7 * 128 + 124, 512);
+	}
+
+	SECTION("r2 is the one roman cell, the divider the dark slice of the yellow band")
+	{
+		check(GetGlyphAtlasRect("r2", SignColor::Yellow), 1674, 1738, 128);
+		check(GetGlyphAtlasRect("|", SignColor::Yellow), 1764, 1780, 128);
+	}
+
+	SECTION("A distance digit sits in the distance band")
+	{
+		check(GetGlyphAtlasRect("1", SignColor::Distance), 516, 636, 768);
+	}
+
+	SECTION("Red A has yellow A's columns, a band 256 px lower")
+	{
+		check(GetGlyphAtlasRect("A", SignColor::Yellow), 811, 898, 0);
+		check(GetGlyphAtlasRect("A", SignColor::Red), 811, 898, 256);
+	}
+}
+
+TEST_CASE("Sign quads name their glyph", "[xplane][sign]")
+{
+	const auto glyphsOf = [](const SignFaceLayout &face)
+	{
+		std::vector<int> glyphs;
+		for (const SignQuad &quad : face.quads)
+			glyphs.push_back(quad.glyph);
+		return glyphs;
+	};
+
+	SECTION("A two-glyph location run: each frame piece carries its glyph")
+	{
+		const SignLayout layout = LayoutSign(ParseSignText("{@L}A1"), 2);
+		CHECK(glyphsOf(layout.front) == std::vector<int>{ 0, 1 });
+	}
+
+	SECTION("A roman numeral's quads all carry its index")
+	{
+		const SignLayout layout = LayoutSign(ParseSignText("{@Y}{r3}"), 2);
+		const std::vector<int> glyphs = glyphsOf(layout.front);
+		REQUIRE(glyphs.size() >= 3);
+		CHECK(glyphs.front() == -1);
+		CHECK(glyphs.back() == -1);
+		for (size_t i = 1; i + 1 < glyphs.size(); ++i)
+			CHECK(glyphs[i] == 0);
+	}
+
+	SECTION("The blank '_' and a divider have a quad of their own")
+	{
+		const std::vector<int> blank = glyphsOf(LayoutSign(ParseSignText("{@Y}A_"), 2).front);
+		CHECK(std::count(blank.begin(), blank.end(), 1) >= 1);
+		const std::vector<int> divider = glyphsOf(LayoutSign(ParseSignText("{@L}A|B"), 2).front);
+		CHECK(std::count(divider.begin(), divider.end(), 1) == 1);
+		CHECK(std::count(divider.begin(), divider.end(), 0) >= 1);
+		CHECK(std::count(divider.begin(), divider.end(), 2) >= 1);
+	}
+
+	SECTION("The back face counts its own glyphs from 0")
+	{
+		const SignLayout layout = LayoutSign(ParseSignText("{@L}H{@@}{@Y}A"), 2);
+		const std::vector<int> glyphs = glyphsOf(layout.back);
+		CHECK(std::count(glyphs.begin(), glyphs.end(), 0) == 1);
+		CHECK(std::count_if(glyphs.begin(), glyphs.end(), [](const int glyph) { return glyph > 0; }) == 0);
+	}
+}
+
+TEST_CASE("CanShowGlyph is what the parser accepts", "[xplane][sign]")
+{
+	std::vector<std::string> names;
+	for (const char c : std::string_view("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-*./_"))
+		names.emplace_back(1, c);
+	for (const char *name : { ",", "^l", "^r", "^u", "^d", "^lu", "^ru", "^ld", "^rd", "r1", "r2", "r3", "|" })
+		names.emplace_back(name);
+
+	const std::vector<std::string> symbols = { "no-entry", "critical", "safety", "hazard" };
+	const auto spell = [](const std::string &name)
+	{
+		if (name == ",")
+			return std::string("{comma}");
+		return name.size() > 1 ? "{" + name + "}" : name;
+	};
+
+	struct Case
+	{
+		SignColor color;
+		const char *directive;
+		const char *before;
+		const char *after;
+	};
+	const Case cases[] =
+	{
+		{ SignColor::Yellow, "{@Y}", "A", "B" }, { SignColor::Red, "{@R}", "A", "B" },
+		{ SignColor::Location, "{@L}", "A", "B" }, { SignColor::Distance, "{@B}", "1", "2" }
+	};
+
+	for (const Case &c : cases)
+	{
+		for (const std::string &name : names)
+		{
+			if (name == "|" && c.color == SignColor::Distance)
+				continue;		// The parser drops it silently
+			INFO(c.directive << " " << name);
+			const SignText sign = ParseSignText(std::string(c.directive) + c.before + spell(name) + c.after);
+			bool parsed = false;
+			for (const SignGlyph &glyph : sign.front.glyphs)
+				parsed = parsed || (glyph.name == name && glyph.color == c.color);
+			parsed = parsed && sign.errors.empty();
+			CHECK(CanShowGlyph(name, c.color) == parsed);
+		}
+
+		for (const std::string &name : symbols)
+		{
+			INFO(c.directive << " " << name);
+			const SignText sign = ParseSignText(std::string(c.directive) + c.before + spell(name) + c.after);
+			REQUIRE(sign.errors.empty());
+			bool fixed = false;
+			for (const SignGlyph &glyph : sign.front.glyphs)
+				fixed = fixed || (glyph.name == name && glyph.color == SignColor::Fixed);
+			CHECK(fixed);
+			CHECK(CanShowGlyph(name, SignColor::Fixed));
+			CHECK_FALSE(CanShowGlyph(name, c.color));
+		}
+	}
+}
+
+namespace
+{
+	/* @brief The written text of an edited sign. */
+	std::string Edited(const SignText &text)
+	{
+		return WriteSignText(text);
+	}
+}
+
+TEST_CASE("Sign edits: insert", "[xplane][sign][edit]")
+{
+	SECTION("A glyph goes in the slot, a symbol keeps its own colour")
+	{
+		SignText sign = ParseSignText("{@Y}A");
+		const SignEditResult result = InsertGlyph(sign, false, 1, "^r", SignColor::Yellow);
+		CHECK(result.changed);
+		CHECK(Edited(sign) == "{@Y}A{^r}");
+
+		SignText empty;
+		CHECK(InsertGlyph(empty, false, 0, "no-entry", SignColor::Yellow).changed);
+		CHECK(Edited(empty) == "{no-entry}");
+		REQUIRE(empty.front.glyphs.size() == 1);
+		CHECK(empty.front.glyphs[0].color == SignColor::Fixed);
+	}
+
+	SECTION("A glyph the colour can't show is refused and named")
+	{
+		SignText sign = ParseSignText("{@L}A");
+		const SignEditResult result = InsertGlyph(sign, false, 1, "^r", SignColor::Location);
+		CHECK_FALSE(result.changed);
+		CHECK(result.message.find("location") != std::string::npos);
+		CHECK(result.message.find("^r") != std::string::npos);
+		CHECK(Edited(sign) == "{@L}A");
+	}
+
+	SECTION("A divider needs two plain glyphs of one colour")
+	{
+		SignText sign = ParseSignText("{@Y}AB");
+		CHECK(InsertGlyph(sign, false, 1, "|", SignColor::Red).changed);
+		CHECK(Edited(sign) == "{@Y}A|B");
+
+		SignText one = ParseSignText("{@Y}A");
+		CHECK_FALSE(InsertGlyph(one, false, 1, "|", SignColor::Yellow).changed);
+		CHECK_FALSE(InsertGlyph(one, false, 0, "|", SignColor::Yellow).changed);
+
+		SignText colours = ParseSignText("{@Y}A{@R}B");
+		CHECK_FALSE(InsertGlyph(colours, false, 1, "|", SignColor::Yellow).changed);
+
+		SignText next = ParseSignText("{@Y}A|B");
+		CHECK_FALSE(InsertGlyph(next, false, 2, "|", SignColor::Yellow).changed);
+
+		SignText symbol = ParseSignText("{@Y}A{hazard}B");
+		CHECK_FALSE(InsertGlyph(symbol, false, 1, "|", SignColor::Yellow).changed);
+
+		SignText distance = ParseSignText("{@B}12");
+		const SignEditResult result = InsertGlyph(distance, false, 1, "|", SignColor::Distance);
+		CHECK_FALSE(result.changed);
+		CHECK(result.message.find("distance") != std::string::npos);
+	}
+
+	SECTION("A glyph of another colour between a divider's sides removes the divider")
+	{
+		SignText sign = ParseSignText("{@Y}A|B");
+		const SignEditResult result = InsertGlyph(sign, false, 2, "C", SignColor::Red);
+		CHECK(result.changed);
+		CHECK(result.message.find("Removed a divider") != std::string::npos);
+		CHECK(Edited(sign) == "{@Y}A{@R}C{@Y}B");
+	}
+
+	SECTION("Unknown names and bad slots are refused with nothing changed")
+	{
+		SignText sign = ParseSignText("{@Y}A");
+		SignEditResult result = InsertGlyph(sign, false, 1, "ab", SignColor::Yellow);
+		CHECK_FALSE(result.changed);
+		CHECK(result.message == "Unknown glyph 'ab'");
+		result = InsertGlyph(sign, false, 1, "a", SignColor::Yellow);
+		CHECK(result.message == "Unknown glyph 'a'");
+		result = InsertGlyph(sign, false, 2, "B", SignColor::Yellow);
+		CHECK_FALSE(result.changed);
+		CHECK(Edited(sign) == "{@Y}A");
+	}
+
+	SECTION("The back face takes glyphs too, and columns are reset")
+	{
+		SignText sign = ParseSignText("{@L}H");
+		CHECK(InsertGlyph(sign, true, 0, "A", SignColor::Yellow).changed);
+		CHECK(Edited(sign) == "{@L}H{@@}{@Y}A");
+		for (const SignGlyph &glyph : sign.front.glyphs)
+			CHECK(glyph.column == 0);
+		for (const SignGlyph &glyph : sign.back.glyphs)
+			CHECK(glyph.column == 0);
+	}
+}
+
+TEST_CASE("Sign edits: remove, move, recolour", "[xplane][sign][edit]")
+{
+	SECTION("Removing a divider's neighbour removes the divider")
+	{
+		SignText sign = ParseSignText("{@Y}A|B");
+		const SignEditResult result = RemoveGlyphs(sign, false, { 2 });
+		CHECK(result.changed);
+		CHECK(result.message.find("Removed a divider") != std::string::npos);
+		CHECK(Edited(sign) == "{@Y}A");
+	}
+
+	SECTION("Removing the divider itself needs no repair")
+	{
+		SignText sign = ParseSignText("{@Y}A|B");
+		const SignEditResult result = RemoveGlyphs(sign, false, { 1 });
+		CHECK(result.changed);
+		CHECK(result.message.empty());
+		CHECK(Edited(sign) == "{@Y}AB");
+	}
+
+	SECTION("Indices are a set; an index out of range refuses everything")
+	{
+		SignText sign = ParseSignText("{@Y}ABCD");
+		CHECK(RemoveGlyphs(sign, false, { 3, 0, 3 }).changed);
+		CHECK(Edited(sign) == "{@Y}BC");
+
+		const SignEditResult result = RemoveGlyphs(sign, false, { 0, 2 });
+		CHECK_FALSE(result.changed);
+		CHECK(result.message == "No glyph at position 2");
+		CHECK(Edited(sign) == "{@Y}BC");
+	}
+
+	SECTION("Removing a divider's colour-mate repairs repeatedly")
+	{
+		SignText sign = ParseSignText("{@Y}A|B|C");
+		CHECK(RemoveGlyphs(sign, false, { 2 }).changed);
+		CHECK(Edited(sign) == "{@Y}A|C");
+	}
+
+	SECTION("Moving within a face counts the slot before the move")
+	{
+		SignText sign = ParseSignText("{@Y}ABC");
+		CHECK(MoveGlyphs(sign, false, { 0 }, false, 3).changed);
+		CHECK(Edited(sign) == "{@Y}BCA");
+
+		SignText same = ParseSignText("{@Y}ABC");
+		const SignEditResult none = MoveGlyphs(same, false, { 1 }, false, 2);
+		CHECK_FALSE(none.changed);
+		CHECK(none.message.empty());
+		CHECK(Edited(same) == "{@Y}ABC");
+
+		SignText several = ParseSignText("{@Y}ABCD");
+		CHECK(MoveGlyphs(several, false, { 2, 0 }, false, 4).changed);
+		CHECK(Edited(several) == "{@Y}BDAC");
+	}
+
+	SECTION("A glyph moved to the other face keeps its colour")
+	{
+		SignText sign = ParseSignText("{@L}H{@@}{@Y}A");
+		CHECK(MoveGlyphs(sign, true, { 0 }, false, 1).changed);
+		CHECK(Edited(sign) == "{@L}H{@Y}A");
+		CHECK(sign.back.glyphs.empty());
+	}
+
+	SECTION("A bad slot or index refuses the move")
+	{
+		SignText sign = ParseSignText("{@Y}AB");
+		CHECK_FALSE(MoveGlyphs(sign, false, { 0 }, false, 3).changed);
+		CHECK_FALSE(MoveGlyphs(sign, false, { 2 }, false, 0).changed);
+		CHECK(Edited(sign) == "{@Y}AB");
+	}
+
+	SECTION("Recolouring a divider's neighbour removes the divider")
+	{
+		SignText sign = ParseSignText("{@Y}A|B");
+		const SignEditResult result = SetGlyphColor(sign, false, { 2 }, SignColor::Red);
+		CHECK(result.changed);
+		CHECK(result.message.find("Removed a divider") != std::string::npos);
+		CHECK(Edited(sign) == "{@Y}A{@R}B");
+	}
+
+	SECTION("Recolouring both neighbours keeps the divider in the new colour")
+	{
+		SignText sign = ParseSignText("{@Y}A|B");
+		CHECK(SetGlyphColor(sign, false, { 0, 1, 2 }, SignColor::Location).changed);
+		CHECK(Edited(sign) == "{@L}A|B");
+		CHECK(sign.front.glyphs[1].color == SignColor::Location);
+	}
+
+	SECTION("A glyph the colour can't show refuses the whole recolour")
+	{
+		SignText sign = ParseSignText("{@Y}{^r}");
+		const SignEditResult result = SetGlyphColor(sign, false, { 0 }, SignColor::Location);
+		CHECK_FALSE(result.changed);
+		CHECK(result.message.find("location") != std::string::npos);
+
+		SignText two = ParseSignText("{@Y}A{^r}");
+		CHECK_FALSE(SetGlyphColor(two, false, { 0, 1 }, SignColor::Location).changed);
+		CHECK(Edited(two) == "{@Y}A{^r}");
+	}
+
+	SECTION("Symbols are skipped, unless they are all there is")
+	{
+		SignText sign = ParseSignText("{@Y}A{hazard}");
+		CHECK(SetGlyphColor(sign, false, { 0, 1 }, SignColor::Red).changed);
+		CHECK(Edited(sign) == "{@R}A{hazard}");
+		CHECK(sign.front.glyphs[1].color == SignColor::Fixed);
+
+		SignText only = ParseSignText("{hazard}");
+		const SignEditResult result = SetGlyphColor(only, false, { 0 }, SignColor::Red);
+		CHECK_FALSE(result.changed);
+		CHECK(result.message == "Symbols keep their own colours");
+
+		SignText same = ParseSignText("{@Y}A");
+		CHECK_FALSE(SetGlyphColor(same, false, { 0 }, SignColor::Yellow).changed);
+	}
+}
+
+TEST_CASE("Sign edits: swap, clear and bad text", "[xplane][sign][edit]")
+{
+	SECTION("Swapping the faces")
+	{
+		SignText sign = ParseSignText("{@L}H{@@}{@Y}A");
+		CHECK(SwapFaces(sign).changed);
+		CHECK(Edited(sign) == "{@Y}A{@@}{@L}H");
+
+		SignText one = ParseSignText("{@Y}A");
+		CHECK(SwapFaces(one).changed);
+		CHECK(Edited(one) == "{@@}{@Y}A");
+	}
+
+	SECTION("Clearing a face")
+	{
+		SignText sign = ParseSignText("{@L}H{@@}{@Y}A");
+		CHECK(ClearFace(sign, true).changed);
+		CHECK(Edited(sign) == "{@L}H");
+		CHECK_FALSE(ClearFace(sign, true).changed);
+	}
+
+	SECTION("Text with errors is left alone")
+	{
+		SignText sign = ParseSignText("{@Y}A B");
+		REQUIRE_FALSE(sign.errors.empty());
+		const std::string before = Edited(sign);
+		for (const SignEditResult &result :
+			{ InsertGlyph(sign, false, 0, "A", SignColor::Yellow), RemoveGlyphs(sign, false, { 0 }),
+				MoveGlyphs(sign, false, { 0 }, true, 0), SetGlyphColor(sign, false, { 0 }, SignColor::Red),
+				SwapFaces(sign), ClearFace(sign, false) })
+		{
+			CHECK_FALSE(result.changed);
+			CHECK(result.message == "Fix the sign text first");
+		}
+		CHECK(Edited(sign) == before);
+	}
+}

@@ -168,6 +168,39 @@ namespace SceneryEditorX::XPlane
 	/* @brief The atlas tile of one glyph without run margins or frame ends; all zero when it cannot be shown. */
 	SignAtlasRect GetGlyphAtlasRect(std::string_view name, SignColor color);
 
+	/* @brief The outcome of a sign edit: whether the text changed, and why it was refused or what was repaired. */
+	struct SignEditResult
+	{
+		bool changed = false;
+		std::string message;		/* Refusal reason, or "Removed a divider that ..." notes; empty otherwise */
+	};
+
+	/**
+	 * Sign edit operations. They only run on text without errors (otherwise: "Fix the sign text first"), leave
+	 * the text untouched when they refuse, and afterwards remove dividers that became illegal (at a face's start or
+	 * end, beside another divider or a symbol, between two colours, or in a distance run) and set every surviving
+	 * divider to the colour of its neighbours. Glyph columns are set to 0: WriteSignText is the source of truth.
+	 * Index lists are sets (order and duplicates do not matter); an index out of range refuses the operation.
+	 */
+
+	/* @brief Inserts a glyph into the slot index (0..size) of a face; symbols are always SignColor::Fixed. */
+	SignEditResult InsertGlyph(SignText &text, bool back, size_t index, std::string_view name, SignColor color);
+
+	/* @brief Removes glyphs of a face. */
+	SignEditResult RemoveGlyphs(SignText &text, bool back, std::vector<size_t> indices);
+
+	/* @brief Moves glyphs (keeping order and colours) to the slot toIndex of a face, counted before the move. */
+	SignEditResult MoveGlyphs(SignText &text, bool fromBack, std::vector<size_t> indices, bool toBack, size_t toIndex);
+
+	/* @brief Recolours glyphs; symbols are skipped, and a glyph the colour can't show refuses the whole operation. */
+	SignEditResult SetGlyphColor(SignText &text, bool back, std::vector<size_t> indices, SignColor color);
+
+	/* @brief Swaps the front and back faces. */
+	SignEditResult SwapFaces(SignText &text);
+
+	/* @brief Empties a face. */
+	SignEditResult ClearFace(SignText &text, bool back);
+
 }
 
 // -------------------------------------------------------
