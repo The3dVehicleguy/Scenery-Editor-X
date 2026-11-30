@@ -297,9 +297,12 @@ namespace SceneryEditorX::SignPreview
 		const float scale)
 	{
 		std::vector<std::string> lines;
-		// TRANSLATORS: A problem in a sign's text and where it is: "Column 4: Unknown glyph"
 		for (size_t i = 0; i < errors.size() && i < 3; ++i)
+		{
+			// TRANSLATORS: A problem in a sign's text and where it is: the column number, then the parser's message
+			// (the message is English)
 			lines.push_back(TrF("Column {}: {}", errors[i].column + 1, errors[i].message));
+		}
 		if (const auto more = static_cast<int64_t>(errors.size()) - 3; more > 0)
 			lines.push_back(TrNF("and {} more problem", "and {} more problems", more));
 

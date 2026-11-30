@@ -20,9 +20,11 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--xp-object <file.obj>` | Places an X-Plane object file in the scene (repeat for several). |
 | `--xp-asset <virtual path>` | Places a library asset by its virtual path, for example `--xp-asset lib/airport/Ramp_Equipment/Fuel_Truck.obj`, once the library scan finishes. |
 | `--xp-position x,y,z` | Where `--xp-object` / `--xp-asset` place things, in meters (+X east, +Y up, +Z south). |
+| `--sign-editor "<text>"` | Opens the [SIGN EDITOR](sign-editor.md) with this sign text (X-Plane's sign syntax, for example `{@Y}A{@L}22{^r}`) as its working sign, and brings its tab to the front unless `--focus-panel` is given. For captures and checks. |
+| `--sign-editor-float <width>` | Floats the SIGN EDITOR as a window this many pixels wide, centered in the editor window. A capture aid for looking at the wide and compact layouts. |
 | `--lighting-editor <file.obj>` | Opens the [Lighting Editor](lighting-editor.md) on an object file. |
 | `--viewport2` | Opens VIEWPORT 2 at startup. |
-| `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
+| `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
 | `--library-search <text>` | Starts the X-PLANE LIBRARY with this search. |
 | `--library-grid` | Starts the X-PLANE LIBRARY in thumbnail grid view. |
 | `--welcome` | Shows the first-launch keymap window even if you've already chosen. |
@@ -107,6 +109,7 @@ Without these options the editor starts at 10:00 local time on July 15, in clear
 | `--verbose` | More detail in the log. |
 | `--renderdoc` | Loads RenderDoc's capture library at startup (developers; RenderDoc must be installed). |
 | `--tools-selftest` | Runs the editor's automated viewport tool tests on the open airport or project and logs PASS / FAIL. For developers: it edits the scene (and undoes its edits). |
+| `--sign-selftest` | Runs the SIGN EDITOR's automated tests on the open airport: placing a sign, **Update selected sign** and undo, with the edits undone afterwards. Logs PASS / FAIL and a summary. For developers. |
 | `--lighting-selftest` | Runs the Lighting Editor's automated tests on an object it writes to a temporary folder, and logs PASS / FAIL and a summary. With `--project`, it also checks that the project comes through untouched. For developers. |
 
 ### Vulkan check exit codes

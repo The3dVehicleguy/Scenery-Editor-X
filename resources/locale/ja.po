@@ -250,6 +250,10 @@ msgid "Set X-Plane 12 Folder..."
 msgstr "X-Plane 12 フォルダーを設定..."
 
 #: source/Editor/core/editor_layer.cpp
+msgid "Sign Editor"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
 msgid "Top view (Numpad 7)"
 msgstr "トップビュー (Numpad 7)"
 
@@ -1640,6 +1644,11 @@ msgid "{} submission"
 msgid_plural "{} submissions"
 msgstr[0] ""
 
+#. The viewport's help line while the SIGN EDITOR's Place in scene waits for a click
+#: source/Editor/core/sign_placement.cpp
+msgid "Place in scene: click the ground to add the sign there, its front read looking the way the view looks  |  Esc or right-click: cancel"
+msgstr ""
+
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/properties_panel.cpp
@@ -2303,6 +2312,7 @@ msgid "ROOF_SLOPE: the top floor leans in by this angle; Slant: the sloped row s
 msgstr "ROOF_SLOPE：最上階がこの角度で内側に傾きます。Slant：傾いた行を引き伸ばさずに短くします"
 
 #: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
 msgid "Redo (Ctrl+Y)"
 msgstr "やり直し (Ctrl+Y)"
 
@@ -2605,6 +2615,7 @@ msgstr ""
 
 #: source/Editor/panels/lights_panel.cpp
 #: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_library.cpp
 msgid "Delete"
 msgstr "削除"
 
@@ -3862,6 +3873,616 @@ msgstr "ssao/shadow_multiplier"
 msgid "ssao/shadow_power"
 msgstr "ssao/shadow_power"
 
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "A sign needs a name"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign library filter"
+msgid "All"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Another saved sign already has that name"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Click to load it into the editor; right-click to rename or delete"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Deleted \"{}\" from the sign library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Direction"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Distance"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Fix the sign's text first: X-Plane can't read it"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Give the sign a name first: the library keeps signs by name"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Keep this sign under its name in your sign library, the same in every project (a sign with the same name is replaced)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Loaded \"{}\" from the sign library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Location"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Mandatory"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "No saved sign matches the search"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "No saved signs yet: build a sign, give it a name and choose Save current sign to library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Rename"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Rename sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Renamed to \"{}\""
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Rename…"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Replaced \"{}\" in the sign library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Save current sign to library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Saved \"{}\" to the sign library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Saving is off: the sign library file couldn't be read or set aside, and saving would overwrite it"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Search saved signs"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Search the saved signs by name or sign text"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Symbols"
+msgstr ""
+
+#. Why the SIGN EDITOR's Update selected sign / Place in scene buttons are off
+#: source/Editor/panels/sign_editor_library.cpp
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The sign is empty: add glyphs to it first"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "The sign library couldn't be saved: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Your sign library couldn't be read and couldn't be set aside: saving is off so it isn't overwritten ({})"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Your sign library couldn't be read: it was kept as {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Your sign library couldn't be read: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Another sign is selected in the scene"
+msgstr ""
+
+#. The faces of a sign, in the SIGN EDITOR's views and face strips
+#: source/Editor/panels/sign_editor_panel.cpp
+#: source/Editor/panels/sign_editor_strips.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "BACK"
+msgstr ""
+
+#. The SIGN EDITOR's views: the face shown and the heading its viewer looks along ("091°")
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "BACK · seen looking {:03}°"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Clear sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Click on the ground in the viewport to add the sign there; click here, press Esc or right-click in the viewport to stop"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Click the sign to edit the front, the corner view to edit the back"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Click to edit the back"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Click to edit the front"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#: source/Editor/panels/sign_preview.cpp
+#, python-brace-format
+msgid "Column {}: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Command line sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Currently editing: Sign {} of {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Currently editing: Sign {} of {} (changed)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Custom set…"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Custom sign sets (your own atlas or OBJ parts) come in a later version"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Empty sign: nothing to draw yet"
+msgstr ""
+
+#. The faces of a sign, in the SIGN EDITOR's views and face strips
+#: source/Editor/panels/sign_editor_panel.cpp
+#: source/Editor/panels/sign_editor_strips.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "FRONT"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "FRONT · seen looking {:03}°"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "GLYPHS"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Load selected sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgctxt "sign name field"
+msgid "Name"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "New sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Nothing to redo"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Nothing to undo"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Open an airport first: signs are placed in its scene"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#: source/Editor/panels/xplane_library_panel.cpp
+msgid "Place in scene"
+msgstr "シーンに配置"
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Placing stopped: only a valid sign can go into the scene"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Placing… (Esc to cancel)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Redone"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Replace the working sign, and its changes, with the sign selected in the scene"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "SIGN EDITOR"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "SIGN LAYOUT"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "SIGN LIBRARY"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Select a sign in the scene to write this sign into it"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Sign name"
+msgstr ""
+
+#. The name a sign loaded from the scene starts with: "Sign 37 of KHVN" (its row, the airport)
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Sign {} of {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgctxt "sign size field"
+msgid "Size"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Start again from an empty sign (Ctrl+Z brings the text back)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The apt.dat sign size: taxiway signs 1 to 3, distance remaining signs 4 and 5"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The face's width and height (the housing is a little larger)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The sign's name in the sign library and on its preview"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The sign's text as written to apt.dat (row 20): select it to copy"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Then click on the ground in the viewport to add this sign there, its front read looking the way the view looks (one undo step)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Undone"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Unnamed sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Update selected sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Valid X-Plane sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Wait for the airport's scene to load"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Write this sign's text and size into the sign selected in the scene (one undo step)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "X-Plane's sign art wasn't found: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "{:.2f} m high"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "{:.2f} m × {:.2f} m"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "(empty)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Fix or clear the sign text first"
+msgstr ""
+
+#. The tooltip while glyphs are dragged in the SIGN EDITOR's face strips; {1} lists them ("A | B")
+#: source/Editor/panels/sign_editor_strips.cpp
+#, python-brace-format
+msgid "Moving {0} glyph: {1}"
+msgid_plural "Moving {0} glyphs: {1}"
+msgstr[0] ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+msgid "Signs take A-Z, 0-9 and - . , / * | (a space types _)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+msgid "The back: click to type into it; click glyphs to select them (Shift, Ctrl add), drag to move"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+msgid "The front: click to type into it; click glyphs to select them (Shift, Ctrl add), drag to move"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+msgid "Type to add glyphs"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow down"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow down and left"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow down and right"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow left"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow right"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow up"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow up and left"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow up and right"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Blank space"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Change this segment's colour"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Clear face"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Click a face strip to type into it; click glyphs to select them, drag them to move them"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Colour"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Delete this segment"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign colour"
+msgid "Distance"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Distance remaining (@B): 0-9 only. Typed glyphs take it; selected glyphs are recoloured"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Distance remaining signs show 0-9 only"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Divider"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Fix or clear the sign text first: the glyph tools are off"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Hazard"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "ILS critical area boundary"
+msgstr ""
+
+#. A glyph tile's tooltip in the SIGN EDITOR: "Insert Arrow up and left (^lu) at the cursor"
+#: source/Editor/panels/sign_editor_tools.cpp
+#, python-brace-format
+msgid "Insert {} ({}) at the cursor"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+#, python-brace-format
+msgid "Insert {} at the cursor"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign colour"
+msgid "Location"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Location (@L): where the aircraft is, A-Z and 0-9. Typed glyphs take it; selected glyphs are recoloured"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Location signs show A-Z, 0-9 and the divider only"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Move this segment left"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Move this segment right"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "No entry"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign colour"
+msgid "Red"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Red (@R): mandatory instructions. Typed glyphs take it; selected glyphs are recoloured"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Remove every glyph of the back (the face being edited)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Remove every glyph of the front (the face being edited)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Roman numeral I"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Roman numeral II"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Roman numeral III"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Runway safety area boundary"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Swap faces"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Swap the front and the back"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign glyphs"
+msgid "Symbols"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Symbols keep their own colours"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Symbols with art of their own; they keep it whatever the colour"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Typing into the back: A-Z, 0-9, - . , / * (a space types _); Tab switches faces, Esc stops"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Typing into the front: A-Z, 0-9, - . , / * (a space types _); Tab switches faces, Esc stops"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Undo the last change to this sign (Ctrl+Z while this panel has focus)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign colour"
+msgid "Yellow"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Yellow (@Y): directions. Typed glyphs take it; selected glyphs are recoloured"
+msgstr ""
+
+#: source/Editor/panels/sign_preview.cpp
+msgid "Empty sign"
+msgstr ""
+
+#: source/Editor/panels/sign_preview.cpp
+#, python-brace-format
+msgid "and {} more problem"
+msgid_plural "and {} more problems"
+msgstr[0] ""
+
 #: source/Editor/panels/xplane_library_panel.cpp
 msgid "Also list scenery packages without a library.txt"
 msgstr "library.txt のないシーナリーパッケージも表示します"
@@ -3965,10 +4586,6 @@ msgstr "すべてのライブラリを展開"
 #: source/Editor/panels/xplane_library_panel.cpp
 msgid "Other"
 msgstr "その他"
-
-#: source/Editor/panels/xplane_library_panel.cpp
-msgid "Place in scene"
-msgstr "シーンに配置"
 
 #: source/Editor/panels/xplane_library_panel.cpp
 msgid "Places the object right away; it appears when it has loaded in the background"

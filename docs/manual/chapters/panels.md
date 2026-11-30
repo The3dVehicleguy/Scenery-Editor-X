@@ -88,6 +88,10 @@ Buttons: **Reload**, **Draw with it**, **Edit**. See [Drawing facades](facades.m
 
 Makes and edits facades: **New building**, **New sidewalk / curb**, **Edit selected**, **Open**; then name, Save, Undo, Redo, Revert, Place / Show preview, Live, Draw with it, Inspect; and the sections for the kind of facade (TEXTURES, WALL TYPES, ROOF, BUILDING; or CROSS-SECTION, TEXTURES, SEGMENTS). See [Making your own facades](facade-editor.md).
 
+## SIGN EDITOR
+
+Builds airport signs: the toolbar (**Name**, **Size**), the front and back views with a face strip under each, the colors, the hint line, the sign's text, **Update selected sign** and **Place in scene**; and the sections **SIGN LAYOUT**, **GLYPHS** and **SIGN LIBRARY**. See [Building airport signs](sign-editor.md).
+
 ## LIGHT LIBRARY
 
 Lighting Editor only. Every light in X-Plane's `lights.txt`, grouped by name and searchable, with its sprite and what it does. Drag one onto the object, or double-click it, to add it. See [Adding lights](lighting-editor.md#adding-lights).

@@ -594,8 +594,8 @@ namespace SceneryEditorX
 	{
 		const float scale = UiScale();
 		const ImGuiStyle &style = ImGui::GetStyle();
-		const char *nameLabel = Tr("Name");
-		const char *sizeLabel = Tr("Size");
+		const char *nameLabel = Tr(Ctx("sign name field", "Name"));
+		const char *sizeLabel = Tr(Ctx("sign size field", "Size"));
 		const std::string custom = EditorUI::IconLabel(SEDX_ICON_PUZZLE_PIECE, "Custom set\xE2\x80\xA6");
 		const float comboWidth = 190.0f * scale;
 		const float customWidth = ImGui::CalcTextSize(custom.c_str(), nullptr, true).x + style.FramePadding.x * 2.0f;
@@ -901,6 +901,8 @@ namespace SceneryEditorX
 			ImGui::SameLine();
 			const XPlane::SignError &error = m_Working.parsed.errors.front();
 			ImGui::PushStyleColor(ImGuiCol_Text, ToStyle(Palette::Error));
+			// TRANSLATORS: A problem in a sign's text and where it is: the column number, then the parser's message
+			// (the message is English)
 			ImGui::TextWrapped("%s %s", SEDX_ICON_EXCLAMATION_TRIANGLE,
 				TrF("Column {}: {}", error.column + 1, error.message).c_str());
 			ImGui::PopStyleColor();

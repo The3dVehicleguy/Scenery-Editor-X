@@ -23,6 +23,7 @@ Type a folder's name (for example `%LOCALAPPDATA%\SceneryEditorX`) into File Exp
 | `xplane_library.json` | The X-Plane folder and the library folders you track |
 | `xplane_airports.json` | Scenery packs the airport index follows |
 | `settings.cfg` | General settings and recent projects |
+| `sign_library.json` | The signs saved in the [SIGN EDITOR](sign-editor.md)'s library (a damaged copy is kept beside it as `sign_library.broken.json`) |
 
 ### Logs
 

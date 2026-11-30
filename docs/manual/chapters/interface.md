@@ -57,6 +57,7 @@ The strip down the right edge has one button per panel. Click a button to show o
 | **X-PLANE LIBRARY** | Library assets with previews; libraries; animation datarefs. | [The X-Plane library](library.md) |
 | **FACADES** | Inspects a facade: floors, walls, rules, spellings and objects. | [Drawing facades](facades.md) |
 | **FACADE EDITOR** | Makes and edits your own facades with a live preview. | [Making your own facades](facade-editor.md) |
+| **SIGN EDITOR** | Builds airport signs from glyph tiles, with a front and back view and a library of saved signs. | [Building airport signs](sign-editor.md) |
 | **ENVIRONMENT** | Date, time, sun and moon, weather, runway wetness, season. | [Time, weather and the X-Plane 12 look](environment.md) |
 | **ASSETS** | A file shelf with thumbnails for textures and X-Plane art files. | [Panel reference](panels.md#assets) |
 | **CONSOLE** | The editor's log: information, warnings and errors. | [Troubleshooting](troubleshooting.md) |
