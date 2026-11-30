@@ -680,8 +680,7 @@ namespace SceneryEditorX::ProjectFile
 
 	std::string ResolveSignKitId(const XPlane::AptSign &sign, const ProjectAirport &airport)
 	{
-		const std::string &kit = sign.kit.empty() ? airport.defaultSignKit : sign.kit;
-		return XPlane::IsXPlaneSignKitId(kit) ? std::string() : kit;
+		return XPlane::ResolveSignKit(sign, airport.defaultSignKit);	// The scene resolves signs the same way
 	}
 
 	// -------------------------------------------------------

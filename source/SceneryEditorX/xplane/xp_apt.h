@@ -301,6 +301,13 @@ namespace SceneryEditorX::XPlane
 		AptSignKitPadding kitPadding = AptSignKitPadding::Default;	// Kit signs: where the shorter face is padded
 	};
 
+	/**
+	 * @brief The id of the sign kit a sign is drawn with: its own kit, else its airport's default. "" for X-Plane's own
+	 * row-20 sign: a sign whose kit is XPLANE_SIGN_KIT_ID (in any case, whatever the default), or whose airport's
+	 * default is X-Plane's ("" or XPLANE_SIGN_KIT_ID). Ids are returned as written.
+	 */
+	std::string ResolveSignKit(const AptSign &sign, std::string_view airportDefault);
+
 	/* @brief Row 21: VASI / PAPI / wig-wag. */
 	struct AptLightFixture
 	{

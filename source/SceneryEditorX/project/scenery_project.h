@@ -413,6 +413,7 @@ namespace SceneryEditorX::ProjectFile
 	 * @brief The id of the sign kit a sign is drawn with: its own kit, else its airport's default. "" for X-Plane's own
 	 * row-20 sign: a sign whose kit is XPlane::XPLANE_SIGN_KIT_ID (in any case, whatever the airport's default), or
 	 * whose airport's default is X-Plane's. Whether the project lists the kit (SceneryProject::signKits) isn't checked.
+	 * XPlane::ResolveSignKit with the airport's defaultSignKit (what the viewport draws signs with).
 	 */
 	std::string ResolveSignKitId(const XPlane::AptSign &sign, const ProjectAirport &airport);
 

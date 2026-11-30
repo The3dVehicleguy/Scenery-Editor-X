@@ -464,6 +464,17 @@ TEST_CASE("The sign kit a sign is drawn with", "[project][model][sign-kit]")
 	// Ids are kept as written (the padding choice doesn't matter)
 	sign.kitPadding = XPlane::AptSignKitPadding::Start;
 	CHECK(resolve("Plain", "") == "Plain");
+
+	// The viewport draws signs with XPlane::ResolveSignKit and the airport's default: always the same kit
+	for (const std::string own : { "", "aep", "xplane", "XPlane", "Plain" })
+	{
+		for (const std::string fallback : { "", "aep", "xplane", "XPLANE", "Other" })
+		{
+			INFO(own << " / " << fallback);
+			const std::string project = resolve(own, fallback);	// Sets the sign's kit and the airport's default
+			CHECK(project == XPlane::ResolveSignKit(sign, fallback));
+		}
+	}
 }
 
 TEST_CASE("WorldEditor gets kit signs as X-Plane's own signs, with a warning", "[project][wed][sign-kit]")

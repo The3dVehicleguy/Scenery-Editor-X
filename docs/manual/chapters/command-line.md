@@ -15,6 +15,7 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--project <file>` | Opens a project (`.edX`, `.sex` or `earth.wed.xml`). This is what double-clicking a project file runs. A relative path is relative to the folder the editor was started from. |
 | `--xp-airport <id>` | Opens an airport from the airport index by its ID, for example `--xp-airport KSEA`. |
 | `--xp-airport-camera x,y,z,yaw,pitch` | After the airport (or project airport) opens, puts the camera here: meters from the airport's center (+X east, +Y up, +Z south), then heading and pitch in degrees. The center is the middle of the area the camera frames, not the datum that **PROPERTIES** positions are measured from. To look at a known spot, use its latitude and longitude in an `--env-scenario` file instead. |
+| `--sign-kit <folder>` | Draws the signs of the airport `--xp-airport` opens with the sign kit in this folder (the folder holding its `signkit.json`), as if it were the airport's default kit. A preview for checking a kit and for captures: nothing is written to the airport, its pack or a project, and other airports you open draw X-Plane's signs. A relative path is relative to the folder the editor was started from. |
 | `--xp-gateway <scenery id>` | Downloads and installs a Scenery Gateway submission by its scenery ID. |
 | `--xp-package-root <folder>` | Where `--xp-gateway` installs the pack. |
 | `--xp-object <file.obj>` | Places an X-Plane object file in the scene (repeat for several). |

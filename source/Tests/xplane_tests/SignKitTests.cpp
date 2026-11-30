@@ -570,6 +570,36 @@ TEST_CASE("Sign kit manifest", "[sign][kit]")
 	}
 }
 
+TEST_CASE("The sign kit a sign is drawn with (the scene's rule)", "[sign][kit]")
+{
+	AptSign sign;
+	const auto resolve = [&sign](const std::string &own, const std::string_view airportDefault)
+	{
+		sign.kit = own;
+		return ResolveSignKit(sign, airportDefault);
+	};
+
+	// No default: X-Plane's signs unless the sign names a kit; "xplane" in any case is X-Plane's sign
+	CHECK(resolve("", "") == "");
+	CHECK(resolve("aep", "") == "aep");
+	CHECK(resolve("xplane", "") == "");
+	CHECK(resolve("XPlane", "") == "");
+
+	// A default kit: signs without one follow it, signs naming one keep it, "xplane" keeps X-Plane's sign
+	CHECK(resolve("", "aep") == "aep");
+	CHECK(resolve("plain", "aep") == "plain");
+	CHECK(resolve("xplane", "aep") == "");
+	CHECK(resolve("XPLANE", "aep") == "");
+
+	// A default spelled "xplane" (a hand edit) is X-Plane's signs; ids are returned as written, whatever the padding
+	CHECK(resolve("", "xplane") == "");
+	CHECK(resolve("", "XPlane") == "");
+	CHECK(resolve("plain", "xplane") == "plain");
+	sign.kitPadding = AptSignKitPadding::End;
+	CHECK(resolve("Plain", "") == "Plain");
+	CHECK(resolve("", "Test-Kit") == "Test-Kit");
+}
+
 TEST_CASE("Sign kit layouts", "[sign][kit]")
 {
 	const SignKit kit = LoadTestKit();

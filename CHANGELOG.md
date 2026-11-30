@@ -11,13 +11,18 @@ versions.
 
 - **Sign kits: engine and project data** (0.2.195.696, #116). The groundwork for drawing airport signs with your own
   modular sign art (a *sign kit*: a folder of OBJ pieces and a `signkit.json` manifest), tested with X-Codr's AEP taxi
-  signs; the editor doesn't use it yet. Projects keep the sign kits they use and which kit each airport and sign is
+  signs. The viewport draws a project airport's signs with the project's kits: a sign's pieces merged into one object
+  (shared by the signs that show the same text) on supports of their own, picked, moved, turned, hidden and locked with
+  the sign, and only that sign rebuilt when its text changes; a sign its kit can't show is the red invalid-sign marker,
+  and the log says why. `--sign-kit <folder>` previews a kit as the default kit of the `--xp-airport` airport, in
+  memory only (no UI for kits yet). Projects keep the sign kits they use and which kit each airport and sign is
   drawn with (`.edX`: `SignKits`, an airport's `default-sign-kit`, a sign's `kit` and `kit-padding`; `.sex`: an `SKIT`
   chunk). A project without kits saves byte for byte as before, and apt.dat output doesn't change. WorldEditor export
   writes a kit sign as X-Plane's own sign and says so. For developers: `xp_obj8_writer.*` writes static OBJ8 objects
   that read back the same, `xp_sign_kit.*` loads a kit (`LoadSignKit`; the id `xplane` is X-Plane's own signs and no
   kit can take it), lays a sign out with it (`LayoutKitSign`) and merges its pieces into one object
-  (`BuildKitSignObject`), and `ResolveSignKitId` gives the kit a sign is drawn with.
+  (`BuildKitSignObject`), `ResolveSignKitId` (`XPlane::ResolveSignKit`) gives the kit a sign is drawn with, and
+  `SceneAirports::SetSignKits` gives the viewport the kits it draws signs with.
 - **SIGN EDITOR** (0.2.189.690, #116). A panel, open by default and docked on the right, that builds an airport sign
   (apt.dat row 20) from X-Plane's own sign art instead of its text syntax. Wide, it has three columns (**SIGN LAYOUT**,
   **GLYPHS** and **SIGN LIBRARY**; the front view; the back view) with the name, size, text and buttons under both

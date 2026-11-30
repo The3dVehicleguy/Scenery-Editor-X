@@ -130,6 +130,15 @@ A kit is a folder holding `signkit.json` and the art. The manifest (my call, set
   `SKIT` chunk written only when the project has kits. A project without kits saves byte-identical `.edX`.
 - Checking that signs name a kit the project lists, and that kit folders stay inside the project, is validation
   (Task 7).
+- Viewport (my calls, Task 5): `SceneAirports::SetSignKits` holds the kits (by the id the project names them by) and
+  the airport's default; signs resolve with `XPlane::ResolveSignKit` (what `ResolveSignKitId` now calls). A kit sign
+  is a placed part with no mesh (selection, framing) plus a private OBJ8 asset `<kit folder>/sedx-sign-<hash>.obj`
+  shared by every sign with the same kit, size, padding and canonical text, and each support as its own object standing
+  on the terrain under its own position (as a DSF placement would). Pads (`pads`) aren't placed yet. A project's kits
+  are read when its airport is shown and again when its kit list, its folder or the airport's default changes; an
+  airport opened outside a project has none (`--sign-kit <folder>` previews one on the `--xp-airport` airport, in
+  memory). A missing kit, text the kit can't show or pieces that can't be merged draw the red invalid-sign marker
+  (`SceneAirports::GetSignKitProblem` says why; logged once per problem).
 
 ## Open questions (to settle while building)
 

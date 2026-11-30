@@ -212,6 +212,12 @@ namespace SceneryEditorX::XPlane
 		return ToLower(id) == XPLANE_SIGN_KIT_ID;
 	}
 
+	std::string ResolveSignKit(const AptSign &sign, const std::string_view airportDefault)
+	{
+		const std::string_view kit = sign.kit.empty() ? airportDefault : std::string_view(sign.kit);
+		return IsXPlaneSignKitId(kit) ? std::string() : std::string(kit);
+	}
+
 	const char *GetLineTypeName(const int type)
 	{
 		if (type >= 100)
