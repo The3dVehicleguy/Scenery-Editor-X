@@ -110,6 +110,46 @@ namespace SceneryEditorX::XPlane
 		/* replace: invalid UTF-8 in a name or text is written as U+FFFD instead of throwing */
 		return root.dump(4, ' ', false, nlohmann::ordered_json::error_handler_t::replace) + "\n";
 	}
+
+	std::string_view SkipByteOrderMark(std::string_view text)
+	{
+		if (text.size() >= 3 && text.substr(0, 3) == "\357\273\277")
+			text.remove_prefix(3);
+		return text;
+	}
+
+	std::string TrimSignName(std::string_view name)
+	{
+		const auto blank = [](const char c) { return static_cast<unsigned char>(c) <= ' ' || c == 0x7F; };
+		while (!name.empty() && blank(name.front()))
+			name.remove_prefix(1);
+		while (!name.empty() && blank(name.back()))
+			name.remove_suffix(1);
+		return std::string(name);
+	}
+
+	bool SameSignName(const std::string_view a, const std::string_view b)
+	{
+		if (a.size() != b.size())
+			return false;
+		const auto fold = [](const char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+		for (size_t i = 0; i < a.size(); ++i)
+		{
+			if (fold(a[i]) != fold(b[i]))
+				return false;
+		}
+		return true;
+	}
+
+	size_t FindSignLibraryName(const SignLibrary &library, const std::string_view name, const size_t ignore)
+	{
+		for (size_t i = 0; i < library.signs.size(); ++i)
+		{
+			if (i != ignore && SameSignName(library.signs[i].name, name))
+				return i;
+		}
+		return static_cast<size_t>(-1);
+	}
 }
 
 // -------------------------------------------------------

@@ -41,6 +41,7 @@
 #include <SceneryEditorX/renderer/ui/editor_panel.h>
 #include <SceneryEditorX/renderer/vulkan/image_resource.h>
 #include <SceneryEditorX/xplane/xp_sign.h>
+#include <SceneryEditorX/xplane/xp_sign_library.h>
 
 // -------------------------------------------------------
 
@@ -70,7 +71,7 @@ namespace SceneryEditorX
 	 * Editing: every gesture runs one of xp_sign's edit operations on a copy of the parsed sign and, when it changed,
 	 * writes it back as the working text (WriteSignText), one step of the panel's own undo (Ctrl+Z / Ctrl+Y while the
 	 * panel has focus). The face strips, keyboard and drag are in sign_editor_strips.cpp; the colour bar, palette and
-	 * sign layout rows in sign_editor_tools.cpp.
+	 * sign layout rows in sign_editor_tools.cpp; the saved-sign library in sign_editor_library.cpp.
 	 */
 	class SignEditorPanel : public UI::EditorPanel
 	{
@@ -134,6 +135,17 @@ namespace SceneryEditorX
 			bool back = false;
 			size_t first = 0;
 			size_t count = 0;
+		};
+
+		/* @brief A saved sign as the library section shows it: parsed and laid out once, when the library changes. */
+		struct LibraryCard
+		{
+			XPlane::SignLibraryEntry entry;
+			XPlane::SignText parsed;
+			XPlane::SignLayout layout;
+			XPlane::SignKind kind = XPlane::SignKind::Symbols;
+			bool backFace = false;						/* The preview shows the back (the front is empty) */
+			std::string searchKey;						/* Name and text, lower case, for the search box */
 		};
 
 		/* @brief UI scale: 1 at the default 15 px font. */
@@ -321,6 +333,37 @@ namespace SceneryEditorX
 		/* @brief Update selected sign and Place in scene: each on only when it can act (its tooltip says why not). */
 		void DrawSceneButtons();
 
+		// The sign library (sign_editor_library.cpp)
+
+		/* @brief Reads user:/sign_library.json once. A missing file is an empty library; one that doesn't parse is kept
+		 * as sign_library.broken[.n].json and the library starts empty (a note says so until the next save). */
+		void LoadLibrary();
+
+		/* @brief Writes the whole library file; on success it becomes the library, else the hint says why. */
+		bool StoreLibrary(XPlane::SignLibrary next);
+
+		/* @brief Parses and lays out every entry again (after the library changed). */
+		void RebuildLibraryCards();
+
+		/* @brief The Sign library section: Save current sign, search, kind chips and the cards. */
+		void DrawLibrary();
+
+		/* @brief Whether Save current sign to library can act; the reason it can't (a tooltip) in *why. */
+		[[nodiscard]] bool CanSaveToLibrary(const char **why) const;
+
+		/* @brief The working sign's name, text and size into the library (replacing the entry of that name). */
+		void SaveToLibrary();
+
+		/* @brief A card clicked: the working sign becomes that entry (one panel undo step). */
+		void LoadFromLibrary(size_t index);
+
+		/* @brief Renames an entry; refuses an empty name or one another entry has (the hint says so). */
+		bool RenameLibrarySign(size_t index, const std::string &name);
+		void DeleteLibrarySign(size_t index);
+
+		/* @brief The saved signs' cards, as a grid wrapped to the section's width. */
+		void DrawLibraryCards();
+
 		static constexpr size_t UNDO_LIMIT = 100;
 
 		EditorContext *m_Context = nullptr;
@@ -342,6 +385,18 @@ namespace SceneryEditorX
 		GlyphDrag m_Drag;
 		std::optional<RunHighlight> m_HoveredRun;		/* The layout row under the mouse this frame */
 		std::optional<RunHighlight> m_ShownRun;			/* ... last frame's, outlined (rows draw after the strips) */
+
+		XPlane::SignLibrary m_Library;					/* user:/sign_library.json as last read or written */
+		std::vector<LibraryCard> m_LibraryCards;		/* One per entry, in the same order */
+		bool m_LibraryLoaded = false;
+		bool m_LibraryLocked = false;					/* The file couldn't be read or set aside: never written over */
+		std::string m_LibraryNote;						/* Shown in the section until the next successful save */
+		std::string m_LibrarySearch;
+		int m_LibraryFilter = -1;						/* -1 all, else the SignKind shown */
+		size_t m_LibraryRenaming = 0;					/* The entry the rename popup is for */
+		std::string m_LibraryRenameText;
+		std::string m_LibraryRenameError;
+		bool m_LibraryOpenRename = false;				/* Open the rename popup this frame */
 
 		int m_PaletteTab = 0;							/* Palette tab: Yellow, Red, Location, Distance, Symbols */
 

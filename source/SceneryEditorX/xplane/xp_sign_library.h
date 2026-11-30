@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include <cstddef>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -64,6 +65,18 @@ namespace SceneryEditorX::XPlane
 	 * indent and a trailing newline.
 	 */
 	std::string WriteSignLibrary(const SignLibrary &library);
+
+	/* @brief The text without a leading UTF-8 byte order mark (Notepad writes one). */
+	std::string_view SkipByteOrderMark(std::string_view text);
+
+	/* @brief A library name without the spaces and control characters around it. */
+	std::string TrimSignName(std::string_view name);
+
+	/* @brief Library names are the same when they differ only in the case of A-Z (ASCII folding is enough). */
+	bool SameSignName(std::string_view a, std::string_view b);
+
+	/* @brief The index of the entry named name (SameSignName), skipping entry `ignore`; npos when there is none. */
+	size_t FindSignLibraryName(const SignLibrary &library, std::string_view name, size_t ignore = static_cast<size_t>(-1));
 }
 
 // -------------------------------------------------------

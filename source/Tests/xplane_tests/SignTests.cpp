@@ -1424,3 +1424,36 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		CHECK(parsed.signs.size() == 1);
 	}
 }
+
+TEST_CASE("Sign library: byte order mark, names compared without case, lookups", "[xplane][sign][library]")
+{
+	SECTION("A byte order mark is skipped, and the library then parses")
+	{
+		const std::string withMark = std::string("\xEF\xBB\xBF") + R"({"signs":[{"name":"A","text":"{@L}A"}]})";
+		SignLibrary out;
+		REQUIRE(ParseSignLibrary(SkipByteOrderMark(withMark), out));
+		CHECK(out.signs.size() == 1);
+		CHECK(SkipByteOrderMark("{}") == "{}");
+		CHECK(SkipByteOrderMark("").empty());
+		CHECK(SkipByteOrderMark("\xEF\xBB").size() == 2);
+	}
+
+	SECTION("Names are trimmed and compared with ASCII folding")
+	{
+		CHECK(TrimSignName("  Gate B1 \t") == "Gate B1");
+		CHECK(TrimSignName(" \t ").empty());
+		CHECK(TrimSignName("").empty());
+		CHECK(SameSignName("Gate B1", "gate b1"));
+		CHECK_FALSE(SameSignName("Gate B1", "Gate B2"));
+		CHECK_FALSE(SameSignName("Gate", "Gate "));
+	}
+
+	SECTION("A lookup finds an entry by name and can skip one")
+	{
+		SignLibrary library;
+		library.signs = {{"Alpha", "{@L}A", 2}, {"Bravo", "{@L}B", 2}};
+		CHECK(FindSignLibraryName(library, "BRAVO") == 1);
+		CHECK(FindSignLibraryName(library, "Bravo", 1) == static_cast<size_t>(-1));
+		CHECK(FindSignLibraryName(library, "Charlie") == static_cast<size_t>(-1));
+	}
+}

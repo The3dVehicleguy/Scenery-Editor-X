@@ -68,14 +68,6 @@ namespace SceneryEditorX
 		std::optional<std::string> s_RequestedText;
 		float s_FloatWidth = 0.0f;
 
-		/* @brief Dim placeholder text that wraps in a narrow panel. */
-		void Placeholder(const Text text)
-		{
-			ImGui::PushTextWrapPos(0.0f);
-			EditorUI::EmptyState(text);
-			ImGui::PopTextWrapPos();
-		}
-
 		/* @brief "2 · Medium taxiway": a size code and X-Plane's name for it. */
 		std::string SizeLabel(const int size)
 		{
@@ -122,6 +114,8 @@ namespace SceneryEditorX
 				UndoStep(true);
 
 			ConsumeRequests();
+			if (!m_LibraryLoaded)
+				LoadLibrary();
 			RefreshAtlas();
 			FollowPlacement();
 			FollowSelection();
@@ -741,7 +735,7 @@ namespace SceneryEditorX
 			glyphs();
 		}
 		if (EditorUI::SectionHeader("SIGN LIBRARY"))
-			Placeholder("Your saved signs, the same in every project: coming next");
+			DrawLibrary();
 	}
 
 	// -------------------------------------------------------
