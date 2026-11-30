@@ -66,6 +66,7 @@ exit code says what's missing:
 | 3         | Vulkan runtime older than 1.3                                  |
 | 4         | No graphics driver offers Vulkan                               |
 | 5         | GPUs found, none with Vulkan 1.3                               |
+| 6         | GPUs with Vulkan 1.3 found, none that draws to 8 colour targets at once (the g-buffer's) |
 
 The editor runs the same check at startup. If it fails, the editor shows a message naming what to install instead of
 crashing.

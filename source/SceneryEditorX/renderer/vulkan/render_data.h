@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "vulkan_support.h"
 #include <array>
 #include <colors.h>
 #include <limits>
@@ -86,6 +87,13 @@ namespace SceneryEditorX
 
 	/** Maximum simultaneous colour render targets in a PipelineState. */
 	inline constexpr uint32_t MAX_RENDER_TARGET_COUNT	= 8;
+	/**
+	 * Colour targets the g-buffer writes (Renderer::Pass_GBuffer, gbuffer.slang SV_Target0 - 7, the last the drape order of
+	 * issue #122). Vulkan guarantees only 4 colour attachments; a GPU with fewer than this is not picked (device.cpp).
+	 */
+	inline constexpr uint32_t GBUFFER_COLOR_TARGET_COUNT = 8;
+	static_assert(GBUFFER_COLOR_TARGET_COUNT <= MAX_RENDER_TARGET_COUNT, "The g-buffer's colour targets must fit in a pipeline state");
+	static_assert(GBUFFER_COLOR_TARGET_COUNT == VULKAN_REQUIRED_COLOR_ATTACHMENTS, "The startup check (vulkan_support.h) must ask for the g-buffer's colour targets");
 	inline constexpr uint32_t MAX_SHADER_STAGES			= 8;
 	inline constexpr uint32_t RENDERER_MAX_DRAW_CALLS	= 16384;	// An airport with its scenery objects runs to ~10k draws; matches MAX_ARRAY_SIZE (AABBs)
 	inline constexpr uint32_t RENDERER_MAX_WATER_DRAW_CALLS = 256;	// Water bodies (one per terrain tile and kind): Pass_Water

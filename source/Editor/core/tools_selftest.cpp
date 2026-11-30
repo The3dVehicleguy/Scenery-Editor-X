@@ -50,6 +50,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <functional>
 #include <limits>
@@ -62,6 +63,7 @@
 #include <SceneryEditorX/renderer/gpu_scene.h>
 #include <SceneryEditorX/renderer/scene_picking.h>
 #include <SceneryEditorX/renderer/ui/ui_impl.h>
+#include <SceneryEditorX/renderer/ui/source/imgui/imgui_internal.h>
 #include <SceneryEditorX/scene/components/renderable.h>
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/xplane/xp_facade_writer.h>
@@ -88,6 +90,7 @@ namespace SceneryEditorX::ToolsSelfTest
 			Pick,
 			WaitPick,
 			Visibility,
+			OutlinerIds,
 			OrthoTop,
 			OrthoPick,
 			OrthoWaitPick,
@@ -306,6 +309,14 @@ namespace SceneryEditorX::ToolsSelfTest
 			int visPhase = 0;
 			int visFrames = 0;
 			uint64_t visTicket = 0;
+			// OUTLINER IDs (issues 114, 115): the scripted mouse down the eye, lock and name columns, ImGui's ID check after each point
+			int idPhase = 0;
+			ImGuiID idFocused = 0;					// The window that had the keyboard before (focused again after)
+			ImGuiID idWindow = 0;					// The OUTLINER's row list (a child window)
+			std::vector<std::pair<ImVec2, int>> idPoints;	// Where the mouse goes, and the column: 0 eye, 1 lock, 2 name
+			size_t idPoint = 0;
+			int idHovered[3] = {};					// Points per column that hovered an item of the list
+			int idConflicts = 0;
 		};
 
 		State &S()
@@ -943,9 +954,104 @@ namespace SceneryEditorX::ToolsSelfTest
 						break;
 					}
 					default:
-						s.step = Step::OrthoTop;
+						s.step = Step::OutlinerIds;
 						break;
 				}
+				break;
+			}
+
+			case Step::OutlinerIds:
+			{
+				// Issues 114 and 115: each OUTLINER row's eye and lock buttons used to share one ImGui ID per column with
+				// every other row's, so hovering one showed ImGui's "visible items with conflicting ID" error. The mouse goes
+				// down the eye, lock and name columns; after each point ImGui's own check (io.ConfigDebugHighlightIdConflicts
+				// counts the items that have the hovered item's ID) must find no other item with it
+				ImGuiContext &g = *GImGui;
+				const auto finish = [&s]()
+				{
+					UI::SetScriptedMouse(std::nullopt);
+					if (ImGuiWindow *focused = s.idFocused != 0 ? ImGui::FindWindowByID(s.idFocused) : nullptr)
+						ImGui::FocusWindow(focused);	// The later steps' scripted keys go where they did before
+					s.wait = 10;
+					s.step = Step::OrthoTop;
+				};
+				if (s.idPhase == 0)
+				{
+					s.idFocused = g.NavWindow ? g.NavWindow->ID : 0;
+					ImGui::SetWindowFocus("OUTLINER###Outliner");	// Its tab in front when it shares a dock
+					s.idPhase = 1;
+					s.wait = 5;
+					break;
+				}
+				if (s.idPhase == 1)
+				{
+					// The row list: a child window of the panel, drawn only while the panel's tab is showing
+					const ImGuiWindow *list = nullptr;
+					for (const ImGuiWindow *window : g.Windows)
+					{
+						if ((window->Flags & ImGuiWindowFlags_ChildWindow) && (window->Active || window->WasActive) && std::strstr(window->Name, "###Outliner/##OutlinerList"))
+							list = window;
+					}
+					Check(g.IO.ConfigDebugHighlightIdConflicts, "outliner IDs: ImGui's ID conflict check is on");
+					Check(list != nullptr && list->InnerRect.GetHeight() > ImGui::GetTextLineHeight() * 3.0f, "outliner IDs: the OUTLINER's rows are showing");
+					if (!list || list->InnerRect.GetHeight() <= ImGui::GetTextLineHeight() * 3.0f || !g.IO.ConfigDebugHighlightIdConflicts)
+					{
+						finish();
+						break;
+					}
+
+					// The columns as OutlinerPanel lays them out: eye and lock one line high with a 2 px gap (at 100 %), then
+					// the rows indented past them. Points half a line apart down the first rows, snapped to pixels (ImGui
+					// floors the mouse position)
+					const ImGuiStyle &style = ImGui::GetStyle();
+					const float line = ImGui::GetTextLineHeight();
+					const float gap = 2.0f * style.FontScaleDpi;
+					const ImVec2 start = list->DC.CursorStartPos;
+					const float columns[3] = { start.x + gap + line * 0.5f, start.x + gap * 2.0f + line * 1.5f, start.x + line * 2.0f + gap * 3.0f + line * 2.5f };
+					const float bottom = std::min(list->InnerRect.Max.y - 2.0f, start.y + 10.0f * (line + style.FramePadding.y * 2.0f + style.ItemSpacing.y));
+					s.idWindow = list->ID;
+					s.idPoints.clear();
+					for (int column = 0; column < 3; ++column)
+					{
+						for (float y = start.y + 1.0f; y < bottom; y += std::max(2.0f, std::floor(line * 0.5f)))
+							s.idPoints.emplace_back(ImVec2(std::floor(columns[column]), std::floor(y)), column);
+					}
+					EDITOR_INFO_TAG(LOG_TAG, "Outliner IDs: {} points down the eye, lock and name columns", s.idPoints.size());
+					s.idPhase = 2;
+					break;
+				}
+				if (s.idPhase == 2)
+				{
+					if (s.idPoint >= s.idPoints.size())
+					{
+						static constexpr const char *COLUMN_NAMES[3] = { "eye", "lock", "name" };
+						EDITOR_INFO_TAG(LOG_TAG, "Outliner IDs: {} / {} / {} points over an eye / lock / name, {} with a conflicting ID",
+							s.idHovered[0], s.idHovered[1], s.idHovered[2], s.idConflicts);
+						for (int column = 0; column < 3; ++column)
+							Check(s.idHovered[column] >= 2, std::format("outliner IDs: the mouse hovered the {} column of more than one row", COLUMN_NAMES[column]));
+						Check(s.idConflicts == 0, "outliner IDs: no OUTLINER item shares the hovered one's ImGui ID (issues 114, 115)");
+						finish();
+						break;
+					}
+					UI::SetScriptedMouse(s.idPoints[s.idPoint].first, false);
+					s.wait = 3;	// Queued next frame, hovered the one after, counted the next, reported by the following NewFrame
+					s.idPhase = 3;
+					break;
+				}
+
+				// The mouse has been still for a few frames: what it hovers and whether ImGui found other items with that ID
+				const auto &[point, column] = s.idPoints[s.idPoint];
+				if (g.HoveredIdPreviousFrame != 0 && g.HoveredWindow && g.HoveredWindow->ID == s.idWindow)
+				{
+					++s.idHovered[column];
+					if (g.DebugDrawIdConflictsId != 0)
+					{
+						if (++s.idConflicts <= 3)
+							EDITOR_WARN_TAG(LOG_TAG, "Outliner IDs: at ({:.0f}, {:.0f}) the hovered item's ID 0x{:08X} is used by {} items", point.x, point.y, g.DebugDrawIdConflictsId, g.DebugDrawIdConflictsCount);
+					}
+				}
+				++s.idPoint;
+				s.idPhase = 2;
 				break;
 			}
 

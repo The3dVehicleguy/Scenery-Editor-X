@@ -173,6 +173,7 @@ namespace SceneryEditorX
 		char vendorName[BUFFER_SIZE] = "N/A";						// GPU vendor name (e.g., nvidia, amd)
 		uint32_t vendorId = 0;										// vendor unique id
 		uint32_t memory = 0;										// total device memory in mb
+		uint32_t maxColorAttachments = 0;							// colour attachments a render pass may have (the g-buffer needs 8)
 		DeviceFeatures s_SupportedFeatures = {};					// Supported Vulkan features
 		VkSurfaceCapabilitiesKHR surfaceCaps;						// Surface capabilities for the device (if it supports presentation)
 		std::vector<VkExtensionProperties> extensions;				// List of supported Vulkan extensions for this device
@@ -617,6 +618,7 @@ namespace SceneryEditorX
 		deviceInfo.guid = (static_cast<uintptr_t>(deviceProps.properties.vendorID) << 32) | static_cast<uintptr_t>(deviceProps.properties.deviceID);
 		deviceInfo.type = GetDeviceType(deviceProps.properties.deviceType);
 		deviceInfo.vendorId = deviceProps.properties.vendorID;
+		deviceInfo.maxColorAttachments = deviceProps.properties.limits.maxColorAttachments;
 
 		strncpy(deviceInfo.name, deviceProps.properties.deviceName, VK_MAX_PHYSICAL_DEVICE_NAME_SIZE - 1);
 		deviceInfo.name[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE - 1] = '\0';
@@ -786,6 +788,14 @@ namespace SceneryEditorX
 			features.s_Features.features.tessellationShader != VK_TRUE)
 		{
 			SEDX_CORE_WARN_TAG("Device", "Device '{}' missing critical core features", deviceInfo.name);
+			hasCriticalFeatures = false;
+		}
+
+		// The g-buffer writes GBUFFER_COLOR_TARGET_COUNT (8) colour targets: Vulkan guarantees only 4, desktop GPUs and
+		// MoltenVK give 8
+		if (deviceInfo.maxColorAttachments < GBUFFER_COLOR_TARGET_COUNT)
+		{
+			SEDX_CORE_WARN_TAG("Device", "Device '{}' allows {} colour attachments; the g-buffer needs {}", deviceInfo.name, deviceInfo.maxColorAttachments, GBUFFER_COLOR_TARGET_COUNT);
 			hasCriticalFeatures = false;
 		}
 

@@ -13,13 +13,19 @@
  * -------------------------------------------------------
  */
 #include <catch2/catch_all.hpp>
+#include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/xplane/xp_airport_index.h>
 #include <SceneryEditorX/xplane/xp_apt.h>
 #include <SceneryEditorX/xplane/xp_apt_geometry.h>
 #include <SceneryEditorX/xplane/xp_gateway_types.h>
+#include <SceneryEditorX/xplane/xp_library.h>
+#include <SceneryEditorX/xplane/xp_obj8.h>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <set>
 
 using namespace SceneryEditorX::XPlane;
 using Catch::Approx;
@@ -392,6 +398,7 @@ TEST_CASE("Airport validation reports the problems X-Plane rejects", "[xplane][a
 	airport.taxiNetwork->edges.push_back(danglingEdge);
 	airport.frequencies[0].frequencyKhz = 99000;
 	airport.startups[0].type = "parking";
+	airport.signs[0].text = "{@Y}A B";
 	const std::vector<std::string> problems = ValidateAptAirport(airport);
 	const auto has = [&problems](const char *text)
 	{
@@ -405,6 +412,12 @@ TEST_CASE("Airport validation reports the problems X-Plane rejects", "[xplane][a
 	CHECK(has("end node 7 doesn't exist"));
 	CHECK(has("outside the COM"));
 	CHECK(has("unknown type 'parking'"));
+	CHECK(has("Whitespace is not allowed (column 6)"));
+	// Columns count characters, not bytes: the space follows two 2-byte characters
+	airport.signs.push_back(airport.signs[0]);
+	airport.signs.back().text = "{@Y}\xC3\x89\xC3\x89 B";
+	const std::vector<std::string> utf8Problems = ValidateAptAirport(airport);
+	CHECK(std::ranges::any_of(utf8Problems, [](const std::string &p) { return p.ends_with("Whitespace is not allowed (column 7)"); }));
 
 	AptAirport empty;
 	empty.id = "NEW";
@@ -442,6 +455,204 @@ TEST_CASE("Metadata helpers and surface tables", "[xplane][apt]")
 	CHECK(std::string(GetFrequencyTypeName(AptFrequency::Type::Ground)) == "Ground");
 	CHECK(std::string(GetStartupTypeName("tie_down")) == "Tie-down");
 	CHECK(GetSurfaceCodes().size() == 36);
+}
+
+// -------------------------------------------------------
+
+TEST_CASE("1500 jetways map to X-Plane 12's animated jetway objects and their parked pose", "[xplane][apt]")
+{
+	// Style 0-3 = light solid / light glass / dark solid / dark glass (the jetway facades' "#cabin <style>" lines),
+	// size 0-3 = the objects' tunnel ranges (their "#tunnel <object> <size>" lines)
+	CHECK(GetJetwayObjectPath(0, 0) == "lib/airport/ramp_equipment/jetways/jetway_1s_3t_11-23.obj");
+	CHECK(GetJetwayObjectPath(1, 1) == "lib/airport/ramp_equipment/jetways/jetway_1g_3t_14-29.obj");
+	CHECK(GetJetwayObjectPath(2, 2) == "lib/airport/ramp_equipment/jetways/jetway_2s_3t_17-38.obj");
+	CHECK(GetJetwayObjectPath(3, 3) == "lib/airport/ramp_equipment/jetways/jetway_2g_3t_20-47.obj");
+	CHECK(GetJetwayObjectPath(-1, 0).empty());
+	CHECK(GetJetwayObjectPath(4, 0).empty());
+	CHECK(GetJetwayObjectPath(0, 4).empty());
+
+	const auto valueOf = [](const std::vector<std::pair<std::string, float>> &datarefs, const std::string &name)
+	{
+		const std::string key = "sim/graphics/animation/jetways/" + name;
+		for (const auto &[dataref, value] : datarefs)
+		{
+			if (dataref == key)
+				return value;
+		}
+		FAIL("no " << key);
+		return 0.0f;
+	};
+
+	// KPVD's Jetway 8: tunnel 153.6, cabin 66.4, 23.97 m long
+	AptJetway jetway;
+	jetway.heading = 153.6f;
+	jetway.cabinHeading = 66.4f;
+	jetway.tunnelLength = 23.97f;
+	std::vector<std::pair<std::string, float>> datarefs = GetJetwayDatarefs(jetway);
+	CHECK(datarefs.size() == 11);	// Every jw_ dataref the 16 shipped objects read
+	CHECK(valueOf(datarefs, "jw_tunnel_extension") == Approx(23.97f));
+	CHECK(valueOf(datarefs, "jw_cabin_rotation") == Approx(-87.2f));
+	for (const char *atRest : { "jw_base_rotation", "jw_tunnel_pitch", "jw_bogie_elevation", "jw_bogie_rotation", "jw_bogie_bogie_tilt",
+		"jw_wheel_left", "jw_wheel_right", "jw_stairs_angle", "jw_stairs_bogie_angle" })
+		CHECK(valueOf(datarefs, atRest) == 0.0f);
+
+	// The cabin's turn across north is the short way round, in (-180, 180]
+	jetway.heading = 10.0f;
+	jetway.cabinHeading = 300.0f;
+	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(-70.0f));
+	jetway.heading = 350.0f;
+	jetway.cabinHeading = 20.0f;
+	// Not held to the objects' 0 to -90 keys like the tunnel length: a rotation past them stays rigid, so the cabin
+	// shows the row's heading
+	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(30.0f));
+	jetway.heading = 0.0f;
+	jetway.cabinHeading = 180.0f;
+	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_cabin_rotation") == Approx(180.0f));
+
+	// Turning a whole jetway (the Rotate tool turns both headings, AirportEdit::TransformRow) keeps its cabin's turn,
+	// across north too
+	for (const float turn : { 30.0f, 100.0f, 200.0f, -45.0f, -170.0f })
+	{
+		INFO("turned by " << turn);
+		AptJetway turned;
+		turned.heading = std::fmod(153.6f + turn + 360.0f, 360.0f);
+		turned.cabinHeading = std::fmod(66.4f + turn + 360.0f, 360.0f);
+		CHECK(valueOf(GetJetwayDatarefs(turned), "jw_cabin_rotation") == Approx(-87.2f).margin(1e-3));
+	}
+
+	// A row with "nan" in it parks straight, at its size's shortest tunnel
+	jetway.size = 2;
+	jetway.cabinHeading = std::numeric_limits<float>::quiet_NaN();
+	jetway.tunnelLength = std::numeric_limits<float>::infinity();
+	datarefs = GetJetwayDatarefs(jetway);
+	CHECK(valueOf(datarefs, "jw_cabin_rotation") == 0.0f);
+	CHECK(valueOf(datarefs, "jw_tunnel_extension") == 17.0f);
+	jetway.cabinHeading = 90.0f;
+	jetway.heading = std::numeric_limits<float>::quiet_NaN();
+	jetway.size = 9;
+	datarefs = GetJetwayDatarefs(jetway);
+	CHECK(valueOf(datarefs, "jw_cabin_rotation") == 0.0f);
+	CHECK(valueOf(datarefs, "jw_tunnel_extension") == 0.0f);
+
+	// A length outside the size's range is held at its end: the tunnel only telescopes that far (past it, the object's
+	// keyframes would extrapolate it inside out or apart)
+	jetway = AptJetway();
+	jetway.size = 2;	// 17 - 38 m
+	for (const auto &[length, held] : { std::pair{ 5.0f, 17.0f }, std::pair{ -3.0f, 17.0f }, std::pair{ 0.0f, 17.0f },
+		std::pair{ 500.0f, 38.0f }, std::pair{ 25.5f, 25.5f }, std::pair{ 17.0f, 17.0f }, std::pair{ 38.0f, 38.0f } })
+	{
+		INFO("tunnel length " << length);
+		jetway.tunnelLength = length;
+		CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_tunnel_extension") == held);
+		CHECK(GetJetwayTunnelLength(jetway) == held);	// What the marker and the selection bounds use too
+	}
+	jetway.size = 0;	// 11 - 23 m
+	jetway.tunnelLength = 25.0f;
+	CHECK(valueOf(GetJetwayDatarefs(jetway), "jw_tunnel_extension") == 23.0f);
+	jetway.size = 7;	// No such size: the row's length stays
+	CHECK(GetJetwayTunnelLength(jetway) == 25.0f);
+
+	// The cabin's sign, pinned by real rows: KPVD's Gateway jetways (tunnel heading, cabin heading) all turn their cabins
+	// within the shipped objects' 0 to -90 keys this way round; the other sign would put every one outside them
+	for (const auto &[tunnelHeading, cabinHeading] : { std::pair{ 210.8f, 139.7f }, std::pair{ 185.7f, 108.9f }, std::pair{ 150.1f, 106.7f },
+		std::pair{ 153.6f, 66.4f } })
+	{
+		INFO("tunnel " << tunnelHeading << ", cabin " << cabinHeading);
+		AptJetway row;
+		row.heading = tunnelHeading;
+		row.cabinHeading = cabinHeading;
+		const float turn = valueOf(GetJetwayDatarefs(row), "jw_cabin_rotation");
+		CHECK(turn <= 0.0f);
+		CHECK(turn >= -90.0f);
+	}
+}
+
+TEST_CASE("Every 1500 jetway object is in X-Plane 12's library and reads the datarefs that park it", "[xplane][apt][xplane-install]")
+{
+	namespace fs = std::filesystem;
+	fs::path scenery;
+	for (const fs::path &root : SceneryEditorX::VFS::FindXPlaneInstalls(12))
+	{
+		if (fs::exists(root / "Resources" / "default scenery" / "airport scenery" / "library.txt"))
+		{
+			scenery = root / "Resources" / "default scenery" / "airport scenery";
+			break;
+		}
+	}
+	if (scenery.empty())
+	{
+		WARN("No X-Plane 12 install found (x-plane_install_12.txt): skipped");
+		return;
+	}
+
+	LibraryFile library;
+	std::string error;
+	REQUIRE(LoadLibraryFile(scenery / "library.txt", library, &error));
+
+	constexpr float LENGTHS[4][2] = { { 11.0f, 23.0f }, { 14.0f, 29.0f }, { 17.0f, 38.0f }, { 20.0f, 47.0f } };
+	AptJetway jetway;
+	std::set<std::string> parked;
+	for (const auto &[dataref, value] : GetJetwayDatarefs(jetway))
+		parked.insert(dataref);
+
+	for (int style = 0; style < 4; ++style)
+	{
+		for (int size = 0; size < 4; ++size)
+		{
+			const std::string path = GetJetwayObjectPath(style, size);
+			INFO(path);
+			// Exported under exactly this spelling, by a file that is there
+			const auto exported = std::ranges::find_if(library.exports, [&path](const LibraryExport &entry) { return entry.virtualPath == path; });
+			REQUIRE(exported != library.exports.end());
+			const fs::path file = SceneryEditorX::VFS::ResolveCase(scenery / fs::path(exported->realPath));
+			REQUIRE(fs::exists(file));
+
+			// It reads exactly the datarefs GetJetwayDatarefs sets, the tunnel keyed over its size's lengths, the cabin 0 to -90
+			Obj8Data data;
+			REQUIRE(LoadObj8(file, data, &error));
+			std::set<std::string> read;
+			for (const Obj8DatarefUsage &usage : data.datarefs)
+			{
+				const std::string name = usage.dataref.ToString();
+				read.insert(name);
+				if (name == "sim/graphics/animation/jetways/jw_tunnel_extension")
+				{
+					CHECK(usage.minValue == LENGTHS[size][0]);
+					CHECK(usage.maxValue == LENGTHS[size][1]);
+				}
+				else if (name == "sim/graphics/animation/jetways/jw_cabin_rotation")
+				{
+					CHECK(usage.minValue == -90.0f);
+					CHECK(usage.maxValue == 0.0f);
+				}
+			}
+			CHECK(read == parked);
+
+			// Past its 0 to -90 keys the cabin keeps turning rigidly (GetJetwayDatarefs doesn't clamp it): +30, extrapolated,
+			// is the exact inverse of -30, inside the keys, with no translation
+			size_t cabinOps = 0;
+			for (const Obj8AnimNode &node : data.nodes)
+			{
+				for (const Obj8AnimOp &op : node.ops)
+				{
+					if (op.dataref.name != "sim/graphics/animation/jetways/jw_cabin_rotation")
+						continue;
+					++cabinOps;
+					const RigidTransform past = EvaluateAnimOp(op, 30.0f), inside = EvaluateAnimOp(op, -30.0f);
+					const float *q = past.rotation;
+					CHECK(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3] == Approx(1.0f).margin(1e-5));
+					for (int c = 0; c < 3; ++c)
+					{
+						CHECK(past.rotation[c] == Approx(-inside.rotation[c]).margin(1e-5));
+						CHECK(past.translation[c] == Approx(0.0f).margin(1e-5));
+					}
+					CHECK(past.rotation[3] == Approx(inside.rotation[3]).margin(1e-5));
+					CHECK(std::abs(inside.rotation[3]) < 0.999f);	// It does turn
+				}
+			}
+			CHECK(cabinOps > 0);
+		}
+	}
 }
 
 // -------------------------------------------------------
@@ -619,6 +830,28 @@ TEST_CASE("Polyline strips and runway rectangles", "[xplane][apt][geometry]")
 	CHECK(std::hypot(corners[1].x - corners[2].x, corners[1].z - corners[2].z) == Approx(1111.0).margin(5.0));
 	GetRunwayCorners(runway, projection, corners, true);
 	CHECK(std::hypot(corners[1].x - corners[2].x, corners[1].z - corners[2].z) == Approx(1171.0).margin(5.0));
+
+	// One end's blast pad on its own (issue #121): past that end only, the runway's width, same corner order and winding
+	Point2 runwayCorners[4];
+	GetRunwayCorners(runway, projection, runwayCorners);
+	CHECK_FALSE(GetBlastPadCorners(runway, projection, 0, corners));		// End 0 has none
+	CHECK_FALSE(GetBlastPadCorners(runway, projection, 2, corners));
+	REQUIRE(GetBlastPadCorners(runway, projection, 1, corners));
+	CHECK(std::hypot(corners[0].x - corners[1].x, corners[0].z - corners[1].z) == Approx(45.0));
+	CHECK(std::hypot(corners[1].x - corners[2].x, corners[1].z - corners[2].z) == Approx(60.0));
+	CHECK(corners[0].x == Approx(runwayCorners[3].x).margin(1e-6));	// Starts where the runway ends (end-1 left)...
+	CHECK(corners[0].z == Approx(runwayCorners[3].z).margin(1e-6));
+	CHECK(corners[1].x == Approx(runwayCorners[2].x).margin(1e-6));	// ... and right
+	CHECK(corners[1].z == Approx(runwayCorners[2].z).margin(1e-6));
+	CHECK(corners[2].z < runwayCorners[2].z - 59.0);					// North of the runway (north is -z)
+	const auto windingSign = [](const Point2 (&quad)[4]) { return (quad[1].z - quad[0].z) * (quad[2].x - quad[0].x) - (quad[1].x - quad[0].x) * (quad[2].z - quad[0].z); };
+	CHECK((windingSign(corners) > 0.0) == (windingSign(runwayCorners) > 0.0));
+	runway.ends[0].blastPad = 30.0f;
+	REQUIRE(GetBlastPadCorners(runway, projection, 0, corners));
+	CHECK(corners[2].x == Approx(runwayCorners[1].x).margin(1e-6));	// Ends where the runway starts (end-0 right)
+	CHECK(corners[2].z == Approx(runwayCorners[1].z).margin(1e-6));
+	CHECK(corners[0].z > runwayCorners[0].z + 29.0);					// South of it
+	runway.ends[0].blastPad = 0.0f;
 
 	AptHelipad helipad;
 	helipad.latitude = 47.0;

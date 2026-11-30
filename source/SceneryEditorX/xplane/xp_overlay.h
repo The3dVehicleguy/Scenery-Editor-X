@@ -67,7 +67,8 @@ namespace SceneryEditorX::XPlane
 		PaintedLine,	// apt.dat linear feature with a library .lin (placement = feature index)
 		PavementLine,	// apt.dat pavement edge line with a library .lin (placement = pavement index)
 		Road,			// .net road segment (placement = index into DsfFile::roads)
-		Beach			// .bch strip along a shore
+		Beach,			// .bch strip along a shore
+		BlastPad		// apt.dat runway's blast pads with the library's blastpad texture and chevrons (placement = runway index)
 	};
 
 	const char *GetOverlayKindName(OverlayKind kind);
@@ -178,7 +179,8 @@ namespace SceneryEditorX::XPlane
 			String,			// Along a .str
 			Facade,			// Attached to a facade segment
 			Autogen,		// On an .agp tile
-			AirportLights	// apt.dat light string, through the library's .str
+			AirportLights,	// apt.dat light string, through the library's .str
+			Jetway			// apt.dat 1500 row's animated jetway (placement: the row's index)
 		};
 
 		Source source = Source::Dsf;
@@ -191,6 +193,9 @@ namespace SceneryEditorX::XPlane
 		bool msl = false;						// y is an elevation above sea level (DSF objects placed MSL)
 		bool graded = false;					// Autogen OBJ_GRADED: y above the ground under (groundX, groundZ), not under itself
 		double groundX = 0.0, groundZ = 0.0;
+		// Values this placement's own datarefs hold (a jetway's parked pose), as the sim gives each jetway its own;
+		// the datarefs not named here follow the editor's shared table
+		std::vector<std::pair<std::string, float>> datarefs;
 	};
 
 	struct OverlayBuild
@@ -253,7 +258,7 @@ namespace SceneryEditorX::XPlane
 			/**
 			 * BuildAirportSurfaces only: which apt.dat rows to build, by the kind and index their meshes carry (Pavement and
 			 * PavementLine: pavement index, Runway, Helipad, PaintedLine: feature index). Null: every row. Lets an editor
-			 * rebuild just the rows it changed.
+			 * rebuild just the rows it changed. A runway's BlastPad meshes come with it (asked as Runway).
 			 */
 			std::function<bool(OverlayKind kind, uint32_t index)> elementFilter;
 		};
@@ -269,6 +274,8 @@ namespace SceneryEditorX::XPlane
 		 * Where runways cross, the higher-ranked one is on top (GetRunwayRanks): its surface GetRunwaySurfaceLift() higher,
 		 * the others' markings cut away inside it.
 		 * @param pavementHeights Y of each pavement (file order), runwayHeight the runways' (rank 0), lineHeight the lines'.
+		 * These are layer heights, which the meshes keep (the scene draws them GetDrapeLift() of it up); inset light
+		 * fixtures stand on the lines where they are drawn, GetDrapeLift(lineHeight) above the ground.
 		 */
 		void BuildAirportSurfaces(const AptAirport &airport, const std::vector<float> &pavementHeights, float runwayHeight, float lineHeight, const Options &options, OverlayBuild &out);
 
@@ -313,6 +320,13 @@ namespace SceneryEditorX::XPlane
 		 * Scenery packs replace these (AEP does), so drawing through them shows what the user's X-Plane shows.
 		 */
 		static std::string GetRunwayLibraryPolygon(int surface, OverlayKind kind);
+
+		/**
+		 * @brief Library .pol X-Plane 12 draws a runway's blast pads with ("lib/airport/default_runways/asphalt/blastpad.pol"):
+		 * the runway's family and variant, as GetRunwayLibraryPolygon; empty when it has no runway polygon for the surface.
+		 * X-Plane's own are the runway's texture in LAYER_GROUP shoulders (under the taxiways) with yellow RUNWAY_MARKINGS.
+		 */
+		static std::string GetBlastPadLibraryPolygon(int surface);
 
 		/* @brief Library .lin for an apt.dat painted line code (1..59), empty when unknown. */
 		static std::string GetLineLibraryPath(int lineType);
@@ -359,6 +373,15 @@ namespace SceneryEditorX::XPlane
 		 */
 		void AppendRunwayRubber(const AptRunway &runway, uint32_t index, const Options &options, OverlayBuild &out);
 
+		/**
+		 * @brief A 1500 row's jetway as X-Plane 12 draws it: the library's animated jetway object for its style and size
+		 * (GetJetwayObjectPath) at the row's rotunda, along its tunnel heading, parked by its own datarefs
+		 * (GetJetwayDatarefs). Source Jetway, placement = the row's index. The DSF only holds the fixed rotunda facade.
+		 * @param origin, heading Where the row puts the rotunda (local meters) and the tunnel's true heading.
+		 * @return False, with a warning, when the style / size has no object or the library doesn't have it.
+		 */
+		bool PlaceJetway(const AptJetway &jetway, uint32_t index, Point2 origin, double heading, OverlayBuild &out);
+
 	private:
 		template<typename Asset>
 		struct Cached
@@ -373,6 +396,15 @@ namespace SceneryEditorX::XPlane
 
 		void Warn(OverlayBuild &out, const std::string &message);
 		float Height(const Options &options, std::string_view group, int offset) const;
+
+		/* @brief "lib/airport/default_runways/<family>/<role><variant>.pol" for a surface code, empty for unpaved families. */
+		static std::string GetDefaultRunwayPolygon(int surface, std::string_view role);
+
+		/**
+		 * @brief A runway's blast pads past its ends, with their chevrons over them (BuildAirportSurfaces): X-Plane 12's
+		 * blastpad polygon for the surface, else the runway's own (runwayAsset, read from runwayFile as runwayResource).
+		 */
+		void AppendBlastPads(const AptRunway &runway, uint32_t index, const PolygonAsset &runwayAsset, const std::filesystem::path &runwayFile, const std::string &runwayResource, const Options &options, OverlayBuild &out);
 
 		/* @brief Adds an asset's decal rows (paths relative to assetFile) and its DECAL_LIB library's decals to a mesh. */
 		void AddDecals(OverlayMesh &mesh, const std::vector<PolygonDecal> &decals, const std::string &library, const std::filesystem::path &assetFile, OverlayBuild &out);
@@ -438,22 +470,44 @@ namespace SceneryEditorX::XPlane
 
 	enum class RunwayMarking : uint8_t
 	{
-		ThresholdBar, TouchdownBar, AimingPoint, Centerline, EdgeStripe, Glyph
+		ThresholdBar,		// One of the threshold stripes along the runway
+		TouchdownBar, AimingPoint, Centerline, EdgeStripe, Glyph,
+		CrossBar,			// The threshold bar across the runway (FAA's "threshold bar", ICAO's transverse stripe)
+		EndBar,				// The narrow bar across the runway end before a displaced threshold
+		Arrow,				// A displaced threshold's centerline arrow, shaft and head, pointing up the atlas
+		Arrowhead			// An arrowhead alone, pointing up the atlas
 	};
 
 	/**
 	 * @brief The atlas rectangle of a marking. The layout is shared by X-Plane 12's RWY_markings_*.dds and add-on atlases
 	 * such as AEP's (same proportions at any size): 1-9, 0, L, R, C across the top, threshold / touchdown / aiming point
-	 * bars and centerline / edge stripes below. glyph: '0'..'9', 'L', 'R', 'C' (Glyph only).
+	 * bars, centerline / edge stripes, the two cross bars, the arrow and the arrowhead below. glyph: '0'..'9', 'L', 'R',
+	 * 'C' (Glyph only). The cross bars, arrow and arrowhead were checked in X-Plane 12's four RWY_markings atlases
+	 * (_1, _2 and their _worn versions), not in add-on ones.
 	 */
 	RunwayMarkingSprite GetRunwayMarkingSprite(RunwayMarking marking, char glyph = '1');
 
 	/**
 	 * @brief Appends the painted markings of an apt.dat runway (per end, by its 100-row marking code): threshold bars,
 	 * designator, touchdown zone and aiming points, centerline dashes and edge stripes, as quads at height y with UVs
-	 * into a RUNWAY_MARKINGS atlas. FAA / ICAO dimensions. False when the runway has no markings.
+	 * into a RUNWAY_MARKINGS atlas. Where pavement comes before an end's threshold (a blast pad, or a displaced
+	 * threshold's area) also the threshold bar across the runway at the threshold, with the threshold stripes drawn on
+	 * from just behind it; where the threshold is displaced, a narrow bar across the runway end, the arrows along the
+	 * centerline and the row of arrowheads before the threshold bar. Threshold bars (2.0 m on a 3.5 m pitch, as many as
+	 * fit the width), edge stripes (1.1 - 1.25 m, flush with the runway edges) and the markings before a threshold are
+	 * laid out as X-Plane 12 draws them, the rest with FAA / ICAO dimensions. False when the runway has no markings.
 	 */
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
+
+	/**
+	 * @brief Appends the chevrons painted on an apt.dat runway's blast pads, at height y with UVs into a RUNWAY_MARKINGS
+	 * atlas (its edge stripe): 1.25 m stripes (the atlas's paint, as X-Plane 12's measure) at 45 degrees from a point on the
+	 * centerline out to the pad's edges, pointing at the runway, the first at the runway end and one every 30.48 m (100 ft)
+	 * after it while its point fits on the pad (FAA AC 150/5340-1's layout; X-Plane 12's reference shots at KGON, KBTV and
+	 * KPVD agree). Clipped to each pad, so they never
+	 * reach onto the runway. False when neither end has a blast pad.
+	 */
+	bool AppendBlastPadMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, float y);
 
 	/**
 	 * @brief Which runway is on top where runways cross: each runway's rank, 0 for the bottom one. The top runway's surface
@@ -476,6 +530,27 @@ namespace SceneryEditorX::XPlane
 	 * the runways themselves stays right (no airport comes near: the most in X-Plane 12's Global Airports is 17, KEDW).
 	 */
 	float GetRunwaySurfaceLift(uint32_t rank, size_t runways);
+
+	/**
+	 * @brief How high above the ground a drape is drawn for its layer height: its place in the drape stack (apt.dat
+	 * pavement order, LAYER_GROUP, runway ranks), which Renderable::MakeDrapeOrder orders the drapes by. Layer heights
+	 * reach half a meter, and a drape drawn at its layer height buried the bases of objects standing on the terrain
+	 * under it that deep; this keeps the whole stack within 6 cm. Layer heights under 0 count as 0.
+	 * The g-buffer pass draws drapes painter's-style by their order, but the height still matters in two places:
+	 * - The terrain: the g-buffer pass tests drapes against its depth. 1 cm at the bottom, the lift terrain border
+	 *   patches always had: at 1 mm, pavement several kilometers out (KDEN from the air) broke up into the terrain.
+	 * - Drapes over drapes: the blended texels of a drape are drawn in the forward pass and depth-tested against the
+	 *   opaque drapes under them, whose depth the drape depth pass wrote. The rank nudge there is a few float steps,
+	 *   while drapes over one spot were measured up to 0.2 mm off their layers (KGON's runway crossing), so layers must
+	 *   stay further apart than that: a tenth of the layer height keeps a runway's markings 0.8 mm over it. At a
+	 *   fiftieth, the blended edges of KGON's touchdown markings broke up under the runway surface.
+	 * About 3.7 cm for KHVN's DSF markings (its sign bases), 5 cm for the markings of the busiest airports, 6 cm at the
+	 * top of the stack (taxi routes, 0.5 m).
+	 */
+	float GetDrapeLift(float layerHeight);
+
+	/* @brief Moves draped vertices from their layer heights (y) to the heights they are drawn at (GetDrapeLift). */
+	void ApplyDrapeLift(std::vector<OverlayVertex> &vertices);
 
 	/**
 	 * @brief Removes what lies inside a convex polygon (local meters, either winding) from a mesh: triangles partly inside

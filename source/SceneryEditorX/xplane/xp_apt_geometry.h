@@ -125,6 +125,12 @@ namespace SceneryEditorX::XPlane
 	 */
 	void GetRunwayCorners(const AptRunway &runway, const GeoProjection &projection, Point2 corners[4], bool includeBlastPads = false);
 
+	/**
+	 * @brief One runway end's blast pad: the rectangle past that end, the runway's width wide and its blast pad long, corners
+	 * in GetRunwayCorners' order (the side towards end 0 first). False when the end has no blast pad or the runway no length.
+	 */
+	bool GetBlastPadCorners(const AptRunway &runway, const GeoProjection &projection, int end, Point2 corners[4]);
+
 	/* @brief The water runway rectangle, same order as GetRunwayCorners. */
 	void GetWaterRunwayCorners(const AptWaterRunway &runway, const GeoProjection &projection, Point2 corners[4]);
 
