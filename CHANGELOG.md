@@ -72,6 +72,24 @@ versions.
 
 ### Fixed
 
+- Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128). They were turned to
+  `AptRunway::GetHeading()`, the great-circle heading between the runway's ends on a spherical earth, while the runway
+  is drawn between its ends as projected with WGS84's arc lengths. The two directions differ by a median 0.06 degrees
+  over X-Plane 12's 37,841 land runways of 100 m or more (up to ~0.2; ~0.1 on diagonal runways at mid latitudes, as
+  much next to the airport's datum as kilometres from it), so the texture's grain wandered across the runway: by the far end of KMSP 4/22
+  a concrete runway's slab joints had moved 6.3 m sideways, 4.7 m on KPVD 5/23, ~1 m on half of all runways. Both
+  textures now take the drawn direction, so the joints keep their place from the centerline all along, and the runway
+  light fixtures face along it too (a turn of under 0.2 degrees). Nothing else moves: rectangles, blast pads,
+  markings, chevrons, lights and rubber are where they were.
+  For developers: `GetRunwayAxis` (`xp_apt_geometry.*`, standard library only) gives a land or water runway's axis once:
+  both ends projected, the unit direction from end 0 to end 1, its right-hand normal, the length, each end's frame
+  (`RunwayEndFrame`) and the drawn heading, with one rule for a zero-length runway (ends under
+  `RUNWAY_AXIS_MIN_LENGTH`, 1 nm, apart have no direction: north with east on its right, and no blast pads). Every
+  runway, blast pad, marking, light and rubber builder lays its geometry along it, and none projects a runway's ends
+  itself any more. `GetRunwayCorners`' comment had its sides swapped: corner 0 is end 0's right.
+  `XPlaneFormatTests` covers the axis (`AirportTests.cpp`) and the texture alignment on KMSP 4/22 and RJTT 05/23
+  (`OverlayTests.cpp`).
+
 - Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
   review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
   `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with
