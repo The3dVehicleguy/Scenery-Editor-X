@@ -9,6 +9,35 @@ versions.
 
 ### Added
 
+- **Lighting Editor** (0.2.183.684, #110; review follow-up 0.2.184.685: variant names follow the portable-name rules
+  (no `..`, trailing dots or spaces, or Windows device names), and a new light that has no command is refused instead
+  of writing blank lines; 0.2.185.686: a new light in a file with no lines is refused instead of being dropped;
+  0.2.186.687: a rewritten light line keeps its trailing blanks, and only X-Plane's light commands count as a light's
+  line when checking that the file hasn't changed; 0.2.187.688: a variant next to your own object is refused when a
+  file of that name exists in any spelling, and the status says when the placement keeps its object). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
+  lights: the scene (your project, airport and terrain) is hidden but stays loaded, and the object stands on a blank
+  stage with the grid and a plain lit ground. Every light gets an icon, and the selected one (or every one) shows how far
+  its spill reaches and fades, its beam, and its sprite's size. The **LIGHT LIBRARY** lists the lights of your X-Plane 12
+  `lights.txt` with their sprites; drag one onto the object to add it where it lands (in every LOD, as Laminar asks). The
+  **LIGHTS** and **LIGHT PROPERTIES** panels list and edit them (colors, directions, cone widths, candela intensities by
+  their `lights.txt` names), the move gizmo moves them, and the lights can be shown off, on, flashing, or with the
+  object's datarefs set by hand. Unsaved edits show through a private copy of the object, drawn exactly as saving would
+  write it. **Save** writes only the object's light lines (every other byte, line endings included, stays) and is for the
+  open project's own objects; **Save as Variant** writes a copy, into the project's `objects` folder with its textures
+  copied for anyone else's art, and can replace the placement it was opened from (one undoable edit). Open it from the
+  menu, **Edit Lights** in PROPERTIES, or `--lighting-editor <file.obj>`; the light icon's size is in **Edit ›
+  Preferences › Interface**. Leaving puts the panels, scene, camera and lighting back as they were. Before unsaved light
+  edits would be lost (leaving, opening another object, **File › Exit**, closing the window, installing an update) it
+  asks to save or discard them.
+  For developers: `SceneryEditorX/xplane/xp_light_edit.*` (an OBJ's lights as an editable document written back into its
+  text) and `xp_light_info.*` (the library and the overlay's shapes) are standard library only and covered by
+  `LightEditTests.cpp` in `XPlaneFormatTests`; `ObjectAsset::RequestPrivate` loads an object from text (reusing a donor's
+  textures), `SceneObjects::ReplaceAsset` / `ReloadFile` swap and reload placements, `DatarefEnvironment` gains
+  `forceLightsOff` / `steadyLights`, and `EditorVisibility::SetStage` hides everything but one root for the session.
+  `Application::SetCloseRequestHandler` lets the editor ask before the window closes, and `EditChanges::Publish` draws a
+  project object again when an edit (or its undo) gives it another file (`EditorProjects::RefreshObjectItem`).
+  `--lighting-selftest` drives the workspace on a temporary object (64 checks; 71 with `--project`).
+
 - **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and the
   sign warnings are logged once; 0.2.153.654: merged with dev after the drape lift fix). Taxiway, runway and
   distance-remaining signs (apt.dat row 20) are drawn as real signs instead of a pink arrow: the editor builds each one
@@ -23,144 +52,51 @@ versions.
   specification's examples and errors, and its `[library-sweep]` case parses every sign in the install's Global
   Airports. First part of #116.
 
-- **Signed releases** (0.2.141.642). The editor now installs an update only when the release's `SHA256SUMS.txt` is
-  signed with Scenery Editor X's Ed25519 release key: the release workflow signs it (`ssh-keygen -Y sign -n
-  scenery-editor-x-release`, key in the `release` environment's secret `SCENERY_EDITOR_X_RELEASE`) and publishes
-  `SHA256SUMS.txt.sig`, and the editor checks that signature against the public keys built into it before it takes the
-  setup's SHA-256 from the listing. GitHub's digest must agree but is no longer enough on its own, so someone who can
-  change a release's files but doesn't hold the key can't get a setup installed. A missing or bad signature stops the
-  download with a message saying why. Releases published before this change carry no signature, so editors with it
-  can't install them (only newer releases are offered anyway). The key, the environment and how to rotate the key are in `docs/RELEASING.md`.
-  For developers: `SceneryEditorX/update/update_signature.*` (standard library only, SSHSIG parsing and verification,
-  covered by `UpdateTests` with fixtures from throwaway `ssh-keygen` keys), Ed25519 and SHA-512 from Monocypher 4.0.2
-  vendored in `dependency/monocypher` (CC0 / BSD-2), and `--update-test-key <key.pub>` to trust a throwaway key on a
-  local test server.
-
-- **Update check and release pipeline** (0.2.128.629; review follow-up 0.2.129.630: a 404 from GitHub keeps an update found before, the client's thread is joined at exit; 0.2.130.631: setups named with a three-part version are found, the update thread can't start after shutdown, and on Windows the checked setup stays locked against changes until it runs, so it isn't hashed again on the main thread; 0.2.131.632: only a test server on this computer may use plain http or serve its own downloads, older system libcurl versions build, and a draft release for the tag stops the publish; 0.2.132.633: redirects only to https, download URLs exactly <tag>/<file>, old setups cleaned up whatever their letter case, and the startup's cached answer never replaces a downloaded update or a check that is running; 0.2.133.634: with unsaved project changes, Install asks before it closes the editor, and small downloads (the release, checksum listings) time out after 30 s; 0.2.134.635: requests are only redirected to GitHub's hosts, and pre-releases are never offered; 0.2.135.636: a local test server may redirect to its own address, and Cancel stops the checksum of a large setup; 0.2.136.637: a checksum listing that can't be used is logged, and the release build checks LunarG's signature on every Vulkan SDK file it ships; 0.2.137.638: redirects to GitHub's user-content hosts (raw, gist, uploaded images) are refused, and Check for Updates pressed while the startup check reads its cache runs once that ends; 0.2.138.639: a setup downloads into a file nothing else may change, which is renamed into place through that same handle, over an older file instead of after deleting it, and the unit-test workflow compiles the update client on Linux, macOS and Windows; 0.2.139.640: a test server must be at the address 127.0.0.1 or [::1], not the name localhost; 0.2.140.641: the startup check goes straight on from its cached answer, the download's progress ignores GitHub's redirect, and where each request ended is checked against the same rule as its redirects; 0.2.147.648: a redirect to a relative address without a leading slash, such as `files/setup.exe`, is followed on the same host instead of refused). Release builds restore prebuilt vcpkg packages from the new `vcpkg-packages.yml` workflow (artifact `vcpkg-x64-windows`, rebuilt when `vcpkg.json` or the vcpkg submodule changes and every week) instead of compiling the ports for every tag; `spec/spec-process-cicd-vcpkg-packages.md` is its contract. A few seconds after it starts, at most once a day, the editor
-  asks GitHub whether a newer release of Scenery Editor X is out (**Edit › Preferences… › Updates** turns that off;
-  **Help › Check for Updates…** and the About box ask at any time). When one is, the **Software Update** window opens
-  once the startup windows are closed, with the release notes: on Windows, **Download and Install** downloads the
-  release's setup, checks it against the SHA-256 the release publishes (a download that doesn't match is thrown away),
-  and **Install and Close Editor** starts it as the editor closes; elsewhere **Release Page** opens the release.
-  **Skip This Version** and **Remind Me Later** are there too, and the status bar shows the update until it's
-  installed. Offline, a start offers what the last check found. Only files of this repository's releases are
-  downloaded. Command line: `--check-updates`, `--no-update-check`, `--update-url <url>` (a test server).
-  Releases are now published only by `.github/workflows/release.yml`, for a pushed tag `v<version>` on the new
-  `release` branch: its gate (`scripts/ci/release_gate.sh`) checks that the tag matches `source/resource.h`, is on
-  `release`, is newer than every release and has a `## <version>` section here (the release notes); then the unit
-  tests run on Linux, macOS and Windows and a Windows runner builds the Release editor and its installer
-  (`scripts/ci/build_release_windows.ps1`, which also starts the staged editor to check its files load), before the
-  release is created with the setup, its `.sha256` and `SHA256SUMS.txt`. Pull requests that change the pipeline get
-  a dry run that publishes nothing. The procedure is in `docs/RELEASING.md`, the workflows are listed in
-  `.github/workflows/README.md`. For developers: `SceneryEditorX/update/` (`update_release.*`, standard library only,
-  covered by the new `UpdateTests` suite; `update_client.*`, libcurl), `utils/sha256.*`, `Editor/core/editor_updates.*`;
-  `unit-tests.yml` can be called by other workflows and runs on `release` as well.
-
-- **Hide, isolate and lock** (0.2.120.621, issue #104; review follow-ups 0.2.121.622, 0.2.122.623, 0.2.123.624, 0.2.124.625, 0.2.125.626, 0.2.126.627, 0.2.127.628). Each OUTLINER row has an eye and a lock toggle on its left;
-  a drag down either column sets every row it crosses, as one undo step, and a hidden or locked row covers what is
-  below it (shown with a dimmed icon). Hiding is view-only: hidden things aren't drawn, hovered, picked, box-selected
-  or framed, and they are still exported. **Hide Selected**, **Hide Unselected** and **Show All** (<kbd>H</kbd> /
-  <kbd>Shift+H</kbd> / <kbd>Alt+H</kbd>; in the Maya keymap <kbd>Ctrl+H</kbd> / <kbd>Alt+H</kbd> /
-  <kbd>Ctrl+Shift+H</kbd>) and **Isolate Selection** (<kbd>Numpad /</kbd> or <kbd>Alt+Q</kbd> in every keymap, so
-  keyboards without a numpad have one too, and <kbd>Shift+I</kbd> in the Maya keymap) are in the **Edit** and **Scene** menus, the quad menu's
-  DISPLAY panel and the OUTLINER's row menu. Isolating shows only the selection, the base terrain under it and the
-  scene's lights, with a notice at the top of the viewport; ending it brings back what was shown before. Locked things
-  are drawn, but the viewport doesn't hover, pick or box-select them, the tools don't move, edit or delete them, and
-  PROPERTIES shows them read-only with an **Unlock** button; **Lock / Unlock** and **Unlock All** work on any row now,
-  not only project items. The PROJECT panel's old **Hide**, which also leaves an item out of the export (WorldEditor's
-  hidden items), is now **Exclude from Export**. What is hidden and locked is saved with the project (a `View`
-  section in `.edX`, a `VIEW` chunk in `.sex`; isolation isn't saved), so it opens the way it was left: project items
-  by id, apt.dat rows by airport, kind and index, anything else by the names on its path in the scene; another
-  airport's rows and entities still loading wait until they are there. A project opened with nothing hidden or locked
-  (a new one) keeps what the view hides when it opens; undoing a hide or lock made in another project does nothing.
-  For developers: `Entity::SetHidden` / `IsHiddenInTree` / `IsDrawn` (a view-only flag apart from the LOD /
-  `ANIM_hide` active flag, kept on each entity and passed down to children, also when one is parented later:
-  `Scene::ParentChanged`; the renderer, GPU scene, lights and framing read it; `Entity::SetParent` now also takes the
-  entity off its old parent's child list), `ProjectFile::ProjectViewState`
-  (covered in `ProjectFormatTests`) and `Editor/core/editor_visibility.*`.
-
-- **Project Hub** (0.2.113.614). The editor starts on a window for choosing what to work on (after the first-launch
-  keymap question; **File › Project Hub…** or <kbd>Ctrl+Shift+O</kbd> brings it back, and **Show at startup** turns
-  the startup part off): **Recent Projects** (searchable, opened with a double-click, missing files marked and removable,
-  **Show in Folder**), **New Project** (the New Project form, set to an airport), **Open Project…**, and **Clone from
-  Gateway**, which searches the Scenery Gateway's airports, lists an airport's submissions with the recommended one
-  picked, and clones one into a project folder of its own, outside X-Plane's `Custom Scenery` by default
-  (`Documents/Scenery Editor X/Projects`): the submission's files as downloaded plus an `.edX` project holding its
-  airport and its DSF placements as editable items, with the submission's scenery id recorded as the next upload's
-  parent. A clone that fails partway removes what it wrote, so the same name can be tried again (0.2.114.615); once
-  downloaded, a clone is unzipped, imported and written on a job thread, so a large airport doesn't stall the editor,
-  and it goes into the folder the hub showed (0.2.115.616). A pack holding several airports, none of them the
-  submission's, isn't cloned (one airport under another code is, with a warning); folder entries are skipped, and of
-  two names differing only in case the first is copied, with a warning (0.2.116.617); names lose line ends around
-  them as well as spaces (0.2.117.618); a damaged tile's placements that name no listed definition are reported,
-  and a submission file named like the project file isn't copied over it (0.2.118.619).
-  Quitting while a clone is written stops it at its next tile or file instead of waiting for it; a clone that fails or
-  is stopped removes only the files and folders it made, and a submission with a file named like another's folder is
-  refused before anything is written (0.2.119.620).
-  The AIRPORTS panel's Gateway tab gains **Clone as Project…**. Command line: `--project-hub
-  [recent|new|gateway]`, `--gateway-clone "<scenery id>[;folder]"`. For developers: `ProjectFile::ImportDsfItems`
-  (a DSF's placements as project items, the inverse of `BuildProjectDsf`, polygons top of the hierarchy first),
-  `XPlane::AppendDsf` (a pack's tiles read as one DSF), `project/gateway_clone.*` (standard library only) and
-  `XPlane::SearchGatewayAirports` (the Gateway search the AIRPORTS panel and the hub share), covered by
-  `DsfImportTests.cpp` and `GatewayCloneTests.cpp` in `ProjectFormatTests` and a search case in `AirportTests.cpp`.
-
-- **Interface languages** (0.2.90.591). The editor can show its menus, panels and messages in other languages:
-  **Edit › Preferences › Interface** (or **Help › Language...**) switches at once, without a restart, and
-  `ui.language = "system"` in `settings.cfg` (the new default) follows the operating system's languages; `--language
-  <tag>` picks one for a run. German and Japanese ship as machine-drafted catalogs for native speakers to review;
-  translations are made on Hosted Weblate (`docs/localization-translator-guide.md`). Chinese, Japanese and Korean use
-  the system's regional font, merged into the UI fonts when chosen (the first one that has the language's characters,
-  checked in its character map, 0.2.91.592). Translated widgets keep their English IDs, so the
-  docking layout and window state stay as they are. `--language qps-ploc` (the pseudo-locale) shows which text isn't
-  translatable yet, `--i18n-log-missing` lists the strings a language lacks, and a translator's copy in the settings
-  folder's `locale` folder replaces the bundled one (**Help › Reload Translations**, which keeps the version in use when
-  the file can't be read, 0.2.92.593). For developers: the `Tr`, `TrL`,
-  `TrF`, `TrN`, `TrNF`, `Ctx` and `TrNoop` functions and the `Text` parameter type (`source/SceneryEditorX/i18n`,
-  standard library only, `I18nTests`), `tools/i18n/sedx_i18n.py` (extract, update, check, lint), and the
-  **Localization** workflow, which refreshes `resources/locale` on every pull request into `dev`
-  (`docs/localization-system-documentation.md`). The `EditorUI` helpers translate their text, which covers most panel
-  labels and tooltips; the remaining direct ImGui literals are listed in `tools/i18n/lint_baseline.txt` and converted
-  area by area.
-
-- Windows setup: **Settings › Apps › Installed apps › Scenery Editor X › Modify** (Control Panel's **Change**) opens
-  setup's Update / Repair / Uninstall page, so the editor can be repaired without the setup file it was installed from.
-  Setup keeps a copy of itself in the install folder for that (`setup\SceneryEditorX-Setup.exe`); Settings offered only
-  Uninstall before. A copy whose `SceneryEditorX.exe` was deleted is offered Repair too, where setup took it for a
-  first install. (Setup only: the editor itself is unchanged, so the version stays.)
-- `--camera-fly <m/s>`: the camera flies 1 km out of its startup point and circles it at that speed, for measuring what
-  camera movement costs. `--perf-log` also reports what the GPU deletion queue holds ("deletion queue entries / MB").
-  (#69, 0.2.66.567; flying out instead of jumping, and counters kept as running totals, 0.2.67.568)
-
-### Changed
-
-- <kbd>F</kbd> (Frame Selection) frames whatever is selected, so the camera can find anything in a large scene: a model
-  or X-Plane object by what it draws (it was framed as a 5 m point, so big buildings filled the screen), an apt.dat row
-  with its lights, just the picked nodes when working on nodes (the Nodes tool, or Move / Rotate / Scale after picking
-  them), a project item (or where it is when it draws nothing), a PROJECT folder or OUTLINER group with everything in it,
-  and the airport itself. The pack's DSF art, locked items and groups frame too (only what the move gizmo could edit did,
-  so read-only things and groups didn't frame at all). The camera keeps its direction and backs off until every corner of
-  the selection is in view (`scene/view_framing.*`, `ViewFramingTests`): long, flat things such as runways frame tighter
-  than their bounding sphere, and wide lenses no longer frame too close. <kbd>F</kbd> works in every keymap (3ds Max's
-  front view stays on <kbd>Numpad 1</kbd>; <kbd>Z</kbd> still frames there), from any panel that has the keyboard (the
-  OUTLINER, PROJECT, PROPERTIES; it needed the mouse over the viewport) and over VIEWPORT 2, which it frames in its own
-  view. Clicking a folder or another item that draws nothing in the PROJECT hierarchy selects it (Ctrl toggles, Shift
-  adds), a selected folder outlines its items in the viewport, and a double-click frames it as in the OUTLINER; Del never
-  removes an airport selected there (its menu's Remove from project does). Frame All without an airport reads the meshes'
-  real bounds (it read bounding boxes nothing kept up to date). The tools self-test frames each kind of target and presses
-  <kbd>F</kbd> with the OUTLINER focused. (0.2.86.587; a Ctrl or Shift double-click in the OUTLINER or PROJECT hierarchy
-  frames the item instead of selecting it twice, which toggled it back out; one framing measures at most 100,000
-  entities and 200,000 instances however many targets are selected, breadth first so a cut-short walk still spans the
-  selection, 0.2.87.588; F does nothing while a modal or a menu is open, and Frame All without an airport keeps to the
-  same budget, 0.2.88.589)
-
-### Removed
-
-- `Ref(const std::shared_ptr<T>&)` in `utils/pointers.h`, removed in 0.2.52.553 (merged to `master` with PR #65). It shared
-  the object with the `shared_ptr` without the `shared_ptr` knowing: unless the `shared_ptr` came from
-  `Ref::ToSharedPtr()`, each side deleted the object on its own last release. Keep the object in a `Ref`
-  (`CreateRef<T>(...)`) and call `ToSharedPtr()` where an API wants a `std::shared_ptr`. (#66, 0.2.52.553)
+- **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
+  straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
+  and an `[xplane-install]` test checks the 16 objects against X-Plane 12's library; 0.2.161.662: a tunnel length
+  outside the size's range is held at its end instead of turning the tunnel inside out; 0.2.164.665: the per-frame
+  dataref name check allocates nothing; 0.2.165.666: and runs once per object, not every frame; 0.2.167.668: keyed to a
+  generation the object's data gets each time it is filled, not its memory address; 0.2.168.669: the marker and the
+  selection bounds use the same held tunnel length as the jetway). At X-Plane 12 airports a jetway was only a flat pink ribbon and arrow on the apron.
+  For X-Plane 12, WorldEditor exports a jetway's fixed rotunda as a DSF facade and its moving tunnel and cabin as an
+  apt.dat 1500 row, and the editor never drew the row. Each 1500 row now places the library's animated jetway for its
+  style and size (`lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj` and the like), parked as the row says:
+  the tunnel stretched to its length, the cabin turned to its heading. Clicking the jetway selects its row. Moving it,
+  turning it or editing it in PROPERTIES updates the jetway. Turning a jetway with the Rotate tool now also turns its
+  cabin (the cabin heading used to stay where it was). Without X-Plane 12's library the pink marker stays. Custom
+  jetway objects (rows 1501 / 1502) aren't drawn yet. For developers: `GetJetwayObjectPath` / `GetJetwayDatarefs` in
+  `xplane/xp_apt.*` (tested in `AirportTests.cpp`), `OverlayBuilder::PlaceJetway`, and dataref values a placement holds
+  on its own (`SceneObjects::PlaceOptions::datarefs`, as X-Plane gives each jetway its own).
+  `SceneAirports::FindLightObjects` / `FindLightSource` are now `FindRowObjects` / `FindRowSource`.
 
 ### Fixed
+
+- Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
+  review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
+  `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with
+  fewer than the g-buffer's 8 colour attachments (`GBUFFER_COLOR_TARGET_COUNT`) is not picked, like one missing a
+  required feature, and the drapeless depth is used only by the forward pass of the view that copied it; 0.2.166.667:
+  on a PC whose Vulkan 1.3 graphics cards all allow fewer, the editor says so at startup instead of failing, and
+  `--check-vulkan` exits 6, which setup now explains; the drapeless depth is copied only when blended drapes are in
+  view; 0.2.172.673: merged with dev after the jetways; 0.2.175.676: should a view ever have no fresh drapeless copy,
+  its blended drapes fall back to the whole depth with the rank nudge, exactly as before this fix; 0.2.177.678: merged
+  with dev after the runway threshold stripes; 0.2.180.681: after the threshold bars and arrows;
+  0.2.181.682: after the blast pads).
+  At KPVD the yellow lines of a runway hold position (`62_double_hold_wide_b.lin`) and the black-bordered taxiway
+  centerlines showed as black with yellow flecks, changing as the camera moved. A blended drape's texels with alpha
+  under 0.9 are drawn after lighting, in the forward pass, and were depth-tested against the opaque drapes already
+  drawn, so depth decided which showed. A `.lin`'s rows (here the black band and the yellow paint on it) lie in one
+  plane in one mesh, so it was a coin toss per pixel, and nudging the blended texels toward the camera would have put
+  lines over the taxi routes drawn above them. Drapes now stack in their drape order whatever their depths: the
+  g-buffer pass also writes which drape, and which of its triangles, it left on top in each pixel
+  (`gbuffer_drape_order`, RG32_UINT: drape rank and the provoking vertex's index, which follows draw order since
+  draping gives every triangle vertices of its own), and the forward pass discards a blended drape texel under a
+  later one. Blended drapes are depth-tested against the depth before the drapes' (`gbuffer_depth_drapeless`,
+  copied before the drape depth pass: terrain and objects), as the g-buffer tests the opaque ones. For developers:
+  `renderer_passes.cpp` (`Pass_GBuffer`, `Pass_Drape_Depth`, `Pass_Forward_Transparent`), `gbuffer.slang`,
+  `forward_transparent.slang`, `vertex_processing.slang` (`drape_key`, `drape_key_covered`); `CommandList::Copy` now
+  copies depth images (it took every image as colour).
 
 - Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655; review follow-up 0.2.158.659: the
   airport scene's row filter maps the pads' overlay kind to their runway too; 0.2.160.661: a runway's chevron meshes
@@ -216,24 +152,6 @@ versions.
   stripes' length (still 45.72 m) and where they start. For developers: `AppendRunwayMarkings` in `xplane/xp_overlay.cpp`
   (`GetThresholdBarsPerSide`, `EDGE_STRIPE_WIDTHS`); `OverlayTests.cpp` checks the counts and widths by runway width.
 
-- **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
-  straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
-  and an `[xplane-install]` test checks the 16 objects against X-Plane 12's library; 0.2.161.662: a tunnel length
-  outside the size's range is held at its end instead of turning the tunnel inside out; 0.2.164.665: the per-frame
-  dataref name check allocates nothing; 0.2.165.666: and runs once per object, not every frame; 0.2.167.668: keyed to a
-  generation the object's data gets each time it is filled, not its memory address; 0.2.168.669: the marker and the
-  selection bounds use the same held tunnel length as the jetway). At X-Plane 12 airports a jetway was only a flat pink ribbon and arrow on the apron.
-  For X-Plane 12, WorldEditor exports a jetway's fixed rotunda as a DSF facade and its moving tunnel and cabin as an
-  apt.dat 1500 row, and the editor never drew the row. Each 1500 row now places the library's animated jetway for its
-  style and size (`lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj` and the like), parked as the row says:
-  the tunnel stretched to its length, the cabin turned to its heading. Clicking the jetway selects its row. Moving it,
-  turning it or editing it in PROPERTIES updates the jetway. Turning a jetway with the Rotate tool now also turns its
-  cabin (the cabin heading used to stay where it was). Without X-Plane 12's library the pink marker stays. Custom
-  jetway objects (rows 1501 / 1502) aren't drawn yet. For developers: `GetJetwayObjectPath` / `GetJetwayDatarefs` in
-  `xplane/xp_apt.*` (tested in `AirportTests.cpp`), `OverlayBuilder::PlaceJetway`, and dataref values a placement holds
-  on its own (`SceneObjects::PlaceOptions::datarefs`, as X-Plane gives each jetway its own).
-  `SceneAirports::FindLightObjects` / `FindLightSource` are now `FindRowObjects` / `FindRowSource`.
-
 - Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
   them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
   `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the
@@ -252,6 +170,142 @@ versions.
   row's lock button, because `OutlinerPanel::DrawToggles` scoped the two buttons by their column only. They now sit
   under the row's entity ID. The tools self-test checks it (`OutlinerIds`): the scripted mouse goes down the eye, lock
   and name columns, and ImGui's ID conflict check must find nothing. (0.2.148.649)
+
+## 0.2.147.648 - 2026-11-28
+
+### Added
+
+- **Signed releases** (0.2.141.642). The editor now installs an update only when the release's `SHA256SUMS.txt` is
+  signed with Scenery Editor X's Ed25519 release key: the release workflow signs it (`ssh-keygen -Y sign -n scenery-editor-x-release`, key in the `release` environment's secret `SCENERY_EDITOR_X_RELEASE`) and publishes
+  `SHA256SUMS.txt.sig`, and the editor checks that signature against the public keys built into it before it takes the
+  setup's SHA-256 from the listing. GitHub's digest must agree but is no longer enough on its own, so someone who can
+  change a release's files but doesn't hold the key can't get a setup installed. A missing or bad signature stops the
+  download with a message saying why. Releases published before this change carry no signature, so editors with it
+  can't install them (only newer releases are offered anyway). The key, the environment and how to rotate the key are in `docs/RELEASING.md`.
+  For developers: `SceneryEditorX/update/update_signature.*` (standard library only, SSHSIG parsing and verification,
+  covered by `UpdateTests` with fixtures from throwaway `ssh-keygen` keys), Ed25519 and SHA-512 from Monocypher 4.0.2
+  vendored in `dependency/monocypher` (CC0 / BSD-2), and `--update-test-key <key.pub>` to trust a throwaway key on a
+  local test server.
+- **Update check and release pipeline** (0.2.128.629; review follow-up 0.2.129.630: a 404 from GitHub keeps an update found before, the client's thread is joined at exit; 0.2.130.631: setups named with a three-part version are found, the update thread can't start after shutdown, and on Windows the checked setup stays locked against changes until it runs, so it isn't hashed again on the main thread; 0.2.131.632: only a test server on this computer may use plain http or serve its own downloads, older system libcurl versions build, and a draft release for the tag stops the publish; 0.2.132.633: redirects only to https, download URLs exactly `<tag>/<file>`, old setups cleaned up whatever their letter case, and the startup's cached answer never replaces a downloaded update or a check that is running; 0.2.133.634: with unsaved project changes, Install asks before it closes the editor, and small downloads (the release, checksum listings) time out after 30 s; 0.2.134.635: requests are only redirected to GitHub's hosts, and pre-releases are never offered; 0.2.135.636: a local test server may redirect to its own address, and Cancel stops the checksum of a large setup; 0.2.136.637: a checksum listing that can't be used is logged, and the release build checks LunarG's signature on every Vulkan SDK file it ships; 0.2.137.638: redirects to GitHub's user-content hosts (raw, gist, uploaded images) are refused, and Check for Updates pressed while the startup check reads its cache runs once that ends; 0.2.138.639: a setup downloads into a file nothing else may change, which is renamed into place through that same handle, over an older file instead of after deleting it, and the unit-test workflow compiles the update client on Linux, macOS and Windows; 0.2.139.640: a test server must be at the address 127.0.0.1 or [::1], not the name localhost; 0.2.140.641: the startup check goes straight on from its cached answer, the download's progress ignores GitHub's redirect, and where each request ended is checked against the same rule as its redirects; 0.2.147.648: a redirect to a relative address without a leading slash, such as `files/setup.exe`, is followed on the same host instead of refused). Release builds restore prebuilt vcpkg packages from the new `vcpkg-packages.yml` workflow (artifact `vcpkg-x64-windows`, rebuilt when `vcpkg.json` or the vcpkg submodule changes and every week) instead of compiling the ports for every tag; `spec/spec-process-cicd-vcpkg-packages.md` is its contract. A few seconds after it starts, at most once a day, the editor
+  asks GitHub whether a newer release of Scenery Editor X is out (**Edit › Preferences… › Updates** turns that off;
+  **Help › Check for Updates…** and the About box ask at any time). When one is, the **Software Update** window opens
+  once the startup windows are closed, with the release notes: on Windows, **Download and Install** downloads the
+  release's setup, checks it against the SHA-256 the release publishes (a download that doesn't match is thrown away),
+  and **Install and Close Editor** starts it as the editor closes; elsewhere **Release Page** opens the release.
+  **Skip This Version** and **Remind Me Later** are there too, and the status bar shows the update until it's
+  installed. Offline, a start offers what the last check found. Only files of this repository's releases are
+  downloaded. Command line: `--check-updates`, `--no-update-check`, `--update-url <url>` (a test server).
+  Releases are now published only by `.github/workflows/release.yml`, for a pushed tag `v<version>` on the new
+  `release` branch: its gate (`scripts/ci/release_gate.sh`) checks that the tag matches `source/resource.h`, is on
+  `release`, is newer than every release and has a `## <version>` section here (the release notes); then the unit
+  tests run on Linux, macOS and Windows and a Windows runner builds the Release editor and its installer
+  (`scripts/ci/build_release_windows.ps1`, which also starts the staged editor to check its files load), before the
+  release is created with the setup, its `.sha256` and `SHA256SUMS.txt`. Pull requests that change the pipeline get
+  a dry run that publishes nothing. The procedure is in `docs/RELEASING.md`, the workflows are listed in
+  `.github/workflows/README.md`. For developers: `SceneryEditorX/update/` (`update_release.*`, standard library only,
+  covered by the new `UpdateTests` suite; `update_client.*`, libcurl), `utils/sha256.*`, `Editor/core/editor_updates.*`;
+  `unit-tests.yml` can be called by other workflows and runs on `release` as well.
+- **Hide, isolate and lock** (0.2.120.621, issue #104; review follow-ups 0.2.121.622, 0.2.122.623, 0.2.123.624, 0.2.124.625, 0.2.125.626, 0.2.126.627, 0.2.127.628). Each OUTLINER row has an eye and a lock toggle on its left;
+  a drag down either column sets every row it crosses, as one undo step, and a hidden or locked row covers what is
+  below it (shown with a dimmed icon). Hiding is view-only: hidden things aren't drawn, hovered, picked, box-selected
+  or framed, and they are still exported. **Hide Selected**, **Hide Unselected** and **Show All** (<kbd>H</kbd> /
+  <kbd>Shift+H</kbd> / <kbd>Alt+H</kbd>; in the Maya keymap <kbd>Ctrl+H</kbd> / <kbd>Alt+H</kbd> /
+  <kbd>Ctrl+Shift+H</kbd>) and **Isolate Selection** (<kbd>Numpad /</kbd> or <kbd>Alt+Q</kbd> in every keymap, so
+  keyboards without a numpad have one too, and <kbd>Shift+I</kbd> in the Maya keymap) are in the **Edit** and **Scene** menus, the quad menu's
+  DISPLAY panel and the OUTLINER's row menu. Isolating shows only the selection, the base terrain under it and the
+  scene's lights, with a notice at the top of the viewport; ending it brings back what was shown before. Locked things
+  are drawn, but the viewport doesn't hover, pick or box-select them, the tools don't move, edit or delete them, and
+  PROPERTIES shows them read-only with an **Unlock** button; **Lock / Unlock** and **Unlock All** work on any row now,
+  not only project items. The PROJECT panel's old **Hide**, which also leaves an item out of the export (WorldEditor's
+  hidden items), is now **Exclude from Export**. What is hidden and locked is saved with the project (a `View`
+  section in `.edX`, a `VIEW` chunk in `.sex`; isolation isn't saved), so it opens the way it was left: project items
+  by id, apt.dat rows by airport, kind and index, anything else by the names on its path in the scene; another
+  airport's rows and entities still loading wait until they are there. A project opened with nothing hidden or locked
+  (a new one) keeps what the view hides when it opens; undoing a hide or lock made in another project does nothing.
+  For developers: `Entity::SetHidden` / `IsHiddenInTree` / `IsDrawn` (a view-only flag apart from the LOD /
+  `ANIM_hide` active flag, kept on each entity and passed down to children, also when one is parented later:
+  `Scene::ParentChanged`; the renderer, GPU scene, lights and framing read it; `Entity::SetParent` now also takes the
+  entity off its old parent's child list), `ProjectFile::ProjectViewState`
+  (covered in `ProjectFormatTests`) and `Editor/core/editor_visibility.*`.
+- **Project Hub** (0.2.113.614). The editor starts on a window for choosing what to work on (after the first-launch
+  keymap question; **File › Project Hub…** or <kbd>Ctrl+Shift+O</kbd> brings it back, and **Show at startup** turns
+  the startup part off): **Recent Projects** (searchable, opened with a double-click, missing files marked and removable,
+  **Show in Folder**), **New Project** (the New Project form, set to an airport), **Open Project…**, and **Clone from
+  Gateway**, which searches the Scenery Gateway's airports, lists an airport's submissions with the recommended one
+  picked, and clones one into a project folder of its own, outside X-Plane's `Custom Scenery` by default
+  (`Documents/Scenery Editor X/Projects`): the submission's files as downloaded plus an `.edX` project holding its
+  airport and its DSF placements as editable items, with the submission's scenery id recorded as the next upload's
+  parent. A clone that fails partway removes what it wrote, so the same name can be tried again (0.2.114.615); once
+  downloaded, a clone is unzipped, imported and written on a job thread, so a large airport doesn't stall the editor,
+  and it goes into the folder the hub showed (0.2.115.616). A pack holding several airports, none of them the
+  submission's, isn't cloned (one airport under another code is, with a warning); folder entries are skipped, and of
+  two names differing only in case the first is copied, with a warning (0.2.116.617); names lose line ends around
+  them as well as spaces (0.2.117.618); a damaged tile's placements that name no listed definition are reported,
+  and a submission file named like the project file isn't copied over it (0.2.118.619).
+  Quitting while a clone is written stops it at its next tile or file instead of waiting for it; a clone that fails or
+  is stopped removes only the files and folders it made, and a submission with a file named like another's folder is
+  refused before anything is written (0.2.119.620).
+  The AIRPORTS panel's Gateway tab gains **Clone as Project…**. Command line: `--project-hub [recent|new|gateway]`, `--gateway-clone "<scenery id>[;folder]"`. For developers: `ProjectFile::ImportDsfItems`
+  (a DSF's placements as project items, the inverse of `BuildProjectDsf`, polygons top of the hierarchy first),
+  `XPlane::AppendDsf` (a pack's tiles read as one DSF), `project/gateway_clone.*` (standard library only) and
+  `XPlane::SearchGatewayAirports` (the Gateway search the AIRPORTS panel and the hub share), covered by
+  `DsfImportTests.cpp` and `GatewayCloneTests.cpp` in `ProjectFormatTests` and a search case in `AirportTests.cpp`.
+- **Interface languages** (0.2.90.591). The editor can show its menus, panels and messages in other languages:
+  **Edit › Preferences › Interface** (or **Help › Language...**) switches at once, without a restart, and
+  `ui.language = "system"` in `settings.cfg` (the new default) follows the operating system's languages; `--language <tag>` picks one for a run. German and Japanese ship as machine-drafted catalogs for native speakers to review;
+  translations are made on Hosted Weblate (`docs/localization-translator-guide.md`). Chinese, Japanese and Korean use
+  the system's regional font, merged into the UI fonts when chosen (the first one that has the language's characters,
+  checked in its character map, 0.2.91.592). Translated widgets keep their English IDs, so the
+  docking layout and window state stay as they are. `--language qps-ploc` (the pseudo-locale) shows which text isn't
+  translatable yet, `--i18n-log-missing` lists the strings a language lacks, and a translator's copy in the settings
+  folder's `locale` folder replaces the bundled one (**Help › Reload Translations**, which keeps the version in use when
+  the file can't be read, 0.2.92.593). For developers: the `Tr`, `TrL`,
+  `TrF`, `TrN`, `TrNF`, `Ctx` and `TrNoop` functions and the `Text` parameter type (`source/SceneryEditorX/i18n`,
+  standard library only, `I18nTests`), `tools/i18n/sedx_i18n.py` (extract, update, check, lint), and the
+  **Localization** workflow, which refreshes `resources/locale` on every pull request into `dev`
+  (`docs/localization-system-documentation.md`). The `EditorUI` helpers translate their text, which covers most panel
+  labels and tooltips; the remaining direct ImGui literals are listed in `tools/i18n/lint_baseline.txt` and converted
+  area by area.
+- Windows setup: **Settings › Apps › Installed apps › Scenery Editor X › Modify** (Control Panel's **Change**) opens
+  setup's Update / Repair / Uninstall page, so the editor can be repaired without the setup file it was installed from.
+  Setup keeps a copy of itself in the install folder for that (`setup\SceneryEditorX-Setup.exe`); Settings offered only
+  Uninstall before. A copy whose `SceneryEditorX.exe` was deleted is offered Repair too, where setup took it for a
+  first install. (Setup only: the editor itself is unchanged, so the version stays.)
+- `--camera-fly <m/s>`: the camera flies 1 km out of its startup point and circles it at that speed, for measuring what
+  camera movement costs. `--perf-log` also reports what the GPU deletion queue holds ("deletion queue entries / MB").
+  (#69, 0.2.66.567; flying out instead of jumping, and counters kept as running totals, 0.2.67.568)
+
+### Changed
+
+- <kbd>F</kbd> (Frame Selection) frames whatever is selected, so the camera can find anything in a large scene: a model
+  or X-Plane object by what it draws (it was framed as a 5 m point, so big buildings filled the screen), an apt.dat row
+  with its lights, just the picked nodes when working on nodes (the Nodes tool, or Move / Rotate / Scale after picking
+  them), a project item (or where it is when it draws nothing), a PROJECT folder or OUTLINER group with everything in it,
+  and the airport itself. The pack's DSF art, locked items and groups frame too (only what the move gizmo could edit did,
+  so read-only things and groups didn't frame at all). The camera keeps its direction and backs off until every corner of
+  the selection is in view (`scene/view_framing.*`, `ViewFramingTests`): long, flat things such as runways frame tighter
+  than their bounding sphere, and wide lenses no longer frame too close. <kbd>F</kbd> works in every keymap (3ds Max's
+  front view stays on <kbd>Numpad 1</kbd>; <kbd>Z</kbd> still frames there), from any panel that has the keyboard (the
+  OUTLINER, PROJECT, PROPERTIES; it needed the mouse over the viewport) and over VIEWPORT 2, which it frames in its own
+  view. Clicking a folder or another item that draws nothing in the PROJECT hierarchy selects it (Ctrl toggles, Shift
+  adds), a selected folder outlines its items in the viewport, and a double-click frames it as in the OUTLINER; Del never
+  removes an airport selected there (its menu's Remove from project does). Frame All without an airport reads the meshes'
+  real bounds (it read bounding boxes nothing kept up to date). The tools self-test frames each kind of target and presses
+  <kbd>F</kbd> with the OUTLINER focused. (0.2.86.587; a Ctrl or Shift double-click in the OUTLINER or PROJECT hierarchy
+  frames the item instead of selecting it twice, which toggled it back out; one framing measures at most 100,000
+  entities and 200,000 instances however many targets are selected, breadth first so a cut-short walk still spans the
+  selection, 0.2.87.588; F does nothing while a modal or a menu is open, and Frame All without an airport keeps to the
+  same budget, 0.2.88.589)
+
+### Removed
+
+- `Ref(const std::shared_ptr<T>&)` in `utils/pointers.h`, removed in 0.2.52.553 (merged to `master` with PR #65). It shared
+  the object with the `shared_ptr` without the `shared_ptr` knowing: unless the `shared_ptr` came from
+  `Ref::ToSharedPtr()`, each side deleted the object on its own last release. Keep the object in a `Ref`
+  (`CreateRef<T>(...)`) and call `ToSharedPtr()` where an API wants a `std::shared_ptr`. (#66, 0.2.52.553)
+
+### Fixed
+
 - Where runways cross, the more important runway's markings now go on straight through the intersection and the other
   runway's stop at its edges, like real paint (issue #99; ICAO Annex 14 5.2.1.3). They used to blend: at KGON, 15/33's
   centerline and edge stripes ran across 5/23's touchdown markings. Every runway's markings were drawn over every

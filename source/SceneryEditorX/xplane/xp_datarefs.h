@@ -89,6 +89,8 @@ namespace SceneryEditorX::XPlane
 	struct DatarefEnvironment
 	{
 		bool forceLightsOn = false;		// Show LIT textures and lights in daylight
+		bool forceLightsOff = false;	// Lights and LIT textures off, even at night (wins over forceLightsOn)
+		bool steadyLights = false;		// Flashing lights and strobe / rabbit / wig-wag processors held at full brightness
 	};
 
 	/**

@@ -43,14 +43,20 @@ namespace SceneryEditorX
 		NoLoader = 2,		// vulkan-1.dll, the Vulkan runtime, is missing
 		LoaderTooOld = 3,	// The Vulkan runtime is older than 1.3
 		NoDriver = 4,		// No graphics driver offers Vulkan (no instance, or no GPU)
-		DriverTooOld = 5	// GPUs found, none with Vulkan 1.3 (an old driver or an old GPU)
+		DriverTooOld = 5,	// GPUs found, none with Vulkan 1.3 (an old driver or an old GPU)
+		GpuTooLimited = 6	// GPUs with Vulkan 1.3 found, none that draws to VULKAN_REQUIRED_COLOR_ATTACHMENTS targets at once
 	};
+
+	/* @brief Colour targets the renderer draws to at once: the g-buffer's (render_data.h GBUFFER_COLOR_TARGET_COUNT). Vulkan guarantees 4. */
+	inline constexpr uint32_t VULKAN_REQUIRED_COLOR_ATTACHMENTS = 8;
 
 	struct VulkanSupportReport
 	{
 		VulkanSupport status = VulkanSupport::NoLoader;
 		uint32_t runtimeVersion = 0;	// The Vulkan runtime's version (VK_MAKE_API_VERSION), 0 without one
-		std::string bestDevice;			// The GPU with the newest Vulkan and that version ("NVIDIA GeForce RTX 4090, Vulkan 1.4.312")
+		std::string bestDevice;			// The GPU with the newest Vulkan and that version ("NVIDIA GeForce RTX 4090, Vulkan 1.4.312");
+										// for GpuTooLimited the Vulkan 1.3 GPU with the most colour attachments
+		uint32_t colorAttachments = 0;	// GpuTooLimited: how many colour attachments that GPU allows
 	};
 
 	/**

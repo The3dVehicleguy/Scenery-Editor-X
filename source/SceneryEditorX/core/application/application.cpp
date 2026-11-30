@@ -460,6 +460,11 @@ namespace SceneryEditorX
 
 	bool Application::OnWindowClose(WindowCloseEvent& e)
 	{
+		if (m_CloseRequestHandler && !m_CloseRequestHandler())
+		{
+			Window::SetShouldClose(false);	// The handler asks first and quits once answered
+			return true;					// Nothing else hears of a close that didn't happen
+		}
 		Stop();
 		return false; // give other things a chance to react to window close
 	}

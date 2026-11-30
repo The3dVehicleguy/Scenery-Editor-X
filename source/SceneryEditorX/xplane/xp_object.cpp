@@ -67,6 +67,14 @@ namespace SceneryEditorX::XPlane
 		std::filesystem::path path;
 		std::chrono::steady_clock::time_point requested;
 		bool submitted = false;						// Main thread: handed to the thread pool (or run)
+
+		// RequestPrivate(): the text parsed instead of reading path, and a donor's textures reused when it names the same
+		bool fromText = false;
+		std::string text;
+		bool hasDonor = false;
+		std::vector<std::string> donorTextureRefs;
+		ObjectTextures donorTextures;				// Main thread only (copied in, moved out); the worker never touches it
+		bool reuseTextures = false;					// Worker: the text's texture references are the donor's
 		std::future<void> done;						// The worker task (ObjectAsset::Load() waits on it)
 		std::atomic<ObjectLoadState> state{ ObjectLoadState::Queued };
 
@@ -374,6 +382,16 @@ namespace SceneryEditorX::XPlane
 			}
 		}
 
+		/* @brief Every texture an OBJ names (what decides whether a private copy can reuse another asset's textures). */
+		std::vector<std::string> TextureReferences(const Obj8Data &data)
+		{
+			std::vector<std::string> refs = { data.texture, data.textureNormal, data.textureMaterialGloss, data.textureGloss, data.textureLit,
+				data.textureDraped, data.textureDrapedNormal, data.weatherMask, data.decalLibrary };
+			for (const Obj8Decal &decal : data.decals)
+				refs.push_back(decal.texture);
+			return refs;
+		}
+
 		/* @brief Parses the OBJ, decodes its textures, resolves its lights and builds the vertices of every batch. */
 		bool BuildObjectData(ObjectLoadJob &job)
 		{
@@ -381,7 +399,18 @@ namespace SceneryEditorX::XPlane
 			Obj8Data &data = job.data;
 
 			std::string parseError;
-			if (!LoadObj8(path, data, &parseError))
+			bool parsed = false;
+			if (job.fromText)
+			{
+				data.filePath = path;
+				parsed = ParseObj8(job.text, data, &parseError);
+				job.text = {};
+			}
+			else
+			{
+				parsed = LoadObj8(path, data, &parseError);
+			}
+			if (!parsed)
 			{
 				SEDX_CORE_ERROR_TAG(LOG_TAG, "Failed to load '{}': {}", path.string(), parseError);
 				job.error = parseError;
@@ -399,16 +428,20 @@ namespace SceneryEditorX::XPlane
 				return false;
 			}
 
-			// Textures (uploaded later, on the main thread)
-			const std::filesystem::path folder = path.parent_path();
-			job.albedo = DecodeTexture(folder, data.texture, TextureUsage::Albedo);
-			job.normal = DecodeTexture(folder, data.textureNormal, TextureUsage::Normal);
-			job.materialMap = DecodeTexture(folder, !data.textureMaterialGloss.empty() ? data.textureMaterialGloss : data.textureGloss, TextureUsage::Data);
-			job.lit = DecodeTexture(folder, data.textureLit, TextureUsage::Lit);
-			job.drapedAlbedo = DecodeTexture(folder, data.textureDraped, TextureUsage::Albedo);
-			job.drapedNormal = DecodeTexture(folder, data.textureDrapedNormal, TextureUsage::Normal);
-			job.weather = DecodeTexture(folder, data.weatherMask, TextureUsage::Data);
-			DecodeDecals(job, folder);
+			// Textures (uploaded later, on the main thread), unless a private copy reuses its donor's
+			job.reuseTextures = job.hasDonor && TextureReferences(data) == job.donorTextureRefs;
+			if (!job.reuseTextures)
+			{
+				const std::filesystem::path folder = path.parent_path();
+				job.albedo = DecodeTexture(folder, data.texture, TextureUsage::Albedo);
+				job.normal = DecodeTexture(folder, data.textureNormal, TextureUsage::Normal);
+				job.materialMap = DecodeTexture(folder, !data.textureMaterialGloss.empty() ? data.textureMaterialGloss : data.textureGloss, TextureUsage::Data);
+				job.lit = DecodeTexture(folder, data.textureLit, TextureUsage::Lit);
+				job.drapedAlbedo = DecodeTexture(folder, data.textureDraped, TextureUsage::Albedo);
+				job.drapedNormal = DecodeTexture(folder, data.textureDrapedNormal, TextureUsage::Normal);
+				job.weather = DecodeTexture(folder, data.weatherMask, TextureUsage::Data);
+				DecodeDecals(job, folder);
+			}
 
 			ResolveLights(job);
 
@@ -660,6 +693,45 @@ namespace SceneryEditorX::XPlane
 		return asset;
 	}
 
+	Ref<ObjectAsset> ObjectAsset::RequestPrivate(const std::filesystem::path &path, std::string text, const Ref<ObjectAsset> &textureDonor)
+	{
+		Ref<ObjectAsset> asset = CreateRef<ObjectAsset>();
+		asset->m_Path = path;
+		asset->m_Private = true;
+		asset->m_State = ObjectLoadState::Queued;
+
+		const std::shared_ptr<ObjectLoadJob> job = std::make_shared<ObjectLoadJob>();
+		job->path = path;
+		job->requested = std::chrono::steady_clock::now();
+		job->fromText = true;
+		job->text = std::move(text);
+		if (textureDonor && textureDonor->IsReady())
+		{
+			job->hasDonor = true;
+			job->donorTextureRefs = TextureReferences(textureDonor->m_Data);
+			job->donorTextures = textureDonor->m_Textures;
+		}
+		asset->m_Job = job;
+
+		// Queued like any load (progress displays list it), never cached
+		s_Pending.push_back(asset);
+		s_Waiting.push_back(job);
+		++s_LoadsRequested;
+
+		SubmitWaitingLoads();
+		return asset;
+	}
+
+	void ObjectAsset::Evict(const std::filesystem::path &path)
+	{
+		s_Cache.erase(CacheKey(path));
+	}
+
+	bool ObjectAsset::IsSameFile(const std::filesystem::path &a, const std::filesystem::path &b)
+	{
+		return CacheKey(a) == CacheKey(b);
+	}
+
 	Ref<ObjectAsset> ObjectAsset::Load(const std::filesystem::path &path, std::string *error)
 	{
 		const Ref<ObjectAsset> asset = Request(path);
@@ -895,7 +967,14 @@ namespace SceneryEditorX::XPlane
 		ObjectLoadJob &job = *m_Job;
 		const auto start = std::chrono::steady_clock::now();
 
-		switch (job.step++)
+		const uint32_t step = job.step++;
+		if (job.reuseTextures && step < UploadGeometry)
+		{
+			// A private copy naming its donor's textures: those, already on the GPU
+			if (step == UploadAlbedo)
+				m_Textures = std::move(job.donorTextures);
+		}
+		else switch (step)
 		{
 			case UploadAlbedo:
 				m_Textures.albedo = TextureLoader::Upload(job.albedo, &m_Textures.albedoInfo);

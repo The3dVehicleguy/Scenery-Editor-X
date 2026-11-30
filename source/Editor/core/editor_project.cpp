@@ -35,6 +35,7 @@
 #include "editor_scene.h"
 #include "editor_selection.h"
 #include "editor_ui.h"
+#include "lighting_editor.h"
 #include "project_dialogs.h"
 #include "project_hub.h"
 #include <chrono>
@@ -1618,6 +1619,25 @@ namespace SceneryEditorX::EditorProjects
 		return found;
 	}
 
+	bool RefreshObjectItem(const std::string &itemId)
+	{
+		State &state = GetState();
+		const SceneryItem *item = state.document.IsOpen() ? state.document.FindItem(itemId) : nullptr;
+		const auto placed = state.placed.find(itemId);
+		if (!item || item->kind != ItemKind::Object || placed == state.placed.end())
+			return false;	// Not drawn (hidden, or not an object): it is placed with its resource when it shows
+		const fs::path file = XPlane::GetAssetType(item->resource) == XPlane::AssetType::Object ? ResolveResource(item->resource) : fs::path();
+		if (file.empty())
+		{
+			WarnOnce("missing:" + item->resource, "'" + item->resource + "' wasn't found in the project folder or any tracked library");
+			return false;
+		}
+		const XPlane::XPlaneObjectComponent *object = XPlane::SceneObjects::FindObject(placed->second);
+		if (object && object->asset && XPlane::ObjectAsset::IsSameFile(object->asset->GetPath(), file) && object->virtualPath == item->resource)
+			return true;	// Already drawn with it
+		return XPlane::SceneObjects::ReplaceAsset(placed->second, XPlane::ObjectAsset::Request(file), &item->resource);
+	}
+
 	bool InsertItem(SceneryItem item, const std::string &parentId, const size_t index)
 	{
 		State &state = GetState();
@@ -1844,8 +1864,14 @@ namespace SceneryEditorX::EditorProjects
 		ImGui::Separator();
 		if (ImGui::MenuItem("Exit", "Alt+F4"))
 		{
-			if (ConfirmDiscard(Pending::Quit))
-				Application::Get().Stop();
+			// Unsaved light edits are asked about first (the Lighting Editor), then the project's changes
+			const auto quit = []
+			{
+				if (ConfirmDiscard(Pending::Quit))
+					Application::Get().Stop();
+			};
+			if (LightingEditor::ConfirmQuit(quit))
+				quit();
 		}
 	}
 

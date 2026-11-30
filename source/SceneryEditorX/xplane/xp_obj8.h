@@ -132,6 +132,7 @@ namespace SceneryEditorX::XPlane
 	{
 		float nearDistance = 0.0f;
 		float farDistance = 0.0f;
+		uint32_t line = 0;		// 1-based line of its ATTR_LOD in the parsed text, 0 when not parsed
 	};
 
 	/* @brief ATTR_layer_group / ATTR_layer_group_draped value. */
@@ -214,6 +215,7 @@ namespace SceneryEditorX::XPlane
 		int node = -1;
 		int lod = -1;
 		std::vector<uint32_t> visibility;
+		uint32_t line = 0;					// 1-based line of the command in the parsed text (a LIGHTS row for each of its entries), 0 when not parsed
 	};
 
 	/* @brief A VT entry: position, normal and texture coordinate. */

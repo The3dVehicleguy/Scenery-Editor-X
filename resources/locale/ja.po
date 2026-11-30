@@ -133,6 +133,19 @@ msgid "Library Browser"
 msgstr "ライブラリブラウザー"
 
 #: source/Editor/core/editor_layer.cpp
+msgid "Light Library"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
+msgid "Light Properties"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
+#: source/Editor/panels/properties_panel.cpp
+msgid "Lights"
+msgstr "ライト"
+
+#: source/Editor/core/editor_layer.cpp
 msgid "Navigation Keymap..."
 msgstr "ナビゲーションキーマップ..."
 
@@ -159,6 +172,11 @@ msgstr "アウトライナー"
 #: source/Editor/core/editor_layer.cpp
 msgid "Perspective projection (Numpad 5)"
 msgstr "透視投影 (Numpad 5)"
+
+#: source/Editor/core/editor_layer.cpp
+msgctxt "main-menu"
+msgid "Plugins"
+msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Preferences..."
@@ -353,6 +371,7 @@ msgid "At most once a day, a few seconds after the editor starts. The request te
 msgstr ""
 
 #: source/Editor/core/editor_updates.cpp
+#: source/Editor/core/lighting_workspace_ui.cpp
 #: source/Editor/core/project_dialogs.cpp
 #: source/Editor/core/project_hub.cpp
 msgid "Cancel"
@@ -530,6 +549,10 @@ msgstr ""
 
 #: source/Editor/core/editor_updates.cpp
 msgid "You have unsaved changes. Save them first: the editor closes when Setup starts."
+msgstr ""
+
+#: source/Editor/core/editor_updates.cpp
+msgid "the Lighting Editor has unsaved light edits: save or discard them first"
 msgstr ""
 
 #. Download progress in megabytes, e.g. "12.5 of 40.2 MB" (the second form: size unknown)
@@ -898,6 +921,161 @@ msgstr ""
 msgid "Wall type new facades get on every wall (the first leaves the choice to X-Plane's wall rules)"
 msgstr "新しいファサードのすべての壁に使う壁タイプ（先頭の項目は X-Plane の壁ルールに任せます）"
 
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Fixed size on screen"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Icon size"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Light icons"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Lighting Editor"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Scale with zoom"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Scale with zoom: the icon is a size in meters, small from far away. Fixed size: it keeps its size in pixels"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "The icon's radius"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "A folder you choose next, with the textures it uses copied beside it"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#: source/Editor/core/project_hub.cpp
+#: source/Editor/panels/airport_panel.cpp
+#: source/Editor/panels/project_panel.cpp
+msgid "Close"
+msgstr "閉じる"
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Discard and leave"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Discard and open"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Discard and quit"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Flashing"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Frame the object and its lights (F)"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Ground"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Leave the Lighting Editor: the scene and panels come back as they were"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Name of the new object (without .obj):"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#, python-brace-format
+msgid "Next to {}: it shares its textures"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Off"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "On"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#: source/Editor/core/project_hub.cpp
+#: source/Editor/panels/airport_panel.cpp
+#: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/project_panel.cpp
+msgid "Open"
+msgstr "開く"
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Open an X-Plane object (.obj); or drag one from the X-PLANE LIBRARY onto the viewport"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#: source/Editor/panels/airport_panel.cpp
+#: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/xplane_library_panel.cpp
+msgid "Save"
+msgstr "保存"
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save and leave"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save and open"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save and quit"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save as Variant"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save as Variant..."
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#, python-brace-format
+msgid "The project's objects folder ({}), with the textures it uses copied beside it"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Use the variant for this placement"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "When you leave the Lighting Editor, the project object you opened it from uses the variant (one step to undo)"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Write the light edits into the object (Ctrl+S)"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Write the object with these lights under a new name (the original stays as it was)"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#, python-brace-format
+msgid "{} has light edits that aren't saved."
+msgstr ""
+
 #: source/Editor/core/node_tool.cpp
 msgid "A B-spline that still passes through every node (best with evenly spaced nodes)"
 msgstr "すべてのノードを通る B スプライン（ノードが等間隔のときに最適）"
@@ -1226,12 +1404,6 @@ msgid "Clone {} and Open"
 msgstr ""
 
 #: source/Editor/core/project_hub.cpp
-#: source/Editor/panels/airport_panel.cpp
-#: source/Editor/panels/project_panel.cpp
-msgid "Close"
-msgstr "閉じる"
-
-#: source/Editor/core/project_hub.cpp
 msgid "Code"
 msgstr ""
 
@@ -1288,6 +1460,7 @@ msgstr ""
 #: source/Editor/core/project_hub.cpp
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/lights_panel.cpp
 #: source/Editor/panels/properties_panel.cpp
 msgid "Name"
 msgstr "名前"
@@ -1323,13 +1496,6 @@ msgstr ""
 #: source/Editor/core/project_hub.cpp
 msgid "Only airports with an accepted or approved submission"
 msgstr ""
-
-#: source/Editor/core/project_hub.cpp
-#: source/Editor/panels/airport_panel.cpp
-#: source/Editor/panels/facade_editor_panel.cpp
-#: source/Editor/panels/project_panel.cpp
-msgid "Open"
-msgstr "開く"
 
 #: source/Editor/core/project_hub.cpp
 msgid "Open a project file: .edX, .sex or a WorldEditor earth.wed.xml"
@@ -1666,13 +1832,6 @@ msgstr "再スキャン"
 #: source/Editor/panels/project_panel.cpp
 msgid "Reveal"
 msgstr "場所を表示"
-
-#: source/Editor/panels/airport_panel.cpp
-#: source/Editor/panels/facade_editor_panel.cpp
-#: source/Editor/panels/project_panel.cpp
-#: source/Editor/panels/xplane_library_panel.cpp
-msgid "Save"
-msgstr "保存"
 
 #: source/Editor/panels/airport_panel.cpp
 msgid "Show in the viewport"
@@ -2343,6 +2502,256 @@ msgstr "ファサードを選択するか、ファサードツール (B) にセ�
 msgid "WALLS"
 msgstr "壁"
 
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/light_library_panel.cpp
+msgid "LIGHT LIBRARY"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "Parameters:"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+#: source/Editor/panels/lights_panel.cpp
+msgid "Search lights"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "The light library belongs to the Lighting Editor (Plugins > Lighting Editor)"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "X-Plane's lights.txt wasn't found: set the X-Plane 12 folder (X-Plane menu) to list its lights"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "dataref driven"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "directional"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "flashing"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "photometric (candela)"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "spill (lights its surroundings)"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "sprite"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+#, python-brace-format
+msgid "{} lights. Drag one onto the object, or double-click to add it"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "A {:.0f} degree cone (photometric lights; older lights use it as a falloff term)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Add a LIGHT_CUSTOM sprite or a LIGHT_SPILL_CUSTOM spill (lights.txt's lights come from the LIGHT LIBRARY)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "All around"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Beam"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Color (R G B A)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Color (R G B)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Command"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom light"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom spill"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom spill (LIGHT_SPILL_CUSTOM)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom sprite (LIGHT_CUSTOM)"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "DATAREFS"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/properties_panel.cpp
+msgid "Delete"
+msgstr "削除"
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Direction"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Duplicate"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "In animation group {}: it moves with it"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Intensity"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Its sprite in X-Plane's lights texture (1000_lights_close), before its tint"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "LIGHT"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "LIGHT PROPERTIES"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "LIGHTS"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/xplane_library_panel.cpp
+msgid "LODs"
+msgstr "LOD"
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Legacy LIGHTS entries are read-only"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Legacy light"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Light"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Lights are edited in the Lighting Editor (Plugins > Lighting Editor)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Meters in the object's space: +X east, +Y up, +Z south"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "No cone: seen from every side"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Normalize"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Nothing: the name isn't in lights.txt, or its arguments don't resolve"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Open an object: drag one from the X-PLANE LIBRARY onto the viewport, or open an .obj file"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Photometric intensity in candela (X-Plane 12)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/settings_panels.cpp
+msgid "Position"
+msgstr "位置"
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Position (in its group)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Reach"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Select a light: click its icon in the viewport or its row in LIGHTS"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Spill cone"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Spill lights"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Sprites"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "The object reads no datarefs"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "The tint; light adds up, so alpha only dims it. Values above 1 brighten"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "WHAT IT DRAWS"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Where it shines (0 0 1 is south, the front of a light). Older lights scale it to sharpen the beam"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "lights.txt gives {} parameters, the object {}"
+msgstr ""
+
+#. a light's intensity in candelas
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "{:.0f} cd"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "{} lights"
+msgstr ""
+
 #: source/Editor/panels/outliner_panel.cpp
 msgid "Add an entity to the scene"
 msgstr "シーンにエンティティを追加"
@@ -2572,12 +2981,12 @@ msgid "Custom objects"
 msgstr "カスタムオブジェクト"
 
 #: source/Editor/panels/properties_panel.cpp
-msgid "Delete"
-msgstr "削除"
-
-#: source/Editor/panels/properties_panel.cpp
 msgid "Edges"
 msgstr "エッジ"
+
+#: source/Editor/panels/properties_panel.cpp
+msgid "Edit Lights"
+msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
 msgid "Elements"
@@ -2627,8 +3036,8 @@ msgid "Library path of a replacement vehicle (row 1402), empty for the default"
 msgstr "代替車両のライブラリパス（行 1402）。空欄で既定"
 
 #: source/Editor/panels/properties_panel.cpp
-msgid "Lights"
-msgstr "ライト"
+msgid "Lighting"
+msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
 msgid "Locked"
@@ -2659,6 +3068,10 @@ msgid "Off freezes the animation groups in their current pose"
 msgstr "オフにするとアニメーショングループを現在のポーズで停止します"
 
 #: source/Editor/panels/properties_panel.cpp
+msgid "Open this object in the Lighting Editor: see its lights' reach and beams, add lights from lights.txt, save the object or a variant"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
 msgid "Outline"
 msgstr "輪郭"
 
@@ -2670,11 +3083,6 @@ msgstr "プロパティ"
 #: source/Editor/panels/properties_panel.cpp
 msgid "Pipe separated: baggage_loader|fuel_jets|food|pushback ..."
 msgstr "パイプ区切り：baggage_loader|fuel_jets|food|pushback ..."
-
-#: source/Editor/panels/properties_panel.cpp
-#: source/Editor/panels/settings_panels.cpp
-msgid "Position"
-msgstr "位置"
 
 #: source/Editor/panels/properties_panel.cpp
 msgid "Remove this row from the airport"
@@ -3509,10 +3917,6 @@ msgid ""
 msgstr ""
 "ライブラリ別にグループ化\n"
 "クリックで単一の一覧"
-
-#: source/Editor/panels/xplane_library_panel.cpp
-msgid "LODs"
-msgstr "LOD"
 
 #: source/Editor/panels/xplane_library_panel.cpp
 msgid ""

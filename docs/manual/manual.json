@@ -36,7 +36,7 @@
     {
       "title": "Building Scenery",
       "description": "Each kind of scenery work in turn: projects, airports, the X-Plane library, shapes and paths, facades, roads, the X-Plane 12 environment, and getting a pack into the sim.",
-      "chapters": ["projects", "airports", "library", "node-editing", "facades", "facade-editor", "roads", "environment", "import-export"]
+      "chapters": ["projects", "airports", "library", "node-editing", "facades", "facade-editor", "lighting-editor", "roads", "environment", "import-export"]
     },
     {
       "title": "Reference",

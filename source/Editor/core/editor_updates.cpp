@@ -33,6 +33,7 @@
 #include "editor_theme.h"
 #include "editor_ui.h"
 #include "editor_welcome.h"
+#include "lighting_editor.h"
 #include "project_hub.h"
 #include <cctype>
 #include <chrono>
@@ -173,6 +174,12 @@ namespace SceneryEditorX::EditorUpdates
 			State &s = S();
 			s.launchError.clear();
 			s.confirmInstall = false;
+			// The editor closes for the setup: light edits would be lost (the project keeps its as recovery data)
+			if (LightingEditor::HasUnsavedChanges())
+			{
+				s.launchError = Tr("the Lighting Editor has unsaved light edits: save or discard them first");
+				return;
+			}
 			std::string error;
 			if (!UpdateClient::LaunchInstaller(error))
 			{

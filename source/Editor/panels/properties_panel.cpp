@@ -30,6 +30,7 @@
  */
 #include "properties_panel.h"
 #include <Editor/core/edit_changes.h>
+#include <Editor/core/editor_commands.h>
 #include <Editor/core/editor_scene.h>
 #include <Editor/core/editor_theme.h>
 #include <Editor/core/editor_tools.h>
@@ -701,6 +702,11 @@ namespace SceneryEditorX
 						asset.GetSpillCount());
 					EditorUI::ItemTooltip("Named lights come from X-Plane's lights.txt; they show at night or with \"Force lights on\"");
 				}
+
+				EditorUI::PropertyLabel("Lighting");
+				if (ImGui::SmallButton(EditorUI::IconLabel(SEDX_ICON_LIGHTBULB_O, "Edit Lights").c_str()) && context)
+					EditorCommands::Run("lighting.edit_selected", context);
+				EditorUI::ItemTooltip("Open this object in the Lighting Editor: see its lights' reach and beams, add lights from lights.txt, save the object or a variant");
 
 				EditorUI::PropertyLabel("Visible");
 				ImGui::Checkbox("##Visible", &object->visible);

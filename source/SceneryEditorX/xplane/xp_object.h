@@ -169,6 +169,22 @@ namespace SceneryEditorX::XPlane
 		static Ref<ObjectAsset> Load(const std::filesystem::path &path, std::string *error = nullptr);
 
 		/**
+		 * @brief Starts loading an OBJ8 from text in the background, as a private asset: never cached or shared (the
+		 * Lighting Editor's unsaved copy of an object). Its textures resolve from `path`'s folder.
+		 * @param path The file the text stands for (textures, names, the lights.txt search).
+		 * @param text The OBJ8 text.
+		 * @param textureDonor A ready asset whose textures are reused when the text names the same ones (light edits
+		 * never change them, and decoding them again is most of a load). Optional.
+		 */
+		static Ref<ObjectAsset> RequestPrivate(const std::filesystem::path &path, std::string text, const Ref<ObjectAsset> &textureDonor = nullptr);
+
+		/* @brief Drops the cached asset of a file so the next Request() reads it again; placements keep the one they hold. */
+		static void Evict(const std::filesystem::path &path);
+
+		/* @brief True when two paths name the same file as the cache sees it (absolute, normalized, case-insensitive). */
+		static bool IsSameFile(const std::filesystem::path &a, const std::filesystem::path &b);
+
+		/**
 		 * @brief Finishes background loads whose CPU half is done: uploads their textures and geometry and creates their
 		 * materials, within a small per-frame time budget (at least one step a frame). Main thread, once per frame.
 		 */
@@ -209,6 +225,8 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] const std::string &GetError() const { return m_Error; }
 
 		[[nodiscard]] const std::filesystem::path &GetPath() const { return m_Path; }
+		/* @brief Loaded with RequestPrivate(): not in the cache, not shared with other placements of the file. */
+		[[nodiscard]] bool IsPrivate() const { return m_Private; }
 		/* @brief The parsed OBJ without its vertex tables (vertices, indices, line and light vertices): GetMesh() has the geometry. */
 		[[nodiscard]] const Obj8Data &GetData() const { return m_Data; }
 		/* @brief Unique across every asset each time GetData() is filled (0 before): what was worked out from the data
@@ -239,6 +257,7 @@ namespace SceneryEditorX::XPlane
 		uint32_t GetOrCreateMaterial(const Obj8DrawState &state);
 
 		std::filesystem::path m_Path;
+		bool m_Private = false;
 		ObjectLoadState m_State = ObjectLoadState::NotLoaded;
 		std::string m_Error;
 		std::shared_ptr<ObjectLoadJob> m_Job;	// The load in flight (shared with its worker)

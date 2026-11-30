@@ -72,6 +72,12 @@ namespace SceneryEditorX::EditChanges
 		{
 			if (ProjectFile::ProjectDocument *project = EditorProjects::GetDocument())
 				project->Mark(ProjectFile::ProjectDocument::Section::Items);
+			// An object given another file (a light variant, its undo) is drawn with the file the item names now
+			for (const ItemChange &change : changes.items)
+			{
+				if (change.before.kind == ProjectFile::ItemKind::Object && change.before.resource != change.after.resource)
+					EditorProjects::RefreshObjectItem(change.after.id);
+			}
 		}
 
 		if (changes.syncProject)

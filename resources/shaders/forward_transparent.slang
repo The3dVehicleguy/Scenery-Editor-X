@@ -10,12 +10,15 @@
  * Alpha-blended surfaces, drawn back to front over the composed frame (Renderer::Pass_Forward_Transparent).
  *
  * A blended material is split by its alpha cutoff: texels at or above it went through the deferred passes
- * (depth_prepass.slang cuts the rest out), this pass draws the ones below it. Output is premultiplied:
+ * (depth_prepass.slang cuts the rest out), this pass draws the ones below it. Blended drapes come first, in drape
+ * order, depth-tested against the terrain and objects only; a texel under a later drape the g-buffer left on top is
+ * discarded (tex_drape_order, drape_key()), so drapes stack in drape order whatever their depths. Output is premultiplied:
  *   blend_mode 1 (X-Plane ATTR_blend): (diffuse + specular) * alpha
  *   blend_mode 2 (X-Plane BLEND_GLASS): diffuse * alpha + specular, so reflections stay on clear glass
  * Lighting is the environment's (environment_lighting.slang), as the deferred composition's, pre-exposed.
  *   tex3  lut_brdf_specular
- *   pass_get_f4_value(): x 1 when the environment's sun and moon light the scene (no scene directional light)
+ *   pass_get_f4_value(): x 1 when the environment's sun and moon light the scene (no scene directional light),
+ *                        y 1 when a drape is tested against the whole depth (no drapeless copy): nudged by rank
  * -------------------------------------------------------
  */
 import constants;
@@ -39,10 +42,11 @@ struct forward_vertex
     float3 tangent : TANGENT_WORLD;
     float4 uv_misc : TEXCOORD;
     nointerpolation uint material_index : TEXCOORD3;
+    nointerpolation uint2 drape_key : TEXCOORD5;    // drape_key(), 0 = not draped
 };
 
 [shader("vertex")]
-forward_vertex main_vs(Vertex_PosUvNorTan input, uint instance_id: SV_InstanceID)
+forward_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID)
 {
     _draw = draw_data[buffer_pass.draw_index];
 
@@ -50,7 +54,11 @@ forward_vertex main_vs(Vertex_PosUvNorTan input, uint instance_id: SV_InstanceID
     float3 position_world_previous = 0.0f;
     gbuffer_vertex vertex = transform_to_world_space(input, instance_id, _draw.transform, position_world, position_world_previous);
     vertex.material_index = _draw.material_index;
-    vertex = apply_drape_depth(transform_to_clip_space(vertex, position_world, position_world_previous), _draw.drape_rank);
+    vertex = transform_to_clip_space(vertex, position_world, position_world_previous);
+    // Against the whole depth (no drapeless copy this frame, pass_get_f4_value().y) a drape is nudged by rank like the
+    // depth the drape depth pass wrote; against the depth before the drapes it is drawn where it is
+    if (pass_get_f4_value().y > 0.5f)
+        vertex = apply_drape_depth(vertex, _draw.drape_rank);
 
     forward_vertex output;
     output.position       = vertex.position;
@@ -58,6 +66,7 @@ forward_vertex main_vs(Vertex_PosUvNorTan input, uint instance_id: SV_InstanceID
     output.tangent        = vertex.tangent;
     output.uv_misc        = vertex.uv_misc;
     output.material_index = vertex.material_index;
+    output.drape_key      = drape_key(_draw.drape_rank, vertex_id);
     return output;
 }
 
@@ -69,6 +78,11 @@ static float4 sample_material_texture(uint texture_index, float2 uv)
 [shader("fragment")]
 float4 main_frag(forward_vertex vertex, bool is_front_face: SV_IsFrontFace) : SV_TARGET
 {
+    // A blended drape texel under a later drape (or a later row of its own) the g-buffer left on top stays hidden: drapes
+    // stack in drape order, opaque and blended texels alike, never by depth (Renderer::Pass_Forward_Transparent)
+    if (vertex.drape_key.x != 0 && drape_key_covered(tex_drape_order.Load(int3(int2(vertex.position.xy), 0)), vertex.drape_key))
+        discard;
+
     pass_load_draw_data_from_vertex(vertex.material_index);
     MaterialParameters material = GetMaterial();
 

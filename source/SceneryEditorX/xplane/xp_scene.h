@@ -146,6 +146,8 @@ namespace SceneryEditorX::XPlane
 			// Datarefs this placement holds at its own values whatever the shared table says, as X-Plane gives each
 			// instance its own (a jetway's parked tunnel length and cabin turn); a dataref the object doesn't read is ignored
 			std::vector<std::pair<std::string, float>> datarefs;
+			// Placed instead of the file's cached asset (ObjectAsset::RequestPrivate(): the Lighting Editor's unsaved copy)
+			Ref<ObjectAsset> asset;
 		};
 
 		/**
@@ -158,6 +160,22 @@ namespace SceneryEditorX::XPlane
 		 * @return The root entity's UUID, or 0 when nothing could be placed (no active scene).
 		 */
 		static uint64_t Place(const std::filesystem::path &file, const PlaceOptions &options, std::string *error = nullptr);
+
+		/**
+		 * @brief Swaps a placement's asset: what was built under its root (animation groups, meshes, spill lights) is
+		 * destroyed and built again from `asset` (at once when it is ready, else once it loads). The root, its UUID,
+		 * transform, parent and the placement's own settings (visibility, LOD override, dataref overrides) stay.
+		 * @param virtualPath The placement's new library / project path (another file, not a reload); null keeps it.
+		 * @return False when rootId isn't an X-Plane object's root or asset is null.
+		 */
+		static bool ReplaceAsset(uint64_t rootId, const Ref<ObjectAsset> &asset, const std::string *virtualPath = nullptr);
+
+		/**
+		 * @brief Reads an OBJ file again after it changed on disk: its cached asset is dropped, and every placement of
+		 * it (except ones holding a private asset) is given the new load (ReplaceAsset).
+		 * @return How many placements were given the new load.
+		 */
+		static uint32_t ReloadFile(const std::filesystem::path &file);
 
 		/**
 		 * @brief Finishes background loads (ObjectAsset::Update()) and builds the placements waiting for them, then
