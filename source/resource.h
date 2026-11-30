@@ -5,11 +5,11 @@
 //----------------------------------------------------------------------------
 #define SEDX_MAJOR             			0
 #define SEDX_MINOR             			2
-#define SEDX_PATCH             			189
-#define SEDX_BUILD             			690
+#define SEDX_PATCH             			190
+#define SEDX_BUILD             			691
 //----------------------------------------------------------------------------
-#define SEDX_VERSION_STRING            	"0.2.189.690"
-#define SEDX_VERSION                    0x0002BD02B2
+#define SEDX_VERSION_STRING            	"0.2.190.691"
+#define SEDX_VERSION                    0x0002BE02B3
 #define SEDX_FILE_VERSION               SEDX_MAJOR,SEDX_MINOR,SEDX_PATCH,SEDX_BUILD
 //----------------------------------------------------------------------------
 // Scenery Editor X - XPlane Scenery Library Version

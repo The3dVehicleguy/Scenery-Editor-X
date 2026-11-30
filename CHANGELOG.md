@@ -102,6 +102,12 @@ versions.
 
 ### Fixed
 
+- The SIGN EDITOR's library keeps what it can't read when it saves (0.2.190.691, review of #135). Editors of every
+  version share `sign_library.json`, and a save used to drop entries without a string name and text, fields other
+  than name / text / size, the file's other top-level fields and a version above 1, so a newer build's signs could be
+  lost the first time an older build saved. `XPlane::SignLibrary` now keeps them as JSON text (`unreadEntries`,
+  `other`, `version`, `SignLibraryEntry::other`) and `WriteSignLibrary` writes them back: an entry's own fields
+  first, then the others in their order, with unread entries after the signs.
 - Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
   review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
   `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with

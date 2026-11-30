@@ -39,31 +39,41 @@
 
 namespace SceneryEditorX::XPlane
 {
+	/**
+	 * Every editor instance shares one library file, whatever its version. So what a build can't read is kept as JSON
+	 * text and written back as it was: a newer build's entries and fields survive an older build's save.
+	 */
+
 	/* @brief One saved sign: a name for the library, the sign text (apt.dat row 20) and its size code (1 to 5). */
 	struct SignLibraryEntry
 	{
 		std::string name;
 		std::string text;
 		int size = 2;
+		std::string other = {};		/* The entry's other fields as a JSON object, or empty when it has none */
 	};
 
 	/* @brief The user's saved signs, in the order they were saved. */
 	struct SignLibrary
 	{
 		std::vector<SignLibraryEntry> signs;
+		std::vector<std::string> unreadEntries = {};	/* Entries without a string name and text, as JSON */
+		std::string other = {};		/* The top level's fields besides "version" and "signs" (JSON object), or empty */
+		int version = 1;			/* The file's version when it is a whole number above 1, else 1 */
 	};
 
 	/*
-	 * @brief Reads a sign library from JSON text. Clears out first. Returns false (out left empty, *error set when
-	 * error is non-null) for malformed JSON or a top level that is not an object with a "signs" array. Unknown fields
-	 * are ignored, entries without a string name or text are skipped, a size outside 1..5 becomes 2, and the version
-	 * is ignored.
+	 * @brief Reads a sign library from JSON text. Clears out first. Returns false (out left as SignLibrary{}, *error
+	 * set when error is non-null) for malformed JSON or a top level that is not an object with a "signs" array.
+	 * Entries without a string name or text go to unreadEntries, fields it doesn't know to `other`, and a size
+	 * outside 1..5 becomes 2.
 	 */
 	bool ParseSignLibrary(std::string_view json, SignLibrary &out, std::string *error = nullptr);
 
 	/*
-	 * @brief Writes a sign library as JSON: {"version": 1, "signs": [{"name", "text", "size"}]}, with a 4-space
-	 * indent and a trailing newline.
+	 * @brief Writes a sign library as JSON: {"version", "signs": [{"name", "text", "size", other fields}], other
+	 * fields}, with a 4-space indent and a trailing newline. The unread entries follow the signs. Other fields named
+	 * like the written ones ("version", "signs", "name", "text", "size") and kept text that isn't JSON are left out.
 	 */
 	std::string WriteSignLibrary(const SignLibrary &library);
 
@@ -101,7 +111,10 @@ namespace SceneryEditorX::XPlane
 	/* @brief True for the outcomes that changed the library. */
 	bool IsSignLibraryChanged(SignLibraryChange change);
 
-	/* @brief Adds a sign under its trimmed name, or gives the entry of that name its text and size. */
+	/*
+	 * @brief Adds a sign under its trimmed name (with its other fields), or gives the entry of that name its text and
+	 * size (keeping the entry's other fields).
+	 */
 	SignLibraryChange PutSignLibraryEntry(SignLibrary &library, const SignLibraryEntry &entry);
 
 	/* @brief Renames the entry named `from` to the trimmed `to` (a change of case only is allowed). */

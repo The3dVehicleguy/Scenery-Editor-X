@@ -159,6 +159,8 @@ The library is `sign_library.json`, in the editor's settings folder (see [Where 
 
 Several copies of the editor can share the library. Each save, rename and delete reads the file again first, makes that one change to what it read, writes it and then shows the result, so signs another editor saved in the meantime are kept and appear in the list. A rename or delete finds its sign by name; if another editor renamed or deleted it already, the change is refused and the hint line says so.
 
+Editors of different versions can share it too. Whatever a version doesn't understand in the file (a field or a kind of entry a newer version added) is written back as it was when that version saves, so nothing is lost. Entries it can't show as signs move to the end of the list in the file.
+
 If the file can't be read, the editor doesn't overwrite it. It sets the damaged file aside as `sign_library.broken.json` (or `sign_library.broken.1.json`, `sign_library.broken.2.json` and so on, never replacing an earlier one), starts with an empty library, and tells you under **Save current sign to library**. If the file can't be set aside either, saving is turned off for the session, and the panel says so, so your old signs can't be lost.
 
 ## What isn't here yet

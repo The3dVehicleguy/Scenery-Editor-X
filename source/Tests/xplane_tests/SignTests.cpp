@@ -1369,12 +1369,13 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		CHECK(WriteSignLibrary(SignLibrary{}) == "{\n    \"version\": 1,\n    \"signs\": []\n}\n");
 	}
 
-	SECTION("A size outside 1..5 becomes 2 and unknown fields are ignored")
+	SECTION("A size outside 1..5 becomes 2 and unknown fields are kept")
 	{
 		SignLibrary out;
 		REQUIRE(ParseSignLibrary(R"({"version":1,"signs":[{"name":"X","text":"{@L}B","size":9,"extra":1}]})", out));
 		REQUIRE(out.signs.size() == 1);
 		CHECK(out.signs[0].size == 2);
+		CHECK(out.signs[0].other == R"({"extra":1})");
 
 		REQUIRE(ParseSignLibrary(
 			R"({"signs":[{"name":"Lo","text":"t","size":0},{"name":"Hi","text":"t","size":5}]})", out));
@@ -1383,15 +1384,18 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		CHECK(out.signs[1].size == 5);
 	}
 
-	SECTION("An entry without a string name or text is skipped")
+	SECTION("An entry without a string name or text is kept unread, not shown as a sign")
 	{
 		SignLibrary out;
 		REQUIRE(ParseSignLibrary(R"({"signs":[{"name":"NoText"},{"text":"{@L}B"},{"name":3,"text":"x"},)"
-			R"({"name":"Ok","text":"{@L}A"}]})", out));
+			R"({"name":"Ok","text":"{@L}A"},7]})", out));
 		REQUIRE(out.signs.size() == 1);
 		CHECK(out.signs[0].name == "Ok");
 		CHECK(out.signs[0].text == "{@L}A");
 		CHECK(out.signs[0].size == 2);
+		CHECK(out.signs[0].other.empty());
+		CHECK(out.unreadEntries == std::vector<std::string>{
+			R"({"name":"NoText"})", R"({"text":"{@L}B"})", R"({"name":3,"text":"x"})", "7"});
 	}
 
 	SECTION("Malformed input is refused with a reason and leaves the output empty")
@@ -1400,18 +1404,33 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		{
 			SignLibrary out;
 			out.signs = {{"Stale", "{@L}S", 2}};
+			out.unreadEntries = {"{}"};
+			out.other = R"({"stale":1})";
+			out.version = 3;
 			std::string error;
 			CHECK_FALSE(ParseSignLibrary(text, out, &error));
 			CHECK_FALSE(error.empty());
 			CHECK(out.signs.empty());
+			CHECK(out.unreadEntries.empty());
+			CHECK(out.other.empty());
+			CHECK(out.version == 1);
 		}
 	}
 
-	SECTION("The version is ignored on read")
+	SECTION("A newer version is kept; an older or odd one reads as 1")
 	{
 		SignLibrary out;
 		REQUIRE(ParseSignLibrary(R"({"version": 7, "signs": []})", out));
 		CHECK(out.signs.empty());
+		CHECK(out.version == 7);
+		CHECK(out.other.empty());
+		for (const char *text : {R"({"signs":[]})", R"({"version":0,"signs":[]})", R"({"version":"2","signs":[]})",
+			R"({"version":2.5,"signs":[]})", R"({"version":99999999999,"signs":[]})"})
+		{
+			REQUIRE(ParseSignLibrary(text, out));
+			CHECK(out.version == 1);
+			CHECK(out.other.empty());
+		}
 	}
 
 	SECTION("Text that is not valid UTF-8 is written without throwing")
@@ -1423,6 +1442,103 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		SignLibrary parsed;
 		CHECK(ParseSignLibrary(json, parsed));
 		CHECK(parsed.signs.size() == 1);
+	}
+}
+
+TEST_CASE("Sign library: what an older build can't read survives its save", "[xplane][sign][library]")
+{
+	// A library a newer build wrote: a higher version, a top-level field, entry fields and an entry kind this build
+	// doesn't know. Editors of every version share the file, so an older one's save must not drop any of it.
+	const std::string newer = R"({"version":3,"signs":[)"
+		R"({"name":"Alpha","text":"{@L}A","size":2,"kit":"custom","parts":[1,2]},)"
+		R"({"name":"Kit only","kit":"custom"},)"
+		R"({"name":"Bravo","text":"{@L}B","size":3}],"kits":{"custom":"art.png"}})";
+
+	SignLibrary library;
+	REQUIRE(ParseSignLibrary(newer, library));
+	REQUIRE(library.signs.size() == 2);
+	CHECK(library.version == 3);
+	CHECK(library.other == R"({"kits":{"custom":"art.png"}})");
+	CHECK(library.signs[0].other == R"({"kit":"custom","parts":[1,2]})");
+	CHECK(library.signs[1].other.empty());
+	CHECK(library.unreadEntries == std::vector<std::string>{R"({"name":"Kit only","kit":"custom"})"});
+
+	SECTION("Written back as read: known fields first, then the others in their order, unread entries after the signs")
+	{
+		CHECK(WriteSignLibrary(library) == "{\n"
+		                                   "    \"version\": 3,\n"
+		                                   "    \"signs\": [\n"
+		                                   "        {\n"
+		                                   "            \"name\": \"Alpha\",\n"
+		                                   "            \"text\": \"{@L}A\",\n"
+		                                   "            \"size\": 2,\n"
+		                                   "            \"kit\": \"custom\",\n"
+		                                   "            \"parts\": [\n"
+		                                   "                1,\n"
+		                                   "                2\n"
+		                                   "            ]\n"
+		                                   "        },\n"
+		                                   "        {\n"
+		                                   "            \"name\": \"Bravo\",\n"
+		                                   "            \"text\": \"{@L}B\",\n"
+		                                   "            \"size\": 3\n"
+		                                   "        },\n"
+		                                   "        {\n"
+		                                   "            \"name\": \"Kit only\",\n"
+		                                   "            \"kit\": \"custom\"\n"
+		                                   "        }\n"
+		                                   "    ],\n"
+		                                   "    \"kits\": {\n"
+		                                   "        \"custom\": \"art.png\"\n"
+		                                   "    }\n"
+		                                   "}\n");
+	}
+
+	SECTION("Each change keeps them: replace, rename, add, remove")
+	{
+		CHECK(PutSignLibraryEntry(library, {"alpha", "{@R}22", 4}) == SignLibraryChange::Replaced);
+		CHECK(RenameSignLibraryEntry(library, "Alpha", "Alpha two") == SignLibraryChange::Renamed);
+		CHECK(PutSignLibraryEntry(library, {"Charlie", "{@L}C", 2}) == SignLibraryChange::Added);
+		CHECK(RemoveSignLibraryEntry(library, "Bravo") == SignLibraryChange::Removed);
+
+		SignLibrary again;
+		REQUIRE(ParseSignLibrary(WriteSignLibrary(library), again));
+		REQUIRE(again.signs.size() == 2);
+		CHECK(again.signs[0].name == "Alpha two");
+		CHECK(again.signs[0].text == "{@R}22");
+		CHECK(again.signs[0].size == 4);
+		CHECK(again.signs[0].other == R"({"kit":"custom","parts":[1,2]})");
+		CHECK(again.signs[1].name == "Charlie");
+		CHECK(again.signs[1].other.empty());
+		CHECK(again.unreadEntries == library.unreadEntries);
+		CHECK(again.other == library.other);
+		CHECK(again.version == 3);
+	}
+
+	SECTION("A sign added with other fields keeps them")
+	{
+		CHECK(PutSignLibraryEntry(library, {"Delta", "{@L}D", 2, R"({"kit":"custom"})"}) == SignLibraryChange::Added);
+		CHECK(library.signs.back().other == R"({"kit":"custom"})");
+	}
+
+	SECTION("Kept fields named like written ones, and kept text that isn't JSON, are left out")
+	{
+		SignLibrary odd;
+		odd.version = 0;
+		odd.other = R"({"version":9,"signs":[],"note":"kept"})";
+		odd.signs = {{"A", "{@L}A", 2, R"({"name":"B","size":5,"color":"red"})"}, {"B", "{@L}B", 2, "not json"}};
+		odd.unreadEntries = {"{broken", R"({"kit":"x"})"};
+
+		SignLibrary read;
+		REQUIRE(ParseSignLibrary(WriteSignLibrary(odd), read));
+		CHECK(read.version == 1);
+		CHECK(read.other == R"({"note":"kept"})");
+		REQUIRE(read.signs.size() == 2);
+		CHECK(read.signs[0].name == "A");
+		CHECK(read.signs[0].size == 2);
+		CHECK(read.signs[0].other == R"({"color":"red"})");
+		CHECK(read.signs[1].other.empty());
+		CHECK(read.unreadEntries == std::vector<std::string>{R"({"kit":"x"})"});
 	}
 }
 

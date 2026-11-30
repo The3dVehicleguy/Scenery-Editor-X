@@ -30,8 +30,11 @@
  */
 #include "xp_sign_library.h"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
+#include <limits>
 #include <utility>
 
 // -------------------------------------------------------
@@ -40,24 +43,61 @@ namespace SceneryEditorX::XPlane
 {
 	namespace
 	{
+		/* ordered_json keeps keys in the order they were read or written (the default map would sort them) */
+		using Json = nlohmann::ordered_json;
+
+		/* replace: invalid UTF-8 in a name or text is written as U+FFFD instead of throwing */
+		std::string Dump(const Json &json, const int indent)
+		{
+			return json.dump(indent, ' ', false, Json::error_handler_t::replace);
+		}
+
 		/* @brief Clears the output, reports the reason when asked, and returns false. */
 		bool Refuse(SignLibrary &out, std::string *error, const char *reason)
 		{
-			out.signs.clear();
+			out = {};
 			if (error)
 				*error = reason;
 			return false;
+		}
+
+		/* @brief The object's fields besides `known`, as JSON text; empty when there are none. */
+		std::string OtherFields(const Json &object, const std::initializer_list<std::string_view> known)
+		{
+			Json other = Json::object();
+			for (const auto &[key, value] : object.items())
+			{
+				if (std::find(known.begin(), known.end(), key) == known.end())
+					other[key] = value;
+			}
+			return other.empty() ? std::string() : Dump(other, -1);
+		}
+
+		/* @brief Adds the fields kept as JSON text to object, leaving out the ones named in `written`. */
+		void AddOtherFields(Json &object, const std::string &other,
+			const std::initializer_list<std::string_view> written)
+		{
+			if (other.empty())
+				return;
+			const Json fields = Json::parse(other, nullptr, false);
+			if (fields.is_discarded() || !fields.is_object())
+				return;
+			for (const auto &[key, value] : fields.items())
+			{
+				if (std::find(written.begin(), written.end(), key) == written.end())
+					object[key] = value;
+			}
 		}
 	}
 
 	bool ParseSignLibrary(std::string_view json, SignLibrary &out, std::string *error)
 	{
-		out.signs.clear();
+		out = {};
 		if (error)
 			error->clear();
 
 		/* allow_exceptions = false: malformed input comes back discarded instead of throwing */
-		const nlohmann::json root = nlohmann::json::parse(json, nullptr, false);
+		const Json root = Json::parse(json, nullptr, false);
 		if (root.is_discarded())
 			return Refuse(out, error, "not JSON");
 
@@ -65,15 +105,25 @@ namespace SceneryEditorX::XPlane
 		if (!root.is_object() || signs == root.end() || !signs->is_array())
 			return Refuse(out, error, "expected an object with a \"signs\" array");
 
-		for (const nlohmann::json &item : *signs)
+		const auto version = root.find("version");
+		if (version != root.end() && version->is_number_integer())
 		{
-			if (!item.is_object())
-				continue;
+			const std::int64_t value = version->get<std::int64_t>();
+			if (value > 1 && value <= std::numeric_limits<int>::max())
+				out.version = static_cast<int>(value);
+		}
+		out.other = OtherFields(root, { "version", "signs" });
 
-			const auto name = item.find("name");
-			const auto text = item.find("text");
-			if (name == item.end() || !name->is_string() || text == item.end() || !text->is_string())
+		for (const Json &item : *signs)
+		{
+			const auto name = item.is_object() ? item.find("name") : item.end();
+			const auto text = item.is_object() ? item.find("text") : item.end();
+			if (!item.is_object() || name == item.end() || !name->is_string() || text == item.end() ||
+				!text->is_string())
+			{
+				out.unreadEntries.push_back(Dump(item, -1));
 				continue;
+			}
 
 			SignLibraryEntry entry;
 			entry.name = name->get<std::string>();
@@ -86,6 +136,7 @@ namespace SceneryEditorX::XPlane
 				if (value >= 1 && value <= 5)
 					entry.size = static_cast<int>(value);
 			}
+			entry.other = OtherFields(item, { "name", "text", "size" });
 			out.signs.push_back(std::move(entry));
 		}
 		return true;
@@ -93,23 +144,28 @@ namespace SceneryEditorX::XPlane
 
 	std::string WriteSignLibrary(const SignLibrary &library)
 	{
-		/* ordered_json keeps the keys in the documented order (the default map would sort them) */
-		nlohmann::ordered_json signs = nlohmann::ordered_json::array();
+		Json signs = Json::array();
 		for (const SignLibraryEntry &entry : library.signs)
 		{
-			nlohmann::ordered_json sign;
+			Json sign;
 			sign["name"] = entry.name;
 			sign["text"] = entry.text;
 			sign["size"] = entry.size;
+			AddOtherFields(sign, entry.other, { "name", "text", "size" });
 			signs.push_back(std::move(sign));
 		}
+		for (const std::string &unread : library.unreadEntries)
+		{
+			Json item = Json::parse(unread, nullptr, false);
+			if (!item.is_discarded())
+				signs.push_back(std::move(item));
+		}
 
-		nlohmann::ordered_json root;
-		root["version"] = 1;
+		Json root;
+		root["version"] = std::max(library.version, 1);
 		root["signs"] = std::move(signs);
-
-		/* replace: invalid UTF-8 in a name or text is written as U+FFFD instead of throwing */
-		return root.dump(4, ' ', false, nlohmann::ordered_json::error_handler_t::replace) + "\n";
+		AddOtherFields(root, library.other, { "version", "signs" });
+		return Dump(root, 4) + "\n";
 	}
 
 	std::string_view SkipByteOrderMark(std::string_view text)
@@ -170,7 +226,7 @@ namespace SceneryEditorX::XPlane
 			library.signs[existing].size = entry.size;
 			return SignLibraryChange::Replaced;
 		}
-		library.signs.push_back({ std::move(name), entry.text, entry.size });
+		library.signs.push_back({ std::move(name), entry.text, entry.size, entry.other });
 		return SignLibraryChange::Added;
 	}
 
