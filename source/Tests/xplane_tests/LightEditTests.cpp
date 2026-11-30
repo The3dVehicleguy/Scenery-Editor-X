@@ -14,10 +14,15 @@
  * an object's textures.
  */
 #include <catch2/catch_all.hpp>
+#include <SceneryEditorX/xplane/xp_facade_authoring.h>
 #include <SceneryEditorX/xplane/xp_light_edit.h>
+#include <SceneryEditorX/xplane/xp_light_info.h>
 #include <SceneryEditorX/xplane/xp_obj8.h>
 #include <SceneryEditorX/xplane/xp_text.h>
 #include <algorithm>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -257,4 +262,137 @@ TEST_CASE("Default arguments follow the parameter names", "[xplane][light-edit]"
 	// Custom lights: white, the whole texture / a 60 degree cone, no dataref
 	CHECK(DefaultCustomLightArgs(Obj8Light::Kind::Custom) == std::vector<std::string>{ "1", "1", "1", "1", "1", "0", "0", "1", "1", "NULL" });
 	CHECK(DefaultCustomLightArgs(Obj8Light::Kind::SpillCustom) == std::vector<std::string>{ "1", "1", "1", "1", "5", "0", "0", "1", "0.5", "NULL" });
+}
+
+// -------------------------------------------------------
+// Catalog summaries, debug shapes, variants
+// -------------------------------------------------------
+
+namespace
+{
+	// A small lights.txt: a parameterized directional photometric light, a flashing named light, a dataref-driven one
+	constexpr const char *LIBRARY_LIGHTS = "A\n850\nLIGHT_SPECS\n\n"
+		"TEXTURE 1000_lights_close.dds\nX_DIVISIONS 16\nY_DIVISIONS 8\n"
+		"LIGHT_PARAM_DEF\tairplane_nav_bb\t9\tR\tG\tB\tINDEX\tINTENSITY\tDX\tDY\tDZ\tWIDTH\n"
+		"BILLBOARD_HW\tairplane_nav_bb\tR\tG\tB\t1\tINTENSITY\t1 3 5\tDX\tDY\tDZ\tWIDTH\t0\t0\t0\t0\n"
+		"BILLBOARD_HW\ttaxi_g\t0\t1\t0\t1\t15cd\t1 3 5\t0\t0\t0\t1\t0\t0\t0\t1\n"
+		"SPILL_HW_FLA\ttaxi_g\t0\t1\t0\t1\t5\t1\t0\t1\t0\n"
+		"BILLBOARD_SW\ttest\t1\t1\t1\t1\t1\t1 2 6\t0\t0\t0\t1\tsim/graphics/animation/lights/strobe\n";
+}
+
+TEST_CASE("The catalog groups lights by name prefix", "[xplane][light-edit]")
+{
+	LightCatalog catalog;
+	REQUIRE(catalog.Parse(LIBRARY_LIGHTS));
+
+	const std::vector<LightSummary> lights = SummarizeCatalog(catalog);
+	REQUIRE(lights.size() == 3);
+	CHECK(lights[0].name == "airplane_nav_bb");
+	CHECK(lights[0].group == "airplane");
+	CHECK(lights[1].name == "test");
+	CHECK(lights[1].group == "other");
+	CHECK(lights[2].name == "taxi_g");
+	CHECK(lights[2].group == "taxi");
+
+	const LightSummary &nav = lights[0];
+	CHECK(nav.params.size() == 9);
+	CHECK(nav.billboard);
+	CHECK_FALSE(nav.spill);
+	CHECK(nav.photometric);
+	CHECK(nav.directional);
+	CHECK_FALSE(nav.flashing);
+	CHECK_FALSE(nav.dataref);
+	CHECK(nav.hasCell);
+	CHECK(nav.cell[2] > nav.cell[0]);
+
+	const LightSummary &taxi = lights[2];
+	CHECK(taxi.params.empty());
+	CHECK(taxi.billboard);
+	CHECK(taxi.spill);
+	CHECK(taxi.photometric);
+	CHECK_FALSE(taxi.directional);
+	CHECK(taxi.flashing);
+
+	CHECK(lights[1].dataref);
+	CHECK(lights[1].flashing);	// The strobe processor
+}
+
+TEST_CASE("Light shapes follow spill range and cone width", "[xplane][light-edit]")
+{
+	ResolvedLight spot;
+	LightSpillSpec spill;
+	spill.size = 20.0f;
+	spill.direction[2] = 1.0f;
+	spill.width = 0.5f;
+	spot.spills.push_back(spill);
+
+	const LightShapes shapes = ComputeLightShapes(spot);
+	CHECK(shapes.hasReach);
+	CHECK(shapes.reach == Catch::Approx(20.0f));
+	CHECK(shapes.reachHalfAngleDeg == Catch::Approx(60.0f));
+	CHECK(shapes.falloff == Catch::Approx(10.0f));
+	CHECK(shapes.reachDirection[2] == Catch::Approx(1.0f));
+
+	ResolvedLight point;
+	spill.direction[2] = 0.0f;
+	point.spills.push_back(spill);
+	CHECK(ComputeLightShapes(point).reachHalfAngleDeg == Catch::Approx(180.0f));
+
+	// A photometric billboard's beam: WIDTH is the cosine of its half angle; a legacy one shows where dot + width > 0
+	ResolvedLight beams;
+	LightBillboardSpec photometric;
+	photometric.intensity = 1000.0f;
+	photometric.direction[0] = 1.0f;
+	photometric.width = 0.5f;
+	beams.billboards.push_back(photometric);
+	LightShapes beam = ComputeLightShapes(beams);
+	CHECK(beam.hasBeam);
+	CHECK(beam.beamHalfAngleDeg == Catch::Approx(60.0f));
+	CHECK(beam.beamDirection[0] == Catch::Approx(1.0f));
+
+	LightBillboardSpec legacy;
+	legacy.direction[1] = 2.0f;
+	legacy.width = 0.0f;
+	beams.billboards = { legacy };
+	beam = ComputeLightShapes(beams);
+	CHECK(beam.hasBeam);
+	CHECK(beam.beamHalfAngleDeg == Catch::Approx(90.0f));
+
+	legacy.width = 1.0f;	// Omnidirectional
+	beams.billboards = { legacy };
+	CHECK_FALSE(ComputeLightShapes(beams).hasBeam);
+}
+
+TEST_CASE("Variant copies bring textures and their twins", "[xplane][light-edit]")
+{
+	namespace fs = std::filesystem;
+	const fs::path root = fs::temp_directory_path() / "sedx_light_variant_test";
+	std::error_code ec;
+	fs::remove_all(root, ec);
+	fs::create_directories(root / "pack" / "objects");
+	fs::create_directories(root / "pack" / "textures");
+	const auto write = [](const fs::path &path, const std::string &bytes)
+	{
+		std::ofstream file(path, std::ios::binary);
+		file << bytes;
+	};
+	const std::string head = "I\r\n800\r\nOBJ\r\n\r\nTEXTURE ../textures/wall.png\r\nTEXTURE_LIT ../textures/wall_LIT.png\r\nPOINT_COUNTS 0 0 0 0\r\n";
+	write(root / "pack" / "objects" / "a.obj", head + "LIGHT_NAMED a 0 0 0\r\n");
+	write(root / "pack" / "textures" / "wall.dds", "dds bytes");		// Named .png, shipped as .dds
+	write(root / "pack" / "textures" / "wall_LIT.png", "lit bytes");
+
+	const std::string edited = head + "LIGHT_NAMED a 1 2 3\r\n";
+	fs::path written;
+	FacadeFileCopy report;
+	std::string error;
+	REQUIRE(CopyObjectWithTextures(edited, root / "pack" / "objects" / "a.obj", root / "out", "a_lit", written, &report, &error));
+	CHECK(written == root / "out" / "a_lit.obj");
+	CHECK(fs::exists(root / "out" / "wall.dds"));
+	CHECK(fs::exists(root / "out" / "wall_LIT.png"));
+
+	std::ifstream file(written, std::ios::binary);
+	const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+	CHECK(text == "I\r\n800\r\nOBJ\r\n\r\nTEXTURE wall.png\r\nTEXTURE_LIT wall_LIT.png\r\nPOINT_COUNTS 0 0 0 0\r\nLIGHT_NAMED a 1 2 3\r\n");
+	file.close();
+	fs::remove_all(root, ec);
 }

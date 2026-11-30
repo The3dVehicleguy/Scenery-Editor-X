@@ -202,6 +202,21 @@ namespace SceneryEditorX::XPlane
 	 */
 	bool CopyFacadeFiles(FacadeAsset &asset, const std::filesystem::path &facadeFile, const std::filesystem::path &folder, FacadeFileCopy *report = nullptr,
 		std::string *error = nullptr);
+
+	/**
+	 * @brief Writes OBJ text as <folder>/<stem>.obj with the textures its header rows name copied beside it (the same
+	 * rules as CopyFacadeFiles: twins go along, references keep the kind of file they named, "_2" on a clash, identical
+	 * files reused) and those rows renamed to the copies; everything else is written as given. The Lighting Editor's
+	 * variants of other packs' objects (issue #110).
+	 * @param objectText The OBJ to write (e.g. an edited copy of sourceObject).
+	 * @param sourceObject The file its texture references are relative to.
+	 * @param folder Target folder (created when missing).
+	 * @param stem File name without .obj ("_2"... appended when a different file has it).
+	 * @param written Receives the file written.
+	 * @return False with `error` when a file can't be written.
+	 */
+	bool CopyObjectWithTextures(std::string_view objectText, const std::filesystem::path &sourceObject, const std::filesystem::path &folder,
+		const std::string &stem, std::filesystem::path &written, FacadeFileCopy *report = nullptr, std::string *error = nullptr);
 }
 
 // -------------------------------------------------------
