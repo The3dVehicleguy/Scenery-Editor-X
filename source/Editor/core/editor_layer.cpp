@@ -66,6 +66,7 @@
 #include <Editor/panels/scene_viewport.h>
 #include <Editor/panels/second_viewport_panel.h>
 #include <Editor/panels/settings_panels.h>
+#include <Editor/panels/sign_editor_panel.h>
 #include <Editor/panels/xplane_library_panel.h>
 #include <Editor/settings/editor_preferences.h>
 #include <Editor/settings/editor_settings.h>
@@ -137,14 +138,17 @@ namespace SceneryEditorX
 		constexpr PanelInfo PANEL_FACADES			= { "FacadeInspector",	"FACADES###FacadeInspector", TrNoop("Facades"),		SEDX_ICON_BUILDING_O };
 		constexpr PanelInfo PANEL_FACADE_EDITOR		= { "FacadeEditor",		"FACADE EDITOR###FacadeEditor", TrNoop("Facade Editor"),		SEDX_ICON_PICTURE_O };
 		constexpr PanelInfo PANEL_ENVIRONMENT		= { "Environment",		"ENVIRONMENT###Environment", TrNoop("Environment"),		SEDX_ICON_SUN_O };
+		constexpr PanelInfo PANEL_SIGN_EDITOR		= { "SignEditor",		"SIGN EDITOR###SignEditor", TrNoop("Sign Editor"),		SEDX_ICON_FLAG };
 
 		constexpr PanelInfo s_StripPanels[] =
 		{
-			PANEL_PROPERTIES, PANEL_OUTLINER, PANEL_PROJECT, PANEL_AIRPORTS, PANEL_XPLANE, PANEL_FACADES, PANEL_FACADE_EDITOR, PANEL_ENVIRONMENT, PANEL_ASSETS, PANEL_CONSOLE, PANEL_SCENE_SETTINGS, PANEL_CAMERA, PANEL_RENDERER, PANEL_VIEWPORT, PANEL_VIEWPORT2
+			PANEL_PROPERTIES, PANEL_OUTLINER, PANEL_PROJECT, PANEL_AIRPORTS, PANEL_XPLANE, PANEL_FACADES,
+			PANEL_FACADE_EDITOR, PANEL_SIGN_EDITOR, PANEL_ENVIRONMENT, PANEL_ASSETS, PANEL_CONSOLE,
+			PANEL_SCENE_SETTINGS, PANEL_CAMERA, PANEL_RENDERER, PANEL_VIEWPORT, PANEL_VIEWPORT2
 		};
 
 		/* Bump when the default layout changes so existing users get the new arrangement once. */
-		constexpr const char *DOCKSPACE_NAME = "SEDX_EditorDockspace_v8";
+		constexpr const char *DOCKSPACE_NAME = "SEDX_EditorDockspace_v9";
 
 		constexpr ImGuiWindowFlags SIDE_BAR_FLAGS = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
 
@@ -361,6 +365,7 @@ namespace SceneryEditorX
 		m_PanelManager->AddPanel<ProjectPanel>(PanelCategory::Editor, PANEL_PROJECT.id, PANEL_PROJECT.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeInspectorPanel>(PanelCategory::Editor, PANEL_FACADES.id, PANEL_FACADES.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeEditorPanel>(PanelCategory::Editor, PANEL_FACADE_EDITOR.id, PANEL_FACADE_EDITOR.name.text, false, &m_Context);
+		m_PanelManager->AddPanel<SignEditorPanel>(PanelCategory::Editor, PANEL_SIGN_EDITOR.id, PANEL_SIGN_EDITOR.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<EnvironmentPanel>(PanelCategory::Editor, PANEL_ENVIRONMENT.id, PANEL_ENVIRONMENT.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<SceneSettingsPanel>(PanelCategory::Settings, PANEL_SCENE_SETTINGS.id, PANEL_SCENE_SETTINGS.name.text, true);
 		m_PanelManager->AddPanel<CameraSettingsPanel>(PanelCategory::Settings, PANEL_CAMERA.id, PANEL_CAMERA.name.text, true);
@@ -1002,9 +1007,11 @@ namespace SceneryEditorX
 		//  |            |                          | OUTLINER/PROJECT |
 		//  | PROPERTIES |        VIEWPORT          +------------------+
 		//  |            |                          | SCENE SETTINGS / |
-		//  |            +--------------------------+ CAMERA /         |
-		//  |            | ASSETS / CONSOLE         | RENDERER/FACADES/|
-		//  |            |                          | FACADE EDITOR    |
+		//  |            |                          | CAMERA /         |
+		//  |            +--------------------------+ RENDERER/FACADES/|
+		//  |            | ASSETS / CONSOLE /       | FACADE EDITOR /  |
+		//  |            | X-PLANE LIBRARY/AIRPORTS | SIGN EDITOR /    |
+		//  |            |                          | ENVIRONMENT      |
 		//  +------------+--------------------------+------------------+
 		ImGuiID center = dockspaceId;
 		const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
@@ -1020,6 +1027,7 @@ namespace SceneryEditorX
 		ImGui::DockBuilderDockWindow(PANEL_RENDERER.window, rightBottom);
 		ImGui::DockBuilderDockWindow(PANEL_FACADES.window, rightBottom);
 		ImGui::DockBuilderDockWindow(PANEL_FACADE_EDITOR.window, rightBottom);
+		ImGui::DockBuilderDockWindow(PANEL_SIGN_EDITOR.window, rightBottom);
 		ImGui::DockBuilderDockWindow(PANEL_ENVIRONMENT.window, rightBottom);
 		ImGui::DockBuilderDockWindow(PANEL_ASSETS.window, bottom);
 		ImGui::DockBuilderDockWindow(PANEL_CONSOLE.window, bottom);
@@ -1221,6 +1229,18 @@ namespace SceneryEditorX
 			}
 			else if (args[i] == "--focus-panel")
 				m_FocusPanel = args[++i];	// A panel id ("Environment", "RendererStats"...): its tab comes to the front
+			else if (args[i] == "--sign-editor")
+			{
+				// --sign-editor <text>: the SIGN EDITOR opens with this sign text (captures, checks)
+				SignEditorPanel::RequestText(args[++i]);
+				if (m_FocusPanel.empty())
+					m_FocusPanel = PANEL_SIGN_EDITOR.id;
+			}
+			else if (args[i] == "--sign-editor-float")
+			{
+				// --sign-editor-float <width>: the SIGN EDITOR floats this wide, centred in the window (captures)
+				SignEditorPanel::RequestFloat(std::strtof(args[++i].c_str(), nullptr));
+			}
 			else if (args[i] == "--xp-asset")
 				m_StartupAssets.push_back(args[++i]);
 			else if (args[i] == "--xp-time")
