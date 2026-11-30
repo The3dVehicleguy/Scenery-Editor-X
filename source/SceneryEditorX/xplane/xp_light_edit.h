@@ -109,7 +109,8 @@ namespace SceneryEditorX::XPlane
 	 * @param out Receives the new text (untouched on failure).
 	 * @param error Receives why it failed (optional).
 	 * @return False when a light's source line no longer holds a light command (the text isn't the one it was built
-	 * from), or a new light has no command to write (a legacy entry) or no line to follow (an empty file).
+	 * from), a new light has no command to write (a legacy entry) or no line to follow (an empty file), or a light it
+	 * writes has a name or argument that wouldn't read back as one word (empty, a blank or line break, or a '#').
 	 */
 	bool ApplyLightEdits(std::string_view text, const LightDocument &document, std::string &out, std::string *error = nullptr);
 

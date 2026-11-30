@@ -44,6 +44,7 @@
 #include "facade_tool.h"
 #include "node_tool.h"
 #include "selection_bounds.h"
+#include "sign_placement.h"
 #include "transform_tool.h"
 #include "viewport_gizmo.h"
 #include "viewport_menus.h"
@@ -55,6 +56,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <numbers>
 #include <optional>
 #include <unordered_set>
 #include <SceneryEditorX/logging/logging.hpp>
@@ -171,6 +173,22 @@ namespace SceneryEditorX::ToolsSelfTest
 			DeleteUndo,
 			Box,
 			WaitBox,
+			SignBegin,
+			SignAdd,
+			SignSelected,
+			SignUndoRedo,
+			SignSky,
+			SignSkyCheck,
+			SignGround,
+			SignGroundCheck,
+			SignGroundSelected,
+			SignEscape,
+			SignUpdate,
+			SignUpdateCheck,
+			SignSource,
+			SignLocks,
+			SignEnd,
+			SignClick,
 			Finish,
 			Showcase,
 			ShowcaseSpline,
@@ -317,6 +335,27 @@ namespace SceneryEditorX::ToolsSelfTest
 			size_t idPoint = 0;
 			int idHovered[3] = {};					// Points per column that hovered an item of the list
 			int idConflicts = 0;
+
+			// SIGN EDITOR into the scene (issue 116, SignPlacement): --sign-selftest
+			bool signOnly = false;
+			std::optional<ViewportCamera::Rig> signRig;	// The view before (put back after)
+			bool signTilted = false;				// The camera was turned up to see the sky
+			size_t signsBefore = 0;					// The airport's signs before the checks
+			size_t signsAtClick = 0;				// ... and before a scripted click
+			uint32_t signIndex = 0;					// The sign AddSign added
+			XPlane::AptSign signAdded;				// ... as it was added
+			Point3 signHit;							// Where the view's ray met the ground
+			int signFrames = 0;
+			int signPhase = 0;
+			ImVec2 signClick;						// Where a scripted placement click goes
+			Step signNext = Step::Done;				// ... and what comes after it
+			uint64_t signSelection = 0;				// EditorSelection's revision before a click
+			uint64_t signHistory = 0;				// EditorHistory's revision before a step
+			uint64_t signEntity = 0;				// The sign's entity before an update
+			AirportEdit::Snapshot signRow;			// The sign before an update
+			std::optional<SignPlacement::SignSource> signSource;	// An airport sign kept as the SIGN EDITOR keeps one
+			XPlane::AptSign signLower;				// The sign deleted below it (compared after its undo)
+			size_t signsAtSource = 0;				// The airport's signs before those deletes
 		};
 
 		State &S()
@@ -709,6 +748,93 @@ namespace SceneryEditorX::ToolsSelfTest
 			const XPlane::AptNode &apt = rings->front().nodes[node];
 			return XPlane::SceneAirports::GetProjection().ToLocal(apt.latitude, apt.longitude);
 		}
+
+		// -------------------------------------------------------
+		// Sign checks
+
+		constexpr const char *SIGN_ADDED = "{@L}H{@@}{@Y}{^l}A{^r}";	// A location sign, a direction sign on its back
+		constexpr const char *SIGN_CLICKED = "{@Y}B{^r}";
+		constexpr const char *SIGN_UPDATED = "{@R}22-4{@Y}{^l}B";
+		constexpr const char *SIGN_RESPELLED = "{@R}22-4{@Y,^l}B";		// SIGN_UPDATED's glyphs, spelled another way
+
+		bool SameSign(const XPlane::AptSign &a, const XPlane::AptSign &b)
+		{
+			return a.latitude == b.latitude && a.longitude == b.longitude && a.heading == b.heading &&
+				a.size == b.size && a.text == b.text;
+		}
+
+		const XPlane::AptSign *FindSign(const uint32_t index)
+		{
+			const XPlane::AirportDocument *airport = EditorAirports::GetDocument();
+			return airport && index < airport->airport.signs.size() ? &airport->airport.signs[index] : nullptr;
+		}
+
+		size_t SignCount()
+		{
+			const XPlane::AirportDocument *airport = EditorAirports::GetDocument();
+			return airport ? airport->airport.signs.size() : 0;
+		}
+
+		/* @brief A SignPlacement::SourceChange for the log. */
+		const char *SourceChangeName(const SignPlacement::SourceChange change)
+		{
+			switch (change)
+			{
+				case SignPlacement::SourceChange::Same:		return "same";
+				case SignPlacement::SourceChange::Shifted:	return "shifted";
+				case SignPlacement::SourceChange::Edited:	return "edited";
+				case SignPlacement::SourceChange::Moved:	return "moved";
+				case SignPlacement::SourceChange::Gone:		return "gone";
+			}
+			return "?";
+		}
+
+		/* @brief The camera's heading worked out on its own: its forward (+X east, -Z north), clockwise from north. */
+		double CameraHeading(const ViewportView &view)
+		{
+			const double heading = std::atan2(view.forward.x, -view.forward.z) * 180.0 / std::numbers::pi;
+			return heading < 0.0 ? heading + 360.0 : heading;
+		}
+
+		/* @brief Degrees between two headings (0 to 180). */
+		double HeadingError(const double a, const double b)
+		{
+			return std::abs(std::remainder(a - b, 360.0));
+		}
+
+		/* @brief Metres between a sign's position (projected) and a point of the scene, on the ground plane. */
+		double SignOffset(const XPlane::AptSign &sign, const Point3 &point)
+		{
+			const XPlane::Point2 local = XPlane::SceneAirports::GetProjection().ToLocal(sign.latitude, sign.longitude);
+			return std::hypot(local.x - point.x, local.z - point.z);
+		}
+
+		/* @brief A point of the image's upper half (whole pixels) whose ray goes above the horizon, if any. */
+		std::optional<ImVec2> SkyPoint(const ViewportView &view)
+		{
+			const float x = std::floor(view.imageMin.x + view.imageSize.x * 0.5f);
+			for (float y = view.imageMin.y + 6.0f; y < view.imageMin.y + view.imageSize.y * 0.5f; y += 8.0f)
+			{
+				const ImVec2 point(x, std::floor(y));
+				Point3 origin, direction, hit;
+				view.ScreenRay(point, origin, direction);
+				if (direction.y > 0.02 && !view.RayToGround(point, hit))
+					return point;
+			}
+			return std::nullopt;
+		}
+
+		/* @brief Starts a scripted left click (Step::SignClick); next comes a few frames after it is let go. */
+		void StartSignClick(State &s, const ImVec2 &at, const Step next)
+		{
+			s.signClick = at;
+			s.signNext = next;
+			s.signPhase = 0;
+			s.signsAtClick = SignCount();
+			s.signSelection = EditorSelection::GetRevision();
+			s.signHistory = EditorHistory::GetRevision();
+			s.step = Step::SignClick;
+		}
 	}
 
 	void Enable()
@@ -730,6 +856,11 @@ namespace SceneryEditorX::ToolsSelfTest
 	{
 		S().gizmoOnly = true;
 		S().gizmoShowcase = showcase;
+	}
+
+	void EnableSignTests()
+	{
+		S().signOnly = true;
 	}
 
 	bool IsEnabled()
@@ -768,7 +899,7 @@ namespace SceneryEditorX::ToolsSelfTest
 					const ProjectFile::ProjectDocument *project = EditorProjects::GetDocument();
 					s.hadRecovery = project && project->GetRecovery().has_value();
 					EDITOR_INFO_TAG(LOG_TAG, "Scene settled after {} frames: starting", s.frames);
-					s.step = s.gizmoOnly ? Step::GizmoBegin : Step::Pick;
+					s.step = s.signOnly ? Step::SignBegin : (s.gizmoOnly ? Step::GizmoBegin : Step::Pick);
 				}
 				break;
 			}
@@ -3282,6 +3413,555 @@ namespace SceneryEditorX::ToolsSelfTest
 				}
 				EDITOR_INFO_TAG(LOG_TAG, "Box over the middle of the image: {} entities -> {} selectable targets", ids.size(), targets.size());
 				Check(!targets.empty(), "box selection finds targets");
+				s.step = Step::Finish;
+				break;
+			}
+
+			// The SIGN EDITOR's ways into the scene (SignPlacement): a sign added in the middle of the view, selected,
+			// undone and redone; placement clicks in the sky and on the ground; Esc; Update selected sign and its undo
+			case Step::SignBegin:
+			{
+				const XPlane::AirportDocument *airport = EditorAirports::GetDocument();
+				const bool loaded = airport && XPlane::SceneAirports::IsLoaded();
+				Check(loaded, "signs: an airport is open in the scene");
+				if (!loaded)
+				{
+					s.step = Step::Finish;
+					break;
+				}
+				ViewportCamera::Rig rig;
+				if (EditorCamera::GetRig(rig))
+					s.signRig = rig;
+				EditorTools::SetTool(EditorTools::Tool::Select);
+				EditorSelection::Clear(context);
+				SignPlacement::Cancel();
+				s.signsBefore = airport->airport.signs.size();
+				EDITOR_INFO_TAG(LOG_TAG, "Sign checks on {}: {} signs", airport->airport.id, s.signsBefore);
+				// The checks add at the middle of the view: tilted down when it looks above the horizon there
+				Point3 ground;
+				const ImVec2 middle(view.imageMin.x + view.imageSize.x * 0.5f,
+					view.imageMin.y + view.imageSize.y * 0.5f);
+				if (!view.RayToGround(middle, ground) && s.signRig)
+				{
+					EDITOR_INFO_TAG(LOG_TAG, "The middle of the view is above the horizon: turning the camera down");
+					const Point3 eye = rig.Eye();
+					rig.pitch = -0.6;
+					rig.KeepEye(eye);
+					EditorCamera::SetRig(rig);
+					s.wait = 30;
+				}
+				s.step = Step::SignAdd;
+				break;
+			}
+
+			case Step::SignAdd:
+			{
+				// (a) AddSign at the middle of the view: one row with the text and size given, the camera's heading, a
+				// position that projects back onto the ground the view's ray met, one undo step
+				const ImVec2 middle = Pixel(ImVec2(view.imageMin.x + view.imageSize.x * 0.5f,
+					view.imageMin.y + view.imageSize.y * 0.5f));
+				Point3 hit;
+				const bool ground = view.RayToGround(middle, hit);
+				Check(ground, "signs: the middle of the view is on the ground");
+				if (!ground)
+				{
+					s.step = Step::SignEnd;
+					break;
+				}
+				double latitude = 0.0, longitude = 0.0;
+				XPlane::SceneAirports::GetProjection().ToGeo({ hit.x, hit.z }, latitude, longitude);
+				const float heading = static_cast<float>(XPlane::DirectionToHeading({ view.forward.x,
+					view.forward.z }));
+				s.signHistory = EditorHistory::GetRevision();
+				const bool added = SignPlacement::AddSign(context, latitude, longitude, heading, SIGN_ADDED, 2);
+				Check(added && SignCount() == s.signsBefore + 1, "signs: AddSign adds one sign row");
+				if (!added || SignCount() != s.signsBefore + 1)
+				{
+					s.step = Step::SignEnd;
+					break;
+				}
+				s.signIndex = static_cast<uint32_t>(SignCount() - 1);
+				s.signAdded = *FindSign(s.signIndex);
+				s.signHit = hit;
+				const XPlane::AptSign &sign = s.signAdded;
+				Check(sign.text == SIGN_ADDED && sign.size == 2 && sign.latitude == latitude &&
+					sign.longitude == longitude, "signs: ... with the text, size and position given");
+				const double cameraHeading = CameraHeading(view);
+				Check(HeadingError(sign.heading, cameraHeading) < 0.01, std::format("signs: ... facing the way the "
+					"camera looks (heading {:.2f}, the camera's {:.2f})", sign.heading, cameraHeading));
+				const double offset = SignOffset(sign, hit);
+				Check(offset < 0.1, std::format("signs: ... at a position that projects back onto the ground hit "
+					"({:.4f} m off)", offset));
+				Check(EditorHistory::GetRevision() != s.signHistory && EditorHistory::GetUndoLabel() == "Add sign",
+					"signs: ... as one undo step, \"Add sign\"");
+				s.signFrames = 0;
+				s.step = Step::SignSelected;
+				break;
+			}
+
+			case Step::SignSelected:
+			{
+				// (e) The scene draws the new row on a later frame, and the sign is selected then
+				const uint64_t entity = XPlane::SceneAirports::FindEntity(AirportElementKind::Sign, s.signIndex);
+				const XPlane::AirportElementComponent *element = EditorAirports::GetSelectedElement(context);
+				const bool selected = entity != 0 && EditorSelection::Get().size() == 1 &&
+					EditorSelection::IsSelected(Target::ForElement(AirportElementKind::Sign, s.signIndex)) && element &&
+					element->kind == AirportElementKind::Sign && element->index == s.signIndex;
+				if (!selected && ++s.signFrames < 600)
+					break;
+				Check(entity != 0, std::format("signs: the scene draws the new sign ({} frame(s) later)",
+					s.signFrames + 1));
+				Check(selected, "signs: the new sign becomes the selection");
+				// Where the scene stands it: the frame AddSign's latitude / longitude came from is the scene's
+				if (Entity *drawn = entity != 0 ? EditorScene::FindEntity(EditorScene::FindHandle(entity)) : nullptr)
+				{
+					const xMath::Matrix world = drawn->GetMatrix();
+					const double offset = std::hypot(world.m30 - s.signHit.x, world.m32 - s.signHit.z);
+					Check(offset < 0.1, std::format("signs: the scene stands it on the ground hit ({:.4f} m off)",
+						offset));
+				}
+				s.signPhase = 0;
+				s.step = Step::SignUndoRedo;
+				break;
+			}
+
+			case Step::SignUndoRedo:
+			{
+				// (b) Undo takes the sign away (from the scene too), Redo brings it back as it was
+				switch (s.signPhase++)
+				{
+					case 0:
+						Check(EditorHistory::GetUndoLabel() == "Add sign" && EditorHistory::Undo() &&
+							SignCount() == s.signsBefore, "signs: Undo takes the added sign away");
+						s.wait = 5;		// The scene is rebuilt without it
+						break;
+					case 1:
+					{
+						Check(XPlane::SceneAirports::FindEntity(AirportElementKind::Sign, s.signIndex) == 0,
+							"signs: ... from the scene too");
+						const bool redone = EditorHistory::Redo();
+						const XPlane::AptSign *sign = FindSign(s.signIndex);
+						Check(redone && SignCount() == s.signsBefore + 1 && sign && SameSign(*sign, s.signAdded),
+							"signs: Redo brings it back bit for bit");
+						s.wait = 5;
+						break;
+					}
+					default:
+						// Selected for the clicks: a click that reached the other tools would change the selection
+						EditorSelection::Select(context, Target::ForElement(AirportElementKind::Sign, s.signIndex));
+						s.step = Step::SignSky;
+						break;
+				}
+				break;
+			}
+
+			case Step::SignSky:
+			{
+				// (c) Armed, a click above the horizon adds nothing, keeps the hint and the placement, and reaches no
+				// other tool. The camera turns up a little first when no part of the view is sky.
+				const std::optional<ImVec2> sky = SkyPoint(view);
+				if (!sky && !s.signTilted && s.signRig)
+				{
+					ViewportCamera::Rig rig = *s.signRig;
+					const Point3 eye = rig.Eye();
+					rig.pitch = 0.1;
+					rig.KeepEye(eye);
+					EditorCamera::SetRig(rig);
+					EDITOR_INFO_TAG(LOG_TAG, "No sky in view: turning the camera up a little");
+					s.signTilted = true;
+					s.wait = 30;
+					break;
+				}
+				SignPlacement::Arm(SIGN_CLICKED, 1);
+				const std::string hint = EditorTools::GetHint();
+				Check(SignPlacement::IsArmed() && !hint.empty() && hint == SignPlacement::GetHint(),
+					"signs: Place in scene arms the placement, its hint in the viewport");
+				Check(sky.has_value(), "signs: part of the view is sky");
+				if (!sky)
+				{
+					s.step = Step::SignEscape;
+					break;
+				}
+				StartSignClick(s, *sky, Step::SignSkyCheck);
+				break;
+			}
+
+			case Step::SignClick:
+			{
+				// One phase a frame (what is queued now reaches the tools on the next frame): move, press, let go
+				switch (s.signPhase++)
+				{
+					case 0:
+						UI::SetScriptedMouse(s.signClick, false);
+						break;
+					case 1:
+						UI::SetScriptedMouse(s.signClick, true);
+						break;
+					case 2:
+						UI::SetScriptedMouse(s.signClick, false);
+						break;
+					default:
+						UI::SetScriptedMouse(std::nullopt);
+						s.wait = 20;	// What a click that reached the picking would select comes back within this
+						s.step = s.signNext;
+						break;
+				}
+				break;
+			}
+
+			case Step::SignSkyCheck:
+			{
+				Check(SignCount() == s.signsAtClick && EditorHistory::GetRevision() == s.signHistory,
+					"signs: a click in the sky adds nothing");
+				Check(SignPlacement::IsArmed() && !SignPlacement::GetHint().empty() &&
+					EditorTools::GetHint() == SignPlacement::GetHint(), "signs: ... keeps the hint and stays armed");
+				Check(EditorSelection::GetRevision() == s.signSelection && !EditorTools::IsBusy() &&
+					EditorSelection::IsSelected(Target::ForElement(AirportElementKind::Sign, s.signIndex)),
+					"signs: ... and reaches no other tool (no pick, no box: the selection stays)");
+				if (s.signTilted && s.signRig)
+				{
+					EditorCamera::SetRig(*s.signRig);	// Back to the view of the ground
+					s.wait = 30;
+				}
+				s.step = Step::SignGround;
+				break;
+			}
+
+			case Step::SignGround:
+			{
+				// (f) Still armed, a click on the ground adds the armed sign where it met the ground, facing the way
+				// the camera looks, as one undo step; the placement disarms and the new sign is selected
+				Check(SignPlacement::IsArmed(), "signs: the placement is still armed for a click on the ground");
+				const ImVec2 at = Pixel(ImVec2(view.imageMin.x + view.imageSize.x * 0.5f + 60.0f,
+					view.imageMin.y + view.imageSize.y * 0.5f));
+				const bool ground = view.RayToGround(at, s.signHit);
+				Check(ground, "signs: the point clicked is on the ground");
+				if (!ground)
+				{
+					s.step = Step::SignEscape;
+					break;
+				}
+				StartSignClick(s, at, Step::SignGroundCheck);
+				break;
+			}
+
+			case Step::SignGroundCheck:
+			{
+				const XPlane::AptSign *sign = SignCount() == s.signsAtClick + 1 ?
+					FindSign(static_cast<uint32_t>(s.signsAtClick)) : nullptr;
+				Check(sign != nullptr, "signs: a click on the ground adds one sign");
+				if (sign)
+				{
+					Check(sign->text == SIGN_CLICKED && sign->size == 1,
+						"signs: ... the armed one (its text and size)");
+					const double offset = SignOffset(*sign, s.signHit);
+					Check(offset < 0.1, std::format("signs: ... where the click met the ground ({:.4f} m off)",
+						offset));
+					const double cameraHeading = CameraHeading(view);
+					Check(HeadingError(sign->heading, cameraHeading) < 0.01, std::format("signs: ... facing the way "
+						"the camera looks (heading {:.2f}, the camera's {:.2f})", sign->heading, cameraHeading));
+				}
+				Check(EditorHistory::GetRevision() != s.signHistory && EditorHistory::GetUndoLabel() == "Add sign",
+					"signs: ... as one undo step");
+				Check(!SignPlacement::IsArmed() && !EditorTools::IsBusy(),
+					"signs: one sign per arm: the placement disarms");
+				s.signFrames = 0;
+				s.step = sign ? Step::SignGroundSelected : Step::SignEscape;
+				break;
+			}
+
+			case Step::SignGroundSelected:
+			{
+				const Target clicked = Target::ForElement(AirportElementKind::Sign,
+					static_cast<uint32_t>(s.signsAtClick));
+				const bool selected = EditorSelection::Get().size() == 1 && EditorSelection::IsSelected(clicked);
+				if (!selected && ++s.signFrames < 600)
+					break;
+				Check(selected, "signs: the clicked sign becomes the selection, and nothing else");
+				Check(EditorHistory::Undo() && SignCount() == s.signsAtClick,
+					"signs: Undo takes the clicked sign away");
+				s.wait = 5;
+				s.step = Step::SignEscape;
+				break;
+			}
+
+			case Step::SignEscape:
+			{
+				// Esc cancels an armed placement and nothing else (the selection stays); the next one deselects as
+				// before
+				const Target sign = Target::ForElement(AirportElementKind::Sign, s.signIndex);
+				EditorSelection::Select(context, sign);
+				SignPlacement::Arm(SIGN_CLICKED, 1);
+				const uint64_t revision = EditorSelection::GetRevision();
+				EditorTools::Escape(context);
+				Check(!SignPlacement::IsArmed() && EditorSelection::GetRevision() == revision &&
+					EditorSelection::IsSelected(sign), "signs: Esc cancels the placement and keeps the selection");
+				EditorTools::Escape(context);
+				Check(EditorSelection::IsEmpty(), "signs: the next Esc clears the selection, as without a placement");
+				s.step = Step::SignUpdate;
+				break;
+			}
+
+			case Step::SignUpdate:
+			{
+				// (d) Update selected sign: the new text and size into the selected sign (position and heading kept) as
+				// one undo step; writing what it holds already records nothing; text X-Plane can't read is refused
+				const XPlane::AirportDocument *airport = EditorAirports::GetDocument();
+				const XPlane::AptSign *before = FindSign(s.signIndex);
+				Check(before != nullptr, "signs: the added sign is there to update");
+				if (!airport || !before)
+				{
+					s.step = Step::SignEnd;
+					break;
+				}
+				const XPlane::AptSign old = *before;
+				EditorSelection::Select(context, Target::ForElement(AirportElementKind::Sign, s.signIndex));
+				s.signRow = AirportEdit::Capture(airport->airport, AirportElementKind::Sign, s.signIndex);
+				s.signEntity = XPlane::SceneAirports::FindEntity(AirportElementKind::Sign, s.signIndex);
+				s.signHistory = EditorHistory::GetRevision();
+				const bool updated = SignPlacement::UpdateSign(s.signIndex, SIGN_UPDATED, 3);
+				const XPlane::AptSign *after = FindSign(s.signIndex);
+				Check(updated && after && after->text == SIGN_UPDATED && after->size == 3,
+					"signs: Update selected sign writes the new text and size");
+				Check(after && after->latitude == old.latitude && after->longitude == old.longitude &&
+					after->heading == old.heading, "signs: ... and keeps its position and heading");
+				Check(EditorHistory::GetRevision() != s.signHistory && EditorHistory::GetUndoLabel() == "Edit sign",
+					"signs: ... as one undo step, \"Edit sign\"");
+				const uint64_t revision = EditorHistory::GetRevision();
+				Check(!SignPlacement::UpdateSign(s.signIndex, SIGN_UPDATED, 3) &&
+					EditorHistory::GetRevision() == revision,
+					"signs: writing what the sign holds already records nothing");
+				// The same glyphs spelled another way: the sign shows this already, its text isn't respelled
+				const bool respelled = SignPlacement::ShowsAlready(s.signIndex, SIGN_RESPELLED, 3) &&
+					!SignPlacement::UpdateSign(s.signIndex, SIGN_RESPELLED, 3);
+				const XPlane::AptSign *spelled = FindSign(s.signIndex);
+				Check(respelled && EditorHistory::GetRevision() == revision && spelled &&
+					spelled->text == SIGN_UPDATED, "signs: ... nor does the same sign spelled another way (its text "
+					"stays as it is)");
+				const size_t count = SignCount();
+				const bool refused = !SignPlacement::UpdateSign(s.signIndex, "{@Q}A", 3) &&
+					!SignPlacement::AddSign(context, old.latitude, old.longitude, 0.0f, "{@Q}A", 2);
+				const XPlane::AptSign *kept = FindSign(s.signIndex);
+				Check(refused && SignCount() == count && EditorHistory::GetRevision() == revision && kept &&
+					kept->text == SIGN_UPDATED, "signs: text X-Plane can't read is neither written nor added");
+				s.signFrames = 0;
+				s.signPhase = 0;
+				s.step = Step::SignUpdateCheck;
+				break;
+			}
+
+			case Step::SignUpdateCheck:
+			{
+				// The row is rebuilt with its new text (a new entity named after it); Undo puts the old row back bit
+				// for bit (drawn again), Redo the new one, and the last Undo leaves the sign as it was added
+				const uint64_t entity = XPlane::SceneAirports::FindEntity(AirportElementKind::Sign, s.signIndex);
+				const auto drawnAs = [entity](const char *text)
+				{
+					const entt::entity handle = EditorScene::FindHandle(entity);
+					return handle != entt::null && EditorScene::GetName(handle) == std::string("Sign ") + text;
+				};
+				const char *expected = s.signPhase == 0 ? SIGN_UPDATED : SIGN_ADDED;
+				const bool rebuilt = entity != 0 && entity != s.signEntity && drawnAs(expected);
+				if (!rebuilt && ++s.signFrames < 600)
+					break;
+				if (s.signPhase == 0)
+				{
+					Check(rebuilt, std::format("signs: the scene rebuilds the sign with its new text ({} frame(s) "
+						"later)", s.signFrames + 1));
+					const bool undone = EditorHistory::Undo();
+					const XPlane::AptSign *sign = FindSign(s.signIndex);
+					const XPlane::AptSign *old = std::get_if<XPlane::AptSign>(&s.signRow);
+					Check(undone && sign && old && SameSign(*sign, *old),
+						"signs: Undo puts the old sign back bit for bit");
+					s.signEntity = entity;
+					s.signFrames = 0;
+					s.signPhase = 1;
+					break;
+				}
+				Check(rebuilt, "signs: ... and the scene draws it as it was");
+				const bool redone = EditorHistory::Redo();
+				const XPlane::AptSign *sign = FindSign(s.signIndex);
+				Check(redone && sign && sign->text == SIGN_UPDATED && sign->size == 3,
+					"signs: Redo writes the update again");
+				const bool undone = EditorHistory::Undo();
+				sign = FindSign(s.signIndex);
+				Check(undone && sign && SameSign(*sign, s.signAdded), "signs: ... and Undo takes it back again");
+				s.wait = 5;
+				s.signPhase = 0;
+				s.step = Step::SignSource;
+				break;
+			}
+
+			case Step::SignSource:
+			{
+				// The SIGN EDITOR's source sign is known by what its row holds (SignPlacement::FollowSource): an edit
+				// of that row elsewhere is followed; deleting or restoring other rows finds it again at its new index
+				// and never takes the sign now at its old index for it (the working sign keeps its text); deleting it
+				// drops it. One phase a frame, the scene's undo list left as it was.
+				using SignPlacement::SourceChange;
+				const XPlane::AirportDocument *airport = EditorAirports::GetDocument();
+				if (!airport)
+				{
+					s.step = Step::SignEnd;
+					break;
+				}
+				switch (s.signPhase++)
+				{
+					case 0:
+					{
+						std::optional<SignPlacement::SignSource> source = SignPlacement::RememberSign(s.signIndex);
+						const SourceChange same = source ? SignPlacement::FollowSource(*source) : SourceChange::Gone;
+						Check(same == SourceChange::Same, std::format("signs: a source sign is found where it was ({})",
+							SourceChangeName(same)));
+						if (!source)
+							break;
+						const bool updated = SignPlacement::UpdateSign(s.signIndex, SIGN_UPDATED, 3);
+						const SourceChange edited = SignPlacement::FollowSource(*source);
+						Check(updated && edited == SourceChange::Edited && source->index == s.signIndex &&
+							source->row.text == SIGN_UPDATED && source->row.size == 3, std::format("signs: an edit of "
+							"the source's row elsewhere is followed as that row, edited ({})",
+							SourceChangeName(edited)));
+						const bool undone = EditorHistory::Undo();
+						const SourceChange back = SignPlacement::FollowSource(*source);
+						Check(undone && back == SourceChange::Edited && source->row.text == SIGN_ADDED &&
+							source->row.size == 2, std::format("signs: ... and so is its undo ({})",
+							SourceChangeName(back)));
+						s.wait = 5;
+						break;
+					}
+					case 1:
+					{
+						// An airport sign with one below and one above it: the sign below goes, through Del
+						Check(s.signsBefore >= 3, "signs: the airport has signs around a source to delete");
+						if (s.signsBefore < 3)
+						{
+							s.step = Step::SignLocks;
+							break;
+						}
+						s.signSource = SignPlacement::RememberSign(1);
+						s.signLower = airport->airport.signs[0];
+						s.signsAtSource = SignCount();
+						const XPlane::AptSign source = s.signSource->row;
+						EditorSelection::Select(context, Target::ForElement(AirportElementKind::Sign, 0));
+						const bool deleted = EditorTools::DeleteSelection(context);
+						Check(deleted && SignCount() == s.signsAtSource - 1 &&
+							EditorHistory::GetUndoLabel().starts_with("Delete"),
+							"signs: Del deletes the sign below the source, one undo step");
+						const SourceChange change = SignPlacement::FollowSource(*s.signSource);
+						Check(change == SourceChange::Shifted && s.signSource->index == 0 &&
+							SameSign(s.signSource->row, source), std::format("signs: ... and the source is found again "
+							"one row down, as it was: the working sign keeps its text ({})", SourceChangeName(change)));
+						const XPlane::AptSign *atOld = FindSign(1);
+						Check(atOld && !SameSign(*atOld, source), "signs: ... while its old row holds another sign "
+							"(the one the index alone would have followed)");
+						s.wait = 5;
+						break;
+					}
+					case 2:
+					{
+						// The source itself goes: dropped, the sign now at its row not taken for it (a sign with the
+						// same text and size there would count as it, moved: the working sign's text is the same then)
+						const SignPlacement::SignSource kept = *s.signSource;
+						EditorSelection::Select(context, Target::ForElement(AirportElementKind::Sign, kept.index));
+						const bool deleted = EditorTools::DeleteSelection(context);
+						SignPlacement::SignSource source = kept;
+						const SourceChange change = SignPlacement::FollowSource(source);
+						const XPlane::AptSign *now = FindSign(kept.index);
+						const bool lookAlike = now && now->text == kept.row.text && now->size == kept.row.size;
+						const bool dropped = change == SourceChange::Gone ||
+							(change == SourceChange::Moved && lookAlike);
+						Check(deleted && SignCount() == s.signsAtSource - 2 && dropped, std::format("signs: deleting "
+							"the source drops it; the sign now at its row isn't taken for it ({})",
+							SourceChangeName(change)));
+						s.wait = 5;
+						break;
+					}
+					default:
+					{
+						// Undone, the source is back where it was found, then one row up again with the sign below it
+						const bool undoSource = EditorHistory::Undo();
+						const SourceChange back = SignPlacement::FollowSource(*s.signSource);
+						Check(undoSource && back == SourceChange::Same && s.signSource->index == 0,
+							std::format("signs: undoing that delete brings the source back ({})",
+							SourceChangeName(back)));
+						const bool undoLower = EditorHistory::Undo();
+						const SourceChange up = SignPlacement::FollowSource(*s.signSource);
+						const XPlane::AptSign *lower = FindSign(0);
+						Check(undoLower && up == SourceChange::Shifted && s.signSource->index == 1 &&
+							SignCount() == s.signsAtSource && lower && SameSign(*lower, s.signLower),
+							std::format("signs: undoing the first delete puts the sign below back and finds the source "
+							"one row up ({})", SourceChangeName(up)));
+						Check(EditorHistory::GetUndoLabel() == "Add sign",
+							"signs: ... and the scene's undo list is as it was");
+
+						// A placement is taken as the SIGN EDITOR's source only while its row holds what was placed
+						SignPlacement::PlacedSign placed{ airport, airport->airport.id, s.signIndex, SIGN_ADDED, 2 };
+						const bool own = SignPlacement::IsPlacedRow(placed);
+						placed.index = 1;
+						Check(own && !SignPlacement::IsPlacedRow(placed),
+							"signs: a placed sign is adopted only while its row holds what was placed");
+						s.signSource.reset();
+						EditorSelection::Clear(context);
+						s.wait = 5;
+						s.step = Step::SignLocks;
+						break;
+					}
+				}
+				break;
+			}
+
+			case Step::SignLocks:
+			{
+				// Locked things are left alone (issue 104): Update selected sign doesn't write into a locked sign, and
+				// no sign is placed while the airport is locked. Each lock is undone again.
+				const XPlane::AptSign *found = FindSign(s.signIndex);
+				Check(found != nullptr, "signs: the added sign is there to lock");
+				if (!found)
+				{
+					s.step = Step::SignEnd;
+					break;
+				}
+				const XPlane::AptSign old = *found;
+				const Target sign = Target::ForElement(AirportElementKind::Sign, s.signIndex);
+				EditorVisibility::SetLocked(context, { sign }, true);
+				uint64_t revision = EditorHistory::GetRevision();
+				std::string why;
+				const bool readOnly = SignPlacement::IsSignReadOnly(s.signIndex, &why) && !why.empty();
+				const bool refused = !SignPlacement::UpdateSign(s.signIndex, SIGN_UPDATED, 3);
+				const XPlane::AptSign *kept = FindSign(s.signIndex);
+				Check(readOnly && refused && kept && SameSign(*kept, old) && EditorHistory::GetRevision() == revision,
+					"signs: Update selected sign refuses a locked sign, which stays as it was");
+				Check(EditorHistory::Undo() && !SignPlacement::IsSignReadOnly(s.signIndex),
+					"signs: ... unlocked again (Undo)");
+
+				const uint64_t root = XPlane::SceneAirports::GetRootId();
+				EditorVisibility::SetLocked(context, { EditorVisibility::ForEntity(root) }, true);
+				revision = EditorHistory::GetRevision();
+				const size_t count = SignCount();
+				std::string airportWhy;
+				const bool locked = root != 0 && SignPlacement::IsAirportLocked(&airportWhy) && !airportWhy.empty();
+				const bool notAdded = !SignPlacement::AddSign(context, old.latitude, old.longitude, 0.0f, SIGN_CLICKED,
+					1);
+				Check(locked && notAdded && SignCount() == count && EditorHistory::GetRevision() == revision,
+					"signs: no sign is added while the airport is locked (Place in scene is off)");
+				Check(EditorHistory::Undo() && !SignPlacement::IsAirportLocked(), "signs: ... unlocked again (Undo)");
+				s.wait = 5;
+				s.step = Step::SignEnd;
+				break;
+			}
+
+			case Step::SignEnd:
+			{
+				// What the checks added goes: the airport has its signs as before
+				SignPlacement::Cancel();
+				UI::SetScriptedMouse(std::nullopt);
+				if (SignCount() == s.signsBefore + 1 && EditorHistory::GetUndoLabel() == "Add sign")
+					EditorHistory::Undo();
+				Check(SignCount() == s.signsBefore, "signs: the airport has its signs as before the checks");
+				EditorSelection::Clear(context);
+				if (s.signRig)
+					EditorCamera::SetRig(*s.signRig);
+				s.wait = 10;
 				s.step = Step::Finish;
 				break;
 			}

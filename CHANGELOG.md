@@ -9,6 +9,36 @@ versions.
 
 ### Added
 
+- **SIGN EDITOR** (0.2.189.690, #116). A panel, open by default and docked on the right, that builds an airport sign
+  (apt.dat row 20) from X-Plane's own sign art instead of its text syntax. Wide, it has three columns (**SIGN LAYOUT**,
+  **GLYPHS** and **SIGN LIBRARY**; the front view; the back view) with the name, size, text and buttons under both
+  views; narrow, it stacks one preview (the back as an inset), both face strips and collapsible sections. Each face is a
+  flat front elevation labelled with the way it is seen (a sign's heading is that of someone looking at the front).
+  Click a face strip and type A-Z, 0-9 and `- . , / * |` (a space types a blank), move with the arrow keys, Home and End,
+  switch faces with Tab; click, Shift-click and Ctrl-click glyphs to select them and drag them along the strip
+  or onto the other face; click a glyph tile in the **Yellow / Red / Location / Distance / Symbols** tabs (tiles a colour
+  can't show are greyed out), or pick a colour to recolour the selection. **SIGN LAYOUT** lists each coloured segment with
+  its colour, move left / right and delete, plus **Swap faces** and **Clear face**. A divider X-Plane wouldn't read (at a
+  side's end, next to a divider or symbol, between colours) is removed in the same step and the hint line says so. The
+  panel has its own undo (Ctrl+Z / Ctrl+Y while it has focus), separate from the scene's, and
+  never changes the scene until you press **Place in scene** (click the ground to add the sign, facing the camera; Esc,
+  a right click or the button again cancels; one undo step; off while the airport is locked) or **Update selected
+  sign** (one undo step; its tooltip names the sign it writes; off for a locked sign and for one that already shows the
+  same glyphs and size, so a sign you didn't edit is never respelled). Selecting a sign loads it as one step of the
+  panel's undo, so the sign you had is one Ctrl+Z away. The sign being edited is known by what its row holds, so
+  deleting or restoring other signs never turns it into another sign. The **SIGN LIBRARY** keeps your signs by name in
+  `sign_library.json` in the settings folder, the same in every project: search, kind chips, cards, save or replace by
+  name, rename, delete; each change reads the file again first, so editors running side by side keep each other's
+  signs; a damaged file is set aside and replaced by an empty library. Without an X-Plane install the glyphs are
+  labelled boxes. Custom sign kits come later (**Custom set…** is
+  disabled). Manual chapter: [Building airport signs](docs/manual/chapters/sign-editor.md). `--sign-editor "<text>"` opens
+  the panel on a sign, `--sign-editor-float <width>` floats it (captures), `--sign-selftest` drives placing, **Update
+  selected sign** and undo on the open airport. For developers: `xp_sign.*` gains `WriteSignText`, the edit operations,
+  `GetPaletteGlyphs` / `GetGlyphAtlasRect`, `ClassifySign` and `SameSignGlyphs`, `xp_sign_library.*` reads and writes
+  the library and applies one change by name (`PutSignLibraryEntry`, `RenameSignLibraryEntry`, `RemoveSignLibraryEntry`),
+  and
+  `SignPlacement` (`Editor/core/sign_placement.*`) is the viewport side of **Place in scene**; the `xp_sign*` code is std-only
+  and covered by `XPlaneFormatTests`.
 - **Lighting Editor** (0.2.183.684, #110; review follow-up 0.2.184.685: variant names follow the portable-name rules
   (no `..`, trailing dots or spaces, or Windows device names), and a new light that has no command is refused instead
   of writing blank lines; 0.2.185.686: a new light in a file with no lines is refused instead of being dropped;
@@ -72,24 +102,38 @@ versions.
 
 ### Fixed
 
-- Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128). They were turned to
-  `AptRunway::GetHeading()`, the great-circle heading between the runway's ends on a spherical earth, while the runway
-  is drawn between its ends as projected with WGS84's arc lengths. The two directions differ by a median 0.06 degrees
-  over X-Plane 12's 37,841 land runways of 100 m or more (up to ~0.2; ~0.1 on diagonal runways at mid latitudes, as
-  much next to the airport's datum as kilometres from it), so the texture's grain wandered across the runway: by the far end of KMSP 4/22
-  a concrete runway's slab joints had moved 6.3 m sideways, 4.7 m on KPVD 5/23, ~1 m on half of all runways. Both
-  textures now take the drawn direction, so the joints keep their place from the centerline all along, and the runway
-  light fixtures face along it too (a turn of under 0.2 degrees). Nothing else moves: rectangles, blast pads,
-  markings, chevrons, lights and rubber are where they were.
+- Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128; 0.2.194.695: merged with
+  dev after the SIGN EDITOR). They were turned to `AptRunway::GetHeading()`, the great-circle heading between the
+  runway's ends on a spherical earth, while the runway is drawn between its ends as projected with WGS84's arc
+  lengths. The two directions differ by a median 0.06 degrees over X-Plane 12's 37,841 land runways of 100 m or
+  more (up to ~0.2; ~0.1 on diagonal runways at mid latitudes, as much next to the airport's datum as kilometres
+  from it), so the texture's grain wandered across the runway: by the far end of KMSP 4/22 a concrete runway's slab
+  joints had moved 6.3 m sideways, 4.7 m on KPVD 5/23, ~1 m on half of all runways. Both textures now take the
+  drawn direction, so the joints keep their place from the centerline all along, and the runway light fixtures face
+  along it too (a turn of under 0.2 degrees). Nothing else moves: rectangles, blast pads, markings, chevrons, lights
+  and rubber are where they were.
   For developers: `GetRunwayAxis` (`xp_apt_geometry.*`, standard library only) gives a land or water runway's axis once:
   both ends projected, the unit direction from end 0 to end 1, its right-hand normal, the length, each end's frame
   (`RunwayEndFrame`) and the drawn heading, with one rule for a zero-length runway (ends under
-  `RUNWAY_AXIS_MIN_LENGTH`, 1 nm, apart have no direction: north with east on its right, and no blast pads). Every
+  `RUNWAY_AXIS_MIN_LENGTH`, 1e-9 m, apart have no direction: north with east on its right, and no blast pads). Every
   runway, blast pad, marking, light and rubber builder lays its geometry along it, and none projects a runway's ends
   itself any more. `GetRunwayCorners`' comment had its sides swapped: corner 0 is end 0's right.
   `XPlaneFormatTests` covers the axis (`AirportTests.cpp`) and the texture alignment on KMSP 4/22 and RJTT 05/23
   (`OverlayTests.cpp`).
-
+- The Lighting Editor refuses a light name or argument that would corrupt the object (0.2.192.693, review of #135).
+  `XPlane::ApplyLightEdits` wrote them into the OBJ text unchecked, so a space, a `#`, a line break, a form feed or a
+  vertical tab in one (a custom light's dataref typed in LIGHT PROPERTIES, say) split the word, commented out the rest
+  of the line or started a command of its own. Every light it writes now needs one word each, or the edit fails with
+  the reason in the status line and the object is left as it was.
+- The SIGN EDITOR's library keeps what it can't read when it saves (0.2.190.691, review of #135). Editors of every
+  version share `sign_library.json`, and a save used to drop entries without a string name and text, fields other
+  than name / text / size, the file's other top-level fields and a version above 1, so a newer build's signs could be
+  lost the first time an older build saved. `XPlane::SignLibrary` now keeps them as JSON text (`unreadEntries`,
+  `other`, `version`, `SignLibraryEntry::other`) and `WriteSignLibrary` writes them back: an entry's own fields
+  first, then the others in their order, with unread entries after the signs. 0.2.191.692: a size that isn't a whole
+  number from 1 to 5 still shows as 2, but the file's own is written back until the sign is saved with a new size.
+  0.2.193.694: a version that isn't a whole number from 1 to `INT_MAX` (a string, a fraction, a huge number) is written
+  back as it was instead of as 1.
 - Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
   review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
   `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with

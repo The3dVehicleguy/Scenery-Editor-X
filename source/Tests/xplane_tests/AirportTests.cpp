@@ -980,7 +980,7 @@ TEST_CASE("One runway axis for every runway builder (issue #128)", "[xplane][apt
 	CHECK_FALSE(GetBlastPadCorners(runway, projection, 0, corners));
 	CHECK_FALSE(GetBlastPadCorners(runway, projection, 1, corners));
 
-	// Where the rule starts: ends 0.1 nm apart are one point, 10 nm apart have a direction (here east, its right south)
+	// Where the rule starts: ends 1e-10 m apart are one point, 1e-8 m apart have a direction (here east, its right south)
 	const GeoProjection equator(0.0, 0.0);
 	runway.ends[0].latitude = 0.0;
 	runway.ends[0].longitude = 0.0;

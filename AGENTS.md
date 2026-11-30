@@ -83,10 +83,17 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   decoded with xp_thumbnail's DDS reader; tag `[texture-compression]`), and airport sign text (`SignTests.cpp`: `xp_sign.*`
   parses the text of an apt.dat row 20 into colours, sides, glyphs and dividers with the column of every error; the sweep
   parses every sign in X-Plane 12's Global Airports and allows a handful (under 0.01 %) that break the spec's divider
-  rules, tag `[library-sweep]`; the sign layout tests measure each glyph cell from the sign atlas)
+  rules, tag `[library-sweep]`; the sign layout tests measure each glyph cell from the sign atlas), and the SIGN
+  EDITOR's sign model (`SignTests.cpp`: `xp_sign.*` `WriteSignText` writes text that reads back as the same glyphs,
+  every Global Airports sign included, tag `[write]`; the edit operations (insert, remove, move, recolour, swap and
+  clear faces) on a copy, refusing with a reason and repairing only the dividers of the faces they changed, tag
+  `[edit]`; `SameSignGlyphs`, palette glyphs and atlas tiles, `ClassifySign` and `GetSignRuns`), and the saved sign
+  library (`xp_sign_library.*`: the signs as JSON, written and parsed with defaults and refusals, and the one change
+  each editor applies to the file as just read, by name (`PutSignLibraryEntry`, `RenameSignLibraryEntry`,
+  `RemoveSignLibraryEntry`), `SignTests.cpp` tag `[library]`)
   (`SceneryEditorX/xplane/xp_obj8.*`, `xp_library.*`, `xp_lights.*`, `xp_apt.*`, `xp_apt_geometry.*`,
   `xp_airport_index.*`, `xp_gateway_types.*`, `xp_dsf.*`, `xp_7z.*`, `xp_assets.*`, `xp_overlay.*`, `xp_terrain.*`,
-  `xp_terrain_mesh.*`, `xp_sign.*`, plus `filesystem/vfs.*`,
+  `xp_terrain_mesh.*`, `xp_sign.*`, `xp_sign_library.*`, plus `filesystem/vfs.*`,
   which every reader goes through for case-insensitive lookups and atomic writes). Standard library
   plus the header-only `dependency/json` submodule, fully green.
 - **`ProjectFormatTests`** (`source/Tests/project_tests`) — the project file formats: the `.edX` JSON
@@ -264,7 +271,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/SceneryEditorX/filesystem/vfs.cpp \
     source/SceneryEditorX/xplane/xp_obj8.cpp source/SceneryEditorX/xplane/xp_library.cpp \
     source/SceneryEditorX/xplane/xp_lights.cpp source/SceneryEditorX/xplane/xp_apt.cpp \
-    source/SceneryEditorX/xplane/xp_sign.cpp \
+    source/SceneryEditorX/xplane/xp_sign.cpp source/SceneryEditorX/xplane/xp_sign_library.cpp \
     source/SceneryEditorX/xplane/xp_apt_geometry.cpp source/SceneryEditorX/xplane/xp_airport_index.cpp \
     source/SceneryEditorX/xplane/xp_gateway_types.cpp source/SceneryEditorX/xplane/xp_dsf.cpp \
     source/SceneryEditorX/xplane/xp_assets.cpp source/SceneryEditorX/xplane/xp_autogen.cpp source/SceneryEditorX/xplane/xp_facade.cpp \

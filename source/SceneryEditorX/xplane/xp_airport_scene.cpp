@@ -430,32 +430,8 @@ namespace SceneryEditorX::XPlane
 		constexpr float SIGN_LEG_SIZE = 0.06f;		// Square legs, meters
 		constexpr float SIGN_LEG_INSET = 0.3f;		// Legs this far in from the ends at most (width / 4 on short signs)
 
-		/* @brief X-Plane's sign atlas: Resources/bitmaps/runways/taxi.dds and its LIT (empty paths when missing). */
-		struct SignAtlas
-		{
-			fs::path texture;
-			fs::path lit;
-			std::string missing;		// What was looked for, when the atlas isn't there
-		};
-
 		/* @brief The missing atlas last logged, so rebuilds don't repeat it (BuildAirport runs on the main thread). */
 		std::string s_LoggedSignAtlasMissing;
-
-		/* @brief Finds the sign atlas in the configured X-Plane folder. */
-		SignAtlas FindSignAtlas()
-		{
-			SignAtlas atlas;
-			const fs::path install = LibraryManager::GetInstallPath();
-			const fs::path folder = install / "Resources" / "bitmaps" / "runways";
-			if (!install.empty())
-			{
-				atlas.texture = TextureLoader::ResolveTexturePath(folder, "taxi.dds");
-				atlas.lit = TextureLoader::ResolveTexturePath(folder, "taxi_LIT.dds");
-			}
-			if (atlas.texture.empty())
-				atlas.missing = install.empty() ? "no X-Plane folder set" : (folder / "taxi.dds").generic_string();
-			return atlas;
-		}
 
 		/**
 		 * @brief Appends a textured quad from the bottom-left corner its viewer sees, along right and up: wound
@@ -1135,7 +1111,7 @@ namespace SceneryEditorX::XPlane
 			}
 			// Signs are textured from X-Plane's own sign atlas (looked up once, when the first valid sign needs it);
 			// invalid text, or no atlas, keeps a marker
-			std::optional<SignAtlas> signAtlas;
+			std::optional<SceneAirports::SignAtlasFiles> signAtlas;
 			size_t invalidSigns = 0;
 			for (size_t i = 0; i < airport.signs.size(); ++i)
 			{
@@ -1145,7 +1121,7 @@ namespace SceneryEditorX::XPlane
 				const SignText text = ParseSignText(sign.text);
 				const bool valid = text.IsValid();
 				if (valid && !signAtlas)
-					signAtlas = FindSignAtlas();
+					signAtlas = SceneAirports::FindSignAtlas();
 				const Paint paint = valid ? Paint::Sign : Paint::SignInvalid;
 				Part &part = start_part(AirportElementKind::Sign, static_cast<uint32_t>(i), "Sign " + sign.text, paint);
 				GetPlacement(airport, projection, AirportElementKind::Sign, static_cast<uint32_t>(i), origin, heading);
@@ -2759,6 +2735,21 @@ namespace SceneryEditorX::XPlane
 		const float pavementTop = s_Loaded ? s_Loaded->pavementTop : HEIGHT_PAVEMENT;
 		const float runwayHeight = s_Loaded ? s_Loaded->runwayHeight : HEIGHT_PAVEMENT + HEIGHT_RUNWAY_ABOVE_PAVEMENT;
 		return OverlayLayerHeight(pavementTop, runwayHeight, group.empty() ? std::string_view("terrain") : group, offset);
+	}
+
+	SceneAirports::SignAtlasFiles SceneAirports::FindSignAtlas()
+	{
+		SignAtlasFiles atlas;
+		const fs::path install = LibraryManager::GetInstallPath();
+		const fs::path folder = install / "Resources" / "bitmaps" / "runways";
+		if (!install.empty())
+		{
+			atlas.texture = TextureLoader::ResolveTexturePath(folder, "taxi.dds");
+			atlas.lit = TextureLoader::ResolveTexturePath(folder, "taxi_LIT.dds");
+		}
+		if (atlas.texture.empty())
+			atlas.missing = install.empty() ? "no X-Plane folder set" : (folder / "taxi.dds").generic_string();
+		return atlas;
 	}
 
 	SceneAirports::Stats SceneAirports::GetStats()

@@ -251,6 +251,64 @@ TEST_CASE("Apply fails when the file changed on disk", "[xplane][light-edit]")
 	CHECK(error.find("line 6") != std::string::npos);
 }
 
+TEST_CASE("Apply refuses a name or argument that wouldn't read back as one word", "[xplane][light-edit]")
+{
+	const std::string head = "I\n800\nOBJ\n\nPOINT_COUNTS 0 0 0 0\n";
+	const std::string text = head + "LIGHT_NAMED a 0 0 0\nLIGHT_CUSTOM 0 0 0 1 1 1 1 0.5 0 0 1 1 sim/x\n";
+	const LightDocument document = BuildDocument(text);
+	REQUIRE(document.lights.size() == 2);
+
+	// A line break would start a command of its own, '#' comments out the rest of the line, a blank splits the word
+	const std::vector<std::string> bad = { "", "X\nTRIS 0 3", "a\rb", "a#b", "#", "a b", "a\tb", "a\fb", "a\vb" };
+	for (const std::string &word : bad)
+	{
+		CAPTURE(word);
+		std::string out = "unchanged";
+		std::string error;
+
+		LightDocument named = document;
+		named.lights[0].name = word;
+		CHECK_FALSE(ApplyLightEdits(text, named, out, &error));
+		CHECK(error.find("line 6") != std::string::npos);
+		CHECK(error.find("light name") != std::string::npos);
+
+		LightDocument custom = document;
+		custom.lights[1].args.back() = word;
+		CHECK_FALSE(ApplyLightEdits(text, custom, out, &error));
+		CHECK(error.find("line 7") != std::string::npos);
+		CHECK(error.find("light argument") != std::string::npos);
+
+		LightDocument added = document;
+		EditableLight light;
+		light.name = word;
+		added.lights.push_back(light);
+		CHECK_FALSE(ApplyLightEdits(text, added, out, &error));
+		CHECK(error.find("new light") != std::string::npos);
+
+		LightDocument addedArg = document;
+		EditableLight param;
+		param.kind = Obj8Light::Kind::Param;
+		param.name = "full_custom_halo";
+		param.args = { "1", word };
+		addedArg.lights.push_back(param);
+		CHECK_FALSE(ApplyLightEdits(text, addedArg, out, &error));
+		CHECK(error.find("light argument") != std::string::npos);
+
+		CHECK(out == "unchanged");
+	}
+
+	SECTION("Lines it doesn't rewrite are never checked, and plain words still go through")
+	{
+		LightDocument edited = document;
+		edited.lights[0].name = "airplane_beacon";
+		edited.lights[1].args.back() = "sim/flightmodel/lights[0]";
+		std::string out;
+		REQUIRE(ApplyLightEdits(text, edited, out));
+		CHECK(out == head + "LIGHT_NAMED airplane_beacon 0 0 0\n"
+		                    "LIGHT_CUSTOM 0 0 0 1 1 1 1 0.5 0 0 1 1 sim/flightmodel/lights[0]\n");
+	}
+}
+
 TEST_CASE("Default arguments follow the parameter names", "[xplane][light-edit]")
 {
 	LightDefinition definition;

@@ -32,6 +32,7 @@
 #include "xp_airport_document.h"
 #include "xp_apt_geometry.h"
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -242,6 +243,20 @@ namespace SceneryEditorX::XPlane
 		 * heights an airport without pavement would use.
 		 */
 		static float GetOverlayLayerHeight(std::string_view group, int offset);
+
+		/* @brief X-Plane's sign atlas: Resources/bitmaps/runways/taxi.dds and its LIT (empty paths when missing). */
+		struct SignAtlasFiles
+		{
+			std::filesystem::path texture;
+			std::filesystem::path lit;
+			std::string missing;		// What was looked for, when the atlas isn't there
+		};
+
+		/**
+		 * @brief Finds the sign atlas in the configured X-Plane folder (LibraryManager::GetInstallPath()). The airport's
+		 * signs and the SIGN EDITOR's previews draw from it; look again when LibraryManager::GetGeneration() changes.
+		 */
+		static SignAtlasFiles FindSignAtlas();
 
 		static Stats GetStats();
 

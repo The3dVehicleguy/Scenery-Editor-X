@@ -212,6 +212,29 @@ namespace SceneryEditorX::XPlane
 			return "line " + std::to_string(line) + " no longer holds a light: the file changed on disk";
 		}
 
+		/* @brief A word the parser reads back as written: one word (no blank it splits on), not a comment. */
+		bool IsPlainWord(const std::string_view word)
+		{
+			const auto breaks = [](const char c) { return IsBlank(c) || c == '#'; };
+			return !word.empty() && std::none_of(word.begin(), word.end(), breaks);
+		}
+
+		/**
+		 * @brief Why a light's name or arguments can't be written as one word each (empty, holding a blank or a line
+		 * break, or a '#' that would comment out the rest of the line); empty when they can.
+		 */
+		std::string UnwritableWordsError(const EditableLight &light)
+		{
+			if (PositionIndex(light.kind) == 2 && !IsPlainWord(light.name))
+				return "the light name \"" + light.name + "\" must be one word, without blanks or '#'";
+			for (const std::string &arg : light.args)
+			{
+				if (!IsPlainWord(arg))
+					return "the light argument \"" + arg + "\" must be one word, without blanks or '#'";
+			}
+			return {};
+		}
+
 		/* @brief IF block depth before and after each line (IF / ELSE / ENDIF words, not evaluated). */
 		void ConditionDepths(const std::vector<TextLine> &lines, std::vector<int> &before, std::vector<int> &after)
 		{
@@ -426,6 +449,11 @@ namespace SceneryEditorX::XPlane
 				const std::vector<std::string> words = LightWords(light, parts.words);
 				if (SameWords(words, parts.words))
 					continue;
+				if (std::string problem = UnwritableWordsError(light); !problem.empty())
+				{
+					SetError(error, "line " + std::to_string(line) + ": " + problem);
+					return false;
+				}
 				replaced[line - 1] = std::string(parts.indent) + JoinLike(words, parts) + std::string(parts.comment);
 			}
 		}
@@ -440,6 +468,11 @@ namespace SceneryEditorX::XPlane
 			if (command.empty())
 			{
 				SetError(error, "A new light can't be a legacy LIGHTS entry (it has no command of its own)");
+				return false;
+			}
+			if (std::string problem = UnwritableWordsError(light); !problem.empty())
+			{
+				SetError(error, "a new light: " + problem);
 				return false;
 			}
 			if (lines.empty())
@@ -493,12 +526,6 @@ namespace SceneryEditorX::XPlane
 
 	namespace
 	{
-		/* @brief A word the parser reads back as written: one word, not a comment. */
-		bool IsPlainWord(const std::string_view word)
-		{
-			return !word.empty() && word.find_first_of(" \t\r\n#") == std::string_view::npos;
-		}
-
 		bool SameLightWords(const EditableLight &a, const EditableLight &b)
 		{
 			return a.kind == b.kind && a.name == b.name && a.args == b.args && std::equal(a.position, a.position + 3, b.position);
