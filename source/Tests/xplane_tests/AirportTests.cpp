@@ -831,6 +831,28 @@ TEST_CASE("Polyline strips and runway rectangles", "[xplane][apt][geometry]")
 	GetRunwayCorners(runway, projection, corners, true);
 	CHECK(std::hypot(corners[1].x - corners[2].x, corners[1].z - corners[2].z) == Approx(1171.0).margin(5.0));
 
+	// One end's blast pad on its own (issue #121): past that end only, the runway's width, same corner order and winding
+	Point2 runwayCorners[4];
+	GetRunwayCorners(runway, projection, runwayCorners);
+	CHECK_FALSE(GetBlastPadCorners(runway, projection, 0, corners));		// End 0 has none
+	CHECK_FALSE(GetBlastPadCorners(runway, projection, 2, corners));
+	REQUIRE(GetBlastPadCorners(runway, projection, 1, corners));
+	CHECK(std::hypot(corners[0].x - corners[1].x, corners[0].z - corners[1].z) == Approx(45.0));
+	CHECK(std::hypot(corners[1].x - corners[2].x, corners[1].z - corners[2].z) == Approx(60.0));
+	CHECK(corners[0].x == Approx(runwayCorners[3].x).margin(1e-6));	// Starts where the runway ends (end-1 left)...
+	CHECK(corners[0].z == Approx(runwayCorners[3].z).margin(1e-6));
+	CHECK(corners[1].x == Approx(runwayCorners[2].x).margin(1e-6));	// ... and right
+	CHECK(corners[1].z == Approx(runwayCorners[2].z).margin(1e-6));
+	CHECK(corners[2].z < runwayCorners[2].z - 59.0);					// North of the runway (north is -z)
+	const auto windingSign = [](const Point2 (&quad)[4]) { return (quad[1].z - quad[0].z) * (quad[2].x - quad[0].x) - (quad[1].x - quad[0].x) * (quad[2].z - quad[0].z); };
+	CHECK((windingSign(corners) > 0.0) == (windingSign(runwayCorners) > 0.0));
+	runway.ends[0].blastPad = 30.0f;
+	REQUIRE(GetBlastPadCorners(runway, projection, 0, corners));
+	CHECK(corners[2].x == Approx(runwayCorners[1].x).margin(1e-6));	// Ends where the runway starts (end-0 right)
+	CHECK(corners[2].z == Approx(runwayCorners[1].z).margin(1e-6));
+	CHECK(corners[0].z > runwayCorners[0].z + 29.0);					// South of it
+	runway.ends[0].blastPad = 0.0f;
+
 	AptHelipad helipad;
 	helipad.latitude = 47.0;
 	helipad.longitude = -122.0;
