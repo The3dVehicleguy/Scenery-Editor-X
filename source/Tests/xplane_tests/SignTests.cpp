@@ -1185,6 +1185,53 @@ TEST_CASE("Sign edits: an empty sign is editable", "[xplane][sign][edit]")
 	CHECK(result.message == "Fix the sign text first");
 }
 
+TEST_CASE("Sign text: empty signs", "[xplane][sign]")
+{
+	SECTION("Nothing on the sign: no text, colours or the side switch only")
+	{
+		for (const std::string_view text : { "", "{@Y}", "{@@}", "{@@,@L}", "{@R}{@@}{@B}" })
+		{
+			INFO(text);
+			const SignText sign = ParseSignText(text);
+			CHECK(IsEmptySign(sign));
+			CHECK_FALSE(sign.IsValid());
+			CHECK_FALSE(sign.errors.empty());
+		}
+		CHECK(IsEmptySign(SignText{}));
+	}
+
+	SECTION("A glyph on either face is not empty")
+	{
+		CHECK_FALSE(IsEmptySign(ParseSignText("{@Y}A")));
+		const SignText backOnly = ParseSignText("{@@}{@Y}A");
+		CHECK(backOnly.IsValid());
+		CHECK_FALSE(IsEmptySign(backOnly));
+		CHECK_FALSE(IsEmptySign(ParseSignText("{hazard}")));
+	}
+
+	SECTION("A real error is not empty, glyphs or not")
+	{
+		for (const std::string_view text : { "{@Q}", "{xyz}", "{@Y", "}", "{@Y}A B", "{@Y}|" })
+		{
+			INFO(text);
+			const SignText sign = ParseSignText(text);
+			REQUIRE_FALSE(sign.errors.empty());
+			CHECK_FALSE(IsEmptySign(sign));
+		}
+	}
+
+	SECTION("Faces edited empty: no errors left, still empty and editable")
+	{
+		SignText sign = ParseSignText("{@L}H{@@}{@Y}A");
+		CHECK(ClearFace(sign, false).changed);
+		CHECK(ClearFace(sign, true).changed);
+		CHECK(sign.errors.empty());
+		CHECK(IsEmptySign(sign));
+		CHECK(InsertGlyph(sign, false, 0, "B", SignColor::Yellow).changed);
+		CHECK_FALSE(IsEmptySign(sign));
+	}
+}
+
 TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][library]")
 {
 	SECTION("Three signs survive a write and a parse")

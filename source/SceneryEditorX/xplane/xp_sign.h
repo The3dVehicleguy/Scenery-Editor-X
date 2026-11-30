@@ -96,6 +96,12 @@ namespace SceneryEditorX::XPlane
 	/* @brief Parses the text of an airport sign. Never throws; problems are collected in SignText::errors. */
 	SignText ParseSignText(std::string_view text);
 
+	/**
+	 * @brief True when the sign has no glyphs and nothing else wrong: "", "{@Y}", "{@@}" or faces edited empty. Its only
+	 * errors (if any) are the parser's "empty" ones, so the edit operations still take it; any other error is not empty.
+	 */
+	bool IsEmptySign(const SignText &text);
+
 	/* @brief The size of a sign's face and housing in metres (sign sizes 1 to 5 of apt.dat row 20). */
 	struct SignDimensions
 	{

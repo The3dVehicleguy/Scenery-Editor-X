@@ -363,6 +363,18 @@ namespace SceneryEditorX::XPlane
 		};
 	}
 
+	bool IsEmptySign(const SignText &text)
+	{
+		if (!text.front.glyphs.empty() || !text.back.glyphs.empty())
+			return false;
+		for (const SignError &error : text.errors)
+		{
+			if (error.message != kEmptyTextError && error.message != kNoGlyphsError)
+				return false;
+		}
+		return true;
+	}
+
 	bool SignText::IsValid() const
 	{
 		return errors.empty() && (!front.glyphs.empty() || !back.glyphs.empty());
@@ -935,15 +947,10 @@ namespace SceneryEditorX::XPlane
 
 	namespace
 	{
-		/* @brief True when the text has an error other than "nothing on the sign". */
+		/* @brief True when the text has errors and isn't just an empty sign (IsEmptySign): edits refuse it. */
 		bool NeedsFixing(const SignText &text)
 		{
-			for (const SignError &error : text.errors)
-			{
-				if (error.message != kEmptyTextError && error.message != kNoGlyphsError)
-					return true;
-			}
-			return false;
+			return !text.errors.empty() && !IsEmptySign(text);
 		}
 
 		SignSide &FaceOf(SignText &text, const bool back)
