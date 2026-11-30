@@ -247,27 +247,22 @@ namespace SceneryEditorX
 			return;
 		for (int i = 0; i < static_cast<int>(std::size(TABS)); ++i)
 		{
-			const ImGuiTabItemFlags flags = m_PaletteTabRequest == i ? ImGuiTabItemFlags_SetSelected : 0;
+			// The bar shows m_PaletteTab (each layout has a bar of its own, which opens on its own tab); only a click
+			// chooses a tab, and a click on a colour tab, the open one too, does what that colour's button does
+			const ImGuiTabItemFlags flags = i == m_PaletteTab ? ImGuiTabItemFlags_SetSelected : 0;
 			const bool open = ImGui::BeginTabItem(TrL(TABS[i].label), nullptr, flags);
+			if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+			{
+				m_PaletteTab = i;
+				if (TABS[i].color != SignColor::Fixed)
+					ChooseColor(TABS[i].color);
+			}
 			if (TABS[i].color != SignColor::Fixed)
 				EditorUI::ItemTooltip(COLORS[i].tip);
 			else
 				EditorUI::ItemTooltip("Symbols with art of their own; they keep it whatever the colour");
 			if (!open)
 				continue;
-
-			// The tab shown is the one chosen, unless the colour changed elsewhere and the bar is catching up
-			if (m_PaletteTabRequest)
-			{
-				if (*m_PaletteTabRequest == i)
-					m_PaletteTabRequest.reset();
-			}
-			else if (i != m_PaletteTab)
-			{
-				m_PaletteTab = i;
-				if (TABS[i].color != SignColor::Fixed)
-					ChooseColor(TABS[i].color);
-			}
 
 			// Every glyph the parser knows (the symbols on their tab); those this colour can't show greyed out
 			const SignColor color = TABS[i].color;

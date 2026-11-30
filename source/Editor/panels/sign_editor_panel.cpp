@@ -136,15 +136,15 @@ namespace SceneryEditorX
 				DrawCompactLayout();
 
 			UpdateDrag();
-			// A click on the panel's empty space takes the keyboard away from the strips
+			// A click on the panel's empty space takes the keyboard (and so the selection) away from the strips
 			if (m_Keyboard && ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
 				ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) && !ImGui::IsAnyItemHovered())
-				m_Keyboard = false;
+				DropKeyboard();
 			ClaimKeyboard();
 		}
 		else
 		{
-			m_Keyboard = false;
+			DropKeyboard();
 			m_Press = {};
 			m_Drag = {};
 		}
@@ -340,12 +340,11 @@ namespace SceneryEditorX
 				run->reset();
 		}
 
+		// Glyphs are selected only while the strips have the keyboard, which keeps Delete / Esc off the scene
 		if (!editable)
-		{
-			m_Selection.clear();
-			m_Anchor.reset();
-			m_Keyboard = false;
-		}
+			DropKeyboard();
+		if (!m_Keyboard)
+			ClearSelection();
 	}
 
 	const XPlane::SignSide &SignEditorPanel::FaceOf(const bool back) const
@@ -430,6 +429,7 @@ namespace SceneryEditorX
 			!ApplyEdit([&](XPlane::SignText &text) { return XPlane::SetGlyphColor(text, back, indices, color); }))
 			return;
 		m_BackActive = back;
+		TakeKeyboard();		// A selection comes with the keyboard
 		m_Selection = indices;
 		m_Anchor = indices.front();
 		m_Cursor = indices.back() + 1;
@@ -451,6 +451,7 @@ namespace SceneryEditorX
 			start -= static_cast<size_t>(std::count_if(indices.begin(), indices.end(),
 				[slot](const size_t index) { return index < slot; }));
 		m_BackActive = toBack;
+		TakeKeyboard();		// A selection comes with the keyboard
 		m_Selection.clear();
 		for (size_t i = 0; i < indices.size(); ++i)
 			m_Selection.push_back(start + i);
@@ -462,12 +463,7 @@ namespace SceneryEditorX
 	void SignEditorPanel::ChooseColor(const XPlane::SignColor color)
 	{
 		m_Color = color;
-		const int tab = static_cast<int>(color);		// The colour tabs come in SignColor's order
-		if (tab != m_PaletteTab)
-		{
-			m_PaletteTab = tab;
-			m_PaletteTabRequest = tab;
-		}
+		m_PaletteTab = static_cast<int>(color);		// The colour tabs come in SignColor's order
 		if (!m_Selection.empty() && IsEditable())
 			RecolorGlyphs(m_BackActive, m_Selection, color);
 	}

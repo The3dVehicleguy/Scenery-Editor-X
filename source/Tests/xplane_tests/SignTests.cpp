@@ -1201,6 +1201,59 @@ TEST_CASE("Sign edits: swap, clear and bad text", "[xplane][sign][edit]")
 	}
 }
 
+TEST_CASE("Sign edits: only the edited face is repaired", "[xplane][sign][edit]")
+{
+	// The parser accepts the front's divider between red and yellow; the edit repairs would remove it
+	constexpr std::string_view text = "{@R}22-4{@Y}|{^l}B{@@}{@L}B";
+	const SignText parsed = ParseSignText(text);
+	REQUIRE(parsed.errors.empty());
+	REQUIRE(Names(parsed.front) == "2 2 - 4 | ^l B");
+
+	SECTION("An edit of the back keeps the front's divider, and the writer still writes it")
+	{
+		SignText sign = parsed;
+		const SignEditResult result = InsertGlyph(sign, true, 1, "C", SignColor::Location);
+		CHECK(result.changed);
+		CHECK(result.message.empty());
+		CHECK(Names(sign.front) == "2 2 - 4 | ^l B");
+		CHECK(Names(sign.back) == "B C");
+		CHECK(Edited(sign) == "{@R}22-4{@Y}|{^l}B{@@}{@L}BC");
+		CHECK(Names(ParseSignText(Edited(sign)).front) == "2 2 - 4 | ^l B");
+
+		SignText removed = parsed;
+		CHECK(RemoveGlyphs(removed, true, { 0 }).changed);
+		CHECK(Names(removed.front) == "2 2 - 4 | ^l B");
+		SignText cleared = parsed;
+		CHECK(ClearFace(cleared, true).changed);
+		CHECK(Names(cleared.front) == "2 2 - 4 | ^l B");
+	}
+
+	SECTION("An edit of the front repairs it and says so")
+	{
+		SignText sign = parsed;
+		const SignEditResult result = InsertGlyph(sign, false, 7, "C", SignColor::Yellow);
+		CHECK(result.changed);
+		CHECK(result.message == "Removed a divider that sat between two colours");
+		CHECK(Names(sign.front) == "2 2 - 4 ^l B C");
+		CHECK(Names(sign.back) == "B");
+	}
+
+	SECTION("A move across faces and a swap repair both faces")
+	{
+		SignText moved = parsed;
+		const SignEditResult result = MoveGlyphs(moved, true, { 0 }, false, 0);
+		CHECK(result.changed);
+		CHECK(result.message == "Removed a divider that sat between two colours");
+		CHECK(Names(moved.front) == "B 2 2 - 4 ^l B");
+		CHECK(moved.back.glyphs.empty());
+
+		SignText swapped = parsed;
+		CHECK(SwapFaces(swapped).changed);
+		CHECK(Names(swapped.front) == "B");
+		CHECK(Names(swapped.back) == "2 2 - 4 ^l B");
+	}
+}
+
 TEST_CASE("Sign edits: an empty sign is editable", "[xplane][sign][edit]")
 {
 	SignText empty = ParseSignText("");

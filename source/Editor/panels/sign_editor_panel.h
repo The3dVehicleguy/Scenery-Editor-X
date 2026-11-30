@@ -163,7 +163,8 @@ namespace SceneryEditorX
 		/**
 		 * @brief Keeps every index into the faces valid (run each frame and after each change): the cursor and
 		 * selection of the active face, the shift-click anchor, a press, a drag (cancelled when the text changed since
-		 * it began) and the highlighted layout row. Text that can't be edited drops the selection, drag and keyboard.
+		 * it began) and the highlighted layout row. Text that can't be edited drops the selection, drag and keyboard,
+		 * and glyphs stay selected only while the strips have the keyboard (so Delete / Esc never reach the scene).
 		 */
 		void ClampEditState();
 
@@ -218,13 +219,17 @@ namespace SceneryEditorX
 		/* @brief Drops the keyboard when the panel lost focus, a text field took it or the text can't be edited. */
 		void UpdateKeyboard();
 
+		/* @brief The strips give the keyboard back, and the glyph selection goes with it. */
+		void DropKeyboard();
+
 		/* @brief Typing, Backspace / Delete, Left / Right / Home / End, Tab and Esc, on keys claimed last frame. */
 		void HandleKeyboard();
 
 		/**
 		 * @brief While a strip has the keyboard: asks for text input (io.WantTextInput next frame, as a focused text
-		 * field does; SDL then sends characters) and owns the strip's keys so ImGui's navigation and global
-		 * shortcuts don't see them. Called last in the panel's frame.
+		 * field does; SDL then sends characters), also while one of the panel's popups pauses typing, and, when the
+		 * panel itself has focus, owns the strip's keys so ImGui's navigation and Shortcut() routes don't see them.
+		 * Called last in the panel's frame.
 		 */
 		void ClaimKeyboard();
 
@@ -318,7 +323,6 @@ namespace SceneryEditorX
 		std::optional<RunHighlight> m_ShownRun;			/* ... last frame's, outlined (rows draw after the strips) */
 
 		int m_PaletteTab = 0;							/* Palette tab: Yellow, Red, Location, Distance, Symbols */
-		std::optional<int> m_PaletteTabRequest;			/* A tab to select (the colour changed elsewhere) */
 
 		std::vector<Snapshot> m_Undo;
 		std::vector<Snapshot> m_Redo;

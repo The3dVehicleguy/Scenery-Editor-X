@@ -194,10 +194,13 @@ namespace SceneryEditorX::XPlane
 
 	/**
 	 * Sign edit operations. They only run on text without errors (otherwise: "Fix the sign text first"), leave
-	 * the text untouched when they refuse, and afterwards remove dividers that became illegal (at a face's start or
-	 * end, beside another divider or a symbol, between two colours, or in a distance run) and set every surviving
-	 * divider to the colour of its neighbours. Glyph columns are set to 0: WriteSignText is the source of truth.
-	 * Index lists are sets (order and duplicates do not matter); an index out of range refuses the operation.
+	 * the text untouched when they refuse, and afterwards repair the face(s) they changed: they remove dividers that
+	 * became illegal there (at a face's start or end, beside another divider or a symbol, between two colours, or in a
+	 * distance run) and set every surviving divider to the colour of its neighbours. InsertGlyph, RemoveGlyphs,
+	 * SetGlyphColor and ClearFace repair their face, MoveGlyphs its face (both when it moves across faces), SwapFaces
+	 * both; the other face stays as it was (a divider the parser accepts between two colours stays). Glyph columns
+	 * are set to 0: WriteSignText is the source of truth. Index lists are sets (order and duplicates do not
+	 * matter); an index out of range refuses the operation.
 	 */
 
 	/* @brief Inserts a glyph into the slot index (0..size) of a face; symbols are always SignColor::Fixed. */

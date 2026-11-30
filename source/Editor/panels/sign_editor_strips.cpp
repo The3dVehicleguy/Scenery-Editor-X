@@ -150,11 +150,18 @@ namespace SceneryEditorX
 			const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
 			const bool textField = ImGui::GetInputTextState(ImGui::GetActiveID()) != nullptr;
 			if (!focused || textField || !IsEditable())
-				m_Keyboard = false;
+				DropKeyboard();
 		}
 		// The panel's own popups (the size list, a row's colours) pause typing without ending it
 		m_KeyboardLive = m_Keyboard && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows |
 			ImGuiFocusedFlags_NoPopupHierarchy);
+	}
+
+	void SignEditorPanel::DropKeyboard()
+	{
+		m_Keyboard = false;
+		m_KeyboardLive = false;
+		ClearSelection();
 	}
 
 	void SignEditorPanel::HandleKeyboard()
@@ -203,7 +210,7 @@ namespace SceneryEditorX
 			if (!m_Selection.empty())
 				ClearSelection();
 			else
-				m_Keyboard = m_KeyboardLive = false;
+				DropKeyboard();
 			SetHint("", false);
 		}
 		ClampEditState();
@@ -212,15 +219,18 @@ namespace SceneryEditorX
 	void SignEditorPanel::ClaimKeyboard()
 	{
 		UpdateKeyboard();		// A text field activated this frame takes the keys back at once
-		if (!m_KeyboardLive)
+		if (!m_Keyboard)
 			return;
-		// What an active InputText asks for: text input next frame (io.WantTextInput), the IME at the cursor
+		// What an active InputText asks for: text input next frame (io.WantTextInput), the IME at the cursor. Also
+		// while the panel's own popup pauses typing: a selection may be shown, and Delete / Esc stay off the scene
 		ImGuiPlatformImeData &ime = ImGui::GetCurrentContext()->PlatformImeData;
 		ime.WantVisible = true;
 		ime.WantTextInput = true;
 		ime.InputPos = m_Caret;
 		ime.InputLineHeight = ImGui::GetFontSize();
 		ime.ViewportId = ImGui::GetWindowViewport()->ID;
+		if (!m_KeyboardLive)
+			return;			// The popup keeps its own keys (Esc closes it)
 		for (const ImGuiKey key : STRIP_KEYS)
 			ImGui::SetKeyOwner(key, m_KeyOwner);
 	}

@@ -1057,12 +1057,17 @@ namespace SceneryEditorX::XPlane
 			}
 		}
 
-		/* @brief Repairs both faces and commits the work copy when it differs from the text. */
-		SignEditResult Commit(SignText &text, SignText &work)
+		/**
+		 * @brief Repairs the faces the edit changed and commits the work copy when it differs from the text. A face
+		 * the edit didn't touch stays as the parser read it (a divider it accepts between two colours stays).
+		 */
+		SignEditResult Commit(SignText &text, SignText &work, const bool repairFront, const bool repairBack)
 		{
 			std::vector<std::string> notes;
-			RepairSide(work.front, notes);
-			RepairSide(work.back, notes);
+			if (repairFront)
+				RepairSide(work.front, notes);
+			if (repairBack)
+				RepairSide(work.back, notes);
 			for (SignSide *side : { &work.front, &work.back })
 			{
 				for (SignGlyph &glyph : side->glyphs)
@@ -1151,7 +1156,7 @@ namespace SceneryEditorX::XPlane
 		glyph.name = std::string(name);
 		glyph.color = color;
 		glyphs.insert(glyphs.begin() + static_cast<std::ptrdiff_t>(index), std::move(glyph));
-		return Commit(text, work);
+		return Commit(text, work, !back, back);
 	}
 
 	SignEditResult RemoveGlyphs(SignText &text, const bool back, std::vector<size_t> indices)
@@ -1167,7 +1172,7 @@ namespace SceneryEditorX::XPlane
 
 		for (auto it = indices.rbegin(); it != indices.rend(); ++it)
 			glyphs.erase(glyphs.begin() + static_cast<std::ptrdiff_t>(*it));
-		return Commit(text, work);
+		return Commit(text, work, !back, back);
 	}
 
 	SignEditResult MoveGlyphs(SignText &text, const bool fromBack, std::vector<size_t> indices, const bool toBack,
@@ -1198,7 +1203,7 @@ namespace SceneryEditorX::XPlane
 
 		std::vector<SignGlyph> &to = FaceOf(work, toBack).glyphs;
 		to.insert(to.begin() + static_cast<std::ptrdiff_t>(toIndex), moved.begin(), moved.end());
-		return Commit(text, work);
+		return Commit(text, work, !fromBack || !toBack, fromBack || toBack);
 	}
 
 	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color)
@@ -1231,7 +1236,7 @@ namespace SceneryEditorX::XPlane
 			if (glyphs[index].color != SignColor::Fixed)
 				glyphs[index].color = color;
 		}
-		return Commit(text, work);
+		return Commit(text, work, !back, back);
 	}
 
 	SignEditResult SwapFaces(SignText &text)
@@ -1241,7 +1246,7 @@ namespace SceneryEditorX::XPlane
 
 		SignText work = text;
 		std::swap(work.front, work.back);
-		return Commit(text, work);
+		return Commit(text, work, true, true);
 	}
 
 	SignEditResult ClearFace(SignText &text, const bool back)
@@ -1251,7 +1256,7 @@ namespace SceneryEditorX::XPlane
 
 		SignText work = text;
 		FaceOf(work, back).glyphs.clear();
-		return Commit(text, work);
+		return Commit(text, work, !back, back);
 	}
 
 }
