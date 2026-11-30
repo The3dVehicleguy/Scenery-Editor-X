@@ -102,6 +102,11 @@ versions.
 
 ### Fixed
 
+- The Lighting Editor refuses a light name or argument that would corrupt the object (0.2.192.693, review of #135).
+  `XPlane::ApplyLightEdits` wrote them into the OBJ text unchecked, so a space, a `#`, a line break, a form feed or a
+  vertical tab in one (a custom light's dataref typed in LIGHT PROPERTIES, say) split the word, commented out the rest
+  of the line or started a command of its own. Every light it writes now needs one word each, or the edit fails with
+  the reason in the status line and the object is left as it was.
 - The SIGN EDITOR's library keeps what it can't read when it saves (0.2.190.691, review of #135). Editors of every
   version share `sign_library.json`, and a save used to drop entries without a string name and text, fields other
   than name / text / size, the file's other top-level fields and a version above 1, so a newer build's signs could be
