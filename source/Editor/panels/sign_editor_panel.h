@@ -51,7 +51,8 @@ namespace SceneryEditorX
 	 * columns: sign layout / glyphs / library on the left, the front view in the middle, the back view on the right and
 	 * a footer under both; narrow (the default right dock) one preview with the back inset, both face strips and
 	 * collapsible sections. Selecting a sign in the scene loads it unless the working sign has unsaved changes. The
-	 * panel never changes the scene by itself: Place in scene / Update selected sign do (one undo step each).
+	 * panel never changes the scene by itself: Place in scene / Update selected sign do (one undo step each). The
+	 * drawing is SignPreview's (sign_preview.h); the panel holds the state, follows the selection and lays it out.
 	 */
 	class SignEditorPanel : public UI::EditorPanel
 	{
@@ -112,9 +113,6 @@ namespace SceneryEditorX
 		/* @brief Keeps the cursor and selection inside the active face (texts change under the panel). */
 		void ClampEditState();
 
-		/* @brief True when the working sign has no glyphs and no other problem ("" or "{@Y}"). */
-		[[nodiscard]] bool IsEmptySign() const;
-
 		void DrawToolbar();
 		void DrawWideLayout();
 		void DrawCompactLayout();
@@ -122,23 +120,14 @@ namespace SceneryEditorX
 		/* @brief The sections later steps fill: Sign layout, Glyphs, Sign library (compact: Glyphs first). */
 		void DrawSections(bool compact);
 
-		/* @brief One face's view: a clickable elevation that makes its face the active one. */
+		/* @brief The sign atlas for this frame's draw lists (ImTextureID_Invalid without one: labelled boxes). */
+		[[nodiscard]] ImTextureID GetAtlasTexture() const;
+
+		/* @brief One face's view (SignPreview::DrawSignElevation): clicking it makes its face the active one. */
 		void DrawFaceView(const char *id, bool back, ImVec2 size);
 
 		/* @brief The compact preview: the front with the back inset in its top-left corner. */
 		void DrawCompactPreview(ImVec2 size);
-
-		/**
-		 * @brief Sky, ground, pad edge, legs, housing and face of one side, flat and straight on (the errors instead
-		 * when the text doesn't parse). reserveTop keeps that much sky above the sign free (the compact inset).
-		 */
-		void DrawElevation(ImDrawList *draw, ImVec2 min, ImVec2 max, bool back, bool inset, float reserveTop) const;
-
-		/* @brief The face's quads: atlas art, or boxes in the glyphs' colours with their names. */
-		void DrawFace(ImDrawList *draw, ImVec2 min, ImVec2 max, float pixelsPerMetre, bool back, bool inset) const;
-
-		/* @brief The first parse errors, written in the view instead of the sign. */
-		void DrawErrors(ImDrawList *draw, ImVec2 min, ImVec2 max) const;
 
 		/* @brief "FRONT · seen looking 091°" (without the angle when the sign isn't from the scene). */
 		[[nodiscard]] std::string GetViewLabel(bool back, bool inset) const;

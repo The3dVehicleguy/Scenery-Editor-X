@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include "sign_editor_panel.h"
+#include "sign_preview.h"
 #include <Editor/core/editor_airports.h>
 #include <Editor/core/editor_theme.h>
 #include <Editor/core/editor_ui.h>
@@ -51,7 +52,6 @@
 
 namespace SceneryEditorX
 {
-	using XPlane::SignColor;
 	using EditorTheme::ToStyle;
 	using EditorTheme::ToU32;
 	namespace Palette = EditorTheme::Palette;
@@ -61,85 +61,11 @@ namespace SceneryEditorX
 		constexpr const char *LOG_TAG = "SignEditor";
 		constexpr float WIDE_LAYOUT_WIDTH = 900.0f;		// Three columns from this width (at 100 % UI scale)
 		constexpr int FLOAT_SETTLE_FRAMES = 120;		// --sign-editor-float holds the window this long per size
-
-		// The elevation, flat colours (sRGB)
-		constexpr ImVec4 SKY_TOP = { 0.357f, 0.529f, 0.710f, 1.0f };				// #5B87B5
-		constexpr ImVec4 SKY_HORIZON = { 0.663f, 0.761f, 0.847f, 1.0f };			// #A9C2D8
-		constexpr ImVec4 GROUND_TOP = { 0.349f, 0.396f, 0.290f, 1.0f };				// #59654A
-		constexpr ImVec4 GROUND_BOTTOM = { 0.275f, 0.314f, 0.227f, 1.0f };			// #46503A
-		constexpr ImVec4 PAD = { 0.710f, 0.690f, 0.643f, 1.0f };					// #B5B0A4 concrete
-		constexpr ImVec4 PAD_EDGE = { 0.420f, 0.404f, 0.369f, 1.0f };				// #6B675E
-		constexpr ImVec4 LEG = { 0.231f, 0.231f, 0.231f, 1.0f };					// #3B3B3B
-		constexpr ImVec4 HOUSING = { 0.290f, 0.290f, 0.290f, 1.0f };				// #4A4A4A
-		constexpr ImVec4 HOUSING_UNDERSIDE = { 0.173f, 0.173f, 0.173f, 1.0f };		// #2C2C2C
-		constexpr ImVec4 FACE_EMPTY = { 0.102f, 0.102f, 0.102f, 1.0f };				// #1A1A1A the dark panel
-		constexpr ImVec4 TAG_BACK = { 0.0f, 0.0f, 0.0f, 0.78f };
-		constexpr ImVec4 TAG_TEXT = { 0.949f, 0.949f, 0.949f, 1.0f };
-		constexpr ImVec4 VALID = { 0.420f, 0.769f, 0.471f, 1.0f };					// #6BC478
-
-		// Glyph boxes (no atlas) and the face strips' chips
-		constexpr ImVec4 SIGN_YELLOW = { 0.949f, 0.761f, 0.188f, 1.0f };
-		constexpr ImVec4 SIGN_RED = { 0.769f, 0.086f, 0.110f, 1.0f };
-		constexpr ImVec4 SIGN_BLACK = { 0.067f, 0.067f, 0.067f, 1.0f };
-		constexpr ImVec4 SIGN_WHITE = { 0.949f, 0.949f, 0.949f, 1.0f };
-		constexpr ImVec4 SIGN_SYMBOL = { 0.431f, 0.431f, 0.431f, 1.0f };
+		constexpr ImVec4 VALID = { 0.420f, 0.769f, 0.471f, 1.0f };	// #6BC478, the status line of a valid sign
 
 		/* @brief The requests of the command line flags, taken by the panel. */
 		std::optional<std::string> s_RequestedText;
 		float s_FloatWidth = 0.0f;
-
-		/* @brief Background and text of a glyph's box; location glyphs are framed in yellow. */
-		struct BoxColors
-		{
-			ImVec4 background;
-			ImVec4 text;
-			bool framed = false;
-		};
-
-		/* @brief The colours a glyph of a colour is drawn in. */
-		BoxColors ColorsOf(const SignColor color)
-		{
-			switch (color)
-			{
-				case SignColor::Yellow:		return { SIGN_YELLOW, SIGN_BLACK };
-				case SignColor::Red:		return { SIGN_RED, SIGN_WHITE };
-				case SignColor::Location:	return { SIGN_BLACK, SIGN_YELLOW, true };
-				case SignColor::Distance:	return { SIGN_BLACK, SIGN_WHITE };
-				default:					return { SIGN_SYMBOL, SIGN_WHITE };
-			}
-		}
-
-		/* @brief Colours whose runs have margins at their ends (location frames and symbols have none). */
-		bool HasMargins(const SignColor color)
-		{
-			return color == SignColor::Yellow || color == SignColor::Red || color == SignColor::Distance;
-		}
-
-		/* @brief Text on a dark rounded backing, its top-left at pos. */
-		void DrawTag(ImDrawList *draw, const ImVec2 &pos, const char *text, const ImVec4 &color, const float pad)
-		{
-			const ImVec2 size = ImGui::CalcTextSize(text);
-			draw->AddRectFilled(ImVec2(pos.x - pad, pos.y - pad * 0.5f),
-				ImVec2(pos.x + size.x + pad, pos.y + size.y + pad * 0.5f), ToU32(TAG_BACK), 3.0f);
-			draw->AddText(pos, ToU32(color), text);
-		}
-
-		/* @brief Text in the bottom-right corner of a view. */
-		void DrawCornerTag(ImDrawList *draw, const ImVec2 &max, const std::string &text, const float scale)
-		{
-			const ImVec2 size = ImGui::CalcTextSize(text.c_str());
-			DrawTag(draw, ImVec2(max.x - size.x - 10.0f * scale, max.y - size.y - 6.0f * scale), text.c_str(), TAG_TEXT,
-				4.0f * scale);
-		}
-
-		/* @brief A rectangle's outline drawn inside it. */
-		void DrawOutline(ImDrawList *draw, const ImVec2 &min, const ImVec2 &max, const ImVec4 &color,
-			const float thickness)
-		{
-			const float half = thickness * 0.5f;
-			draw->AddRect(ImVec2(min.x + half, min.y + half), ImVec2(max.x - half, max.y - half), ToU32(color), 0.0f, 0,
-				thickness);
-		}
 
 		/* @brief Dim placeholder text that wraps in a narrow panel. */
 		void Placeholder(const Text text)
@@ -359,20 +285,6 @@ namespace SceneryEditorX
 		std::erase_if(m_Selection, [count](const size_t index) { return index >= count; });
 	}
 
-	bool SignEditorPanel::IsEmptySign() const
-	{
-		// The parser's own wording for "nothing on the sign", so this never drifts from it
-		static const std::string emptyText = XPlane::ParseSignText("").errors.front().message;
-		static const std::string noGlyphs = XPlane::ParseSignText("{@Y}").errors.front().message;
-		const XPlane::SignText &parsed = m_Working.parsed;
-		if (!parsed.front.glyphs.empty() || !parsed.back.glyphs.empty())
-			return false;
-		return std::ranges::all_of(parsed.errors, [](const XPlane::SignError &error)
-		{
-			return error.message == emptyText || error.message == noGlyphs;
-		});
-	}
-
 	// -------------------------------------------------------
 	// Arrangement
 
@@ -510,9 +422,13 @@ namespace SceneryEditorX
 	// -------------------------------------------------------
 	// Views
 
+	ImTextureID SignEditorPanel::GetAtlasTexture() const
+	{
+		return m_Atlas ? UI::GetTextureID(m_Atlas.Get()) : ImTextureID_Invalid;
+	}
+
 	void SignEditorPanel::DrawFaceView(const char *id, const bool back, const ImVec2 size)
 	{
-		const float scale = UiScale();
 		const ImVec2 min = ImGui::GetCursorScreenPos();
 		const ImVec2 max(min.x + size.x, min.y + size.y);
 		ImGui::InvisibleButton(id, size);
@@ -520,14 +436,14 @@ namespace SceneryEditorX
 			SetActiveFace(back);
 		EditorUI::ItemTooltip(back ? Text("Click to edit the back") : Text("Click to edit the front"));
 
-		ImDrawList *draw = ImGui::GetWindowDrawList();
-		draw->PushClipRect(min, max, true);
-		DrawElevation(draw, min, max, back, false, 0.0f);
-		DrawCornerTag(draw, max, GetViewLabel(back, false), scale);
-		draw->PopClipRect();
-		const bool active = m_BackActive == back;
-		DrawOutline(draw, min, max, active ? Palette::Accent : Palette::Border,
-			active ? std::max(1.0f, std::round(2.0f * scale)) : 1.0f);
+		const std::string label = GetViewLabel(back, false);
+		SignPreview::Options options;
+		options.back = back;
+		options.scale = UiScale();
+		options.label = label;
+		options.outline = m_BackActive == back ? SignPreview::Outline::Active : SignPreview::Outline::Normal;
+		SignPreview::DrawSignElevation(ImGui::GetWindowDrawList(), min, max, m_Working.parsed, m_Layout,
+			GetAtlasTexture(), options);
 	}
 
 	void SignEditorPanel::DrawCompactPreview(const ImVec2 size)
@@ -549,179 +465,23 @@ namespace SceneryEditorX
 
 		// The front, its sign kept clear of the inset; then the back, small, in the top-left corner
 		ImDrawList *draw = ImGui::GetWindowDrawList();
-		const float accent = std::max(1.0f, std::round(2.0f * scale));
-		draw->PushClipRect(min, max, true);
-		DrawElevation(draw, min, max, false, false, insetMax.y - min.y);
-		DrawCornerTag(draw, max, GetViewLabel(false, false), scale);
-		draw->PushClipRect(insetMin, insetMax, true);
-		DrawElevation(draw, insetMin, insetMax, true, true, 0.0f);
-		DrawTag(draw, ImVec2(insetMin.x + 4.0f * scale, insetMin.y + 3.0f * scale), GetViewLabel(true, true).c_str(),
-			TAG_TEXT, 2.0f * scale);
-		draw->PopClipRect();
-		DrawOutline(draw, insetMin, insetMax, m_BackActive ? Palette::Accent : Palette::Border,
-			m_BackActive ? accent : 1.0f);
-		draw->PopClipRect();
-		DrawOutline(draw, min, max, m_BackActive ? Palette::Border : Palette::Accent, m_BackActive ? 1.0f : accent);
-	}
+		const ImTextureID atlas = GetAtlasTexture();
+		const std::string frontLabel = GetViewLabel(false, false);
+		SignPreview::Options front;
+		front.scale = scale;
+		front.reserveTop = insetMax.y - min.y;
+		front.label = frontLabel;
+		front.outline = m_BackActive ? SignPreview::Outline::Normal : SignPreview::Outline::Active;
+		SignPreview::DrawSignElevation(draw, min, max, m_Working.parsed, m_Layout, atlas, front);
 
-	void SignEditorPanel::DrawElevation(ImDrawList *draw, const ImVec2 min, const ImVec2 max, const bool back,
-		const bool inset, const float reserveTop) const
-	{
-		const float scale = UiScale();
-		const float width = max.x - min.x;
-		const float height = max.y - min.y;
-		const float groundY = std::floor(min.y + height * 0.8f);
-		const ImU32 skyTop = ToU32(SKY_TOP), skyHorizon = ToU32(SKY_HORIZON);
-		const ImU32 groundTop = ToU32(GROUND_TOP), groundBottom = ToU32(GROUND_BOTTOM);
-		draw->AddRectFilledMultiColor(min, ImVec2(max.x, groundY), skyTop, skyTop, skyHorizon, skyHorizon);
-		draw->AddRectFilledMultiColor(ImVec2(min.x, groundY), max, groundTop, groundTop, groundBottom, groundBottom);
-
-		if (!m_Working.parsed.IsValid() && !IsEmptySign())
-		{
-			DrawErrors(draw, ImVec2(min.x, min.y + reserveTop), ImVec2(max.x, groundY));
-			return;
-		}
-
-		// Both faces share the layout's width (an empty sign gets a stand-in), fitted with margins and sky above
-		const XPlane::SignDimensions &size = m_Layout.dimensions;
-		const float signWidth = m_Layout.width > 0.0f ? m_Layout.width : size.faceHeight * 2.0f;
-		const float border = std::round((inset ? 2.0f : 5.0f) * scale);		// The housing beyond the face
-		const float padHeight = std::max(2.0f, std::round((inset ? 2.0f : 4.0f) * scale));
-		const float edge = std::max(1.0f, std::round(2.0f * scale));
-		const float margin = std::max(8.0f * scale, width * 0.08f);
-		const float top = min.y + reserveTop + height * (inset ? 0.06f : 0.10f);
-		const float padTop = groundY - padHeight;
-		float pixelsPerMetre = (width - 2.0f * (margin + border)) / signWidth;
-		pixelsPerMetre = std::min(pixelsPerMetre, (padTop - top - 2.0f * border) / (size.faceBottom + size.faceHeight));
-		pixelsPerMetre = std::max(pixelsPerMetre, 1.0f);
-
-		const float faceWidth = signWidth * pixelsPerMetre;
-		const float faceLeft = std::round(min.x + (width - faceWidth) * 0.5f);
-		const float faceRight = faceLeft + faceWidth;
-		const float faceBottom = std::round(padTop - size.faceBottom * pixelsPerMetre);
-		const float faceTop = faceBottom - size.faceHeight * pixelsPerMetre;
-
-		// The concrete pad's edge: a thin light strip over a darker line, a little wider than the housing
-		const float padLeft = faceLeft - border - std::max(6.0f * scale, 0.25f * pixelsPerMetre);
-		const float padRight = faceRight + (faceLeft - padLeft);
-		draw->AddRectFilled(ImVec2(padLeft, padTop), ImVec2(padRight, groundY), ToU32(PAD));
-		draw->AddRectFilled(ImVec2(padLeft, groundY), ImVec2(padRight, groundY + edge), ToU32(PAD_EDGE));
-
-		// Two legs at 16 % and 84 % of the width, from the pad up to the housing
-		const float legWidth = std::max(2.0f, 0.06f * pixelsPerMetre);
-		if (faceBottom + border < padTop)
-		{
-			for (const float at : { 0.16f, 0.84f })
-			{
-				const float x = faceLeft + faceWidth * at;
-				draw->AddRectFilled(ImVec2(std::round(x - legWidth * 0.5f), faceBottom + border),
-					ImVec2(std::round(x + legWidth * 0.5f), padTop), ToU32(LEG));
-			}
-		}
-
-		// The housing, a little larger than the face, with a darker strip along its underside
-		draw->AddRectFilled(ImVec2(faceLeft - border, faceTop - border),
-			ImVec2(faceRight + border, faceBottom + border), ToU32(HOUSING));
-		draw->AddRectFilled(ImVec2(faceLeft - border, faceBottom), ImVec2(faceRight + border, faceBottom + border),
-			ToU32(HOUSING_UNDERSIDE));
-
-		DrawFace(draw, ImVec2(faceLeft, faceTop), ImVec2(faceRight, faceBottom), pixelsPerMetre, back, inset);
-	}
-
-	void SignEditorPanel::DrawFace(ImDrawList *draw, const ImVec2 min, const ImVec2 max, const float pixelsPerMetre,
-		const bool back, const bool inset) const
-	{
-		const XPlane::SignFaceLayout &face = back ? m_Layout.back : m_Layout.front;
-		const XPlane::SignSide &side = back ? m_Working.parsed.back : m_Working.parsed.front;
-		if (face.quads.empty())
-		{
-			draw->AddRectFilled(min, max, ToU32(FACE_EMPTY));
-			const char *empty = Tr("Empty sign");
-			const ImVec2 size = ImGui::CalcTextSize(empty);
-			const ImVec2 at(std::round((min.x + max.x - size.x) * 0.5f), std::round((min.y + max.y - size.y) * 0.5f));
-			if (!inset && size.x < max.x - min.x && size.y < max.y - min.y)
-				draw->AddText(at, ToU32(Palette::TextDisabled), empty);
-			return;
-		}
-
-		// X-Plane's art, the quads the 3D sign uses; rows are flipped on load, so t1 is the top of a quad
-		const ImTextureID texture = m_Atlas ? UI::GetTextureID(m_Atlas.Get()) : ImTextureID_Invalid;
-		if (texture != ImTextureID_Invalid)
-		{
-			for (const XPlane::SignQuad &quad : face.quads)
-			{
-				draw->AddImage(texture, ImVec2(min.x + quad.x0 * pixelsPerMetre, min.y),
-					ImVec2(min.x + quad.x1 * pixelsPerMetre, max.y), ImVec2(quad.uv.s0, quad.uv.t1),
-					ImVec2(quad.uv.s1, quad.uv.t0));
-			}
-			return;
-		}
-
-		// No atlas: a box per glyph in its colours with its name (r2 / r3 span several quads: one box); a run's margin
-		// takes its run's colour, the fill that centres a shorter face stays dark
-		const std::vector<XPlane::SignQuad> &quads = face.quads;
-		const auto glyphOf = [&](const size_t q) -> const XPlane::SignGlyph *
-		{
-			const int glyph = quads[q].glyph;
-			return glyph >= 0 && static_cast<size_t>(glyph) < side.glyphs.size() ? &side.glyphs[glyph] : nullptr;
-		};
-		for (size_t q = 0; q < quads.size();)
-		{
-			const XPlane::SignGlyph *glyph = glyphOf(q);
-			size_t end = q + 1;
-			while (glyph && end < quads.size() && quads[end].glyph == quads[q].glyph)
-				++end;
-
-			const XPlane::SignGlyph *before = q > 0 ? glyphOf(q - 1) : nullptr;
-			const XPlane::SignGlyph *after = end < quads.size() ? glyphOf(end) : nullptr;
-			BoxColors colors = { FACE_EMPTY, SIGN_WHITE };
-			if (glyph)
-				colors = ColorsOf(glyph->color);
-			else if (before && HasMargins(before->color))
-				colors = ColorsOf(before->color);
-			else if (after && HasMargins(after->color))
-				colors = ColorsOf(after->color);
-
-			const ImVec2 boxMin(min.x + quads[q].x0 * pixelsPerMetre, min.y);
-			const ImVec2 boxMax(min.x + quads[end - 1].x1 * pixelsPerMetre, max.y);
-			draw->AddRectFilled(boxMin, boxMax, ToU32(colors.background));
-			if (glyph)
-			{
-				if (colors.framed)
-					draw->AddRect(ImVec2(boxMin.x + 1.0f, boxMin.y + 1.0f), ImVec2(boxMax.x - 1.0f, boxMax.y - 1.0f),
-						ToU32(SIGN_YELLOW));
-				const ImVec2 size = ImGui::CalcTextSize(glyph->name.c_str());
-				if (size.x <= boxMax.x - boxMin.x && size.y <= boxMax.y - boxMin.y)
-				{
-					const ImVec2 at(std::round((boxMin.x + boxMax.x - size.x) * 0.5f),
-						std::round((boxMin.y + boxMax.y - size.y) * 0.5f));
-					draw->AddText(at, ToU32(colors.text), glyph->name.c_str());
-				}
-			}
-			q = end;
-		}
-	}
-
-	void SignEditorPanel::DrawErrors(ImDrawList *draw, const ImVec2 min, const ImVec2 max) const
-	{
-		const float scale = UiScale();
-		const std::vector<XPlane::SignError> &errors = m_Working.parsed.errors;
-		std::vector<std::string> lines;
-		// TRANSLATORS: A problem in a sign's text and where it is: "Column 4: Unknown glyph"
-		for (size_t i = 0; i < errors.size() && i < 3; ++i)
-			lines.push_back(TrF("Column {}: {}", errors[i].column + 1, errors[i].message));
-		if (const auto more = static_cast<int64_t>(errors.size()) - 3; more > 0)
-			lines.push_back(TrNF("and {} more problem", "and {} more problems", more));
-
-		const float step = ImGui::GetTextLineHeight() + 6.0f * scale;
-		float y = std::round((min.y + max.y - step * static_cast<float>(lines.size())) * 0.5f);
-		for (const std::string &line : lines)
-		{
-			const ImVec2 size = ImGui::CalcTextSize(line.c_str());
-			const float x = std::max(min.x + 8.0f * scale, std::round((min.x + max.x - size.x) * 0.5f));
-			DrawTag(draw, ImVec2(x, y), line.c_str(), Palette::Error, 4.0f * scale);
-			y += step;
-		}
+		const std::string backLabel = GetViewLabel(true, true);
+		SignPreview::Options back;
+		back.back = true;
+		back.inset = true;
+		back.scale = scale;
+		back.label = backLabel;
+		back.outline = m_BackActive ? SignPreview::Outline::Active : SignPreview::Outline::Normal;
+		SignPreview::DrawSignElevation(draw, insetMin, insetMax, m_Working.parsed, m_Layout, atlas, back);
 	}
 
 	std::string SignEditorPanel::GetViewLabel(const bool back, const bool inset) const
@@ -771,14 +531,14 @@ namespace SceneryEditorX
 			draw->AddText(ImVec2(x, textY), ToU32(Palette::TextDisabled), Tr("(empty)"));
 		for (const XPlane::SignGlyph &glyph : glyphs)
 		{
-			const BoxColors colors = ColorsOf(glyph.color);
+			const SignPreview::BoxColors colors = SignPreview::ColorsOf(glyph.color);
 			const float textWidth = ImGui::CalcTextSize(glyph.name.c_str()).x;
 			const float chipWidth = std::max(chipHeight * 0.75f, textWidth + 8.0f * scale);
 			const ImVec2 chipMin(x, min.y + 4.0f * scale);
 			const ImVec2 chipMax(x + chipWidth, chipMin.y + chipHeight);
 			draw->AddRectFilled(chipMin, chipMax, ToU32(colors.background), 2.0f);
 			if (colors.framed)
-				draw->AddRect(chipMin, chipMax, ToU32(SIGN_YELLOW), 2.0f);
+				draw->AddRect(chipMin, chipMax, ToU32(SignPreview::SignYellow()), 2.0f);
 			draw->AddText(ImVec2(std::round(x + (chipWidth - textWidth) * 0.5f), textY), ToU32(colors.text),
 				glyph.name.c_str());
 			x += chipWidth + 2.0f * scale;
@@ -815,7 +575,7 @@ namespace SceneryEditorX
 
 		if (m_Working.parsed.IsValid())
 			ImGui::TextColored(ToStyle(VALID), "%s %s", SEDX_ICON_CHECK, Tr("Valid X-Plane sign"));
-		else if (IsEmptySign())
+		else if (XPlane::IsEmptySign(m_Working.parsed))
 			ImGui::TextDisabled("%s", Tr("Empty sign: nothing to draw yet"));
 		else
 		{
