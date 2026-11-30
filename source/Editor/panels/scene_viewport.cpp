@@ -36,6 +36,8 @@
 #include <Editor/core/editor_visibility.h>
 #include <Editor/core/editor_xplane.h>
 #include <Editor/core/facade_tool.h>
+#include <Editor/core/lighting_editor.h>
+#include <Editor/core/lighting_overlay.h>
 #include <Editor/core/node_tool.h>
 #include <Editor/core/transform_tool.h>
 #include <Editor/core/viewport_menus.h>
@@ -179,7 +181,11 @@ namespace SceneryEditorX
 				const ViewportView view = ViewportView::Build(imageMin, imageSize, renderWidth / renderHeight);
 				const bool imageHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && ImGui::IsMouseHoveringRect(imageMin, imageMax);
 				const bool splitHasMouse = DrawReferenceSplit(imageMin, imageSize);
-				const bool toolHasMouse = EditorTools::BeginViewport(m_Context, view, imageHovered && !splitHasMouse && !EditorCamera::IsNavigating()) || splitHasMouse;
+				// The Lighting Editor's workspace takes the viewport from the scene's tools: its lights, its gizmo, its drops
+				const bool lighting = LightingEditor::IsActive();
+				const bool allowInput = imageHovered && !splitHasMouse && !EditorCamera::IsNavigating();
+				const bool toolHasMouse = (lighting ? LightingOverlay::OnViewportGui(m_Context, view, allowInput) : EditorTools::BeginViewport(m_Context, view, allowInput)) ||
+										  splitHasMouse;
 
 				// Camera navigation with the user's keymap: drags start over the image unless a tool, gizmo or menu has the mouse
 				ViewportCamera::Input navigation;
@@ -200,7 +206,12 @@ namespace SceneryEditorX
 					dragging = ImGui::IsItemActive();
 
 					// X-Plane library objects dropped on the image land on the ground plane under the cursor.
-					if (ImGui::BeginDragDropTarget())
+					if (lighting && ImGui::BeginDragDropTarget())
+					{
+						LightingOverlay::AcceptDrop(view);
+						ImGui::EndDragDropTarget();
+					}
+					else if (!lighting && ImGui::BeginDragDropTarget())
 					{
 						if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(EditorXPlane::ASSET_PAYLOAD))
 						{
@@ -221,10 +232,14 @@ namespace SceneryEditorX
 					ImGui::Dummy(imageSize);
 				hovered = canvasHovered || (toolHasMouse && imageHovered);
 
-				EditorTools::EndViewport(m_Context, view, canvasHovered, renderWidth, renderHeight);
+				if (lighting)
+					LightingOverlay::Draw(view);
+				else
+					EditorTools::EndViewport(m_Context, view, canvasHovered, renderWidth, renderHeight);
 				DrawOverlay(camera, imageMin);
 				// While isolating: what is shown, and the way back
-				EditorVisibility::DrawViewportNotice(m_Context, imageMin.x + imageSize.x * 0.5f, imageMin.y + 8.0f * ImGui::GetStyle().FontScaleDpi);
+				if (!lighting)
+					EditorVisibility::DrawViewportNotice(m_Context, imageMin.x + imageSize.x * 0.5f, imageMin.y + 8.0f * ImGui::GetStyle().FontScaleDpi);
 			}
 		}
 		EditorUI::EndPanel();
