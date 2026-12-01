@@ -99,6 +99,25 @@ namespace SceneryEditorX::XPlane
 			return true;
 		}
 
+		/**
+		 * @brief Why a part of an inside path (IsInsidePath) can't be a file or folder name on every system: a Windows
+		 * device name ("CON.obj"), a name ending in a dot or a space, a character Windows doesn't allow ('|', '?' ...).
+		 * Empty when every part can.
+		 */
+		std::string PortablePathProblem(const std::string_view path)
+		{
+			size_t start = 0;
+			while (start < path.size())
+			{
+				const size_t end = std::min(path.find('/', start), path.size());
+				const std::string_view part = path.substr(start, end - start);
+				if (const std::string why = VFS::CheckPortableName(part); !why.empty())
+					return "'" + std::string(part) + "': " + why;
+				start = end + 1;
+			}
+			return {};
+		}
+
 		/* @brief Joins path parts with '/', skipping empty ones. */
 		std::string Join(const std::initializer_list<std::string_view> parts)
 		{
@@ -200,7 +219,15 @@ namespace SceneryEditorX::XPlane
 			bool CheckPath(const std::string &text, const std::string &field, const bool allowEmpty)
 			{
 				if (IsInsidePath(text, allowEmpty))
+				{
+					// A kit made on Linux or macOS must also open on Windows
+					if (const std::string why = PortablePathProblem(text); !why.empty())
+					{
+						Error(field, "can't be a file or folder name on every system: " + why);
+						return false;
+					}
 					return true;
+				}
 				if (text.empty())
 					Error(field, "must not be empty");
 				else
@@ -1373,14 +1400,14 @@ namespace SceneryEditorX::XPlane
 			if (it == m_Entries.end())
 			{
 				Entry entry;
-				const std::filesystem::path path = kit.folder / VFS::FromUtf8(piece);
+				std::filesystem::path path;
 				std::string why;
 				std::string text;
 				if (kit.folder.empty())
 					entry.error = "The kit wasn't loaded from a folder, so its pieces can't be read";
 				else if (!IsInsidePath(piece, false))
 					entry.error = "The piece path " + Quote(piece) + " isn't inside the kit folder";
-				else if (!VFS::IsFile(path))
+				else if (path = kit.folder / VFS::FromUtf8(piece); !VFS::IsFile(path))
 					entry.error = "Missing piece file: " + piece;
 				else if (!LoadObj8(VFS::ResolveCase(path), entry.data, &why))
 					entry.error = "Piece " + Quote(piece) + " could not be read: " + why;

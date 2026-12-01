@@ -592,6 +592,29 @@ TEST_CASE("Sign kit manifest", "[sign][kit]")
 		}
 	}
 
+	SECTION("Paths name files and folders every system can have")
+	{
+		// Made on Linux or macOS, a kit must still open on Windows
+		const std::vector<std::pair<std::string_view, std::string_view>> names = {
+			{ "\"A.obj\"", "\"CON.obj\"" },
+			{ "\"folder\": \"S\"", "\"folder\": \"nul\"" },
+			{ "\"7.obj\"", "\"Y./7.obj\"" },
+			{ "\"Arrow.obj\"", "\"Arrow.obj \"" },
+			{ "\"Cap.obj\"", "\"Ca|p.obj\"" },
+		};
+		for (const auto &[from, to] : names)
+		{
+			const SignKitLoadResult result = ParseSignKit(Edited(from, to));
+			INFO(to);
+			INFO(Joined(result.errors));
+			CHECK_FALSE(result.kit);
+			CHECK(HasError(result.errors, "can't be a file or folder name on every system"));
+		}
+		// Punctuation that is fine everywhere stays fine (",.obj", "-.obj" are real glyph pieces)
+		CHECK(ParseSignKit(Edited("\"A.obj\"", "\",.obj\"")).kit);
+		CHECK(ParseSignKit(Edited("\"A.obj\"", "\"-.obj\"")).kit);
+	}
+
 	SECTION("Every error is collected")
 	{
 		std::string manifest = Edited("\"unit\": 0.01", "\"unit\": -1");
