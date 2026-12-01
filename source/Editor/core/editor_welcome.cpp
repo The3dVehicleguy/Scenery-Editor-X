@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include "editor_welcome.h"
+#include "lighting_overlay.h"
 #include <Editor/core/editor_theme.h>
 #include <Editor/core/editor_tools.h>
 #include <Editor/core/editor_ui.h>
@@ -409,6 +410,8 @@ namespace SceneryEditorX::EditorWelcome
 				{
 					ImGui::Spacing();
 					DrawInterfacePage();
+					ImGui::Spacing();
+					changed |= LightingOverlay::DrawPreferences();
 					ImGui::EndTabItem();
 				}
 

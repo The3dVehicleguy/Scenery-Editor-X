@@ -44,6 +44,7 @@ The X-Plane and editor terms used in this manual.
 | **Scenery pack** | A folder X-Plane loads scenery from: `Earth nav data` (apt.dat, DSF tiles), art, and optionally `library.txt`. |
 | **scenery_packs.ini** | The file in `Custom Scenery` that lists packs in priority order, first highest. |
 | **Segment, spelling** | In a type 2 facade, a 3D piece of wall, and a sequence of segments that fills a wall of a given length. |
+| **Sign kit** | A folder of OBJ pieces and a `signkit.json` that draws airport signs with your own art instead of X-Plane's; exported as objects in the pack. See [Sign kits](sign-kits.md). |
 | **Snapping** | Moving, turning or scaling in fixed steps. |
 | **Tile** | A 1°×1° area of the world; each has its own DSF file. |
 | **Virtual path** | The name an asset is published under (`lib/airport/…`), independent of its real file. |

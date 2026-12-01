@@ -131,6 +131,19 @@ msgid "Library Browser"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
+msgid "Light Library"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
+msgid "Light Properties"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
+#: source/Editor/panels/properties_panel.cpp
+msgid "Lights"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
 msgid "Navigation Keymap..."
 msgstr ""
 
@@ -156,6 +169,11 @@ msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Perspective projection (Numpad 5)"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
+msgctxt "main-menu"
+msgid "Plugins"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
@@ -227,6 +245,10 @@ msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Set X-Plane 12 Folder..."
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
+msgid "Sign Editor"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
@@ -351,8 +373,10 @@ msgid "At most once a day, a few seconds after the editor starts. The request te
 msgstr ""
 
 #: source/Editor/core/editor_updates.cpp
+#: source/Editor/core/lighting_workspace_ui.cpp
 #: source/Editor/core/project_dialogs.cpp
 #: source/Editor/core/project_hub.cpp
+#: source/Editor/panels/project_panel.cpp
 msgid "Cancel"
 msgstr ""
 
@@ -528,6 +552,10 @@ msgstr ""
 
 #: source/Editor/core/editor_updates.cpp
 msgid "You have unsaved changes. Save them first: the editor closes when Setup starts."
+msgstr ""
+
+#: source/Editor/core/editor_updates.cpp
+msgid "the Lighting Editor has unsaved light edits: save or discard them first"
 msgstr ""
 
 #. Download progress in megabytes, e.g. "12.5 of 40.2 MB" (the second form: size unknown)
@@ -893,6 +921,161 @@ msgstr ""
 msgid "Wall type new facades get on every wall (the first leaves the choice to X-Plane's wall rules)"
 msgstr ""
 
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Fixed size on screen"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Icon size"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Light icons"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Lighting Editor"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Scale with zoom"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "Scale with zoom: the icon is a size in meters, small from far away. Fixed size: it keeps its size in pixels"
+msgstr ""
+
+#: source/Editor/core/lighting_overlay.cpp
+msgid "The icon's radius"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "A folder you choose next, with the textures it uses copied beside it"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#: source/Editor/core/project_hub.cpp
+#: source/Editor/panels/airport_panel.cpp
+#: source/Editor/panels/project_panel.cpp
+msgid "Close"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Discard and leave"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Discard and open"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Discard and quit"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Flashing"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Frame the object and its lights (F)"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Ground"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Leave the Lighting Editor: the scene and panels come back as they were"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Name of the new object (without .obj):"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#, python-brace-format
+msgid "Next to {}: it shares its textures"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Off"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "On"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#: source/Editor/core/project_hub.cpp
+#: source/Editor/panels/airport_panel.cpp
+#: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/project_panel.cpp
+msgid "Open"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Open an X-Plane object (.obj); or drag one from the X-PLANE LIBRARY onto the viewport"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#: source/Editor/panels/airport_panel.cpp
+#: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/xplane_library_panel.cpp
+msgid "Save"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save and leave"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save and open"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save and quit"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save as Variant"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Save as Variant..."
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#, python-brace-format
+msgid "The project's objects folder ({}), with the textures it uses copied beside it"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Use the variant for this placement"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "When you leave the Lighting Editor, the project object you opened it from uses the variant (one step to undo)"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Write the light edits into the object (Ctrl+S)"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+msgid "Write the object with these lights under a new name (the original stays as it was)"
+msgstr ""
+
+#: source/Editor/core/lighting_workspace_ui.cpp
+#, python-brace-format
+msgid "{} has light edits that aren't saved."
+msgstr ""
+
 #: source/Editor/core/node_tool.cpp
 msgid "A B-spline that still passes through every node (best with evenly spaced nodes)"
 msgstr ""
@@ -1049,6 +1232,7 @@ msgid "Art the project places from its own folder (objects/..., textures/...), w
 msgstr ""
 
 #: source/Editor/core/project_dialogs.cpp
+#: source/Editor/panels/project_panel.cpp
 msgid "Author"
 msgstr ""
 
@@ -1067,6 +1251,10 @@ msgstr ""
 #: source/Editor/core/project_dialogs.cpp
 #: source/Editor/panels/airport_panel.cpp
 msgid "Create in"
+msgstr ""
+
+#: source/Editor/core/project_dialogs.cpp
+msgid "Deletes the DSF tiles in Earth nav data the project no longer places anything in, and the sign objects an earlier export generated for kit signs (objects/signs/<kit id>/sign-*.obj) that no sign uses now. Left unticked, the export lists them as warnings"
 msgstr ""
 
 #: source/Editor/core/project_dialogs.cpp
@@ -1090,6 +1278,18 @@ msgstr ""
 #: source/Editor/core/project_hub.cpp
 msgid "Project name"
 msgstr ""
+
+#: source/Editor/core/project_dialogs.cpp
+msgid "Remove DSF tiles and sign objects the project no longer uses"
+msgstr ""
+
+#. DSF tiles and sign objects an earlier export wrote that the project no longer uses
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "Removed {} stale file"
+msgid_plural "Removed {} stale files"
+msgstr[0] ""
+msgstr[1] ""
 
 #: source/Editor/core/project_dialogs.cpp
 msgid "Show Folder"
@@ -1140,6 +1340,14 @@ msgstr ""
 #: source/Editor/core/project_dialogs.cpp
 msgid "X-Plane 12's Custom Scenery folder: the pack loads in X-Plane where it's made"
 msgstr ""
+
+#. {0} signs drawn with sign kits, {1} sign objects written for them, {2} sign posts
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "{0} kit sign placed as objects ({1} generated, {2} supports)"
+msgid_plural "{0} kit signs placed as objects ({1} generated, {2} supports)"
+msgstr[0] ""
+msgstr[1] ""
 
 #: source/Editor/core/project_dialogs.cpp
 #, python-brace-format
@@ -1212,12 +1420,6 @@ msgid "Clone {} and Open"
 msgstr ""
 
 #: source/Editor/core/project_hub.cpp
-#: source/Editor/panels/airport_panel.cpp
-#: source/Editor/panels/project_panel.cpp
-msgid "Close"
-msgstr ""
-
-#: source/Editor/core/project_hub.cpp
 msgid "Code"
 msgstr ""
 
@@ -1249,6 +1451,7 @@ msgid "Downloading {}"
 msgstr ""
 
 #: source/Editor/core/project_hub.cpp
+#: source/Editor/panels/project_panel.cpp
 msgid "Folder"
 msgstr ""
 
@@ -1274,6 +1477,8 @@ msgstr ""
 #: source/Editor/core/project_hub.cpp
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/project_panel.cpp
 #: source/Editor/panels/properties_panel.cpp
 msgid "Name"
 msgstr ""
@@ -1308,13 +1513,6 @@ msgstr ""
 
 #: source/Editor/core/project_hub.cpp
 msgid "Only airports with an accepted or approved submission"
-msgstr ""
-
-#: source/Editor/core/project_hub.cpp
-#: source/Editor/panels/airport_panel.cpp
-#: source/Editor/panels/facade_editor_panel.cpp
-#: source/Editor/panels/project_panel.cpp
-msgid "Open"
 msgstr ""
 
 #: source/Editor/core/project_hub.cpp
@@ -1461,6 +1659,21 @@ msgid "{} submission"
 msgid_plural "{} submissions"
 msgstr[0] ""
 msgstr[1] ""
+
+#. The viewport's help line while the SIGN EDITOR's Place in scene waits for a click
+#: source/Editor/core/sign_placement.cpp
+msgid "Place in scene: click the ground to add the sign there, its front read looking the way the view looks  |  Esc or right-click: cancel"
+msgstr ""
+
+#. Why the SIGN EDITOR can't place a sign: the airport is locked (OUTLINER / PROPERTIES)
+#: source/Editor/core/sign_placement.cpp
+msgid "The airport is locked: unlock it to add signs to it"
+msgstr ""
+
+#. Why the SIGN EDITOR can't write into the selected sign: it is locked (OUTLINER / PROPERTIES)
+#: source/Editor/core/sign_placement.cpp
+msgid "The selected sign is locked: unlock it to write into it"
+msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/airport_panel.cpp
@@ -1651,13 +1864,6 @@ msgstr ""
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/project_panel.cpp
 msgid "Reveal"
-msgstr ""
-
-#: source/Editor/panels/airport_panel.cpp
-#: source/Editor/panels/facade_editor_panel.cpp
-#: source/Editor/panels/project_panel.cpp
-#: source/Editor/panels/xplane_library_panel.cpp
-msgid "Save"
 msgstr ""
 
 #: source/Editor/panels/airport_panel.cpp
@@ -2130,10 +2336,12 @@ msgid "ROOF_SLOPE: the top floor leans in by this angle; Slant: the sloped row s
 msgstr ""
 
 #: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
 msgid "Redo (Ctrl+Y)"
 msgstr ""
 
 #: source/Editor/panels/facade_editor_panel.cpp
+#: source/Editor/panels/project_panel.cpp
 msgid "Remove"
 msgstr ""
 
@@ -2312,6 +2520,7 @@ msgid "Read the facades (and the project's other art) again after editing them o
 msgstr ""
 
 #: source/Editor/panels/facade_inspector_panel.cpp
+#: source/Editor/panels/project_panel.cpp
 msgid "Reload"
 msgstr ""
 
@@ -2327,6 +2536,257 @@ msgstr ""
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/facade_inspector_panel.cpp
 msgid "WALLS"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/light_library_panel.cpp
+msgid "LIGHT LIBRARY"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "Parameters:"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+#: source/Editor/panels/lights_panel.cpp
+msgid "Search lights"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "The light library belongs to the Lighting Editor (Plugins > Lighting Editor)"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "X-Plane's lights.txt wasn't found: set the X-Plane 12 folder (X-Plane menu) to list its lights"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "dataref driven"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "directional"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "flashing"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "photometric (candela)"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "spill (lights its surroundings)"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+msgid "sprite"
+msgstr ""
+
+#: source/Editor/panels/light_library_panel.cpp
+#, python-brace-format
+msgid "{} lights. Drag one onto the object, or double-click to add it"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "A {:.0f} degree cone (photometric lights; older lights use it as a falloff term)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Add a LIGHT_CUSTOM sprite or a LIGHT_SPILL_CUSTOM spill (lights.txt's lights come from the LIGHT LIBRARY)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "All around"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Beam"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Color (R G B A)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Color (R G B)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Command"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom light"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom spill"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom spill (LIGHT_SPILL_CUSTOM)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Custom sprite (LIGHT_CUSTOM)"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "DATAREFS"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Delete"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Direction"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Duplicate"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "In animation group {}: it moves with it"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Intensity"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Its sprite in X-Plane's lights texture (1000_lights_close), before its tint"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "LIGHT"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "LIGHT PROPERTIES"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "LIGHTS"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/xplane_library_panel.cpp
+msgid "LODs"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Legacy LIGHTS entries are read-only"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Legacy light"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Light"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Lights are edited in the Lighting Editor (Plugins > Lighting Editor)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Meters in the object's space: +X east, +Y up, +Z south"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "No cone: seen from every side"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Normalize"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Nothing: the name isn't in lights.txt, or its arguments don't resolve"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Open an object: drag one from the X-PLANE LIBRARY onto the viewport, or open an .obj file"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Photometric intensity in candela (X-Plane 12)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/settings_panels.cpp
+msgid "Position"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Position (in its group)"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Reach"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Select a light: click its icon in the viewport or its row in LIGHTS"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Spill cone"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Spill lights"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Sprites"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "The object reads no datarefs"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "The tint; light adds up, so alpha only dims it. Values above 1 brighten"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/lights_panel.cpp
+msgid "WHAT IT DRAWS"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+msgid "Where it shines (0 0 1 is south, the front of a light). Older lights scale it to sharpen the beam"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "lights.txt gives {} parameters, the object {}"
+msgstr ""
+
+#. a light's intensity in candelas
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "{:.0f} cd"
+msgstr ""
+
+#: source/Editor/panels/lights_panel.cpp
+#, python-brace-format
+msgid "{} lights"
 msgstr ""
 
 #: source/Editor/panels/outliner_panel.cpp
@@ -2397,6 +2857,13 @@ msgid "(hidden)"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "... and {} more problem"
+msgid_plural "... and {} more problems"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/panels/project_panel.cpp
 msgid "Add Export"
 msgstr ""
 
@@ -2409,6 +2876,10 @@ msgid "Add a new airport to the project: ICAO code, name and reference point"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+msgid "Add a sign kit: choose the folder holding its signkit.json. The project links it where it is, or copies it into the project folder first"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
 msgid "Add the airports of an apt.dat file"
 msgstr ""
 
@@ -2417,7 +2888,49 @@ msgid "An asset library authors a library.txt (see LIBRARY below)"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+msgid "Can't be read: its folder isn't there"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "Can't be read: {} problem"
+msgid_plural "Can't be read: {} problems"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Cancelling..."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Choose a sign kit: the folder holding its signkit.json"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "Copied into {} first; the project links the copy."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Copies the kit's folder into the project folder (sign kits/<kit id>) and links the copy, so the project folder holds everything it needs"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Copy into project"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Copying the kit..."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
 msgid "Created"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign colour"
+msgid "Distance"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
@@ -2457,11 +2970,96 @@ msgid "Hidden in the view only: it is still exported"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+msgid "Id"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Import"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Import Sign Kit"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Import Sign Kit..."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
 msgid "Include in Export"
+msgstr ""
+
+#. {} lists airport ids
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "It is the default sign kit of {}."
+msgstr ""
+
+#. {0} is the kit's id, {1} says (in English) why it can't name a folder
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "Its id, '{0}', can't name a folder in a scenery pack: {1}."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Kit"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgctxt "sign kit size"
+msgid "Large"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgctxt "sign kit size"
+msgid "Large distance"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Linked from outside the project"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Linked from outside the project: moving or sharing the project needs the kit too. An export copies what the kit's signs use into the scenery pack"
+msgstr ""
+
+#. {} is the kit's folder as the project keeps it (relative to the project folder)
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "Linked where it is: the project keeps its folder as {}. Moving or sharing the project needs the kit too; an export copies what its signs use into the pack."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "Listed {} times: its signs use the last"
+msgid_plural "Listed {} times: its signs use the last"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign colour"
+msgid "Location"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
 msgid "Locked items can't be picked in the viewport, moved or edited"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Make it an airport's default kit: show the airport first (AIRPORTS above)"
+msgstr ""
+
+#. {} is an airport's id
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "Make it the default sign kit of {}: its signs whose kit is \"Airport default\" are drawn with it"
+msgstr ""
+
+#. Short names of the five sign sizes, as a sign kit lists the ones it offers
+#: source/Editor/panels/project_panel.cpp
+msgctxt "sign kit size"
+msgid "Medium"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
@@ -2488,6 +3086,18 @@ msgid ""
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+msgid "No sign kits. A sign kit draws airport signs with modular OBJ pieces of its own (a folder holding a signkit.json) instead of X-Plane's sign art. Import one, then choose it as the airport's default kit or for single signs in PROPERTIES."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "None"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Not read yet"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
 msgid "Opened from the project cache: the file hasn't changed since it was last read"
 msgstr ""
 
@@ -2498,15 +3108,74 @@ msgid "PROJECT"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+msgid "Read every sign kit again from its folder (after their files changed) and draw their signs again"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "Read from {}"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Read the project's sign kits again from their folders"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
 msgid "Record which X-Plane library each placed asset comes from (\"associated-library\")"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign colour"
+msgid "Red"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Reload Sign Kits"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Reload: read this kit again from its folder (after its files changed) and draw its signs again; the other kits aren't read again"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Remove Sign Kit"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
 msgid "Remove from project"
 msgstr ""
 
+#. {0} is a sign kit's name, {1} its id
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "Remove the sign kit {0} ({1}) from the project?"
+msgstr ""
+
+#. A section header of the PROJECT panel, in capitals; {} is how many sign kits the project has
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "SIGN KITS ({})"
+msgstr ""
+
 #: source/Editor/panels/project_panel.cpp
 msgid "Save the project (Ctrl+S); its airport's edits go in with it"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Save the project first"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Save the project first: kit folders are kept relative to the project file"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Save the project first: kit folders are kept relative to the project file."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Show in folder"
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
@@ -2522,7 +3191,61 @@ msgid ""
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+msgid "Signs and airports keep naming it: importing the kit again, or Undo, brings them back."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "Sizes"
+msgstr ""
+
+#. Short names of the five sign sizes, as a sign kit lists the ones it offers
+#: source/Editor/panels/project_panel.cpp
+msgctxt "sign kit size"
+msgid "Small"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgctxt "sign kit size"
+msgid "Small distance"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign glyphs"
+msgid "Symbols"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
 msgid "The X-Plane version the scenery targets (\"12.1.4-r3\")"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "The copy was cancelled: nothing was imported"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "The default sign kit of {}"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "The kit is in the project folder already: the project links it there."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "The project folder is inside this kit's folder: the kit can't be copied into it."
+msgstr ""
+
+#. {0} is a sign kit's id, {1} the folder the project keeps for it
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "The project has the sign kit '{0}' already ({1}). Reload it to read its files again."
+msgstr ""
+
+#. {0} is the id of a sign kit the project lists, {1} the id of the one chosen
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "The project has the sign kit '{0}', an id only letter case tells apart from '{1}': a scenery pack export can't keep both."
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
@@ -2535,6 +3258,50 @@ msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
 msgid "This file isn't in the project folder"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+msgid "This folder holds no sign kit that can be read:"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign colour"
+msgid "Yellow"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "{0} of {1} files ({2} MB)"
+msgstr ""
+
+#. A sign kit's size and the sign colours it has pieces of at that size
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "{0}: {1}"
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "{} exists already: rename or remove it, or link the kit where it is."
+msgstr ""
+
+#: source/Editor/panels/project_panel.cpp
+#, python-brace-format
+msgid "{} sign is drawn with it. Without the kit it is exported as X-Plane's own sign with the same text, and the viewport shows it as an invalid sign."
+msgid_plural "{} signs are drawn with it. Without the kit they are exported as X-Plane's own signs with the same text, and the viewport shows them as invalid signs."
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/panels/properties_panel.cpp
+msgid "A scenery pack export writes it as X-Plane's own sign with the same text"
+msgstr ""
+
+#. A sign kit choice: the kit the airport's signs use; {} names it (a kit, or X-Plane)
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+#, python-brace-format
+msgid "Airport default ({})"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
@@ -2551,7 +3318,13 @@ msgid "Custom objects"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
-msgid "Delete"
+msgid "Default sign kit"
+msgstr ""
+
+#. {} says, in English, why its sign kit can't draw the sign
+#: source/Editor/panels/properties_panel.cpp
+#, python-brace-format
+msgid "Drawn as an invalid sign: {}"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
@@ -2559,7 +3332,17 @@ msgid "Edges"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
+msgid "Edit Lights"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
 msgid "Elements"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+msgctxt "sign padding"
+msgid "End"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
@@ -2586,6 +3369,18 @@ msgid "In view"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "Kit default"
+msgstr ""
+
+#. A sign padding choice: the kit's own; {} is where the kit pads (Start or End)
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+#, python-brace-format
+msgid "Kit default ({})"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
 msgid "LOD"
 msgstr ""
 
@@ -2606,7 +3401,7 @@ msgid "Library path of a replacement vehicle (row 1402), empty for the default"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
-msgid "Lights"
+msgid "Lighting"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
@@ -2626,6 +3421,10 @@ msgid "Named lights come from X-Plane's lights.txt; they show at night or with \
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
+msgid "Needs a project"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
 msgid "No properties found"
 msgstr ""
 
@@ -2638,6 +3437,10 @@ msgid "Off freezes the animation groups in their current pose"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
+msgid "Open this object in the Lighting Editor: see its lights' reach and beams, add lights from lights.txt, save the object or a variant"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
 msgid "Outline"
 msgstr ""
 
@@ -2647,12 +3450,11 @@ msgid "PROPERTIES"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
-msgid "Pipe separated: baggage_loader|fuel_jets|food|pushback ..."
+msgid "Padding"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
-#: source/Editor/panels/settings_panels.cpp
-msgid "Position"
+msgid "Pipe separated: baggage_loader|fuel_jets|food|pushback ..."
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
@@ -2684,7 +3486,21 @@ msgid "Shows"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
+msgid "Sign kit"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
+msgid "Sign kits need a project: import a kit in the PROJECT panel's SIGN KITS, then choose it here. An airport opened from a scenery pack draws X-Plane's own signs"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
 msgid "Space separated ICAO airline codes (asa dlh ...)"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+msgctxt "sign padding"
+msgid "Start"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
@@ -2697,12 +3513,39 @@ msgid "TRANSFORM"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
+msgid "The kit this airport's signs are drawn with when their Sign kit is \"Airport default\". Signs that choose X-Plane or a kit of their own keep theirs"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "This size centres the shorter face: the kit splits its blank around it"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
 msgid "Visible"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
+msgid "What draws this sign: the airport's default kit (the airport's properties), X-Plane's own sign, or one of the project's sign kits (PROJECT > SIGN KITS)"
+msgstr ""
+
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "Which end of the shorter face the kit fills with blank pieces when the two faces aren't as long as each other, in its reading order: Start puts the blank before the text, End after it"
 msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/properties_panel.cpp
 msgid "X-PLANE OBJECT"
+msgstr ""
+
+#. A sign kit choice: the sign is X-Plane's own (drawn from X-Plane's sign atlas)
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+#: source/Editor/panels/sign_editor_library.cpp
+#: source/Editor/panels/sign_editor_panel.cpp
+msgctxt "sign kit choice"
+msgid "X-Plane"
 msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
@@ -2711,6 +3554,13 @@ msgstr ""
 
 #: source/Editor/panels/properties_panel.cpp
 msgid "with a row above it"
+msgstr ""
+
+#. {} is the id of a sign kit the project doesn't list (signs still name it)
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_kits.cpp
+#, python-brace-format
+msgid "{} (missing)"
 msgstr ""
 
 #: source/Editor/panels/scene_viewport.cpp
@@ -3400,6 +4250,712 @@ msgstr ""
 msgid "ssao/shadow_power"
 msgstr ""
 
+#. A sign kit choice's tooltip: {} is the id of a kit the project doesn't list
+#: source/Editor/panels/sign_editor_kits.cpp
+#, python-brace-format
+msgid "'{}' isn't one of the project's sign kits: the sign is drawn as an invalid sign until the kit is imported again"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "Import a sign kit in PROJECT…"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "Manage sign kits…"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "Opens the PROJECT panel's SIGN KITS, where Import Sign Kit... adds a kit to the project"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "Opens the PROJECT panel's SIGN KITS: import, reload or remove the project's kits"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "PADDING"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "SIGN KIT"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "The kit the airport's signs are drawn with (its Default sign kit in PROPERTIES): this sign follows it"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "This project has no sign kits yet."
+msgstr ""
+
+#: source/Editor/panels/sign_editor_kits.cpp
+msgid "X-Plane's own sign (apt.dat row 20), whatever the airport's default kit is"
+msgstr ""
+
+#. Renaming or deleting a saved sign that another running editor renamed or deleted
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "\"{}\" isn't in your sign library any more: another editor changed it"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "A sign needs a name"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign library filter"
+msgid "All"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Another saved sign already has that name"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Click to load it into the editor; right-click to rename or delete"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Deleted \"{}\" from the sign library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Direction"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Distance"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Fix the sign's text first: X-Plane can't read it"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Give the sign a name first: the library keeps signs by name"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Keep this sign under its name in your sign library, the same in every project (a sign with the same name is replaced)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Loaded \"{}\" from the sign library"
+msgstr ""
+
+#. Loading a saved sign whose sign kit (its id) the open project doesn't have
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Loaded \"{}\" from the sign library. It was saved with the sign kit '{}', which this project doesn't have: it uses the airport's default kit"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Location"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Mandatory"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "No saved sign matches the search"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "No saved signs yet: build a sign, give it a name and choose Save current sign to library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Rename"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Rename sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Renamed to \"{}\""
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Rename…"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Replaced \"{}\" in the sign library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Save current sign to library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Saved \"{}\" to the sign library"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Saving is off: the sign library file couldn't be read or set aside, and saving would overwrite it"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Search saved signs"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Search the saved signs by name or sign text"
+msgstr ""
+
+#. A saved sign's tooltip: the sign kit it was saved with
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Sign kit: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+msgctxt "sign kind"
+msgid "Symbols"
+msgstr ""
+
+#. Why the SIGN EDITOR's Update selected sign / Place in scene buttons are off
+#: source/Editor/panels/sign_editor_library.cpp
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The sign is empty: add glyphs to it first"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "The sign library couldn't be saved: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Your sign library couldn't be read and couldn't be set aside: saving is off so it isn't overwritten ({})"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Your sign library couldn't be read: it was kept as {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_library.cpp
+#, python-brace-format
+msgid "Your sign library couldn't be read: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Another sign is selected in the scene"
+msgstr ""
+
+#. The faces of a sign, in the SIGN EDITOR's views and face strips
+#: source/Editor/panels/sign_editor_panel.cpp
+#: source/Editor/panels/sign_editor_strips.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "BACK"
+msgstr ""
+
+#. The SIGN EDITOR's views: the face shown and the heading its viewer looks along ("091°")
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "BACK · seen looking {:03}°"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Clear sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Click a glyph to select it, or the view to edit the back"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Click a glyph to select it, or the view to edit the front"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Click a glyph to select it; click the sign to edit the front, the corner view to edit the back"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Click on the ground in the viewport to add the sign there; click here, press Esc or right-click in the viewport to stop"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#: source/Editor/panels/sign_preview.cpp
+#, python-brace-format
+msgid "Column {}: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Command line sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Currently editing: Sign {} of {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Currently editing: Sign {} of {} (changed)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Empty sign: nothing to draw yet"
+msgstr ""
+
+#. The faces of a sign, in the SIGN EDITOR's views and face strips
+#: source/Editor/panels/sign_editor_panel.cpp
+#: source/Editor/panels/sign_editor_strips.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "FRONT"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "FRONT · seen looking {:03}°"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "GLYPHS"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Load selected sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgctxt "sign name field"
+msgid "Name"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "New sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Nothing to redo"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Nothing to undo"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Open an airport first: signs are placed in its scene"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#: source/Editor/panels/xplane_library_panel.cpp
+msgid "Place in scene"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Placing stopped: only a valid sign can go into the scene"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Placing… (Esc to cancel)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Redone"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Replace the working sign, and its changes, with the sign selected in the scene"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "SIGN EDITOR"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "SIGN LAYOUT"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "SIGN LIBRARY"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Select a sign in the scene to write this sign into it"
+msgstr ""
+
+#. The SIGN EDITOR's sign kit button: what draws the sign (a kit's name, or X-Plane)
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Sign kit: {}. Choose what draws this sign: the airport's default kit, X-Plane's own sign or one of the project's sign kits"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Sign kits need a project: open one of a project's airports, then choose a kit from its SIGN KITS (PROJECT panel). Outside a project a sign is X-Plane's own"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Sign name"
+msgstr ""
+
+#. The name a sign loaded from the scene starts with: "Sign 37 of KHVN" (its row, the airport)
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Sign {} of {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgctxt "sign size field"
+msgid "Size"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Start again from an empty sign (Ctrl+Z brings the text back)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The apt.dat sign size: taxiway signs 1 to 3, distance remaining signs 4 and 5"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The face's width and height (the housing is a little larger)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The selected sign already shows this"
+msgstr ""
+
+#. {} says, in English, why the sign's kit can't draw it ("kit 'x' can't show '.' in yellow")
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "The sign kit can't draw this sign ({}): the export writes it as X-Plane's own sign"
+msgstr ""
+
+#. Over the SIGN EDITOR's view when the sign's kit can't draw it; {} is the kit's name
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "The sign kit {} can't show this sign:"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The sign's name in the sign library and on its preview"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "The sign's text as written to apt.dat (row 20): select it to copy"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Then click on the ground in the viewport to add this sign there, its front read looking the way the view looks (one undo step)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Undone"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Unnamed sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Update selected sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Valid X-Plane sign"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Valid sign, drawn with the sign kit {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+msgid "Wait for the airport's scene to load"
+msgstr ""
+
+#. Update selected sign's tooltip: the row it writes into and the airport ("sign 38 of KHVN")
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Write into sign {} of {}, the sign selected in the scene: this sign's text and size (one undo step)"
+msgstr ""
+
+#. Update selected sign's tooltip: the row it writes into and the airport ("sign 38 of KHVN")
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "Write into sign {} of {}, the sign selected in the scene: this sign's text, size and sign kit (one undo step)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "X-Plane's sign art wasn't found: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "{:.2f} m high"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_panel.cpp
+#, python-brace-format
+msgid "{:.2f} m × {:.2f} m"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "(empty)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Fix or clear the sign text first"
+msgstr ""
+
+#. The tooltip while glyphs are dragged in the SIGN EDITOR's face strips; {1} lists them ("A | B")
+#: source/Editor/panels/sign_editor_strips.cpp
+#, python-brace-format
+msgid "Moving {0} glyph: {1}"
+msgid_plural "Moving {0} glyphs: {1}"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+msgid "Signs take A-Z, 0-9 and - . , / * | (a space types _)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+msgid "The back: click to type into it; click glyphs to select them (Shift, Ctrl add), drag to move"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+msgid "The front: click to type into it; click glyphs to select them (Shift, Ctrl add), drag to move"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_strips.cpp
+msgid "Type to add glyphs"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow down"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow down and left"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow down and right"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow left"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow right"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow up"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow up and left"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Arrow up and right"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Blank space"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Change this segment's colour"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Clear face"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Click a face strip to type into it; click glyphs to select them, drag them to move them"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Colour"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Delete this segment"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Distance remaining (@B): 0-9 only. Typed glyphs take it; selected glyphs are recoloured"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Distance remaining signs show 0-9 only"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Divider"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Fix or clear the sign text first: the glyph tools are off"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Hazard"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "ILS critical area boundary"
+msgstr ""
+
+#. A glyph tile's tooltip in the SIGN EDITOR: "Insert Arrow up and left (^lu) at the cursor"
+#: source/Editor/panels/sign_editor_tools.cpp
+#, python-brace-format
+msgid "Insert {} ({}) at the cursor"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+#, python-brace-format
+msgid "Insert {} at the cursor"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign glyphs"
+msgid "Kit"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Location (@L): where the aircraft is, A-Z and 0-9. Typed glyphs take it; selected glyphs are recoloured"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Location signs show A-Z, 0-9 and the divider only"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Move this segment left"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Move this segment right"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "No entry"
+msgstr ""
+
+#. A greyed glyph tile's tooltip; {} says, in English, why the sign's kit can't show it
+#: source/Editor/panels/sign_editor_tools.cpp
+#, python-brace-format
+msgid "Not in this sign's kit: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Red (@R): mandatory instructions. Typed glyphs take it; selected glyphs are recoloured"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Remove every glyph of the back (the face being edited)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Remove every glyph of the front (the face being edited)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Roman numeral I"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Roman numeral II"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Roman numeral III"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Runway safety area boundary"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Swap faces"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Swap the front and the back"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Symbols keep their own colours"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Symbols with art of their own; they keep it whatever the colour"
+msgstr ""
+
+#. The SIGN EDITOR's Kit tab tooltip; {} is the name of the sign's kit
+#: source/Editor/panels/sign_editor_tools.cpp
+#, python-brace-format
+msgid "The glyphs of the sign kit {} that X-Plane's signs don't have"
+msgstr ""
+
+#. A greyed Kit tile's tooltip: the sign's size code, then why (in English)
+#: source/Editor/panels/sign_editor_tools.cpp
+#, python-brace-format
+msgid "The kit can't show it at size {}: {}"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Typing into the back: A-Z, 0-9, - . , / * | (a space types _); Tab switches faces, Esc stops"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Typing into the front: A-Z, 0-9, - . , / * | (a space types _); Tab switches faces, Esc stops"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Undo the last change to this sign (Ctrl+Z while this panel has focus)"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgid "Yellow (@Y): directions. Typed glyphs take it; selected glyphs are recoloured"
+msgstr ""
+
+#: source/Editor/panels/sign_editor_tools.cpp
+msgctxt "sign glyph colour"
+msgid "symbol"
+msgstr ""
+
+#: source/Editor/panels/sign_preview.cpp
+msgid "Empty sign"
+msgstr ""
+
+#: source/Editor/panels/sign_preview.cpp
+#, python-brace-format
+msgid "and {} more problem"
+msgid_plural "and {} more problems"
+msgstr[0] ""
+msgstr[1] ""
+
 #: source/Editor/panels/xplane_library_panel.cpp
 msgid "Also list scenery packages without a library.txt"
 msgstr ""
@@ -3453,10 +5009,6 @@ msgid ""
 msgstr ""
 
 #: source/Editor/panels/xplane_library_panel.cpp
-msgid "LODs"
-msgstr ""
-
-#: source/Editor/panels/xplane_library_panel.cpp
 msgid ""
 "List with thumbnails\n"
 "Click for the thumbnail grid"
@@ -3498,10 +5050,6 @@ msgstr ""
 
 #: source/Editor/panels/xplane_library_panel.cpp
 msgid "Other"
-msgstr ""
-
-#: source/Editor/panels/xplane_library_panel.cpp
-msgid "Place in scene"
 msgstr ""
 
 #: source/Editor/panels/xplane_library_panel.cpp

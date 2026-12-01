@@ -702,6 +702,20 @@ namespace SceneryEditorX::XPlane
 				std::string text;
 				if (!VFS::ReadFile(*found, text, &m_Error))
 					return {};
+				const std::string extension = Lower(VFS::ToUtf8(found->extension()));
+				const std::string stem = ObjectText(*found, text, VFS::ToUtf8(found->stem()), extension);
+				if (stem.empty())
+					return {};
+				return m_Done[key] = stem + extension;
+			}
+
+			/**
+			 * @brief Writes OBJ text (of `source`, whose folder its texture references are relative to) into the folder as
+			 * <stem><extension>, with its header's texture rows renamed to copies of the textures. The stem used, empty on
+			 * failure.
+			 */
+			std::string ObjectText(const std::filesystem::path &source, const std::string_view text, const std::string &stem, const std::string &extension)
+			{
 				// Its texture rows (all before POINT_COUNTS) renamed to the copies
 				std::string out;
 				out.reserve(text.size() + 64);
@@ -715,7 +729,7 @@ namespace SceneryEditorX::XPlane
 						header = false;
 					std::string renamed;
 					if (header)
-						renamed = RenameTexture(row, found->parent_path());
+						renamed = RenameTexture(row, source.parent_path());
 					out += renamed.empty() ? std::string(row) : renamed;
 					if (end < text.size())
 						out += '\n';
@@ -723,11 +737,7 @@ namespace SceneryEditorX::XPlane
 				}
 				if (!m_Error.empty())
 					return {};
-				const std::string extension = Lower(VFS::ToUtf8(found->extension()));
-				const std::string stem = Place(VFS::ToUtf8(found->stem()), { { extension, std::move(out) } }, { *found });
-				if (stem.empty())
-					return {};
-				return m_Done[key] = stem + extension;
+				return Place(stem, { { extension, std::move(out) } }, { source });
 			}
 
 			/* @brief A header row with its texture's reference replaced by the copy's; empty when the row names none (or it wasn't found). */
@@ -806,6 +816,14 @@ namespace SceneryEditorX::XPlane
 			++at;
 		if (at == keyword || (at < row.size() && !IsBlank(row[at])))
 			return NONE;
+		// TEXTURE_MAP <usage> <path>: the usage word (normal, material_gloss, gloss) comes first
+		if (row.substr(keyword, at - keyword) == "TEXTURE_MAP")
+		{
+			while (at < row.size() && IsBlank(row[at]))
+				++at;
+			while (at < row.size() && !IsBlank(row[at]))
+				++at;
+		}
 		// Numbers before the path (TEXTURE_NORMAL <ratio>, DECAL <scale>...)
 		for (;;)
 		{
@@ -818,12 +836,23 @@ namespace SceneryEditorX::XPlane
 				break;
 			at = end;
 		}
+		// The path runs to the end of the row (it may hold spaces), or, in decal rows, to the numbers after it
 		size_t end = row.size();
-		while (end > at && IsBlank(row[end - 1]))
-			--end;
-		if (end == at || !IsImageFile(row.substr(at, end - at)))
-			return NONE;
-		return { at, end - at };
+		for (;;)
+		{
+			while (end > at && IsBlank(row[end - 1]))
+				--end;
+			if (end == at)
+				return NONE;
+			if (IsImageFile(row.substr(at, end - at)))
+				return { at, end - at };
+			size_t start = end;
+			while (start > at && !IsBlank(row[start - 1]))
+				--start;
+			if (start == at || !IsNumber(row.substr(start, end - start)))
+				return NONE;
+			end = start;	// A trailing number: the path ends before it
+		}
 	}
 
 	bool CopyFacadeFiles(FacadeAsset &asset, const std::filesystem::path &facadeFile, const std::filesystem::path &folder, FacadeFileCopy *report, std::string *error)
@@ -883,6 +912,28 @@ namespace SceneryEditorX::XPlane
 				*error = copier.GetError();
 			return false;
 		}
+		return true;
+	}
+
+	bool CopyObjectWithTextures(const std::string_view objectText, const std::filesystem::path &sourceObject, const std::filesystem::path &folder,
+		const std::string &stem, std::filesystem::path &written, FacadeFileCopy *report, std::string *error)
+	{
+		std::string createError;
+		if (!VFS::CreateFolders(folder, &createError))
+		{
+			if (error)
+				*error = createError;
+			return false;
+		}
+		FileCopier copier(folder, report);
+		const std::string placed = copier.ObjectText(sourceObject, objectText, stem, ".obj");
+		if (placed.empty() || !copier.GetError().empty())
+		{
+			if (error)
+				*error = copier.GetError().empty() ? "Could not write " + stem + ".obj" : copier.GetError();
+			return false;
+		}
+		written = folder / VFS::FromUtf8(placed + ".obj");
 		return true;
 	}
 }

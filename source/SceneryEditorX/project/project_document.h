@@ -80,6 +80,7 @@ namespace SceneryEditorX::ProjectFile
 			Airport,		// One airport (pass its index)
 			Items,			// The scene hierarchy
 			Library,		// Library projects' library.txt
+			SignKits,		// The sign kits list (the .sex SKIT chunk is written afresh each time)
 			All
 		};
 

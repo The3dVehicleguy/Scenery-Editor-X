@@ -320,6 +320,16 @@ namespace SceneryEditorX::XPlane
 		return it != m_Lights.end() ? &it->second : nullptr;
 	}
 
+	std::vector<const LightDefinition *> LightCatalog::GetDefinitions() const
+	{
+		std::vector<const LightDefinition *> definitions;
+		definitions.reserve(m_Lights.size());
+		for (const auto &[name, definition] : m_Lights)
+			definitions.push_back(&definition);
+		std::sort(definitions.begin(), definitions.end(), [](const LightDefinition *a, const LightDefinition *b) { return a->name < b->name; });
+		return definitions;
+	}
+
 	bool LightCatalog::Resolve(const Obj8Light &light, ResolvedLight &out, std::string *warning) const
 	{
 		out = ResolvedLight{};

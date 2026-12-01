@@ -354,14 +354,22 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TerrainTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/AutogenTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BlockCompressTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/LightEditTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/Obj8WriterTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/SignKitTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/brdf_lut.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/season_model.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_obj8.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_obj8_writer.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_library.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_lights.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_light_edit.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_light_info.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_apt.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign_library.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign_kit.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_apt_geometry.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_airport_index.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_gateway_types.cpp
@@ -419,6 +427,8 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/FacadeEditTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/DsfImportTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/GatewayCloneTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitProjectTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitExportTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/spline_edit.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/facade_edit.cpp
@@ -437,6 +447,9 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_airport_index.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_apt.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign_kit.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_obj8.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_obj8_writer.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_library.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_apt_geometry.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_dsf.cpp

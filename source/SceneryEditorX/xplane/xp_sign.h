@@ -96,6 +96,49 @@ namespace SceneryEditorX::XPlane
 	/* @brief Parses the text of an airport sign. Never throws; problems are collected in SignText::errors. */
 	SignText ParseSignText(std::string_view text);
 
+	/**
+	 * A sign kit (xp_sign_kit.h) can add glyphs of its own, written like the built-in names: "{logo}". A kit glyph name
+	 * is lower-case a-z, 0-9, '_' and '-', two or more characters with at least one letter (so "{12}" stays the glyphs
+	 * 1 and 2), and not a built-in name (r1, no-entry, comma, ...).
+	 */
+
+	/* @brief A glyph name a sign kit adds. */
+	struct SignKitGlyphName
+	{
+		std::string name;
+		bool fixed = false;							/* Own art, no colour (like hazard); otherwise the sign's colour */
+	};
+
+	/* @brief What the parser accepts besides X-Plane's own sign text. */
+	struct SignParseOptions
+	{
+		std::vector<SignKitGlyphName> kitGlyphs;	/* Read inside braces; names IsKitGlyphName rejects are ignored */
+	};
+
+	/* @brief True when name can be a kit glyph name (see above). */
+	bool IsKitGlyphName(std::string_view name);
+
+	/**
+	 * @brief Parses sign text that may use a kit's glyphs. A listed coloured kit glyph takes the current colour, in any
+	 * colour (the kit decides what it can show), and a fixed one is SignColor::Fixed with the divider rules of the
+	 * built-in symbols. A kit-like name that isn't listed reads as X-Plane reads it. ParseSignText(text) is
+	 * ParseSignText(text, {}).
+	 */
+	SignText ParseSignText(std::string_view text, const SignParseOptions &options);
+
+	/**
+	 * @brief True when the sign has no glyphs and nothing else wrong: "", "{@Y}", "{@@}" or faces edited empty. Its
+	 * only errors (if any) are the parser's "empty" ones, so the edit operations still take it; any other error is not
+	 * empty.
+	 */
+	bool IsEmptySign(const SignText &text);
+
+	/**
+	 * @brief True when both signs have the same glyphs on each face, in the same colours: different spellings of one
+	 * sign ("{@Y,^l}A" and "{@Y}{^l}A"). Columns and errors don't count.
+	 */
+	bool SameSignGlyphs(const SignText &a, const SignText &b);
+
 	/* @brief The size of a sign's face and housing in metres (sign sizes 1 to 5 of apt.dat row 20). */
 	struct SignDimensions
 	{
@@ -119,6 +162,7 @@ namespace SceneryEditorX::XPlane
 		float x0 = 0.0f;
 		float x1 = 0.0f;
 		SignAtlasRect uv;
+		int glyph = -1;								/* Index into that face's glyphs; -1 for margins and fills */
 	};
 
 	/* @brief The quads of one face of a sign, left to right; they cover 0..width over the full face height. */
@@ -141,6 +185,92 @@ namespace SceneryEditorX::XPlane
 
 	/* @brief The atlas rectangle of the housing art (top, bottom, ends and legs). */
 	SignAtlasRect GetSignHousingRect();
+
+	/* @brief What a sign is for, from its glyphs. */
+	enum class SignKind : uint8_t
+	{
+		Location,		/* @L glyphs only (plus fixed symbols other than no-entry) */
+		Direction,		/* Has @Y glyphs, no red ones */
+		Mandatory,		/* Has @R glyphs or the no-entry symbol */
+		Distance,		/* Has @B glyphs, nothing yellow or red */
+		Symbols			/* Only critical, safety and hazard symbols (an empty sign too) */
+	};
+
+	/* @brief The kind of a sign. Precedence: Mandatory, Direction, Distance, Location, Symbols. */
+	SignKind ClassifySign(const SignText &text);
+
+	/**
+	 * @brief The sign text of a parsed sign: ParseSignText(WriteSignText(t)) has the same glyphs; "" when empty. Kit
+	 * glyphs are written in braces, so the text reads back with the same SignParseOptions.
+	 */
+	std::string WriteSignText(const SignText &text);
+
+	/* @brief True when the parser accepts the glyph name (a character, "|", "^lu", "r2", "no-entry") in that colour. */
+	bool CanShowGlyph(std::string_view name, SignColor color);
+
+	/* @brief The glyph names a palette offers for a colour, in palette order. */
+	std::vector<std::string> GetPaletteGlyphs(SignColor color);
+
+	/* @brief The atlas tile of one glyph without run margins or frame ends; all zero when it cannot be shown. */
+	SignAtlasRect GetGlyphAtlasRect(std::string_view name, SignColor color);
+
+	/* @brief A run of a face: consecutive glyphs of one colour (dividers in it), or a single symbol. */
+	struct SignRun
+	{
+		SignColor color = SignColor::Yellow;
+		size_t first = 0;							/* Index of its first glyph in the face */
+		size_t count = 0;
+	};
+
+	/* @brief A face's runs, left to right: each symbol (SignColor::Fixed) is a run of its own; none when empty. */
+	std::vector<SignRun> GetSignRuns(const SignSide &side);
+
+	/* @brief The outcome of a sign edit: whether the text changed, and why it was refused or what was repaired. */
+	struct SignEditResult
+	{
+		bool changed = false;
+		std::string message;		/* Refusal reason, or "Removed a divider that ..." notes; empty otherwise */
+	};
+
+	/**
+	 * Sign edit operations. They only run on text without errors (otherwise: "Fix the sign text first"), leave
+	 * the text untouched when they refuse, and afterwards repair the face(s) they changed: they remove dividers that
+	 * became illegal there (at a face's start or end, beside another divider or a symbol, between two colours, or in a
+	 * distance run) and set every surviving divider to the colour of its neighbours. InsertGlyph, RemoveGlyphs,
+	 * SetGlyphColor and ClearFace repair their face, MoveGlyphs its face (both when it moves across faces), SwapFaces
+	 * both; the other face stays as it was (a divider the parser accepts between two colours stays). Glyph columns
+	 * are set to 0: WriteSignText is the source of truth. Index lists are sets (order and duplicates do not
+	 * matter); an index out of range refuses the operation.
+	 */
+
+	/* @brief Inserts a glyph into the slot index (0..size) of a face; symbols are always SignColor::Fixed. */
+	SignEditResult InsertGlyph(SignText &text, bool back, size_t index, std::string_view name, SignColor color);
+
+	/**
+	 * @brief InsertGlyph that also takes the kit glyphs the options list, as ParseSignText(text, options) reads them:
+	 * a fixed one is a symbol (SignColor::Fixed), a coloured one takes the colour given, any of the four.
+	 */
+	SignEditResult InsertGlyph(SignText &text, bool back, size_t index, std::string_view name, SignColor color,
+		const SignParseOptions &options);
+
+	/* @brief Removes glyphs of a face. */
+	SignEditResult RemoveGlyphs(SignText &text, bool back, std::vector<size_t> indices);
+
+	/* @brief Moves glyphs (keeping order and colours) to the slot toIndex of a face, counted before the move. */
+	SignEditResult MoveGlyphs(SignText &text, bool fromBack, std::vector<size_t> indices, bool toBack, size_t toIndex);
+
+	/* @brief Recolours glyphs; symbols are skipped, and a glyph the colour can't show refuses the whole operation. */
+	SignEditResult SetGlyphColor(SignText &text, bool back, std::vector<size_t> indices, SignColor color);
+
+	/* @brief SetGlyphColor in which the coloured kit glyphs the options list take any of the four colours. */
+	SignEditResult SetGlyphColor(SignText &text, bool back, std::vector<size_t> indices, SignColor color,
+		const SignParseOptions &options);
+
+	/* @brief Swaps the front and back faces. */
+	SignEditResult SwapFaces(SignText &text);
+
+	/* @brief Empties a face. */
+	SignEditResult ClearFace(SignText &text, bool back);
 
 }
 

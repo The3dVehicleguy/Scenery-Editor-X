@@ -32,6 +32,9 @@
 #include "xp_airport_document.h"
 #include "xp_apt_geometry.h"
 #include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,6 +43,8 @@
 
 namespace SceneryEditorX::XPlane
 {
+	struct SignKit;		// xp_sign_kit.h
+
 	/* @brief What an airport entity stands for. */
 	enum class AirportElementKind : uint8_t
 	{
@@ -153,8 +158,9 @@ namespace SceneryEditorX::XPlane
 		static void RebuildElements(const AirportDocument &document, const std::vector<ElementRef> &elements);
 
 		/**
-		 * @brief Moves the point features (startup locations, signs, windsocks, ...) to where the document now puts
-		 * them, without rebuilding meshes. Enough for position / heading edits; anything else needs Rebuild().
+		 * @brief Moves the point features (startup locations, signs, windsocks, ...) and the objects they placed (a
+		 * jetway, a kit sign and its supports, each kept at its offset along the row's heading) to where the document
+		 * now puts them, without rebuilding meshes. Enough for position / heading edits; anything else needs Rebuild().
 		 */
 		static void UpdatePlacements(const AirportDocument &document);
 
@@ -191,13 +197,22 @@ namespace SceneryEditorX::XPlane
 		/* @brief Entity drawing an element, or 0. */
 		static uint64_t FindEntity(AirportElementKind kind, uint32_t index, uint32_t subIndex = 0);
 
-		/* @brief Every part entity of a row (its surface, edge lines, light ribbons...). */
+		/**
+		 * @brief Every part entity of a row (its surface, edge lines, light ribbons...); the root for Airport, a
+		 * group's entity for Group (index: the kind it holds).
+		 */
 		static void FindEntities(AirportElementKind kind, uint32_t index, std::vector<uint64_t> &out);
 
-		/* @brief Root entities of the objects a row placed: its light strings' lights (pavement edges, linear features, runways) or its jetway. */
+		/**
+		 * @brief Root entities of the objects a row placed: its light strings' lights (pavement edges, linear
+		 * features, runways), its jetway, or a kit sign's object and supports.
+		 */
 		static void FindRowObjects(AirportElementKind kind, uint32_t index, std::vector<uint64_t> &out);
 
-		/* @brief The row that placed an object (a light string's light, a jetway), by the object's root entity. */
+		/**
+		 * @brief The row that placed an object (a light string's light, a jetway, a kit sign or its support), by the
+		 * object's root entity.
+		 */
 		static bool FindRowSource(uint64_t objectRootId, AirportElementKind &kind, uint32_t &index);
 
 		/* @brief Shows or hides every entity of a kind (taxi routes clutter a 3D view, for instance). */
@@ -242,6 +257,53 @@ namespace SceneryEditorX::XPlane
 		 * heights an airport without pavement would use.
 		 */
 		static float GetOverlayLayerHeight(std::string_view group, int offset);
+
+		/* @brief X-Plane's sign atlas: Resources/bitmaps/runways/taxi.dds and its LIT (empty paths when missing). */
+		struct SignAtlasFiles
+		{
+			std::filesystem::path texture;
+			std::filesystem::path lit;
+			std::string missing;		// What was looked for, when the atlas isn't there
+		};
+
+		/**
+		 * @brief Finds the sign atlas in the configured X-Plane folder (LibraryManager::GetInstallPath()). The airport's
+		 * signs and the SIGN EDITOR's previews draw from it; look again when LibraryManager::GetGeneration() changes.
+		 */
+		static SignAtlasFiles FindSignAtlas();
+
+		/**
+		 * @brief The sign kits (xp_sign_kit.h) the airport's signs may be drawn with, and the airport's default kit.
+		 * A sign whose kit (ResolveSignKit: its own, else the default) is one of them is drawn as its kit's pieces
+		 * merged into one object (a private OBJ8 asset in the kit folder, shared by every sign showing the same glyphs
+		 * at the same size and padding), its supports as objects of their own, all under the Signs group and mapped
+		 * back to the row (FindRowObjects / FindRowSource). A kit that isn't here, text it can't show or pieces that
+		 * can't be merged draw the invalid sign marker instead (GetSignKitProblem).
+		 */
+		struct SignKitSet
+		{
+			std::map<std::string, std::shared_ptr<const SignKit>> kits;	// By the id signs name them by
+			std::string defaultKit;		// The airport's; "" (or XPLANE_SIGN_KIT_ID) for X-Plane's own signs
+
+			bool operator==(const SignKitSet &) const = default;		// The same kit objects and default
+		};
+
+		/**
+		 * @brief Sets the kits signs are drawn with. They stay set across Load() and Unload() (set them before Load()
+		 * for the first build to use them). When they change, what was kept for the old ones (parsed pieces, merged
+		 * sign objects) is dropped and, while an airport is loaded and `document` (the loaded airport's) is given, its
+		 * signs (only its signs) are rebuilt; without a document the next build draws with them.
+		 * @return True when the kits or the default changed.
+		 */
+		static bool SetSignKits(SignKitSet kits, const AirportDocument *document = nullptr);
+
+		static const SignKitSet &GetSignKits();
+
+		/**
+		 * @brief Why a sign that should be drawn with a kit is drawn as the invalid sign marker instead ("kit 'x' can't
+		 * show ...", a kit that isn't loaded, pieces that can't be merged); "" when it is drawn or isn't a kit sign.
+		 */
+		static std::string GetSignKitProblem(uint32_t signIndex);
 
 		static Stats GetStats();
 

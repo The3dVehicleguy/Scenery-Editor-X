@@ -48,7 +48,22 @@ namespace SceneryEditorX::ProjectFile
 	 *   <pack>/Earth nav data/apt.dat                  the project's airports
 	 *   <pack>/Earth nav data/+40-090/+41-084.dsf      the overlay placements, one DSF per 1x1 degree tile
 	 *   <pack>/objects, textures, ...                  the pack's own art, copied when exporting somewhere else
+	 *   <pack>/objects/signs/<kit id>/                 signs drawn with sign kits (written with the DSF tiles)
 	 *   <pack>/library.txt                             library projects
+	 *
+	 * Signs drawn with a sign kit (ResolveSignKitId, a kit the project lists in signKits, read once with
+	 * LoadProjectSignKits as the viewport and ValidateProject read them) aren't apt.dat rows when the DSF tiles are
+	 * written: X-Plane would draw its own sign in the same place. Each distinct sign (kit, size, padding,
+	 * text) becomes one OBJ, its kit's pieces merged (XPlane::BuildKitSignObject), named
+	 * "objects/signs/<kit id>/sign-<size>-<16 hex digits>.obj": the digits are FNV-1a 64 of "<padding>\n<text>"
+	 * (padding "start" or "end", the text as XPlane::WriteSignText writes it with the kit's glyph names), so a sign
+	 * keeps its file name from one export to the next. Beside them, at their paths in the kit, go the textures those
+	 * objects name and the kit's support pieces with their textures (a .png's .dds twin too, as X-Plane loads either).
+	 * The DSF places each sign's object at the sign (its heading) and each support as an object of its own, its piece
+	 * at its offset along the sign's +x turned by the heading (+180 degrees for a back piece), the way the viewport
+	 * draws them; every placement is filtered to the sign's airport. A kit's ground pads aren't placed. A sign whose
+	 * kit the project doesn't list, can't be read, or can't show its text is written as X-Plane's own row-20 sign with
+	 * a warning; so is every kit sign when apt.dat is written without the DSF tiles (no sign is ever lost).
 	 *
 	 * Coordinates are decimal degrees (north and east positive, south and west negative) with up to 8 decimals,
 	 * headings true degrees. File work goes through the VFS (atomic writes, case-insensitive lookups). Standard library
@@ -175,6 +190,7 @@ namespace SceneryEditorX::ProjectFile
 		bool copyAssets = true;					// Pack-relative art from the project folder (when exporting elsewhere), with the textures it names
 		bool library = true;					// library.txt (library projects)
 		bool wed = false;						// earth.wed.xml, for opening the pack in WorldEditor
+		/* With the DSF tiles: also the generated sign objects (objects/signs/<kit id>/sign-*.obj) no sign uses now */
 		bool removeStaleTiles = false;			// Delete .dsf tiles in Earth nav data the project no longer writes
 		bool includeHidden = false;				// Export hidden items too
 		std::string creationAgent = "Scenery Editor X";
@@ -185,7 +201,7 @@ namespace SceneryEditorX::ProjectFile
 	struct ExportReport
 	{
 		std::vector<std::filesystem::path> written;		// Files written or copied
-		std::vector<std::filesystem::path> removed;		// Stale tiles removed
+		std::vector<std::filesystem::path> removed;		// Stale tiles and generated sign objects removed
 		std::vector<std::string> warnings;				// Left out or suspicious (nothing failed)
 		std::vector<std::string> problems;				// ValidateProject's findings
 		size_t airports = 0;
@@ -194,6 +210,11 @@ namespace SceneryEditorX::ProjectFile
 		size_t polygons = 0;
 		size_t assets = 0;							// Pack art files copied
 		size_t libraryResources = 0;				// Resources taken from libraries (not copied)
+		size_t kitSigns = 0;						// Signs drawn with sign kits placed as objects (not apt.dat rows)
+		size_t kitSignObjects = 0;					// Their objects generated: one per distinct sign
+		size_t kitSignSupports = 0;					// Their supports, placed as objects of their own
+		size_t kitSignsAsXPlaneSigns = 0;			// Signs drawn with sign kits written to apt.dat as X-Plane's own
+		size_t kitFiles = 0;						// Kit textures and support pieces copied beside the sign objects
 	};
 
 	/**

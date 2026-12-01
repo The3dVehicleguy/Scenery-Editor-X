@@ -42,6 +42,10 @@ namespace SceneryEditorX::XPlane
 	{
 		constexpr size_t npos = std::string_view::npos;
 
+		/* @brief The errors of a sign with nothing on it; edits accept them (an empty sign is editable). */
+		constexpr std::string_view kEmptyTextError = "Sign text is empty";
+		constexpr std::string_view kNoGlyphsError = "The sign has no glyphs";
+
 		/* @brief Multi-character glyph names that take the current colour. */
 		constexpr std::array<std::string_view, 11> kColouredNames =
 		{
@@ -103,17 +107,28 @@ namespace SceneryEditorX::XPlane
 			return used;
 		}
 
+		/* @brief The kit glyph named name in the options; nullptr when it isn't one. */
+		const SignKitGlyphName *FindKitGlyph(const SignParseOptions &options, const std::string_view name)
+		{
+			for (const SignKitGlyphName &glyph : options.kitGlyphs)
+			{
+				if (glyph.name == name && IsKitGlyphName(glyph.name))
+					return &glyph;
+			}
+			return nullptr;
+		}
+
 		/* @brief One parse: fills the sign and keeps the modal state (side, colour). */
 		class Parser
 		{
 		public:
-			explicit Parser(SignText &sign) : m_Sign(sign) {}
+			Parser(SignText &sign, const SignParseOptions &options) : m_Sign(sign), m_Options(options) {}
 
 			void Run(const std::string_view text)
 			{
 				if (text.empty())
 				{
-					Error(0, "Sign text is empty");
+					Error(0, std::string(kEmptyTextError));
 					return;
 				}
 
@@ -138,7 +153,7 @@ namespace SceneryEditorX::XPlane
 				CheckDividers(m_Sign.front);
 				CheckDividers(m_Sign.back);
 				if (m_Sign.errors.empty() && m_Sign.front.glyphs.empty() && m_Sign.back.glyphs.empty())
-					Error(0, "The sign has no glyphs");
+					Error(0, std::string(kNoGlyphsError));
 			}
 
 		private:
@@ -215,6 +230,8 @@ namespace SceneryEditorX::XPlane
 					AddGlyph(std::string(item), SignColor::Fixed, column);
 				else if (Contains(kColouredNames, item))
 					AddColouredGlyph(item, column);
+				else if (const SignKitGlyphName *kit = FindKitGlyph(m_Options, item))
+					AddKitGlyph(*kit, column);
 				else if (item[0] == '^')
 					Error(column, "Unknown glyph '" + std::string(item) + "'");
 				else
@@ -275,6 +292,12 @@ namespace SceneryEditorX::XPlane
 						+ "' is not allowed on a distance-remaining sign (@B takes 0-9)");
 				else
 					AddGlyph(std::string(item), color, column);
+			}
+
+			/* @brief A kit glyph: a fixed one has its own art, a coloured one takes any colour (the kit decides). */
+			void AddKitGlyph(const SignKitGlyphName &glyph, const size_t column)
+			{
+				AddGlyph(glyph.name, glyph.fixed ? SignColor::Fixed : Colour(column), column);
 			}
 
 			void AddGlyph(std::string name, const SignColor color, const size_t column)
@@ -352,6 +375,7 @@ namespace SceneryEditorX::XPlane
 			}
 
 			SignText &m_Sign;
+			const SignParseOptions &m_Options;
 			bool m_OnBack = false;
 			bool m_HaveColour = false;
 			SignColor m_Colour = SignColor::Yellow;
@@ -359,15 +383,57 @@ namespace SceneryEditorX::XPlane
 		};
 	}
 
+	bool IsEmptySign(const SignText &text)
+	{
+		if (!text.front.glyphs.empty() || !text.back.glyphs.empty())
+			return false;
+		for (const SignError &error : text.errors)
+		{
+			if (error.message != kEmptyTextError && error.message != kNoGlyphsError)
+				return false;
+		}
+		return true;
+	}
+
+	bool SameSignGlyphs(const SignText &a, const SignText &b)
+	{
+		const auto sameSide = [](const SignSide &x, const SignSide &y)
+		{
+			return std::equal(x.glyphs.begin(), x.glyphs.end(), y.glyphs.begin(), y.glyphs.end(),
+				[](const SignGlyph &g, const SignGlyph &h) { return g.name == h.name && g.color == h.color; });
+		};
+		return sameSide(a.front, b.front) && sameSide(a.back, b.back);
+	}
+
 	bool SignText::IsValid() const
 	{
 		return errors.empty() && (!front.glyphs.empty() || !back.glyphs.empty());
 	}
 
+	bool IsKitGlyphName(const std::string_view name)
+	{
+		if (name.size() < 2 || name == "comma" || Contains(kColouredNames, name) || Contains(kFixedNames, name))
+			return false;
+		bool letter = false;
+		for (const char c : name)
+		{
+			const bool lower = c >= 'a' && c <= 'z';
+			if (!lower && !IsDigit(c) && c != '_' && c != '-')
+				return false;
+			letter = letter || lower;
+		}
+		return letter;
+	}
+
 	SignText ParseSignText(const std::string_view text)
 	{
+		return ParseSignText(text, SignParseOptions{});
+	}
+
+	SignText ParseSignText(const std::string_view text, const SignParseOptions &options)
+	{
 		SignText sign;
-		Parser(sign).Run(text);
+		Parser(sign, options).Run(text);
 		return sign;
 	}
 
@@ -461,11 +527,27 @@ namespace SceneryEditorX::XPlane
 			return rect;
 		}
 
+		/* @brief The x of the blank background of a run's colour and its band. */
+		void Blank(const SignColor color, float &x0, int &band)
+		{
+			if (color == SignColor::Distance)
+			{
+				x0 = static_cast<float>(kBlankDistanceX0);
+				band = kDistanceBand;
+			}
+			else
+			{
+				x0 = static_cast<float>(kBlankX0);
+				band = kYellowBand + (color == SignColor::Red ? kRedOffset : 0);
+			}
+		}
+
 		/* @brief A quad of the layout while its width is still counted in atlas pixels. */
 		struct PixelQuad
 		{
 			float width = 0.0f;
 			SignAtlasRect uv;
+			int glyph = -1;									/* Index in the side's glyphs, -1 for margins */
 		};
 
 		/* @brief Builds the pixel quads of one side. */
@@ -488,9 +570,9 @@ namespace SceneryEditorX::XPlane
 			}
 
 		private:
-			void Add(const float x0, const float x1, const int band)
+			void Add(const float x0, const float x1, const int band, const int glyph = -1)
 			{
-				m_Quads.push_back({ x1 - x0, AtlasRect(x0, x1, band) });
+				m_Quads.push_back({ x1 - x0, AtlasRect(x0, x1, band), glyph });
 			}
 
 			static bool IsDivider(const SignGlyph &glyph)
@@ -505,7 +587,7 @@ namespace SceneryEditorX::XPlane
 				{
 				case SignColor::Fixed:
 					for (size_t i = begin; i < end; ++i)
-						AddFixed(glyphs[i].name);
+						AddFixed(glyphs[i].name, static_cast<int>(i));
 					break;
 				case SignColor::Location:
 					AddLocationRun(glyphs, begin, end);
@@ -516,41 +598,26 @@ namespace SceneryEditorX::XPlane
 				}
 			}
 
-			void AddFixed(const std::string_view name)
+			void AddFixed(const std::string_view name, const int glyph)
 			{
 				for (const FixedCell &cell : kFixedCells)
 				{
 					if (cell.name == name)
-						Add(static_cast<float>(cell.x0), static_cast<float>(cell.x1), kFixedBand);
+						Add(static_cast<float>(cell.x0), static_cast<float>(cell.x1), kFixedBand, glyph);
 				}
 			}
 
-			/* @brief The x of the blank background of a run's colour and its band. */
-			static void Blank(const SignColor color, float &x0, int &band)
-			{
-				if (color == SignColor::Distance)
-				{
-					x0 = static_cast<float>(kBlankDistanceX0);
-					band = kDistanceBand;
-				}
-				else
-				{
-					x0 = static_cast<float>(kBlankX0);
-					band = kYellowBand + (color == SignColor::Red ? kRedOffset : 0);
-				}
-			}
-
-			void AddBlank(const SignColor color, const float width)
+			void AddBlank(const SignColor color, const float width, const int glyph = -1)
 			{
 				float x0 = 0.0f;
 				int band = 0;
 				Blank(color, x0, band);
-				Add(x0, x0 + width, band);
+				Add(x0, x0 + width, band, glyph);
 			}
 
-			void AddDivider()
+			void AddDivider(const int glyph)
 			{
-				Add(static_cast<float>(kDividerX0), static_cast<float>(kDividerX1), kYellowBand);
+				Add(static_cast<float>(kDividerX0), static_cast<float>(kDividerX1), kYellowBand, glyph);
 			}
 
 			/* @brief A yellow, red or distance run: margins at both ends, except where a divider takes their place. */
@@ -560,31 +627,31 @@ namespace SceneryEditorX::XPlane
 				if (!IsDivider(glyphs[begin]))
 					AddBlank(color, kRunMargin);
 				for (size_t i = begin; i < end; ++i)
-					AddRuledGlyph(glyphs[i], color);
+					AddRuledGlyph(glyphs[i], color, static_cast<int>(i));
 				if (!IsDivider(glyphs[end - 1]))
 					AddBlank(color, kRunMargin);
 			}
 
-			void AddRuledGlyph(const SignGlyph &glyph, const SignColor color)
+			void AddRuledGlyph(const SignGlyph &glyph, const SignColor color, const int index)
 			{
 				const int redBand = color == SignColor::Red ? kRedOffset : 0;
 				const int band = color == SignColor::Distance ? kDistanceBand : redBand;
 
 				if (IsDivider(glyph))
-					AddDivider();
+					AddDivider(index);
 				else if (glyph.name == "_")
-					AddBlank(color, kUnderscoreWidth);
+					AddBlank(color, kUnderscoreWidth, index);
 				else if (color == SignColor::Distance)
 				{
 					const size_t k = kDistanceIndex.find(glyph.name);
 					if (glyph.name.size() == 1 && k != std::string_view::npos)
 					{
 						const float x = 512.0f + static_cast<float>(k) * 128.0f;
-						Add(x + 4.0f, x + 124.0f, band);
+						Add(x + 4.0f, x + 124.0f, band, index);
 					}
 				}
 				else if (glyph.name.size() == 2 && glyph.name[0] == 'r' && glyph.name[1] >= '1' && glyph.name[1] <= '3')
-					AddRoman(glyph.name[1] - '0', color);
+					AddRoman(glyph.name[1] - '0', color, index);
 				else
 				{
 					for (const GlyphCell &cell : kGlyphCells)
@@ -592,7 +659,7 @@ namespace SceneryEditorX::XPlane
 						if (cell.name == glyph.name)
 						{
 							Add(static_cast<float>(cell.x0), static_cast<float>(cell.x1),
-								band + cell.row * kYellowBand);
+								band + cell.row * kYellowBand, index);
 							break;
 						}
 					}
@@ -600,7 +667,7 @@ namespace SceneryEditorX::XPlane
 			}
 
 			/* @brief r1..r3: the numeral I count times, neighbours sharing their bars (first / middle / last crops). */
-			void AddRoman(const int count, const SignColor color)
+			void AddRoman(const int count, const SignColor color, const int glyph)
 			{
 				const int band = kYellowBand + (color == SignColor::Red ? kRedOffset : 0);
 				const float overlap = static_cast<float>(kRomanOverlap);
@@ -608,7 +675,7 @@ namespace SceneryEditorX::XPlane
 				{
 					const float x0 = static_cast<float>(kRomanX0) + (i == 0 ? 0.0f : overlap);
 					const float x1 = static_cast<float>(kRomanX1) - (i == count - 1 ? 0.0f : overlap);
-					Add(x0, x1, band);
+					Add(x0, x1, band, glyph);
 				}
 			}
 
@@ -621,22 +688,22 @@ namespace SceneryEditorX::XPlane
 					if (i < end && !IsDivider(glyphs[i]))
 						continue;
 					for (size_t g = groupStart; g < i; ++g)
-						AddLocationGlyph(glyphs[g].name, g == groupStart, g + 1 == i);
+						AddLocationGlyph(glyphs[g].name, g == groupStart, g + 1 == i, static_cast<int>(g));
 					if (i < end)
-						AddDivider();
+						AddDivider(static_cast<int>(i));
 					groupStart = i + 1;
 				}
 			}
 
 			/* @brief One location glyph: a single glyph keeps both frame ends, otherwise first, middle or last. */
-			void AddLocationGlyph(const std::string_view name, const bool first, const bool last)
+			void AddLocationGlyph(const std::string_view name, const bool first, const bool last, const int glyph)
 			{
 				const size_t i = name.size() == 1 ? kLocationIndex.find(name) : std::string_view::npos;
 				if (i == std::string_view::npos)
 					return;
 				const float x = static_cast<float>(static_cast<int>(i % 16) * 128);
 				const int band = kLocationBand + static_cast<int>(i / 16) * 128;
-				Add(x + (first ? 4.0f : 12.0f), x + (last ? 124.0f : 116.0f), band);
+				Add(x + (first ? 4.0f : 12.0f), x + (last ? 124.0f : 116.0f), band, glyph);
 			}
 
 			std::vector<PixelQuad> &m_Quads;
@@ -653,13 +720,14 @@ namespace SceneryEditorX::XPlane
 
 			SignFaceLayout face;
 			float cursor = 0.0f;
-			const auto push = [&](const float widthPixels, const SignAtlasRect &uv)
+			const auto push = [&](const float widthPixels, const SignAtlasRect &uv, const int glyph = -1)
 			{
 				SignQuad quad;
 				quad.x0 = cursor * metresPerPixel;
 				cursor += widthPixels;
 				quad.x1 = cursor * metresPerPixel;
 				quad.uv = uv;
+				quad.glyph = glyph;
 				face.quads.push_back(quad);
 			};
 
@@ -673,7 +741,7 @@ namespace SceneryEditorX::XPlane
 			if (lead > 0.0f)
 				push(lead, fill);
 			for (const PixelQuad &quad : quads)
-				push(quad.width, quad.uv);
+				push(quad.width, quad.uv, quad.glyph);
 			if (lead > 0.0f)
 				push(lead, fill);
 			return face;
@@ -731,6 +799,537 @@ namespace SceneryEditorX::XPlane
 	SignAtlasRect GetSignHousingRect()
 	{
 		return AtlasRect(static_cast<float>(kHousingX0), static_cast<float>(kHousingX1), kFixedBand);
+	}
+
+	// -------------------------------------------------------
+	// Writing, palette and classification
+
+	namespace
+	{
+		constexpr std::array<std::string_view, 8> kArrowNames = { "^l", "^r", "^u", "^d", "^lu", "^ru", "^ld", "^rd" };
+
+		/* @brief The directive that sets a colour; empty for the fixed art, which has none. */
+		std::string_view Directive(const SignColor color)
+		{
+			switch (color)
+			{
+			case SignColor::Yellow:		return "{@Y}";
+			case SignColor::Red:		return "{@R}";
+			case SignColor::Location:	return "{@L}";
+			case SignColor::Distance:	return "{@B}";
+			default:					return {};
+			}
+		}
+
+		/* @brief Writes one side; modal is the parser's colour, restate writes the first directive even if equal. */
+		void WriteSide(const SignSide &side, std::string &out, SignColor &modal, bool &haveModal, bool restate)
+		{
+			for (const SignGlyph &glyph : side.glyphs)
+			{
+				// Fixed art has no colour of its own; the parser drops dividers after @B, so none is written there
+				if (glyph.color != SignColor::Fixed && !(glyph.name == "|" && glyph.color == SignColor::Distance))
+				{
+					if (restate || !haveModal || glyph.color != modal)
+						out += Directive(glyph.color);
+					modal = glyph.color;
+					haveModal = true;
+					restate = false;
+				}
+
+				if (glyph.name == ",")
+					out += "{comma}";
+				else if (glyph.name.size() > 1)
+					out += "{" + glyph.name + "}";
+				else
+					out += glyph.name;
+			}
+		}
+
+		bool IsSingle(const std::string_view name, const std::string_view set)
+		{
+			return name.size() == 1 && set.find(name[0]) != std::string_view::npos;
+		}
+
+		/* @brief The atlas tile of a yellow or red glyph: character, arrow, numeral, divider or the blank of '_'. */
+		SignAtlasRect YellowRedRect(const std::string_view name, const SignColor color)
+		{
+			const int redBand = color == SignColor::Red ? kRedOffset : 0;
+			if (name == "|")
+				return AtlasRect(static_cast<float>(kDividerX0), static_cast<float>(kDividerX1), kYellowBand);
+			if (name == "_")
+			{
+				float x0 = 0.0f;
+				int band = 0;
+				Blank(color, x0, band);
+				return AtlasRect(x0, x0 + kUnderscoreWidth, band);
+			}
+			if (name.size() == 2 && name[0] == 'r')
+				return AtlasRect(static_cast<float>(kRomanX0), static_cast<float>(kRomanX1), kYellowBand + redBand);
+			for (const GlyphCell &cell : kGlyphCells)
+			{
+				if (cell.name == name)
+				{
+					return AtlasRect(static_cast<float>(cell.x0), static_cast<float>(cell.x1),
+						redBand + cell.row * kYellowBand);
+				}
+			}
+			return {};
+		}
+	}
+
+	std::string WriteSignText(const SignText &text)
+	{
+		std::string out;
+		SignColor modal = SignColor::Yellow;
+		bool haveModal = false;
+		WriteSide(text.front, out, modal, haveModal, false);
+		if (!text.back.glyphs.empty())
+		{
+			out += "{@@}";
+			WriteSide(text.back, out, modal, haveModal, true);
+		}
+		return out;
+	}
+
+	bool CanShowGlyph(const std::string_view name, const SignColor color)
+	{
+		if (name.empty())
+			return false;
+		switch (color)
+		{
+		case SignColor::Fixed:
+			return Contains(kFixedNames, name);
+		case SignColor::Location:
+			return name == "|" || IsSingle(name, kLocationIndex);
+		case SignColor::Distance:
+			return IsSingle(name, kDistanceIndex);
+		default:
+			return name == "|" || Contains(kColouredNames, name) || (name.size() == 1 && IsGlyphCharacter(name[0]));
+		}
+	}
+
+	std::vector<std::string> GetPaletteGlyphs(const SignColor color)
+	{
+		std::vector<std::string> names;
+		const auto addAll = [&names](const std::string_view characters)
+		{
+			for (const char c : characters)
+				names.emplace_back(1, c);
+		};
+
+		switch (color)
+		{
+		case SignColor::Fixed:
+			names = { "no-entry", "critical", "safety", "hazard" };
+			break;
+		case SignColor::Location:
+			addAll(kLocationIndex);
+			names.emplace_back("|");
+			break;
+		case SignColor::Distance:
+			addAll("0123456789");
+			break;
+		default:
+			addAll("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-*.,/_");
+			for (const std::string_view arrow : kArrowNames)
+				names.emplace_back(arrow);
+			names.insert(names.end(), { "r1", "r2", "r3", "|" });
+			break;
+		}
+		return names;
+	}
+
+	SignAtlasRect GetGlyphAtlasRect(const std::string_view name, const SignColor color)
+	{
+		if (!CanShowGlyph(name, color))
+			return {};
+
+		switch (color)
+		{
+		case SignColor::Fixed:
+			for (const FixedCell &cell : kFixedCells)
+			{
+				if (cell.name == name)
+					return AtlasRect(static_cast<float>(cell.x0), static_cast<float>(cell.x1), kFixedBand);
+			}
+			return {};
+		case SignColor::Location:
+		{
+			if (name == "|")
+				return AtlasRect(static_cast<float>(kDividerX0), static_cast<float>(kDividerX1), kYellowBand);
+			const size_t i = kLocationIndex.find(name[0]);
+			const float x = static_cast<float>(static_cast<int>(i % 16) * 128);
+			return AtlasRect(x + 4.0f, x + 124.0f, kLocationBand + static_cast<int>(i / 16) * 128);
+		}
+		case SignColor::Distance:
+		{
+			const float x = 512.0f + static_cast<float>(kDistanceIndex.find(name[0])) * 128.0f;
+			return AtlasRect(x + 4.0f, x + 124.0f, kDistanceBand);
+		}
+		default:
+			return YellowRedRect(name, color);
+		}
+	}
+
+	std::vector<SignRun> GetSignRuns(const SignSide &side)
+	{
+		std::vector<SignRun> runs;
+		for (size_t i = 0; i < side.glyphs.size(); ++i)
+		{
+			const SignColor color = side.glyphs[i].color;
+			// A divider has its neighbours' colour, so it joins their run; symbols never share one
+			if (!runs.empty() && color != SignColor::Fixed && runs.back().color == color)
+				++runs.back().count;
+			else
+				runs.push_back({ color, i, 1 });
+		}
+		return runs;
+	}
+
+	SignKind ClassifySign(const SignText &text)
+	{
+		bool yellow = false;
+		bool distance = false;
+		bool location = false;
+		for (const SignSide *side : { &text.front, &text.back })
+		{
+			for (const SignGlyph &glyph : side->glyphs)
+			{
+				if (glyph.color == SignColor::Red || glyph.name == "no-entry")
+					return SignKind::Mandatory;
+				yellow = yellow || glyph.color == SignColor::Yellow;
+				distance = distance || glyph.color == SignColor::Distance;
+				location = location || glyph.color == SignColor::Location;
+			}
+		}
+		if (yellow)
+			return SignKind::Direction;
+		if (distance)
+			return SignKind::Distance;
+		return location ? SignKind::Location : SignKind::Symbols;
+	}
+
+
+	namespace
+	{
+		/* @brief True when the text has errors and isn't just an empty sign (IsEmptySign): edits refuse it. */
+		bool NeedsFixing(const SignText &text)
+		{
+			return !text.errors.empty() && !IsEmptySign(text);
+		}
+
+		SignSide &FaceOf(SignText &text, const bool back)
+		{
+			return back ? text.back : text.front;
+		}
+
+		/* @brief The colour named in a refusal: "'^r' can't go on a location sign". */
+		std::string_view ColorWord(const SignColor color)
+		{
+			switch (color)
+			{
+			case SignColor::Yellow:		return "yellow";
+			case SignColor::Red:		return "red";
+			case SignColor::Location:	return "location";
+			case SignColor::Distance:	return "distance";
+			default:					return "symbol";
+			}
+		}
+
+		std::string CannotShow(const std::string_view name, const SignColor color)
+		{
+			std::string message = "'";
+			message += name;
+			message += "' can't go on a ";
+			message += ColorWord(color);
+			message += " sign";
+			return message;
+		}
+
+		bool IsDivider(const SignGlyph &glyph)
+		{
+			return glyph.name == "|";
+		}
+
+		bool SameSide(const SignSide &a, const SignSide &b)
+		{
+			if (a.glyphs.size() != b.glyphs.size())
+				return false;
+			for (size_t i = 0; i < a.glyphs.size(); ++i)
+			{
+				if (a.glyphs[i].name != b.glyphs[i].name || a.glyphs[i].color != b.glyphs[i].color)
+					return false;
+			}
+			return true;
+		}
+
+		/* @brief Why the divider at index can't stay (it needs plain glyphs of one colour around it); "" if it can. */
+		std::string_view DividerFault(const std::vector<SignGlyph> &glyphs, const size_t index)
+		{
+			if (index == 0)
+				return "was at the start of a face";
+			if (index + 1 >= glyphs.size())
+				return "was at the end of a face";
+			const SignGlyph &prev = glyphs[index - 1];
+			const SignGlyph &next = glyphs[index + 1];
+			if (IsDivider(prev) || IsDivider(next))
+				return "sat next to another divider";
+			if (prev.color == SignColor::Fixed || next.color == SignColor::Fixed)
+				return "sat next to a symbol";
+			if (prev.color != next.color)
+				return "sat between two colours";
+			if (!CanShowGlyph("|", prev.color))
+				return "can't show on a distance sign";
+			return {};
+		}
+
+		/* @brief Removes illegal dividers (until none is left) and gives the others their neighbours' colour. */
+		void RepairSide(SignSide &side, std::vector<std::string> &notes)
+		{
+			std::vector<SignGlyph> &glyphs = side.glyphs;
+			for (size_t i = 0; i < glyphs.size();)
+			{
+				if (!IsDivider(glyphs[i]))
+				{
+					++i;
+					continue;
+				}
+				const std::string_view fault = DividerFault(glyphs, i);
+				if (fault.empty())
+				{
+					glyphs[i].color = glyphs[i - 1].color;
+					++i;
+					continue;
+				}
+				notes.push_back("Removed a divider that " + std::string(fault));
+				glyphs.erase(glyphs.begin() + static_cast<std::ptrdiff_t>(i));
+				i = i > 1 ? i - 2 : 0;		// A neighbour may have become illegal: look at them again
+			}
+		}
+
+		/**
+		 * @brief Repairs the faces the edit changed and commits the work copy when it differs from the text. A face
+		 * the edit didn't touch stays as the parser read it (a divider it accepts between two colours stays).
+		 */
+		SignEditResult Commit(SignText &text, SignText &work, const bool repairFront, const bool repairBack)
+		{
+			std::vector<std::string> notes;
+			if (repairFront)
+				RepairSide(work.front, notes);
+			if (repairBack)
+				RepairSide(work.back, notes);
+			for (SignSide *side : { &work.front, &work.back })
+			{
+				for (SignGlyph &glyph : side->glyphs)
+					glyph.column = 0;
+			}
+
+			work.errors.clear();
+			SignEditResult result;
+			if (SameSide(text.front, work.front) && SameSide(text.back, work.back))
+				return result;
+
+			text = std::move(work);
+			result.changed = true;
+			for (const std::string &note : notes)
+			{
+				if (!result.message.empty())
+					result.message += "; ";
+				result.message += note;
+			}
+			return result;
+		}
+
+		SignEditResult Refuse(std::string message)
+		{
+			SignEditResult result;
+			result.message = std::move(message);
+			return result;
+		}
+
+		/* @brief Sorts the indices into a set; false (with the message) when one is out of range. */
+		bool NormalizeIndices(const SignSide &side, std::vector<size_t> &indices, std::string &message)
+		{
+			for (const size_t index : indices)
+			{
+				if (index >= side.glyphs.size())
+				{
+					message = "No glyph at position " + std::to_string(index);
+					return false;
+				}
+			}
+			std::sort(indices.begin(), indices.end());
+			indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
+			return true;
+		}
+
+		bool IsKnownGlyph(const std::string_view name)
+		{
+			return CanShowGlyph(name, SignColor::Yellow) || CanShowGlyph(name, SignColor::Fixed);
+		}
+	}
+
+	SignEditResult InsertGlyph(SignText &text, const bool back, const size_t index, const std::string_view name,
+		const SignColor color)
+	{
+		return InsertGlyph(text, back, index, name, color, SignParseOptions{});
+	}
+
+	SignEditResult InsertGlyph(SignText &text, const bool back, const size_t index, const std::string_view name,
+		SignColor color, const SignParseOptions &options)
+	{
+		if (NeedsFixing(text))
+			return Refuse("Fix the sign text first");
+		const SignKitGlyphName *kitGlyph = FindKitGlyph(options, name);
+		if (!kitGlyph && !IsKnownGlyph(name))
+			return Refuse("Unknown glyph '" + std::string(name) + "'");
+
+		SignText work = text;
+		std::vector<SignGlyph> &glyphs = FaceOf(work, back).glyphs;
+		if (index > glyphs.size())
+			return Refuse("No position " + std::to_string(index) + " on that face");
+
+		if (kitGlyph)
+		{
+			// The kit's glyph: its own art (a symbol), or the colour given, as the parser reads it in any colour
+			if (kitGlyph->fixed)
+				color = SignColor::Fixed;
+			else if (color == SignColor::Fixed)
+				return Refuse("'" + std::string(name) + "' needs a colour");
+		}
+		else if (CanShowGlyph(name, SignColor::Fixed))
+		{
+			color = SignColor::Fixed;
+		}
+		else if (name == "|")
+		{
+			if (index == 0 || index == glyphs.size())
+				return Refuse("A divider needs a glyph on each side");
+			const SignGlyph &prev = glyphs[index - 1];
+			const SignGlyph &next = glyphs[index];
+			if (IsDivider(prev) || IsDivider(next) || prev.color == SignColor::Fixed || next.color == SignColor::Fixed)
+				return Refuse("A divider can't go next to another divider or a symbol");
+			if (prev.color != next.color)
+				return Refuse("A divider can't go between two colours");
+			color = prev.color;
+		}
+
+		if (!kitGlyph && !CanShowGlyph(name, color))
+			return Refuse(CannotShow(name, color));
+
+		SignGlyph glyph;
+		glyph.name = std::string(name);
+		glyph.color = color;
+		glyphs.insert(glyphs.begin() + static_cast<std::ptrdiff_t>(index), std::move(glyph));
+		return Commit(text, work, !back, back);
+	}
+
+	SignEditResult RemoveGlyphs(SignText &text, const bool back, std::vector<size_t> indices)
+	{
+		if (NeedsFixing(text))
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		std::vector<SignGlyph> &glyphs = FaceOf(work, back).glyphs;
+		std::string message;
+		if (!NormalizeIndices(FaceOf(work, back), indices, message))
+			return Refuse(std::move(message));
+
+		for (auto it = indices.rbegin(); it != indices.rend(); ++it)
+			glyphs.erase(glyphs.begin() + static_cast<std::ptrdiff_t>(*it));
+		return Commit(text, work, !back, back);
+	}
+
+	SignEditResult MoveGlyphs(SignText &text, const bool fromBack, std::vector<size_t> indices, const bool toBack,
+		size_t toIndex)
+	{
+		if (NeedsFixing(text))
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		std::vector<SignGlyph> &from = FaceOf(work, fromBack).glyphs;
+		std::string message;
+		if (!NormalizeIndices(FaceOf(work, fromBack), indices, message))
+			return Refuse(std::move(message));
+		if (toIndex > FaceOf(work, toBack).glyphs.size())
+			return Refuse("No position " + std::to_string(toIndex) + " on that face");
+
+		std::vector<SignGlyph> moved;
+		for (const size_t index : indices)
+			moved.push_back(from[index]);
+		if (fromBack == toBack)
+		{
+			// The slot is counted before the move: the glyphs taken from before it close the gap
+			toIndex -= static_cast<size_t>(std::count_if(indices.begin(), indices.end(),
+				[toIndex](const size_t index) { return index < toIndex; }));
+		}
+		for (auto it = indices.rbegin(); it != indices.rend(); ++it)
+			from.erase(from.begin() + static_cast<std::ptrdiff_t>(*it));
+
+		std::vector<SignGlyph> &to = FaceOf(work, toBack).glyphs;
+		to.insert(to.begin() + static_cast<std::ptrdiff_t>(toIndex), moved.begin(), moved.end());
+		return Commit(text, work, !fromBack || !toBack, fromBack || toBack);
+	}
+
+	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color)
+	{
+		return SetGlyphColor(text, back, std::move(indices), color, SignParseOptions{});
+	}
+
+	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color,
+		const SignParseOptions &options)
+	{
+		if (NeedsFixing(text))
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		std::vector<SignGlyph> &glyphs = FaceOf(work, back).glyphs;
+		std::string message;
+		if (!NormalizeIndices(FaceOf(work, back), indices, message))
+			return Refuse(std::move(message));
+		if (indices.empty())
+			return {};
+
+		bool anyPlain = false;
+		for (const size_t index : indices)
+		{
+			if (glyphs[index].color == SignColor::Fixed)
+				continue;
+			anyPlain = true;
+			// A coloured kit glyph reads in any of the four colours (the kit decides what it can show)
+			const bool kitGlyph = color != SignColor::Fixed && FindKitGlyph(options, glyphs[index].name);
+			if (!kitGlyph && !CanShowGlyph(glyphs[index].name, color))
+				return Refuse(CannotShow(glyphs[index].name, color));
+		}
+		if (!anyPlain)
+			return Refuse("Symbols keep their own colours");
+
+		for (const size_t index : indices)
+		{
+			if (glyphs[index].color != SignColor::Fixed)
+				glyphs[index].color = color;
+		}
+		return Commit(text, work, !back, back);
+	}
+
+	SignEditResult SwapFaces(SignText &text)
+	{
+		if (NeedsFixing(text))
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		std::swap(work.front, work.back);
+		return Commit(text, work, true, true);
+	}
+
+	SignEditResult ClearFace(SignText &text, const bool back)
+	{
+		if (NeedsFixing(text))
+			return Refuse("Fix the sign text first");
+
+		SignText work = text;
+		FaceOf(work, back).glyphs.clear();
+		return Commit(text, work, !back, back);
 	}
 
 }

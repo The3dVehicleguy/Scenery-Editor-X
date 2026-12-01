@@ -41,6 +41,7 @@ namespace SceneryEditorX::ProjectFile
 
 		constexpr const char *TAG_INFO = "INFO";
 		constexpr const char *TAG_LIBRARIES = "LIBS";
+		constexpr const char *TAG_SIGN_KITS = "SKIT";
 		constexpr const char *TAG_AIRPORT = "APRT";
 		constexpr const char *TAG_ITEMS = "ITEM";
 		constexpr const char *TAG_LIBRARY = "LIBR";
@@ -158,6 +159,8 @@ namespace SceneryEditorX::ProjectFile
 			chunks.push_back({ TAG_INFO, EncodeCached(header, options, TAG_INFO, revisions.info) });
 		}
 		chunks.push_back({ TAG_LIBRARIES, EncodeCached(project.libraries, options, TAG_LIBRARIES, revisions.libraries) });
+		if (!project.signKits.empty())
+			chunks.push_back({ TAG_SIGN_KITS, Encode(project.signKits) });
 		for (size_t i = 0; i < project.airports.size(); ++i)
 		{
 			const uint64_t revision = i < revisions.airports.size() ? revisions.airports[i] : 0;
@@ -325,6 +328,12 @@ namespace SceneryEditorX::ProjectFile
 			}
 			else if (chunk.tag == TAG_LIBRARIES)
 				decoded = Decode(payload, out.libraries, decodeError);
+			else if (chunk.tag == TAG_SIGN_KITS)
+			{
+				decoded = Decode(payload, out.signKits, decodeError);
+				if (!decoded)
+					out.signKits.clear();
+			}
 			else if (chunk.tag == TAG_AIRPORT)
 			{
 				ProjectAirport airport;

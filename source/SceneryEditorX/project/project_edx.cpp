@@ -52,6 +52,7 @@ namespace SceneryEditorX::ProjectFile
 		constexpr const char *KEY_PROJECT = "Project";
 		constexpr const char *KEY_DATUM = "Datum";
 		constexpr const char *KEY_LIBRARIES = "Libraries";
+		constexpr const char *KEY_SIGN_KITS = "SignKits";
 		constexpr const char *KEY_AIRPORTS = "Airports";
 		constexpr const char *KEY_AIRPORT_LEGACY = "Airport";
 		constexpr const char *KEY_ASSETS = "Assets";
@@ -109,6 +110,15 @@ namespace SceneryEditorX::ProjectFile
 			{
 				{ T::Recorded, "recorded" }, { T::Unicom, "unicom" }, { T::Clearance, "clearance" }, { T::Ground, "ground" },
 				{ T::Tower, "tower" }, { T::Approach, "approach" }, { T::Departure, "departure" }
+			};
+		};
+
+		template<> struct EnumTable<XPlane::AptSignKitPadding>
+		{
+			using T = XPlane::AptSignKitPadding;
+			static constexpr std::pair<T, const char *> values[] =
+			{
+				{ T::Default, "default" }, { T::Start, "start" }, { T::End, "end" }
 			};
 		};
 
@@ -1118,6 +1128,8 @@ namespace SceneryEditorX::ProjectFile
 			root[KEY_DATUM] = ToJson(project.datum, context);
 		if (!project.libraries.empty())
 			root[KEY_LIBRARIES] = ToJson(project.libraries, context);
+		if (!project.signKits.empty())
+			root[KEY_SIGN_KITS] = ToJson(project.signKits, context);
 		if (!project.airports.empty())
 			root[KEY_AIRPORTS] = ToJson(project.airports, context);
 		root[KEY_ASSETS] = ToJson(project.items, context);
@@ -1190,6 +1202,14 @@ namespace SceneryEditorX::ProjectFile
 		{
 			used.insert(KEY_LIBRARIES);
 			FromJson(*it, out.libraries, context, KEY_LIBRARIES);
+		}
+		if (const auto it = root.find(KEY_SIGN_KITS); it != root.end())
+		{
+			used.insert(KEY_SIGN_KITS);
+			if (it->is_array())
+				FromJson(*it, out.signKits, context, KEY_SIGN_KITS);
+			else
+				context.Warn(KEY_SIGN_KITS, "expected a list of sign kits");
 		}
 		if (const auto it = root.find(KEY_AIRPORT_LEGACY); it != root.end())
 		{

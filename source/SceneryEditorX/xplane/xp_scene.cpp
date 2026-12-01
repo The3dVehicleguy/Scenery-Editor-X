@@ -337,6 +337,7 @@ namespace SceneryEditorX::XPlane
 			bool hasCamera = false;
 			float night = 0.0f;					// Datarefs::GetNightFactor(): lights only show at night or when forced on
 			double time = 0.0;					// Sim clock (flashing)
+			bool steady = false;				// DatarefEnvironment::steadyLights: flashing held at full
 			Ref<ImageResource> atlas;			// lights.txt texture
 			float atlasInset[2] = { 0.0f, 0.0f };	// Half a texel: cells sit edge to edge
 			Renderer_LightBillboardBatch atlasBatch;
@@ -465,9 +466,9 @@ namespace SceneryEditorX::XPlane
 					float direction[3];
 					TransformDirection(world, spec.direction, direction);
 
-					const float brightness = frame.night * std::max(spec.color[3], 0.0f) * EvaluateBillboardDirectionality(spec, direction, toCamera) *
-											 EvaluateFlash(spec.frequency, spec.phase, spec.amplitude, frame.time) *
-											 EvaluateProcessor(spec.processor, frame.time, LightPhaseSeed(light));
+					const float flash = frame.steady ? 1.0f : EvaluateFlash(spec.frequency, spec.phase, spec.amplitude, frame.time) *
+																	EvaluateProcessor(spec.processor, frame.time, LightPhaseSeed(light));
+					const float brightness = frame.night * std::max(spec.color[3], 0.0f) * EvaluateBillboardDirectionality(spec, direction, toCamera) * flash;
 					if (brightness < MIN_LIGHT_BRIGHTNESS)
 						continue;
 
@@ -530,8 +531,9 @@ namespace SceneryEditorX::XPlane
 				{
 					const ObjectLight &light = lights[source.light];
 					const LightSpillSpec &spill = light.resolved.spills[source.spill];
-					const float brightness = frame.night * std::max(spill.color[3], 0.0f) * EvaluateFlash(spill.frequency, spill.phase, spill.amplitude, frame.time) *
-											 EvaluateProcessor(spill.processor, frame.time, LightPhaseSeed(light));
+					const float flash = frame.steady ? 1.0f : EvaluateFlash(spill.frequency, spill.phase, spill.amplitude, frame.time) *
+																	EvaluateProcessor(spill.processor, frame.time, LightPhaseSeed(light));
+					const float brightness = frame.night * std::max(spill.color[3], 0.0f) * flash;
 					lumens = SpillRadiantIntensity(spill) * MaxComponent(spill.color) * brightness * LUMENS_PER_WATT_STERADIAN;
 				}
 
@@ -1119,7 +1121,7 @@ namespace SceneryEditorX::XPlane
 		}
 
 		// Never waits: the asset may still be loading (and is shared with earlier placements of the file).
-		const Ref<ObjectAsset> asset = ObjectAsset::Request(file);
+		const Ref<ObjectAsset> asset = options.asset ? options.asset : ObjectAsset::Request(file);
 		const std::string rootName = !options.name.empty() ? options.name : file.filename().string();
 
 		// Root: the placement transform
@@ -1175,6 +1177,84 @@ namespace SceneryEditorX::XPlane
 		return rootId;
 	}
 
+	bool SceneObjects::ReplaceAsset(const uint64_t rootId, const Ref<ObjectAsset> &asset, const std::string *virtualPath)
+	{
+		entt::registry *registry = GetRegistry();
+		const entt::entity rootHandle = registry ? FindHandle(*registry, rootId) : entt::null;
+		XPlaneObjectComponent *object = rootHandle != entt::null ? registry->try_get<XPlaneObjectComponent>(rootHandle) : nullptr;
+		if (!object || !asset)
+			return false;
+
+		// What BuildObject made under the root goes (groups first: destroying one takes what sits under it along)
+		std::vector<uint64_t> built = object->nodeEntities;
+		built.insert(built.end(), object->batchEntities.begin(), object->batchEntities.end());
+		built.insert(built.end(), object->spillEntities.begin(), object->spillEntities.end());
+
+		// A fresh component that keeps the placement's own settings
+		XPlaneObjectComponent replaced;
+		replaced.asset = asset;
+		replaced.virtualPath = virtualPath ? *virtualPath : object->virtualPath;
+		replaced.logPlacement = object->logPlacement;
+		replaced.placedOnTerrain = object->placedOnTerrain;
+		replaced.visible = object->visible;
+		replaced.animate = object->animate;
+		replaced.lodOverride = object->lodOverride;
+		replaced.datarefOverrides = object->datarefOverrides;
+		replaced.instanceDatarefs = object->instanceDatarefs;
+
+		for (const uint64_t id : built)
+		{
+			if (const Entity entity = Scene::TryGetEntityWithUUID(UUID(id)))
+				Scene::DestroyEntity(entity);
+		}
+		registry->remove<XPlaneDrapeComponent>(rootHandle);
+		registry->emplace_or_replace<XPlaneObjectComponent>(rootHandle, std::move(replaced));
+
+		if (asset->IsReady())
+		{
+			BuildObject(*registry, rootHandle);
+			Vec3 cameraPosition(0.0f, 0.0f, 0.0f);
+			const bool hasCamera = GetCameraPosition(*registry, cameraPosition);
+			ParentWorldCache parentCache;
+			if (XPlaneObjectComponent *rebuilt = registry->try_get<XPlaneObjectComponent>(rootHandle); rebuilt && rebuilt->loaded)
+			{
+				RefreshInputs(*rebuilt, Datarefs::GetReader());
+				UpdateObject(*registry, rootHandle, *rebuilt, hasCamera, cameraPosition, true, parentCache);
+				rebuilt->evaluatedStamp = 0;
+			}
+		}
+		else
+		{
+			s_PendingRoots.push_back(rootId);
+		}
+		Scene::MarkStructureChanged();
+		return true;
+	}
+
+	uint32_t SceneObjects::ReloadFile(const std::filesystem::path &file)
+	{
+		ObjectAsset::Evict(file);
+		entt::registry *registry = GetRegistry();
+		if (!registry)
+			return 0;
+
+		std::vector<uint64_t> roots;
+		for (const auto [handle, object] : registry->view<XPlaneObjectComponent>().each())
+		{
+			if (object.asset && !object.asset->IsPrivate() && ObjectAsset::IsSameFile(object.asset->GetPath(), file))
+				roots.push_back(GetId(*registry, handle));
+		}
+		if (roots.empty())
+			return 0;
+
+		const Ref<ObjectAsset> fresh = ObjectAsset::Request(file);
+		uint32_t count = 0;
+		for (const uint64_t root : roots)
+			count += ReplaceAsset(root, fresh) ? 1u : 0u;
+		SEDX_CORE_INFO_TAG(LOG_TAG, "Reloading '{}' for {} placement(s)", file.filename().string(), count);
+		return count;
+	}
+
 	void SceneObjects::Tick(const double deltaSeconds)
 	{
 		// Seasonal library art follows the scenery's season (the terrain reloads when it changes: SceneTerrain::Update)
@@ -1214,6 +1294,7 @@ namespace SceneryEditorX::XPlane
 		lights.hasCamera = hasCamera;
 		lights.night = Datarefs::GetNightFactor();
 		lights.time = Datarefs::GetSimTime();
+		lights.steady = Datarefs::GetEnvironment().steadyLights;
 		if (lights.night > 0.0f)
 		{
 			TextureInfo atlasInfo;

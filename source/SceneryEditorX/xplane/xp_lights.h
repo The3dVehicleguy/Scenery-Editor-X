@@ -170,6 +170,9 @@ namespace SceneryEditorX::XPlane
 		/* @brief A light by name, or nullptr. */
 		[[nodiscard]] const LightDefinition *Find(std::string_view name) const;
 
+		/* @brief Every light definition, sorted by name. */
+		[[nodiscard]] std::vector<const LightDefinition *> GetDefinitions() const;
+
 		/**
 		 * @brief Turns an OBJ light into billboard and spill specs.
 		 * Named and parameterized lights come from the catalog (LIGHT_PARAM arguments replace the definition's

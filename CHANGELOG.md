@@ -9,6 +9,79 @@ versions.
 
 ### Added
 
+- **Sign kits: your own modular sign art** (0.2.197.698, #116). A project's airport signs can be drawn with a *sign
+  kit*, a folder of OBJ pieces and a `signkit.json` manifest, instead of X-Plane's sign atlas (checked against X-Codr's
+  AEP taxi signs: the 752 signs AEP-Live generated are laid out and merged piece for piece the same). **PROJECT › SIGN
+  KITS** imports a kit (linked where it is or copied into the project), shows the sizes and colours it has, reloads and
+  removes it; **PROPERTIES** chooses each airport's default kit and each sign's kit and padding; the SIGN EDITOR
+  previews the sign built from the kit's pieces, greys out what the kit can't show and has a **Kit** tab for its own
+  glyphs. The viewport draws a kit sign as one merged object on its supports, or as the red invalid-sign marker with the
+  reason. **Export Scenery Pack** writes kit signs as generated OBJs in `objects/signs/<kit id>/` placed in the DSF
+  tile, not as apt.dat rows; a sign its kit can't show, and every kit sign of an apt.dat written alone, stays X-Plane's
+  own sign with a warning, and **VALIDATION** lists them before you export. Projects keep their kits in `.edX` and
+  `.sex` (a project without kits saves byte for byte as before); `earth.wed.xml` can't, and the WED export says so.
+  `--sign-kit <folder>` previews a kit on any airport. Manual chapter: [Sign kits](docs/manual/chapters/sign-kits.md),
+  with the `signkit.json` reference for kit authors. For developers: `xp_sign_kit.*` loads a kit, lays a sign out and
+  merges its pieces (std-only, `XPlaneFormatTests`), `xp_obj8_writer.*` writes static OBJ8 objects.
+- **SIGN EDITOR** (0.2.189.690, #116). A panel, open by default and docked on the right, that builds an airport sign
+  (apt.dat row 20) from X-Plane's own sign art instead of its text syntax. Wide, it has three columns (**SIGN LAYOUT**,
+  **GLYPHS** and **SIGN LIBRARY**; the front view; the back view) with the name, size, text and buttons under both
+  views; narrow, it stacks one preview (the back as an inset), both face strips and collapsible sections. Each face is a
+  flat front elevation labelled with the way it is seen (a sign's heading is that of someone looking at the front).
+  Click a face strip and type A-Z, 0-9 and `- . , / * |` (a space types a blank), move with the arrow keys, Home and End,
+  switch faces with Tab; click, Shift-click and Ctrl-click glyphs to select them and drag them along the strip
+  or onto the other face; click a glyph tile in the **Yellow / Red / Location / Distance / Symbols** tabs (tiles a colour
+  can't show are greyed out), or pick a colour to recolour the selection. **SIGN LAYOUT** lists each coloured segment with
+  its colour, move left / right and delete, plus **Swap faces** and **Clear face**. A divider X-Plane wouldn't read (at a
+  side's end, next to a divider or symbol, between colours) is removed in the same step and the hint line says so. The
+  panel has its own undo (Ctrl+Z / Ctrl+Y while it has focus), separate from the scene's, and
+  never changes the scene until you press **Place in scene** (click the ground to add the sign, facing the camera; Esc,
+  a right click or the button again cancels; one undo step; off while the airport is locked) or **Update selected
+  sign** (one undo step; its tooltip names the sign it writes; off for a locked sign and for one that already shows the
+  same glyphs and size, so a sign you didn't edit is never respelled). Selecting a sign loads it as one step of the
+  panel's undo, so the sign you had is one Ctrl+Z away. The sign being edited is known by what its row holds, so
+  deleting or restoring other signs never turns it into another sign. The **SIGN LIBRARY** keeps your signs by name in
+  `sign_library.json` in the settings folder, the same in every project: search, kind chips, cards, save or replace by
+  name, rename, delete; each change reads the file again first, so editors running side by side keep each other's
+  signs; a damaged file is set aside and replaced by an empty library. Without an X-Plane install the glyphs are
+  labelled boxes. Custom sign kits come later (**Custom set…** is
+  disabled). Manual chapter: [Building airport signs](docs/manual/chapters/sign-editor.md). `--sign-editor "<text>"` opens
+  the panel on a sign, `--sign-editor-float <width>` floats it (captures), `--sign-selftest` drives placing, **Update
+  selected sign** and undo on the open airport. For developers: `xp_sign.*` gains `WriteSignText`, the edit operations,
+  `GetPaletteGlyphs` / `GetGlyphAtlasRect`, `ClassifySign` and `SameSignGlyphs`, `xp_sign_library.*` reads and writes
+  the library and applies one change by name (`PutSignLibraryEntry`, `RenameSignLibraryEntry`, `RemoveSignLibraryEntry`),
+  and
+  `SignPlacement` (`Editor/core/sign_placement.*`) is the viewport side of **Place in scene**; the `xp_sign*` code is std-only
+  and covered by `XPlaneFormatTests`.
+- **Lighting Editor** (0.2.183.684, #110; review follow-up 0.2.184.685: variant names follow the portable-name rules
+  (no `..`, trailing dots or spaces, or Windows device names), and a new light that has no command is refused instead
+  of writing blank lines; 0.2.185.686: a new light in a file with no lines is refused instead of being dropped;
+  0.2.186.687: a rewritten light line keeps its trailing blanks, and only X-Plane's light commands count as a light's
+  line when checking that the file hasn't changed; 0.2.187.688: a variant next to your own object is refused when a
+  file of that name exists in any spelling, and the status says when the placement keeps its object). **Plugins › Lighting Editor** opens a workspace for an X-Plane object's
+  lights: the scene (your project, airport and terrain) is hidden but stays loaded, and the object stands on a blank
+  stage with the grid and a plain lit ground. Every light gets an icon, and the selected one (or every one) shows how far
+  its spill reaches and fades, its beam, and its sprite's size. The **LIGHT LIBRARY** lists the lights of your X-Plane 12
+  `lights.txt` with their sprites; drag one onto the object to add it where it lands (in every LOD, as Laminar asks). The
+  **LIGHTS** and **LIGHT PROPERTIES** panels list and edit them (colors, directions, cone widths, candela intensities by
+  their `lights.txt` names), the move gizmo moves them, and the lights can be shown off, on, flashing, or with the
+  object's datarefs set by hand. Unsaved edits show through a private copy of the object, drawn exactly as saving would
+  write it. **Save** writes only the object's light lines (every other byte, line endings included, stays) and is for the
+  open project's own objects; **Save as Variant** writes a copy, into the project's `objects` folder with its textures
+  copied for anyone else's art, and can replace the placement it was opened from (one undoable edit). Open it from the
+  menu, **Edit Lights** in PROPERTIES, or `--lighting-editor <file.obj>`; the light icon's size is in **Edit ›
+  Preferences › Interface**. Leaving puts the panels, scene, camera and lighting back as they were. Before unsaved light
+  edits would be lost (leaving, opening another object, **File › Exit**, closing the window, installing an update) it
+  asks to save or discard them.
+  For developers: `SceneryEditorX/xplane/xp_light_edit.*` (an OBJ's lights as an editable document written back into its
+  text) and `xp_light_info.*` (the library and the overlay's shapes) are standard library only and covered by
+  `LightEditTests.cpp` in `XPlaneFormatTests`; `ObjectAsset::RequestPrivate` loads an object from text (reusing a donor's
+  textures), `SceneObjects::ReplaceAsset` / `ReloadFile` swap and reload placements, `DatarefEnvironment` gains
+  `forceLightsOff` / `steadyLights`, and `EditorVisibility::SetStage` hides everything but one root for the session.
+  `Application::SetCloseRequestHandler` lets the editor ask before the window closes, and `EditChanges::Publish` draws a
+  project object again when an edit (or its undo) gives it another file (`EditorProjects::RefreshObjectItem`).
+  `--lighting-selftest` drives the workspace on a temporary object (64 checks; 71 with `--project`).
+
 - **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and the
   sign warnings are logged once; 0.2.153.654: merged with dev after the drape lift fix). Taxiway, runway and
   distance-remaining signs (apt.dat row 20) are drawn as real signs instead of a pink arrow: the editor builds each one
@@ -43,6 +116,38 @@ versions.
 
 ### Fixed
 
+- Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128; 0.2.194.695: merged with
+  dev after the SIGN EDITOR). They were turned to `AptRunway::GetHeading()`, the great-circle heading between the
+  runway's ends on a spherical earth, while the runway is drawn between its ends as projected with WGS84's arc
+  lengths. The two directions differ by a median 0.06 degrees over X-Plane 12's 37,841 land runways of 100 m or
+  more (up to ~0.2; ~0.1 on diagonal runways at mid latitudes, as much next to the airport's datum as kilometres
+  from it), so the texture's grain wandered across the runway: by the far end of KMSP 4/22 a concrete runway's slab
+  joints had moved 6.3 m sideways, 4.7 m on KPVD 5/23, ~1 m on half of all runways. Both textures now take the
+  drawn direction, so the joints keep their place from the centerline all along, and the runway light fixtures face
+  along it too (a turn of under 0.2 degrees). Nothing else moves: rectangles, blast pads, markings, chevrons, lights
+  and rubber are where they were.
+  For developers: `GetRunwayAxis` (`xp_apt_geometry.*`, standard library only) gives a land or water runway's axis once:
+  both ends projected, the unit direction from end 0 to end 1, its right-hand normal, the length, each end's frame
+  (`RunwayEndFrame`) and the drawn heading, with one rule for a zero-length runway (ends under
+  `RUNWAY_AXIS_MIN_LENGTH`, 1e-9 m, apart have no direction: north with east on its right, and no blast pads). Every
+  runway, blast pad, marking, light and rubber builder lays its geometry along it, and none projects a runway's ends
+  itself any more. `GetRunwayCorners`' comment had its sides swapped: corner 0 is end 0's right.
+  `XPlaneFormatTests` covers the axis (`AirportTests.cpp`) and the texture alignment on KMSP 4/22 and RJTT 05/23
+  (`OverlayTests.cpp`).
+- The Lighting Editor refuses a light name or argument that would corrupt the object (0.2.192.693, review of #135).
+  `XPlane::ApplyLightEdits` wrote them into the OBJ text unchecked, so a space, a `#`, a line break, a form feed or a
+  vertical tab in one (a custom light's dataref typed in LIGHT PROPERTIES, say) split the word, commented out the rest
+  of the line or started a command of its own. Every light it writes now needs one word each, or the edit fails with
+  the reason in the status line and the object is left as it was.
+- The SIGN EDITOR's library keeps what it can't read when it saves (0.2.190.691, review of #135). Editors of every
+  version share `sign_library.json`, and a save used to drop entries without a string name and text, fields other
+  than name / text / size, the file's other top-level fields and a version above 1, so a newer build's signs could be
+  lost the first time an older build saved. `XPlane::SignLibrary` now keeps them as JSON text (`unreadEntries`,
+  `other`, `version`, `SignLibraryEntry::other`) and `WriteSignLibrary` writes them back: an entry's own fields
+  first, then the others in their order, with unread entries after the signs. 0.2.191.692: a size that isn't a whole
+  number from 1 to 5 still shows as 2, but the file's own is written back until the sign is saved with a new size.
+  0.2.193.694: a version that isn't a whole number from 1 to `INT_MAX` (a string, a fraction, a huge number) is written
+  back as it was instead of as 1.
 - Taxiway and runway markings no longer break up into specks where their paint is see-through (0.2.156.657, #122;
   review follow-up 0.2.159.660: the forward pass never reads a drapeless depth not copied this frame, and
   `TerrainTests` checks that draped triangles keep their draw order in their vertex order; 0.2.162.663: a GPU with

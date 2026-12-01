@@ -41,8 +41,9 @@ namespace SceneryEditorX
 	/**
 	 * @class ProjectPanel
 	 * @brief "PROJECT" panel: the open .edX / .sex project. Its header (name, author, target X-Plane version, pack),
-	 * datum, airports (pick the one the airport editor shows), the scene hierarchy, the libraries it uses, the
-	 * library.txt it authors (library projects) and what validation found.
+	 * datum, airports (pick the one the airport editor shows), the scene hierarchy, the libraries it uses, its sign
+	 * kits (imported, linked where they are or copied into the project), the library.txt it authors (library
+	 * projects) and what validation found.
 	 */
 	class ProjectPanel : public UI::EditorPanel
 	{
@@ -51,13 +52,25 @@ namespace SceneryEditorX
 
 		void OnUIRender(bool &isOpen) override;
 
+		/* @brief --project-float <width>: the panel floats this wide, the window's height, centred (captures). */
+		static void RequestFloat(float width);
+
+		/* @brief Shows the panel, in front, with its SIGN KITS section open and scrolled into view (SIGN EDITOR). */
+		static void RequestShowSignKits();
+
+		/* @brief True once after RequestShowSignKits: the editor opens the panel and brings it to the front. */
+		[[nodiscard]] static bool ConsumeShowRequest();
+
 	private:
+		void ApplyFloatRequest();
 		void DrawToolbar();
 		void DrawInfo(ProjectFile::SceneryProject &project);
 		void DrawAirports(ProjectFile::SceneryProject &project);
 		void DrawHierarchy(ProjectFile::SceneryProject &project);
 		void DrawItem(ProjectFile::SceneryItem &item);
 		void DrawLibraries(ProjectFile::SceneryProject &project);
+		void DrawSignKits(const ProjectFile::SceneryProject &project);
+		void DrawSignKitModals();			// Import sign kit... and the question before removing a kit in use
 		void DrawLibraryExports(ProjectFile::SceneryProject &project);
 		void DrawValidation();
 
@@ -65,6 +78,8 @@ namespace SceneryEditorX
 		std::string m_SelectedItem;
 		std::string m_PendingRemove;				// Removed after the tree is drawn (it holds references into the hierarchy)
 		ImGuiTextFilter m_ExportFilter;
+		ImVec2 m_FloatViewport = ImVec2(0.0f, 0.0f);	// The main window's size --project-float last placed it for
+		int m_FloatFrames = 0;
 	};
 }
 

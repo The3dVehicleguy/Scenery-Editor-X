@@ -51,6 +51,14 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   texture (panel edges, roofs), type 2 sidewalks / curbs generated from a cross-section), and finding X-Plane 11 / 12
   installs (`InstallFinderTests.cpp`: `xp_install_finder.*` install lists, Steam libraryfolders.vdf / appmanifests,
   uninstall entries and usual folders, deduplicated and ranked complete / newest version / most recently run first),
+  the Lighting Editor's core (`LightEditTests.cpp`: `xp_light_edit.*` an OBJ's lights as an editable list written back
+  with only its light lines changed, LOD copies edited as one, new lights in every LOD band, LIGHT_PARAM defaults, in-place edits
+  brought up to date without parsing the object again (`UpdateLightsInPlace`);
+  `xp_light_info.*` the lights.txt library grouped by prefix and the overlay's reach / beam shapes; variants' textures
+  copied by `CopyObjectWithTextures`),
+  the OBJ8 writer (`Obj8WriterTests.cpp`: `xp_obj8_writer.*` static meshes written and parsed back to the same object
+  and the same text; animation, manipulators, decals and line / light geometry refused with a reason; a sample of the
+  install's default scenery objects, tags `[xplane-install][library-sweep]`),
   and the split-sum BRDF table (`BrdfLutTests.cpp`: `environment/brdf_lut.*`, GGX with height-correlated Smith; with an
   X-Plane 12 install listed it is compared against `Resources/brdf_lookup`, tag `[xplane-install]`, about a second), and
   asset thumbnails (`ThumbnailTests.cpp`: `xp_thumbnail.*` BC1-BC5 DDS decoding and mip choice, the software rasterizer's
@@ -78,10 +86,25 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   decoded with xp_thumbnail's DDS reader; tag `[texture-compression]`), and airport sign text (`SignTests.cpp`: `xp_sign.*`
   parses the text of an apt.dat row 20 into colours, sides, glyphs and dividers with the column of every error; the sweep
   parses every sign in X-Plane 12's Global Airports and allows a handful (under 0.01 %) that break the spec's divider
-  rules, tag `[library-sweep]`; the sign layout tests measure each glyph cell from the sign atlas)
+  rules, tag `[library-sweep]`; the sign layout tests measure each glyph cell from the sign atlas), and the SIGN
+  EDITOR's sign model (`SignTests.cpp`: `xp_sign.*` `WriteSignText` writes text that reads back as the same glyphs,
+  every Global Airports sign included, tag `[write]`; the edit operations (insert, remove, move, recolour, swap and
+  clear faces) on a copy, refusing with a reason and repairing only the dividers of the faces they changed, a kit's
+  own glyphs through `SignParseOptions`, tag `[edit]`; `SameSignGlyphs`, palette glyphs and atlas tiles, `ClassifySign` and `GetSignRuns`), and the saved sign
+  library (`xp_sign_library.*`: the signs as JSON, written and parsed with defaults and refusals, and the one change
+  each editor applies to the file as just read, by name (`PutSignLibraryEntry`, `RenameSignLibraryEntry`,
+  `RemoveSignLibraryEntry`), a sign's kit and padding kept beside it, `SignTests.cpp` tag `[library]`), and modular
+  sign kits (`SignKitTests.cpp`:
+  `xp_sign_kit.*` the `signkit.json` manifest with every refusal, kit glyph names such as `{logo}` parsed only through
+  `SignParseOptions`, a sign laid out as kit pieces from a made-up kit the test writes, each glyph in its piece
+  (`SignKitPlacement::glyph`), `CanKitShowGlyph`, and the SIGN EDITOR's flat front / back views of a kit sign
+  (`BuildKitSignElevation`: the sides facing each viewer, far to near, the back not mirrored); with
+  `SEDX_AEP_SIGN_KIT` (a local AEP kit folder, never committed) and `SEDX_AEP_LIVE_DIR` set, every sign X-Codr's
+  AEP-Live generated is laid out piece for piece the same, its glyphs mapped and its views read in order, tag
+  `[sign-kit-aep]`, skipped otherwise)
   (`SceneryEditorX/xplane/xp_obj8.*`, `xp_library.*`, `xp_lights.*`, `xp_apt.*`, `xp_apt_geometry.*`,
   `xp_airport_index.*`, `xp_gateway_types.*`, `xp_dsf.*`, `xp_7z.*`, `xp_assets.*`, `xp_overlay.*`, `xp_terrain.*`,
-  `xp_terrain_mesh.*`, `xp_sign.*`, plus `filesystem/vfs.*`,
+  `xp_terrain_mesh.*`, `xp_sign.*`, `xp_sign_library.*`, plus `filesystem/vfs.*`,
   which every reader goes through for case-insensitive lookups and atomic writes). Standard library
   plus the header-only `dependency/json` submodule, fully green.
 - **`ProjectFormatTests`** (`source/Tests/project_tests`) — the project file formats: the `.edX` JSON
@@ -95,6 +118,18 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   BuildProjectDsf, written and read tiles within the pool quantization), Scenery Gateway submissions cloned into a project
   folder (`GatewayCloneTests.cpp`: `project/gateway_clone.*` the airport and its DSF placements as items, the folder's
   files, names / folders / hostile archive names checked before writing, several tiles merged with `XPlane::AppendDsf`),
+  sign kits in projects (`SignKitProjectTests.cpp`: the project's kits, an airport's default kit and a sign's kit and
+  padding through .edX / .sex, a kit-less project byte for byte as the editor wrote it before kits, older files and readers,
+  apt.dat rows without the kit, `ResolveSignKitId`, WED export as X-Plane's signs with a warning) and in scenery pack
+  exports (`SignKitExportTests.cpp`: kit signs as one generated OBJ per distinct sign under `objects/signs/<kit id>`
+  with the kit's textures and supports copied beside it, DSF placements filtered to the airport and no row 20; X-Plane's
+  signs with a warning for apt.dat-only exports and kits that can't show a sign; same bytes twice, stale objects; with
+  `SEDX_AEP_SIGN_KIT` a few AEP signs exported, tag `[sign-kit-aep]`, skipped otherwise; their validation,
+  `LoadProjectSignKits` / `ProjectSignKits::CheckSign` / `ValidateProject(project, kits)`, each finding's words, the
+  export and the viewport's kits agreeing per sign, tag `[validation]`; importing a kit into a project,
+  `CheckSignKitImport` / `MakeSignKitFolderReference` / `CopySignKitFolder`: linked relative to the project folder
+  or by an absolute path, copied into `sign kits/<id>`, the refusals, tag `[import]`; the Scenery Gateway's copy of
+  an airport, `XPlane::WithKitSignsAsXPlaneSigns`, tag `[gateway]`),
   and the viewport node
   editor's bezier core (`SplineEditTests.cpp`:
   `project/spline_edit.*` round trips apt.dat chains and project rings bit for bit, de Casteljau inserts, handles,
@@ -250,6 +285,9 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/Tests/xplane_tests/DsfWriterTests.cpp source/Tests/xplane_tests/FacadeTests.cpp \
     source/Tests/xplane_tests/FacadeWriterTests.cpp source/Tests/xplane_tests/InstallFinderTests.cpp \
     source/Tests/xplane_tests/SignTests.cpp \
+    source/Tests/xplane_tests/SignKitTests.cpp source/SceneryEditorX/xplane/xp_sign_kit.cpp \
+    source/Tests/xplane_tests/LightEditTests.cpp source/SceneryEditorX/xplane/xp_light_edit.cpp source/SceneryEditorX/xplane/xp_light_info.cpp \
+    source/Tests/xplane_tests/Obj8WriterTests.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/xplane_tests/BrdfLutTests.cpp source/SceneryEditorX/environment/brdf_lut.cpp source/SceneryEditorX/environment/season_model.cpp \
     source/Tests/xplane_tests/ThumbnailTests.cpp source/SceneryEditorX/xplane/xp_thumbnail.cpp \
     source/Tests/xplane_tests/BlockCompressTests.cpp source/SceneryEditorX/xplane/xp_block_compress.cpp \
@@ -258,7 +296,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/SceneryEditorX/filesystem/vfs.cpp \
     source/SceneryEditorX/xplane/xp_obj8.cpp source/SceneryEditorX/xplane/xp_library.cpp \
     source/SceneryEditorX/xplane/xp_lights.cpp source/SceneryEditorX/xplane/xp_apt.cpp \
-    source/SceneryEditorX/xplane/xp_sign.cpp \
+    source/SceneryEditorX/xplane/xp_sign.cpp source/SceneryEditorX/xplane/xp_sign_library.cpp \
     source/SceneryEditorX/xplane/xp_apt_geometry.cpp source/SceneryEditorX/xplane/xp_airport_index.cpp \
     source/SceneryEditorX/xplane/xp_gateway_types.cpp source/SceneryEditorX/xplane/xp_dsf.cpp \
     source/SceneryEditorX/xplane/xp_assets.cpp source/SceneryEditorX/xplane/xp_autogen.cpp source/SceneryEditorX/xplane/xp_facade.cpp \
@@ -280,8 +318,10 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/SceneryEditorX/project/xml_document.cpp source/SceneryEditorX/project/project_io.cpp \
     source/SceneryEditorX/project/project_cache.cpp source/SceneryEditorX/project/project_document.cpp \
     source/SceneryEditorX/project/project_dsf.cpp source/SceneryEditorX/xplane/xp_apt.cpp \
-    source/SceneryEditorX/xplane/xp_sign.cpp \
+    source/SceneryEditorX/xplane/xp_sign.cpp source/SceneryEditorX/xplane/xp_sign_kit.cpp \
+    source/SceneryEditorX/xplane/xp_obj8.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/project_tests/DsfImportTests.cpp source/Tests/project_tests/GatewayCloneTests.cpp \
+    source/Tests/project_tests/SignKitProjectTests.cpp source/Tests/project_tests/SignKitExportTests.cpp \
     source/SceneryEditorX/project/gateway_clone.cpp \
     source/SceneryEditorX/xplane/xp_library.cpp source/SceneryEditorX/xplane/xp_apt_geometry.cpp \
     source/SceneryEditorX/xplane/xp_dsf.cpp source/SceneryEditorX/xplane/xp_7z.cpp source/SceneryEditorX/xplane/xp_assets.cpp \

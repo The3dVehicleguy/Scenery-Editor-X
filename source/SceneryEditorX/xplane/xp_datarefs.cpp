@@ -337,6 +337,8 @@ namespace SceneryEditorX::XPlane
 
 	float Datarefs::GetNightFactor()
 	{
+		if (s_Environment.forceLightsOff)
+			return 0.0f;
 		if (s_Environment.forceLightsOn)
 			return 1.0f;
 
