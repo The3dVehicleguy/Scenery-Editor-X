@@ -676,25 +676,12 @@ namespace SceneryEditorX::XPlane
 			}
 		}
 
-		/* @brief A runway end's frame: its end point, the direction into the runway and the right of it. */
-		struct EndFrame
-		{
-			Point2 origin;
-			Point2 forward;
-			Point2 right;
-
-			Point2 At(const double along, const double lateral) const
-			{
-				return { origin.x + forward.x * along + right.x * lateral, origin.z + forward.z * along + right.z * lateral };
-			}
-		};
-
 		/**
 		 * @brief One marking quad: paint of paintLength x paintWidth meters centered at (along, lateral), the sprite's
 		 * border around it. repeat > 0: the texture repeats that many times along (the sprite must span the atlas height).
 		 * The part of the quad before minAlong is cut away (its texture with it); nothing is added when none is left.
 		 */
-		void AppendMarkingQuad(OverlayMesh &mesh, const EndFrame &frame, const float y, const double along, const double lateral,
+		void AppendMarkingQuad(OverlayMesh &mesh, const RunwayEndFrame &frame, const float y, const double along, const double lateral,
 			const double paintLength, const double paintWidth, const RunwayMarkingSprite &sprite, const double repeat = 0.0,
 			const double minAlong = -std::numeric_limits<double>::infinity())
 		{
@@ -727,21 +714,6 @@ namespace SceneryEditorX::XPlane
 			}
 			for (const uint32_t index : indices)
 				mesh.indices.push_back(base + index);
-		}
-
-		/* @brief Both ends' frames (end e's origin at its end point, forward toward the other end) and the runway's length. */
-		void GetEndFrames(const AptRunway &runway, const GeoProjection &projection, EndFrame frames[2], double &length)
-		{
-			const Point2 points[2] = { projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude) };
-			length = std::hypot(points[1].x - points[0].x, points[1].z - points[0].z);
-			for (int e = 0; e < 2; ++e)
-			{
-				const Point2 &from = points[e], &to = points[1 - e];
-				EndFrame &frame = frames[e];
-				frame.forward = length > 0.0 ? Point2{ (to.x - from.x) / length, (to.z - from.z) / length } : Point2{ 0.0, -1.0 };
-				frame.right = { -frame.forward.z, frame.forward.x };	// Heading north (0, -1): east (1, 0)
-				frame.origin = from;
-			}
 		}
 
 		/* @brief An end's displaced threshold in meters from its end point, at most half the runway. */
@@ -796,9 +768,9 @@ namespace SceneryEditorX::XPlane
 
 	bool AppendRunwayMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, const float y)
 	{
-		EndFrame frames[2];
-		double length = 0.0;
-		GetEndFrames(runway, projection, frames, length);
+		const RunwayAxis axis = GetRunwayAxis(runway, projection);
+		const RunwayEndFrame frames[2] = { axis.GetEndFrame(0), axis.GetEndFrame(1) };
+		const double length = axis.length;
 		const int classes[2] = { MarkingClass(runway.ends[0].marking), MarkingClass(runway.ends[1].marking) };
 		const int strongest = std::max(classes[0], classes[1]);
 		if (length < 1.0 || strongest == 0 || runway.width < 1.0f)
@@ -809,7 +781,7 @@ namespace SceneryEditorX::XPlane
 		double clearOfDesignator[2] = { 0.0, 0.0 };	// From each end point: where its centerline may begin
 		for (int e = 0; e < 2; ++e)
 		{
-			const EndFrame &frame = frames[e];
+			const RunwayEndFrame &frame = frames[e];
 			const int cls = classes[e];
 			if (cls == 0)
 				continue;
@@ -983,9 +955,8 @@ namespace SceneryEditorX::XPlane
 
 	bool AppendBlastPadMarkings(OverlayMesh &mesh, const AptRunway &runway, const GeoProjection &projection, const float y)
 	{
-		const Point2 points[2] = { projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude) };
-		const double length = std::hypot(points[1].x - points[0].x, points[1].z - points[0].z);
-		if (length < 1.0 || runway.width < 1.0f)
+		const RunwayAxis axis = GetRunwayAxis(runway, projection);
+		if (axis.length < 1.0 || runway.width < 1.0f)
 			return false;
 		const size_t before = mesh.indices.size();
 		const double halfWidth = 0.5 * runway.width;
@@ -1002,11 +973,7 @@ namespace SceneryEditorX::XPlane
 			const double pad = runway.ends[e].blastPad;
 			if (!(pad > 0.0))
 				continue;
-			const Point2 &from = points[e], &to = points[1 - e];
-			EndFrame frame;
-			frame.forward = { (to.x - from.x) / length, (to.z - from.z) / length };
-			frame.right = { -frame.forward.z, frame.forward.x };
-			frame.origin = from;
+			const RunwayEndFrame frame = axis.GetEndFrame(e);
 
 			// Positions as (along, lateral) from the runway end: the pad is along -pad .. 0. Chevron k's point (the paint
 			// nearest the runway, on the centerline) is k spacings out; it is drawn while the whole point fits on the pad.
@@ -3437,14 +3404,12 @@ namespace SceneryEditorX::XPlane
 
 	void OverlayBuilder::PlaceRunwayLights(const AptRunway &runway, const uint32_t index, const float insetHeight, OverlayBuild &out)
 	{
-		const Point2 end0 = m_Projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude);
-		const Point2 end1 = m_Projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude);
-		const double length = std::hypot(end1.x - end0.x, end1.z - end0.z);
+		const RunwayAxis axis = GetRunwayAxis(runway, m_Projection);
+		const double length = axis.length;
 		if (length < 1.0)
 			return;
-		const Point2 along{ (end1.x - end0.x) / length, (end1.z - end0.z) / length };
-		const Point2 right{ -along.z, along.x };	// Right of travel from end 0 to end 1
-		const double heading = runway.GetHeading();
+		// Fixtures face along the runway as drawn (its projected axis), like its textures
+		const double heading = axis.GetHeading();
 		const double headings[2] = { heading, std::fmod(heading + 180.0, 360.0) };
 		const double displaced[2] = { std::clamp<double>(runway.ends[0].displacedThreshold, 0.0, length), std::clamp<double>(runway.ends[1].displacedThreshold, 0.0, length) };
 		const double halfWidth = runway.width * 0.5;
@@ -3475,8 +3440,9 @@ namespace SceneryEditorX::XPlane
 			object.file = file;
 			object.resource = path;
 			object.name = fixture;
-			object.x = end0.x + along.x * s + right.x * lateral;
-			object.z = end0.z + along.z * s + right.z * lateral;
+			const Point2 at = axis.At(s, lateral);
+			object.x = at.x;
+			object.z = at.z;
 			object.y = y;
 			object.heading = static_cast<float>(std::fmod(objectHeading + 360.0, 360.0));
 			object.placement = AIRPORT_LIGHTS_RUNWAY | (index & AIRPORT_LIGHTS_INDEX_MASK);
@@ -3580,9 +3546,8 @@ namespace SceneryEditorX::XPlane
 		const SurfaceFamily family = GetSurfaceFamily(runway.surface);
 		if (family != SurfaceFamily::Asphalt && family != SurfaceFamily::Concrete)
 			return;
-		const Point2 end0 = m_Projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude);
-		const Point2 end1 = m_Projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude);
-		const double length = std::hypot(end1.x - end0.x, end1.z - end0.z);
+		const RunwayAxis axis = GetRunwayAxis(runway, m_Projection);
+		const double length = axis.length;
 		if (length < RUBBER_MIN_RUNWAY)
 			return;
 		// Optional art: an X-Plane 11 style library without it draws no rubber and warns about nothing
@@ -3602,7 +3567,6 @@ namespace SceneryEditorX::XPlane
 		SetDrapeAlpha(mesh, asset->noBlendCutoff, asset->noAlpha);
 		const float y = Height(options, asset->layerGroup, asset->layerOffset);
 
-		const Point2 along{ (end1.x - end0.x) / length, (end1.z - end0.z) / length };
 		const double displaced[2] = { std::clamp<double>(runway.ends[0].displacedThreshold, 0.0, length), std::clamp<double>(runway.ends[1].displacedThreshold, 0.0, length) };
 		const double landing = std::max(0.0, length - displaced[0] - displaced[1]);
 		const double width = std::clamp(runway.width * RUBBER_WIDTH, RUBBER_COLUMN, 4.0 * RUBBER_COLUMN);
@@ -3615,10 +3579,9 @@ namespace SceneryEditorX::XPlane
 		uint32_t seed = 0x9E3779B9u ^ (index * 2654435761u);
 		for (int end = 0; end < 2; ++end)
 		{
-			// Landing direction and its right, from this end's threshold
-			const Point2 dir = end == 0 ? along : Point2{ -along.x, -along.z };
-			const Point2 right{ -dir.z, dir.x };
-			const Point2 origin = end == 0 ? end0 : end1;
+			// Landing direction and its right, from this end
+			const RunwayEndFrame frame = axis.GetEndFrame(end);
+			const Point2 &right = frame.right;
 			const double start = displaced[end] + std::clamp(landing * RUBBER_START, RUBBER_START_MIN, RUBBER_START_MAX);
 			for (int tile = 0; tile < tiles; ++tile)
 			{
@@ -3636,8 +3599,7 @@ namespace SceneryEditorX::XPlane
 					const double l0 = -width * 0.5 + strip * stripWidth, l1 = l0 + stripWidth;
 					const double u0 = column * 0.25, u1 = u0 + 0.25;
 					const double v0 = reversed ? 1.0 : 0.0, v1 = reversed ? 0.0 : 1.0;
-					const auto at = [&](const double s, const double lateral) { return Point2{ origin.x + dir.x * s + right.x * lateral, origin.z + dir.z * s + right.z * lateral }; };
-					const Point2 c0 = at(s0, l0), c1 = at(s0, l1), c2 = at(s1, l1), c3 = at(s1, l0);
+					const Point2 c0 = frame.At(s0, l0), c1 = frame.At(s0, l1), c2 = frame.At(s1, l1), c3 = frame.At(s1, l0);
 					const double corners[4][3] = { { c0.x, y, c0.z }, { c1.x, y, c1.z }, { c2.x, y, c2.z }, { c3.x, y, c3.z } };
 					const double uvs[4][2] = { { u0, v0 }, { u1, v0 }, { u1, v1 }, { u0, v1 } };
 					constexpr float up[3] = { 0.0f, 1.0f, 0.0f };
@@ -3679,15 +3641,15 @@ namespace SceneryEditorX::XPlane
 		mesh.cutout = false;
 		mesh.blended = false;
 
-		// The texture goes on from the runway's: same origin (end 0's center) and heading
+		// The texture goes on from the runway's: same origin (end 0's center) and heading (its axis, so it runs along the edges)
 		const float y = padAsset ? Height(options, asset.layerGroup, asset.layerOffset) : Height(options, "shoulders", 0);
 		float scaleS = 1.0f, scaleT = 1.0f;
 		GetPolygonUvScale(asset, scaleS, scaleT);
-		const Point2 origin = m_Projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude);
+		const RunwayAxis axis = GetRunwayAxis(runway, m_Projection);
 		for (int e = 0; e < 2; ++e)
 		{
 			if (hasPad[e])
-				AppendTexturedPolygon(mesh, { { corners[e][0], corners[e][1], corners[e][2], corners[e][3] } }, y, scaleS, scaleT, runway.GetHeading(), origin);
+				AppendTexturedPolygon(mesh, { { corners[e][0], corners[e][1], corners[e][2], corners[e][3] } }, y, scaleS, scaleT, axis.GetHeading(), axis.ends[0]);
 		}
 		ApplyPolygonShading(mesh, asset, file, out);
 		if (mesh.indices.empty())
@@ -3827,11 +3789,13 @@ namespace SceneryEditorX::XPlane
 				continue;
 			Point2 corners[4];
 			GetRunwayCorners(runway, m_Projection, corners, false);
-			// The texture starts at end 0's center, so slab joints line up with the centerline and the threshold
+			// The texture starts at end 0's center and runs along the axis, so slab joints line up with the centerline, the
+			// threshold and the edges the whole length (AptRunway::GetHeading() is a great-circle heading, not the drawn one)
 			float scaleS = 1.0f, scaleT = 1.0f;
 			GetPolygonUvScale(*asset, scaleS, scaleT);
+			const RunwayAxis axis = GetRunwayAxis(runway, m_Projection);
 			AppendTexturedPolygon(mesh, { { corners[0], corners[1], corners[2], corners[3] } }, runwayHeight + GetRunwaySurfaceLift(runwayRanks[i], airport.runways.size()),
-				scaleS, scaleT, runway.GetHeading(), m_Projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude));
+				scaleS, scaleT, axis.GetHeading(), axis.ends[0]);
 			ApplyPolygonShading(mesh, *asset, file, out);
 			if (mesh.indices.empty())
 				continue;

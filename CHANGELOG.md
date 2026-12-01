@@ -102,6 +102,24 @@ versions.
 
 ### Fixed
 
+- Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128; 0.2.194.695: merged with
+  dev after the SIGN EDITOR). They were turned to `AptRunway::GetHeading()`, the great-circle heading between the
+  runway's ends on a spherical earth, while the runway is drawn between its ends as projected with WGS84's arc
+  lengths. The two directions differ by a median 0.06 degrees over X-Plane 12's 37,841 land runways of 100 m or
+  more (up to ~0.2; ~0.1 on diagonal runways at mid latitudes, as much next to the airport's datum as kilometres
+  from it), so the texture's grain wandered across the runway: by the far end of KMSP 4/22 a concrete runway's slab
+  joints had moved 6.3 m sideways, 4.7 m on KPVD 5/23, ~1 m on half of all runways. Both textures now take the
+  drawn direction, so the joints keep their place from the centerline all along, and the runway light fixtures face
+  along it too (a turn of under 0.2 degrees). Nothing else moves: rectangles, blast pads, markings, chevrons, lights
+  and rubber are where they were.
+  For developers: `GetRunwayAxis` (`xp_apt_geometry.*`, standard library only) gives a land or water runway's axis once:
+  both ends projected, the unit direction from end 0 to end 1, its right-hand normal, the length, each end's frame
+  (`RunwayEndFrame`) and the drawn heading, with one rule for a zero-length runway (ends under
+  `RUNWAY_AXIS_MIN_LENGTH`, 1e-9 m, apart have no direction: north with east on its right, and no blast pads). Every
+  runway, blast pad, marking, light and rubber builder lays its geometry along it, and none projects a runway's ends
+  itself any more. `GetRunwayCorners`' comment had its sides swapped: corner 0 is end 0's right.
+  `XPlaneFormatTests` covers the axis (`AirportTests.cpp`) and the texture alignment on KMSP 4/22 and RJTT 05/23
+  (`OverlayTests.cpp`).
 - The Lighting Editor refuses a light name or argument that would corrupt the object (0.2.192.693, review of #135).
   `XPlane::ApplyLightEdits` wrote them into the OBJ text unchecked, so a space, a `#`, a line break, a form feed or a
   vertical tab in one (a custom light's dataref typed in LIGHT PROPERTIES, say) split the word, commented out the rest

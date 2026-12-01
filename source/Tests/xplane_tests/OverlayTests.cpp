@@ -2562,6 +2562,87 @@ TEST_CASE("Overlay builder draws blast pads with X-Plane 12's blastpad art and c
 	}
 }
 
+TEST_CASE("Runway and blast pad textures run along the runway's axis, not its great-circle heading (issue #128)", "[overlay]")
+{
+	TempDir temp;
+	const fs::path runwayPol = temp.Write("lib/rwy/runway.pol", "A\n850\nDRAPED_POLYGON\n\nTEXTURE runway.png\nSCALE 22 44\nLAYER_GROUP runways\n");
+	const fs::path padPol = temp.Write("lib/rwy/pad.pol", "A\n850\nDRAPED_POLYGON\n\nLAYER_GROUP shoulders\nTEXTURE runway.png\nSCALE 22 44\n");
+	const std::map<std::string, fs::path> library =
+	{
+		{ "lib/airport/default_runways/concrete/runway.pol", runwayPol },
+		{ "lib/airport/default_runways/concrete/blastpad.pol", padPol }
+	};
+	const AssetResolver resolver = [&](const std::string_view path) -> fs::path
+	{
+		const auto it = library.find(std::string(path));
+		return it != library.end() ? it->second : fs::path();
+	};
+
+	// X-Plane 12's own rows: KMSP 4/22 (3.4 km at 45 degrees, the test airports' largest drift) and RJTT 05/23 (3.7 km from
+	// its datum). AptRunway::GetHeading() is the great circle on a sphere; the projection keeps WGS84's arc lengths, so the
+	// runway is drawn ~0.1 degree off that heading, and a texture turned by it wandered 4-6 m across the runway by the far end
+	struct Case
+	{
+		const char *name;
+		double datum[2];
+		double ends[2][2];
+		float width;
+		float pads[2];
+	};
+	const Case cases[] =
+	{
+		{ "KMSP 4/22", { 44.881972222, -93.221777778 }, { { 44.8722615, -93.2383528 }, { 44.8936235, -93.2083005 } }, 45.72f, { 103.0f, 126.0f } },
+		{ "RJTT 05/23", { 35.553333333, 139.781111111 }, { { 35.5240173, 139.8034664 }, { 35.5405714, 139.8220823 } }, 60.05f, { 60.0f, 63.0f } }
+	};
+	for (const Case &c : cases)
+	{
+		CAPTURE(c.name);
+		const GeoProjection projection(c.datum[0], c.datum[1]);
+		AptAirport airport;
+		airport.id = "TEST";
+		AptRunway &runway = airport.runways.emplace_back();
+		runway.width = c.width;
+		runway.surface = 2;
+		runway.ends[0].marking = 0;
+		runway.ends[1].marking = 0;
+		for (int e = 0; e < 2; ++e)
+		{
+			runway.ends[e].latitude = c.ends[e][0];
+			runway.ends[e].longitude = c.ends[e][1];
+			runway.ends[e].blastPad = c.pads[e];
+		}
+		const RunwayAxis axis = GetRunwayAxis(runway, projection);
+		CHECK(std::abs(std::remainder(axis.GetHeading() - runway.GetHeading(), 360.0)) > 0.1);	// What the textures used to take
+
+		OverlayBuilder builder(resolver, projection);
+		OverlayBuild out;
+		builder.BuildAirportSurfaces(airport, {}, 0.2f, 0.3f, OverlayBuilder::Options{}, out);
+		int checked = 0;
+		for (const OverlayMesh &mesh : out.meshes)
+		{
+			if (mesh.kind != OverlayKind::Runway && mesh.kind != OverlayKind::BlastPad)
+				continue;
+			CAPTURE(mesh.name);
+			REQUIRE_FALSE(mesh.vertices.empty());
+			// u across the runway (its tangent is the axis's right), v along it, both in meters over the SCALE from end 0's
+			// center: so u is the same all along each edge, and the pads go on from the runway
+			CHECK(mesh.tangentX == Catch::Approx(axis.right.x).margin(1e-6));
+			CHECK(mesh.tangentZ == Catch::Approx(axis.right.z).margin(1e-6));
+			for (const OverlayVertex &vertex : mesh.vertices)
+			{
+				const double dx = vertex.x - axis.ends[0].x, dz = vertex.z - axis.ends[0].z;
+				const double lateral = dx * axis.right.x + dz * axis.right.z;
+				const double along = dx * axis.direction.x + dz * axis.direction.z;
+				CHECK(std::abs(std::abs(lateral) - 0.5 * c.width) < 0.01);
+				CHECK(vertex.u * 22.0 == Catch::Approx(lateral).margin(0.01));
+				CHECK(vertex.v * 44.0 == Catch::Approx(along).margin(0.01));
+			}
+			++checked;
+		}
+		CHECK(checked == 2);	// The runway's surface and its pads
+	}
+}
+
 TEST_CASE("Overlay builder library mappings", "[overlay]")
 {
 	CHECK(OverlayBuilder::GetSurfaceLibraryPolygon(1) == "lib/airport/ground/pavement/asphalt/strips.pol");
