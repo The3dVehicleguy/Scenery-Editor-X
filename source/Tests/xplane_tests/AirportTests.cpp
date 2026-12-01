@@ -896,16 +896,16 @@ TEST_CASE("Polyline strips and runway rectangles", "[xplane][apt][geometry]")
 	REQUIRE(GetBlastPadCorners(runway, projection, 1, corners));
 	CHECK(std::hypot(corners[0].x - corners[1].x, corners[0].z - corners[1].z) == Approx(45.0));
 	CHECK(std::hypot(corners[1].x - corners[2].x, corners[1].z - corners[2].z) == Approx(60.0));
-	CHECK(corners[0].x == Approx(runwayCorners[3].x).margin(1e-6));	// Starts where the runway ends (end-1 left)...
+	CHECK(corners[0].x == Approx(runwayCorners[3].x).margin(1e-6));	// Starts where the runway ends (end-1 right)...
 	CHECK(corners[0].z == Approx(runwayCorners[3].z).margin(1e-6));
-	CHECK(corners[1].x == Approx(runwayCorners[2].x).margin(1e-6));	// ... and right
+	CHECK(corners[1].x == Approx(runwayCorners[2].x).margin(1e-6));	// ... and left
 	CHECK(corners[1].z == Approx(runwayCorners[2].z).margin(1e-6));
 	CHECK(corners[2].z < runwayCorners[2].z - 59.0);					// North of the runway (north is -z)
 	const auto windingSign = [](const Point2 (&quad)[4]) { return (quad[1].z - quad[0].z) * (quad[2].x - quad[0].x) - (quad[1].x - quad[0].x) * (quad[2].z - quad[0].z); };
 	CHECK((windingSign(corners) > 0.0) == (windingSign(runwayCorners) > 0.0));
 	runway.ends[0].blastPad = 30.0f;
 	REQUIRE(GetBlastPadCorners(runway, projection, 0, corners));
-	CHECK(corners[2].x == Approx(runwayCorners[1].x).margin(1e-6));	// Ends where the runway starts (end-0 right)
+	CHECK(corners[2].x == Approx(runwayCorners[1].x).margin(1e-6));	// Ends where the runway starts (end-0 left)
 	CHECK(corners[2].z == Approx(runwayCorners[1].z).margin(1e-6));
 	CHECK(corners[0].z > runwayCorners[0].z + 29.0);					// South of it
 	runway.ends[0].blastPad = 0.0f;
@@ -928,6 +928,132 @@ TEST_CASE("Polyline strips and runway rectangles", "[xplane][apt][geometry]")
 	}
 	CHECK(maxX - minX == Approx(30.0));
 	CHECK(maxZ - minZ == Approx(20.0));
+}
+
+TEST_CASE("One runway axis for every runway builder (issue #128)", "[xplane][apt][geometry]")
+{
+	const GeoProjection projection(47.0, -122.0);
+	AptRunway runway;
+	runway.width = 45.0f;
+
+	// Due north, 1000 m: both ends as projected, the direction north, its right-hand normal east, the length between them
+	projection.ToGeo(Point2{ 100.0, 500.0 }, runway.ends[0].latitude, runway.ends[0].longitude);
+	projection.ToGeo(Point2{ 100.0, -500.0 }, runway.ends[1].latitude, runway.ends[1].longitude);
+	RunwayAxis axis = GetRunwayAxis(runway, projection);
+	REQUIRE(axis.HasDirection());
+	CHECK(axis.ends[0].x == Approx(100.0).margin(1e-6));
+	CHECK(axis.ends[0].z == Approx(500.0).margin(1e-6));
+	CHECK(axis.ends[1].x == Approx(100.0).margin(1e-6));
+	CHECK(axis.ends[1].z == Approx(-500.0).margin(1e-6));
+	CHECK(axis.length == Approx(1000.0).margin(1e-6));
+	CHECK(axis.direction.x == Approx(0.0).margin(1e-12));
+	CHECK(axis.direction.z == Approx(-1.0));
+	CHECK(axis.right.x == Approx(1.0));
+	CHECK(axis.right.z == Approx(0.0).margin(1e-12));
+	CHECK(std::remainder(axis.GetHeading(), 360.0) == Approx(0.0).margin(1e-9));
+
+	// The rectangle is built on it: end 0's right corner first, east of a north runway's centerline
+	Point2 corners[4];
+	GetRunwayCorners(runway, projection, corners);
+	CHECK(corners[0].x == Approx(122.5));
+	CHECK(corners[1].x == Approx(77.5));
+	CHECK(corners[3].x == Approx(122.5));
+
+	// Diagonal (a 3-4-5 triangle): a unit direction from end 0 to end 1, the normal square to it, turned clockwise from above
+	projection.ToGeo(Point2{ -300.0, 400.0 }, runway.ends[0].latitude, runway.ends[0].longitude);
+	projection.ToGeo(Point2{ 900.0, -500.0 }, runway.ends[1].latitude, runway.ends[1].longitude);
+	axis = GetRunwayAxis(runway, projection);
+	REQUIRE(axis.HasDirection());
+	CHECK(axis.length == Approx(1500.0).margin(1e-6));
+	CHECK(axis.direction.x == Approx(0.8));
+	CHECK(axis.direction.z == Approx(-0.6));
+	CHECK(axis.right.x == Approx(0.6));
+	CHECK(axis.right.z == Approx(0.8));
+	CHECK(std::hypot(axis.direction.x, axis.direction.z) == Approx(1.0));
+	CHECK(axis.direction.x * axis.right.x + axis.direction.z * axis.right.z == Approx(0.0).margin(1e-12));
+	CHECK(axis.direction.x * axis.right.z - axis.direction.z * axis.right.x == Approx(1.0));
+	CHECK(axis.GetHeading() == Approx(53.130102354));		// atan2(east 0.8, north 0.6)
+	CHECK(axis.GetHeading() == Approx(DirectionToHeading(axis.direction)));
+
+	// Points along it, and both ends' frames: end 1's runs back toward end 0 with its right on the other side
+	const Point2 mid = axis.At(750.0, 10.0);
+	CHECK(mid.x == Approx(-300.0 + 0.8 * 750.0 + 0.6 * 10.0).margin(1e-6));
+	CHECK(mid.z == Approx(400.0 - 0.6 * 750.0 + 0.8 * 10.0).margin(1e-6));
+	const RunwayEndFrame frame0 = axis.GetEndFrame(0);
+	const RunwayEndFrame frame1 = axis.GetEndFrame(1);
+	CHECK(frame0.origin.x == axis.ends[0].x);
+	CHECK(frame0.origin.z == axis.ends[0].z);
+	CHECK(frame0.forward.x == axis.direction.x);
+	CHECK(frame0.right.z == axis.right.z);
+	CHECK(frame1.origin.x == axis.ends[1].x);
+	CHECK(frame1.origin.z == axis.ends[1].z);
+	CHECK(frame1.forward.x == -axis.direction.x);
+	CHECK(frame1.forward.z == -axis.direction.z);
+	CHECK(frame1.right.x == -axis.right.x);
+	CHECK(frame1.right.z == -axis.right.z);
+	const Point2 far = frame0.At(axis.length, 0.0);
+	CHECK(far.x == Approx(axis.ends[1].x).margin(1e-9));
+	CHECK(far.z == Approx(axis.ends[1].z).margin(1e-9));
+	const Point2 same = frame1.At(axis.length - 750.0, -10.0);	// The same place, measured from end 1
+	CHECK(same.x == Approx(mid.x).margin(1e-9));
+	CHECK(same.z == Approx(mid.z).margin(1e-9));
+	const Point2 past = frame1.At(-60.0, 0.0);					// Negative along: past the end, where its blast pad lies
+	CHECK(past.x == Approx(axis.ends[1].x + 0.8 * 60.0).margin(1e-9));
+	CHECK(past.z == Approx(axis.ends[1].z - 0.6 * 60.0).margin(1e-9));
+
+	// A water runway between the same ends has the same axis
+	AptWaterRunway water;
+	water.width = 30.0f;
+	for (int e = 0; e < 2; ++e)
+	{
+		water.ends[e].latitude = runway.ends[e].latitude;
+		water.ends[e].longitude = runway.ends[e].longitude;
+	}
+	const RunwayAxis waterAxis = GetRunwayAxis(water, projection);
+	CHECK(waterAxis.length == axis.length);
+	CHECK(waterAxis.direction.x == axis.direction.x);
+	CHECK(waterAxis.direction.z == axis.direction.z);
+	CHECK(waterAxis.right.x == axis.right.x);
+	CHECK(waterAxis.right.z == axis.right.z);
+
+	// Zero length (one point twice): no direction, so north with east on its right; a rectangle across that, no blast pads
+	runway.ends[1].latitude = runway.ends[0].latitude;
+	runway.ends[1].longitude = runway.ends[0].longitude;
+	runway.ends[0].blastPad = 30.0f;
+	runway.ends[1].blastPad = 30.0f;
+	axis = GetRunwayAxis(runway, projection);
+	CHECK_FALSE(axis.HasDirection());
+	CHECK(axis.length == 0.0);
+	CHECK(axis.direction.x == 0.0);
+	CHECK(axis.direction.z == -1.0);
+	CHECK(axis.right.x == 1.0);
+	CHECK(axis.right.z == 0.0);
+	CHECK(axis.GetHeading() == 0.0);
+	GetRunwayCorners(runway, projection, corners, true);		// Not stretched by its pads
+	CHECK(corners[0].x - corners[1].x == Approx(45.0));
+	CHECK(corners[0].z == corners[3].z);
+	CHECK(corners[1].z == corners[2].z);
+	CHECK(corners[0].z == corners[1].z);
+	CHECK_FALSE(GetBlastPadCorners(runway, projection, 0, corners));
+	CHECK_FALSE(GetBlastPadCorners(runway, projection, 1, corners));
+
+	// Where the rule starts: ends 1e-10 m apart are one point, 1e-8 m apart have a direction (here east, its right south)
+	const GeoProjection equator(0.0, 0.0);
+	runway.ends[0].latitude = 0.0;
+	runway.ends[0].longitude = 0.0;
+	runway.ends[1].latitude = 0.0;
+	runway.ends[1].longitude = 1.0e-15;		// ~1.1e-10 m
+	axis = GetRunwayAxis(runway, equator);
+	CHECK(axis.length > 0.0);
+	CHECK(axis.length < RUNWAY_AXIS_MIN_LENGTH);
+	CHECK_FALSE(axis.HasDirection());
+	CHECK(axis.direction.z == -1.0);
+	runway.ends[1].longitude = 1.0e-13;		// ~1.1e-8 m
+	axis = GetRunwayAxis(runway, equator);
+	REQUIRE(axis.HasDirection());
+	CHECK(axis.direction.x == Approx(1.0));
+	CHECK(axis.right.z == Approx(1.0));
+	CHECK(axis.GetHeading() == Approx(90.0));
 }
 
 // -------------------------------------------------------

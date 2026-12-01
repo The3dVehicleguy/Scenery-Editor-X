@@ -905,8 +905,7 @@ namespace SceneryEditorX::LightingEditor
 			if (!ec && !relative.empty())
 			{
 				s.swapItem = s.fromItem;
-				s.swapResource = ToUtf8(relative);
-				std::ranges::replace(s.swapResource, '\\', '/');
+				s.swapResource = VFS::ToGenericUtf8(relative);	// '/' separators, a '\' in a POSIX name kept
 			}
 			else
 			{

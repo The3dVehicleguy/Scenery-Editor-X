@@ -150,7 +150,7 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] float GetShoulderWidth() const { return shoulder >= 100 ? static_cast<float>(shoulder / 100) : 0.0f; }
 		[[nodiscard]] std::string GetName() const { return ends[0].designator + "/" + ends[1].designator; }
 		[[nodiscard]] double GetLengthMeters() const;
-		[[nodiscard]] double GetHeading() const;			// True heading from end 0 to end 1
+		[[nodiscard]] double GetHeading() const;			// True heading from end 0 to end 1 (great circle; drawing uses RunwayAxis::GetHeading)
 	};
 
 	/* @brief Row 101. */
