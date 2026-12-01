@@ -81,11 +81,15 @@ namespace SceneryEditorX::XPlane
 			return true;
 		}
 
-		void AppendInteger(std::string &out, const long long value)
+		/* @brief A whole number's text; false (nothing appended) if the conversion fails. */
+		bool AppendInteger(std::string &out, const long long value)
 		{
 			char buffer[32];
 			const auto [end, ec] = std::to_chars(buffer, buffer + sizeof(buffer), value);
-			out.append(buffer, ec == std::errc() ? end : buffer);
+			if (ec != std::errc())
+				return false;
+			out.append(buffer, end);
+			return true;
 		}
 
 		/* @brief A number for a message ("nan" when it has no text). */
@@ -472,7 +476,8 @@ namespace SceneryEditorX::XPlane
 			void Value(const long long value)
 			{
 				m_Out += ' ';
-				AppendInteger(m_Out, value);
+				if (!AppendInteger(m_Out, value))
+					m_BadNumber = true;
 			}
 
 			void Word(const std::string_view word)

@@ -89,7 +89,7 @@ namespace SceneryEditorX::XPlane
 			{
 				const size_t end = std::min(path.find('/', start), path.size());
 				const std::string_view part = path.substr(start, end - start);
-				if (part.empty() || part == "..")
+				if (part.empty() || part == "." || part == "..")
 					return false;
 				for (const char c : part)
 				{

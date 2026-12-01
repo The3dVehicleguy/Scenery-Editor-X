@@ -579,6 +579,7 @@ TEST_CASE("Sign kit manifest", "[sign][kit]")
 			{ "\"7.obj\"", "\"Y\\\\7.obj\"" },
 			{ "\"Arrow.obj\"", "\"Y//Arrow.obj\"" },
 			{ "\"Cap.obj\"", "\"x/../../Cap.obj\"" },
+			{ "\"Cap.obj\"", "\"x/./Cap.obj\"" },
 			{ "\"Post.obj\"", "\"\"" },
 		};
 		for (const auto &[from, to] : escapes)
