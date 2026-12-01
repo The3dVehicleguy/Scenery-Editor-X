@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -608,6 +609,24 @@ namespace SceneryEditorX::XPlane
 	 */
 	std::string DescribeKitSignsAsXPlaneSigns(std::string_view airportId, size_t count);
 
+	/**
+	 * @brief A copy of an airport for the Scenery Gateway, which takes apt.dat and no custom objects: every sign drawn
+	 * with a sign kit (ResolveSignKit with airportDefaultKit) is X-Plane's own row-20 sign with the same text and size.
+	 * So that the copy never depends on a default kit (signs naming no kit follow one), every sign of it, converted or
+	 * not, names XPLANE_SIGN_KIT_ID with AptSignKitPadding::Default: CountKitSigns(copy, any default) is 0, and its
+	 * apt.dat is the same bytes as the airport's (row 20 has no field for a kit). Everything else is copied unchanged.
+	 * @param converted When given, set to how many signs were drawn with a kit (CountKitSigns of the airport).
+	 */
+	AptAirport WithKitSignsAsXPlaneSigns(const AptAirport &airport, std::string_view airportDefaultKit,
+		size_t *converted = nullptr);
+
+	/**
+	 * @brief What the Gateway submission says about an airport's kit signs (WithKitSignsAsXPlaneSigns), "" when count
+	 * is 0: "KTST: Gateway airports can't hold custom objects: 3 signs drawn with sign kits are submitted as X-Plane's
+	 * own signs with the same text".
+	 */
+	std::string DescribeGatewayKitSigns(std::string_view airportId, size_t count);
+
 	/* @brief A whole apt.dat. */
 	struct AptFile
 	{
@@ -645,12 +664,26 @@ namespace SceneryEditorX::XPlane
 
 	// -------------------------------------------------------
 
+	/* @brief What ValidateAptAirport leaves to its caller. */
+	struct AptValidationOptions
+	{
+		/* Signs (indices into AptAirport::signs) drawn with a sign kit that can show them: their text is the kit's
+		 * (its glyph names, its layout), checked by the caller (ProjectFile::ValidateProject), not as row-20 text.
+		 * Their position and size code are still checked. */
+		std::set<size_t> kitSigns;
+	};
+
 	/**
 	 * @brief Checks an airport for the problems X-Plane and the Gateway reject: missing id / name, bad coordinates,
 	 * runways under 1 m, unclosed pavement, startup names that repeat, taxi edges to unknown nodes, ...
+	 * Sign text is checked as X-Plane's row-20 text; a sign kit's glyph name in it ("{logo}") is one problem saying
+	 * X-Plane's signs don't have it, in place of the parser's errors about its characters.
 	 * @return Problems found (empty when the airport is valid).
 	 */
 	std::vector<std::string> ValidateAptAirport(const AptAirport &airport);
+
+	/* @brief ValidateAptAirport leaving out what options give the caller. */
+	std::vector<std::string> ValidateAptAirport(const AptAirport &airport, const AptValidationOptions &options);
 
 	/* @brief Distance in meters along the great circle between two coordinates (WGS84 mean radius). */
 	double GreatCircleDistance(double lat1, double lon1, double lat2, double lon2);

@@ -120,7 +120,10 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   exports (`SignKitExportTests.cpp`: kit signs as one generated OBJ per distinct sign under `objects/signs/<kit id>`
   with the kit's textures and supports copied beside it, DSF placements filtered to the airport and no row 20; X-Plane's
   signs with a warning for apt.dat-only exports and kits that can't show a sign; same bytes twice, stale objects; with
-  `SEDX_AEP_SIGN_KIT` a few AEP signs exported, tag `[sign-kit-aep]`, skipped otherwise),
+  `SEDX_AEP_SIGN_KIT` a few AEP signs exported, tag `[sign-kit-aep]`, skipped otherwise; their validation,
+  `LoadProjectSignKits` / `ProjectSignKits::CheckSign` / `ValidateProject(project, kits)`, each finding's words, the
+  export and the viewport's kits agreeing per sign, tag `[validation]`; the Scenery Gateway's copy of an airport,
+  `XPlane::WithKitSignsAsXPlaneSigns`, tag `[gateway]`),
   and the viewport node
   editor's bezier core (`SplineEditTests.cpp`:
   `project/spline_edit.*` round trips apt.dat chains and project rings bit for bit, de Casteljau inserts, handles,

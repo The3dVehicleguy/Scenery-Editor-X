@@ -594,17 +594,6 @@ namespace SceneryEditorX::XPlane
 			return hash;
 		}
 
-		/* @brief A layout error about a kit, naming it: "kit 'x' can't show '.' in yellow", "kit 'x': the sign ...". */
-		std::string KitProblem(const std::string &kitId, std::string message)
-		{
-			constexpr std::string_view THE_KIT = "The kit ";
-			if (message.starts_with(THE_KIT))
-				return "kit '" + kitId + "' " + message.substr(THE_KIT.size());
-			if (!message.empty() && message[0] >= 'A' && message[0] <= 'Z')
-				message[0] = static_cast<char>(message[0] - 'A' + 'a');
-			return "kit '" + kitId + "': " + message;
-		}
-
 		/* @brief Where an object placed off a row's origin stands: `offset` metres along the row's +x. */
 		Point2 RowObjectPosition(const Point2 &origin, const double heading, const float offset)
 		{
@@ -625,7 +614,7 @@ namespace SceneryEditorX::XPlane
 			s_KitTimes.layout += MillisecondsSince(start);
 			if (!layout.errors.empty())
 			{
-				made.problem = KitProblem(kitId, layout.errors.front());
+				made.problem = DescribeKitLayoutError(kitId, layout.errors.front());
 				return made;
 			}
 			Obj8Data object;

@@ -1085,6 +1085,17 @@ namespace SceneryEditorX::XPlane
 		return LayoutKitSign(kit, text, sizeCode, SignKitLayoutOptions{});
 	}
 
+	std::string DescribeKitLayoutError(const std::string_view kitId, std::string message)
+	{
+		const std::string kit = "kit '" + std::string(kitId) + "'";
+		constexpr std::string_view THE_KIT = "The kit ";
+		if (message.starts_with(THE_KIT))
+			return kit + " " + message.substr(THE_KIT.size());
+		if (!message.empty() && message[0] >= 'A' && message[0] <= 'Z')
+			message[0] = static_cast<char>(message[0] - 'A' + 'a');
+		return kit + ": " + message;
+	}
+
 	SignKitLayout LayoutKitSign(const SignKit &kit, const SignText &text, const int sizeCode,
 		const SignKitLayoutOptions &options)
 	{

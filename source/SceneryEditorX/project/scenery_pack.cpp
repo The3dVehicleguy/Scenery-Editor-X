@@ -219,7 +219,7 @@ namespace SceneryEditorX::ProjectFile
 		// -------------------------------------------------------
 		// Signs drawn with sign kits (see scenery_pack.h)
 
-		constexpr const char *SIGN_OBJECTS = "objects/signs";	// Each kit's folder in the pack: objects/signs/<kit id>
+		constexpr const char *SIGN_OBJECTS = SIGN_KIT_OBJECTS_FOLDER;	// Each kit's folder in the pack: <this>/<id>
 
 		/* @brief FNV-1a 64: the part of a generated sign object's name that tells signs apart. */
 		uint64_t Fnv1a64(const std::string_view text)
@@ -254,21 +254,10 @@ namespace SceneryEditorX::ProjectFile
 			return wrapped < 0.0 ? wrapped + 360.0 : wrapped;
 		}
 
-		/* @brief A layout error naming its kit, worded as the viewport words it ("kit 'x' can't show ..."). */
-		std::string KitProblem(const std::string &kitId, std::string message)
-		{
-			constexpr std::string_view THE_KIT = "The kit ";
-			if (message.starts_with(THE_KIT))
-				return "kit '" + kitId + "' " + message.substr(THE_KIT.size());
-			if (!message.empty() && message[0] >= 'A' && message[0] <= 'Z')
-				message[0] = static_cast<char>(message[0] - 'A' + 'a');
-			return "kit '" + kitId + "': " + message;
-		}
-
 		/* @brief A sign kit the export reads, by the id the project's signs name it by. */
 		struct ExportKit
 		{
-			std::optional<XPlane::SignKit> kit;		// Empty when none of its signs can be placed (problem says why)
+			std::shared_ptr<const XPlane::SignKit> kit;	// Null when none of its signs can be placed (problem says why)
 			XPlane::SignParseOptions parse;			// Accepts the kit's own glyph names
 			std::string problem;
 			std::string mount;						// Its folder, mounted read-only
@@ -317,42 +306,27 @@ namespace SceneryEditorX::ProjectFile
 			size_t notPlaced = 0;										// Kit signs left as X-Plane's signs
 		};
 
-		/* @brief Reads the kit a sign names (once): one the project lists, a portable folder name, loaded, mounted. */
-		ExportKit &GetExportKit(KitSignPlan &plan, const std::string &id, const SceneryProject &project,
-			const fs::path &projectFolder, VFS::FileSystem &vfs, std::map<std::string, std::string> &folderOwners)
+		/**
+		 * @brief The kit a sign names (once), as the project's kits read it (LoadProjectSignKits: what the viewport
+		 * draws with and ValidateProject checks), with a folder of its own in the pack and its folder mounted.
+		 */
+		ExportKit &GetExportKit(KitSignPlan &plan, const std::string &id, const ProjectSignKits &signKits,
+			VFS::FileSystem &vfs, std::map<std::string, std::string> &folderOwners)
 		{
 			const auto [it, added] = plan.kits.try_emplace(id);
 			ExportKit &entry = it->second;
 			if (!added)
 				return entry;
 
-			// A kit listed twice is the last one, as the editor reads them
-			const auto reference = std::find_if(project.signKits.rbegin(), project.signKits.rend(),
-				[&id](const SignKitReference &kit) { return kit.id == id; });
-			if (reference == project.signKits.rend())
+			const ProjectSignKit *found = signKits.Find(id);
+			if (!found)
 			{
 				entry.problem = "kit '" + id + "' isn't one of the project's sign kits";
 				return entry;
 			}
-			if (const std::string why = VFS::CheckPortableName(id); !why.empty())
+			if (!found->kit)
 			{
-				entry.problem = "kit '" + id + "' can't name a folder in " + SIGN_OBJECTS + ": " + why;
-				return entry;
-			}
-			if (projectFolder.empty())
-			{
-				entry.problem = "kit '" + id + "' can't be read: the project has no folder yet (save it first)";
-				return entry;
-			}
-			const fs::path folder = (projectFolder / VFS::FromUtf8(reference->folder)).lexically_normal();
-			XPlane::SignKitLoadResult loaded = XPlane::LoadSignKit(folder);
-			if (!loaded.kit)
-			{
-				entry.problem = "kit '" + id + "' could not be read from " + VFS::ToUtf8(folder);
-				if (!loaded.errors.empty())
-					entry.problem += ": " + loaded.errors.front();
-				if (loaded.errors.size() > 1)
-					entry.problem += " (and " + std::to_string(loaded.errors.size() - 1) + " more problems)";
+				entry.problem = found->problem;
 				return entry;
 			}
 			const auto [owner, first] = folderOwners.try_emplace(ToLowerAscii(id), id);
@@ -364,14 +338,14 @@ namespace SceneryEditorX::ProjectFile
 			}
 			entry.mount = "signkit-" + std::to_string(plan.kits.size());
 			std::string error;
-			if (!vfs.Mount(entry.mount, folder, true, &error))
+			if (!vfs.Mount(entry.mount, found->folder, true, &error))
 			{
-				entry.problem = "kit '" + id + "' can't be read from " + VFS::ToUtf8(folder) + ": " + error;
+				entry.problem = "kit '" + id + "' can't be read from " + VFS::ToUtf8(found->folder) + ": " + error;
 				return entry;
 			}
-			entry.parse = loaded.kit->GetParseOptions();
+			entry.parse = found->parse;
 			entry.folder = std::string(SIGN_OBJECTS) + "/" + id;
-			entry.kit = std::move(*loaded.kit);
+			entry.kit = found->kit;
 			return entry;
 		}
 
@@ -387,7 +361,7 @@ namespace SceneryEditorX::ProjectFile
 			const XPlane::SignKitLayout layout = XPlane::LayoutKitSign(*kit.kit, text, size, options);
 			if (!layout.errors.empty())
 			{
-				made.problem = KitProblem(kitId, layout.errors.front());
+				made.problem = XPlane::DescribeKitLayoutError(kitId, layout.errors.front());
 				return made;
 			}
 			XPlane::Obj8Data object;
@@ -432,15 +406,15 @@ namespace SceneryEditorX::ProjectFile
 		 * X-Plane's signs, each reason a warning per airport.
 		 * @param aptDat Whether apt.dat is written (the warnings say what becomes of those signs).
 		 */
-		KitSignPlan PlanKitSigns(const SceneryProject &project, const std::vector<const ProjectAirport *> &airports,
-			const fs::path &projectFolder, VFS::FileSystem &vfs, const bool aptDat)
+		KitSignPlan PlanKitSigns(const std::vector<const ProjectAirport *> &airports, ProjectSignKits &signKits,
+			VFS::FileSystem &vfs, const bool aptDat)
 		{
 			KitSignPlan plan;
 			plan.placed.resize(airports.size());
 			std::map<std::string, std::string> folderOwners;	// Lower-case kit id -> kit id
 			std::map<std::string, std::string> names;			// Lower-case object path -> its key
 			std::vector<KitSignProblem> problems;
-			XPlane::SignKitPieceCache pieces;
+			XPlane::SignKitPieceCache &pieces = signKits.pieces;	// Read once for validation and the export
 
 			for (size_t a = 0; a < airports.size(); ++a)
 			{
@@ -452,7 +426,7 @@ namespace SceneryEditorX::ProjectFile
 					const std::string kitId = ResolveSignKitId(sign, airport);
 					if (kitId.empty())
 						continue;
-					const ExportKit &kit = GetExportKit(plan, kitId, project, projectFolder, vfs, folderOwners);
+					const ExportKit &kit = GetExportKit(plan, kitId, signKits, vfs, folderOwners);
 					std::string problem = kit.problem;
 					const ExportSignObject *object = nullptr;
 					if (kit.kit)
@@ -938,7 +912,9 @@ namespace SceneryEditorX::ProjectFile
 		if (!projectFolder.empty())
 			vfs.Mount(SOURCE, projectFolder, true);
 
-		report.problems = ValidateProject(project);
+		// The project's sign kits, read once for validation and the kit signs' objects
+		ProjectSignKits signKits = LoadProjectSignKits(project, projectFolder);
+		report.problems = ValidateProject(project, signKits);
 		for (const std::string &name : GetPackFolders())
 		{
 			if (name == PACK_NAV_DATA && !vfs.CreateFolders(VFS::MakeVirtualPath(PACK, name), error))
@@ -959,7 +935,7 @@ namespace SceneryEditorX::ProjectFile
 		KitSignPlan kitPlan;
 		if (options.dsf)
 		{
-			kitPlan = PlanKitSigns(project, aptAirports, projectFolder, vfs, options.aptDat);
+			kitPlan = PlanKitSigns(aptAirports, signKits, vfs, options.aptDat);
 			report.warnings.insert(report.warnings.end(), kitPlan.warnings.begin(), kitPlan.warnings.end());
 		}
 

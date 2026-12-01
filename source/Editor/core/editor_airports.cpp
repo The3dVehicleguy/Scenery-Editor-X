@@ -75,6 +75,7 @@ namespace SceneryEditorX::EditorAirports
 			std::function<bool()> projectSave;	// Saves the project (set by EditorProjects)
 			std::vector<std::string> validation;
 			uint64_t validationRevision = ~0ull;
+			SceneAirports::SignKitSet validationKits;	// The scene's sign kits it was found with
 			std::vector<SceneAirports::ElementRef> editedRows;	// Rows whose geometry changed, rebuilt on the next Tick
 			bool terrainEnabled = true;				// SceneTerrain::IsEnabled() the open airport was built with
 
@@ -460,10 +461,22 @@ namespace SceneryEditorX::EditorAirports
 						context->selectedEntity = SceneAirports::GetRootId();
 				}
 			}
-			if (state.validationRevision != state.document->GetRevision())
+			if (state.validationRevision != state.document->GetRevision() ||
+				state.validationKits != SceneAirports::GetSignKits())
 			{
-				state.validation = ValidateAptAirport(state.document->airport);
+				// Signs drawn with a kit the scene has use the kit's text (its glyph names), not row-20 text; why a kit
+				// can't draw one is in PROPERTIES (and in the PROJECT panel's validation, for a project's airport)
+				const SceneAirports::SignKitSet &kits = SceneAirports::GetSignKits();
+				AptValidationOptions options;
+				for (size_t i = 0; i < state.document->airport.signs.size(); ++i)
+				{
+					const std::string kitId = ResolveSignKit(state.document->airport.signs[i], kits.defaultKit);
+					if (!kitId.empty() && kits.kits.contains(kitId))
+						options.kitSigns.insert(i);
+				}
+				state.validation = ValidateAptAirport(state.document->airport, options);
 				state.validationRevision = state.document->GetRevision();
+				state.validationKits = kits;
 			}
 		}
 

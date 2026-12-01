@@ -480,6 +480,18 @@ namespace SceneryEditorX
 						geometry |= PropertyIndexCombo("Size", sign.size, GetSignSizeName, 1, 5);
 						geometry |= PropertyText("Text", sign.text);
 						EditorUI::ItemTooltip("X-Plane sign syntax, e.g. {@Y}A{@L}22{^r}");
+						// Why its sign kit can't draw it (the red marker); the export writes it as X-Plane's sign
+						if (const std::string problem = SceneAirports::GetSignKitProblem(index); !problem.empty())
+						{
+							EditorUI::PropertyLabel("Sign kit");
+							ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::ToStyle(EditorTheme::Palette::Warning));
+							ImGui::TextWrapped("%s %s", SEDX_ICON_EXCLAMATION_TRIANGLE,
+								// TRANSLATORS: {} says, in English, why its sign kit can't draw the sign
+								TrF("Drawn as an invalid sign: {}", problem).c_str());
+							ImGui::PopStyleColor();
+							EditorUI::ItemTooltip("A scenery pack export writes it as X-Plane's own sign with the "
+								"same text");
+						}
 						break;
 					}
 					case AirportElementKind::LightFixture:

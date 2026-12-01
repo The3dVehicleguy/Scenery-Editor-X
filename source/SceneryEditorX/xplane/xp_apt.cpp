@@ -232,6 +232,34 @@ namespace SceneryEditorX::XPlane
 			"can't name a sign kit; a scenery pack export with DSF tiles places them as their kit's objects)";
 	}
 
+	AptAirport WithKitSignsAsXPlaneSigns(const AptAirport &airport, const std::string_view airportDefaultKit,
+		size_t *converted)
+	{
+		AptAirport copy = airport;
+		size_t count = 0;
+		for (AptSign &sign : copy.signs)
+		{
+			if (!ResolveSignKit(sign, airportDefaultKit).empty())
+				++count;
+			// Every sign names X-Plane's own, so no default kit given later makes one a kit sign again
+			sign.kit = XPLANE_SIGN_KIT_ID;
+			sign.kitPadding = AptSignKitPadding::Default;
+		}
+		if (converted)
+			*converted = count;
+		return copy;
+	}
+
+	std::string DescribeGatewayKitSigns(const std::string_view airportId, const size_t count)
+	{
+		if (count == 0)
+			return {};
+		const std::string signs = count == 1 ? std::string("1 sign drawn with a sign kit is") :
+			std::to_string(count) + " signs drawn with sign kits are";
+		return std::string(airportId) + ": Gateway airports can't hold custom objects: " + signs + " submitted as "
+			"X-Plane's own " + (count == 1 ? "sign" : "signs") + " with the same text";
+	}
+
 	const char *GetLineTypeName(const int type)
 	{
 		if (type >= 100)
@@ -1682,7 +1710,67 @@ namespace SceneryEditorX::XPlane
 	// Validation
 	// -------------------------------------------------------
 
+	namespace
+	{
+		/* @brief A sign kit's glyph name in a closed {...} group of sign text: its byte range and name. */
+		struct KitGlyphItem
+		{
+			size_t begin = 0;
+			size_t end = 0;
+			std::string_view name;
+		};
+
+		/**
+		 * @brief The comma separated items of the text's groups that are kit glyph names (IsKitGlyphName), which
+		 * X-Plane's own signs don't have. Groups the parser stops at or skips (unclosed, nested) give none.
+		 */
+		std::vector<KitGlyphItem> FindKitGlyphItems(const std::string_view text)
+		{
+			std::vector<KitGlyphItem> items;
+			size_t open = text.find('{');
+			while (open != std::string_view::npos)
+			{
+				const size_t close = text.find_first_of("{}", open + 1);
+				if (close == std::string_view::npos)
+					break;		// Unclosed: the parser stops there
+				if (text[close] == '{')
+				{
+					// Nested: the parser skips both groups (and stops when they aren't closed)
+					size_t depth = 2;
+					size_t pos = close + 1;
+					for (; pos < text.size() && depth > 0; ++pos)
+					{
+						if (text[pos] == '{')
+							++depth;
+						else if (text[pos] == '}')
+							--depth;
+					}
+					if (depth > 0)
+						break;
+					open = text.find('{', pos);
+					continue;
+				}
+				size_t start = open + 1;
+				while (start <= close)
+				{
+					const size_t comma = std::min(text.find(',', start), close);
+					const std::string_view item = text.substr(start, comma - start);
+					if (IsKitGlyphName(item))
+						items.push_back({ start, comma, item });
+					start = comma + 1;
+				}
+				open = text.find('{', close + 1);
+			}
+			return items;
+		}
+	}
+
 	std::vector<std::string> ValidateAptAirport(const AptAirport &airport)
+	{
+		return ValidateAptAirport(airport, AptValidationOptions{});
+	}
+
+	std::vector<std::string> ValidateAptAirport(const AptAirport &airport, const AptValidationOptions &options)
 	{
 		std::vector<std::string> problems;
 		const auto problem = [&problems](std::string text) { problems.push_back(std::move(text)); };
@@ -1781,23 +1869,42 @@ namespace SceneryEditorX::XPlane
 			checkCoordinate("Beacon", airport.beacon->latitude, airport.beacon->longitude);
 		for (const AptWindsock &windsock : airport.windsocks)
 			checkCoordinate("Windsock " + windsock.name, windsock.latitude, windsock.longitude);
-		for (const AptSign &sign : airport.signs)
+		for (size_t i = 0; i < airport.signs.size(); ++i)
 		{
+			const AptSign &sign = airport.signs[i];
 			checkCoordinate("Sign " + sign.text, sign.latitude, sign.longitude);
 			if (sign.text.empty())
 				problem("Sign without text");
-			else
+			else if (!options.kitSigns.contains(i))
 			{
 				// Columns count characters (UTF-8 lead bytes) for people; the parser reports byte offsets
-				for (const SignError &error : ParseSignText(sign.text).errors)
+				const auto columnOf = [&sign](const size_t offset)
 				{
-					const std::string_view before = std::string_view(sign.text).substr(0, error.column);
-					const auto column = std::ranges::count_if(before, [](const char c)
+					const std::string_view before = std::string_view(sign.text).substr(0, offset);
+					return std::to_string(std::ranges::count_if(before, [](const char c)
 					{
 						return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+					}) + 1);
+				};
+				// A kit's glyph name is one problem, not one per character the parser can't read in it
+				const std::vector<KitGlyphItem> kitGlyphs = FindKitGlyphItems(sign.text);
+				for (const KitGlyphItem &glyph : kitGlyphs)
+				{
+					problem("Sign " + sign.text + ": {" + std::string(glyph.name) + "} is a sign kit's glyph, which "
+						"X-Plane's own signs don't have: draw the sign with a kit that has it, or remove it (column " +
+						columnOf(glyph.begin) + ")");
+				}
+				for (const SignError &error : ParseSignText(sign.text).errors)
+				{
+					const bool inKitGlyph = std::ranges::any_of(kitGlyphs, [&error](const KitGlyphItem &glyph)
+					{
+						return error.column >= glyph.begin && error.column < glyph.end;
 					});
-					problem("Sign " + sign.text + ": " + error.message
-						+ " (column " + std::to_string(column + 1) + ")");
+					if (!inKitGlyph)
+					{
+						problem("Sign " + sign.text + ": " + error.message + " (column " + columnOf(error.column) +
+							")");
+					}
 				}
 			}
 			if (sign.size < 1 || sign.size > 5)

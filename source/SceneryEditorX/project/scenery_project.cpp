@@ -29,6 +29,8 @@
  * -------------------------------------------------------
  */
 #include "scenery_project.h"
+#include <SceneryEditorX/filesystem/vfs.h>
+#include <SceneryEditorX/xplane/xp_obj8_writer.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -500,7 +502,277 @@ namespace SceneryEditorX::ProjectFile
 		return changes;
 	}
 
-	std::vector<std::string> ValidateProject(const SceneryProject &project)
+	namespace
+	{
+		std::string LowerAscii(std::string text)
+		{
+			for (char &c : text)
+			{
+				if (c >= 'A' && c <= 'Z')
+					c = static_cast<char>(c - 'A' + 'a');
+			}
+			return text;
+		}
+
+		/* @brief Signs as the editor names them (from 1): "Sign 3 ({@Y}A)", "Sign 3 ({@Y}A) and 2 more signs". */
+		std::string NameSigns(const XPlane::AptAirport &airport, const std::vector<size_t> &signs)
+		{
+			const size_t first = signs.front();
+			std::string name = "Sign " + std::to_string(first + 1) + " (" + airport.signs[first].text + ")";
+			if (signs.size() == 2)
+				name += " and 1 more sign";
+			else if (signs.size() > 2)
+				name += " and " + std::to_string(signs.size() - 1) + " more signs";
+			return name;
+		}
+
+		/* @brief " (it lists 'Test-Kit': letter case counts)" when the project lists the id in another case. */
+		std::string CaseHint(const ProjectSignKits &signKits, const std::string &id)
+		{
+			const std::string lower = LowerAscii(id);
+			for (const auto &[listed, kit] : signKits.kits)
+			{
+				if (listed != id && LowerAscii(listed) == lower)
+					return " (it lists '" + listed + "': letter case counts)";
+			}
+			return {};
+		}
+
+		/* @brief "a, b and c". */
+		std::string JoinNames(const std::vector<std::string> &names)
+		{
+			std::string joined;
+			for (size_t i = 0; i < names.size(); ++i)
+			{
+				if (i > 0)
+					joined += i + 1 == names.size() ? " and " : ", ";
+				joined += "'" + names[i] + "'";
+			}
+			return joined;
+		}
+
+		/**
+		 * @brief The kit signs of an airport (ResolveSignKitId): those CheckSign passes are added to @p passed (their
+		 * text is the kit's), the signs each kit id draws are counted in @p counts, and what keeps the others from
+		 * their kit becomes findings, grouped by cause in the order of their first sign. A kit that can't be used is
+		 * reported once with the list (CheckSignKitList); signs following a default the project doesn't list, with
+		 * the default.
+		 */
+		void CheckAirportKitSigns(const ProjectAirport &airport, ProjectSignKits &signKits, std::set<size_t> &passed,
+			std::map<std::string, size_t> &counts, std::vector<std::string> &problems)
+		{
+			const std::string &id = airport.airport.id;
+			const std::vector<XPlane::AptSign> &signs = airport.airport.signs;
+			const std::string defaultKit = XPlane::ResolveSignKit(XPlane::AptSign{}, airport.defaultSignKit);
+			size_t followers = 0;		// Signs naming no kit, so following an unlisted default
+
+			struct Group
+			{
+				KitSignFault fault = KitSignFault::None;
+				std::string kitId;
+				std::string problem;
+				std::vector<size_t> signs;
+			};
+			std::vector<Group> groups;
+			try
+			{
+				for (size_t i = 0; i < signs.size(); ++i)
+				{
+					const std::string kitId = ResolveSignKitId(signs[i], airport);
+					if (kitId.empty())
+						continue;
+					++counts[kitId];
+					const KitSignCheck check = signKits.CheckSign(signs[i], kitId);
+					if (check.fault == KitSignFault::None)
+					{
+						passed.insert(i);
+						continue;
+					}
+					if (check.fault == KitSignFault::KitUnusable)
+						continue;
+					if (check.fault == KitSignFault::NotListed && signs[i].kit.empty())
+					{
+						++followers;
+						continue;
+					}
+					const auto same = std::ranges::find_if(groups, [&](const Group &group)
+					{
+						return group.fault == check.fault && group.kitId == kitId && group.problem == check.problem;
+					});
+					if (same != groups.end())
+						same->signs.push_back(i);
+					else
+						groups.push_back({ check.fault, kitId, check.problem, { i } });
+				}
+			}
+			catch (const std::exception &e)
+			{
+				problems.push_back(id + ": its signs drawn with sign kits could not be checked: " + e.what());
+				return;
+			}
+
+			if (!defaultKit.empty() && !signKits.Find(defaultKit))
+			{
+				std::string text = id + ": the airport's default sign kit '" + defaultKit + "' isn't one of the "
+					"project's sign kits" + CaseHint(signKits, defaultKit);
+				if (followers == 1)
+					text += ", so its sign that names no kit is exported as X-Plane's own sign";
+				else if (followers > 1)
+				{
+					text += ", so its " + std::to_string(followers) + " signs that name no kit are exported as "
+						"X-Plane's own signs";
+				}
+				problems.push_back(text + ": add the kit to the project's sign kits or choose another default");
+			}
+
+			for (const Group &group : groups)
+			{
+				const bool one = group.signs.size() == 1;
+				const std::string signsName = NameSigns(airport.airport, group.signs);
+				const std::string exported = one ? "it is exported as X-Plane's own sign" :
+					"they are exported as X-Plane's own signs";
+				const std::string its = one ? "its" : "their";
+				switch (group.fault)
+				{
+					case KitSignFault::NotListed:
+						problems.push_back(id + ": " + signsName + (one ? " names" : " name") + " the sign kit '" +
+							group.kitId + "', which isn't one of the project's sign kits" +
+							CaseHint(signKits, group.kitId) + ", so " + exported + ": add the kit to the project's "
+							"sign kits or choose another kit");
+						break;
+					case KitSignFault::Text:
+						problems.push_back(id + ": " + signsName + ": " + group.problem + " (read with kit '" +
+							group.kitId + "'), so " + exported + " with the same text: correct " + its + " text");
+						break;
+					case KitSignFault::Layout:
+						problems.push_back(id + ": " + signsName + ": " + group.problem + ", so " + exported +
+							" with the same text: change " + its + " text or size, or choose another kit");
+						break;
+					case KitSignFault::Merge:
+						problems.push_back(id + ": " + signsName + ": " + group.problem + ", so " + exported +
+							" with the same text: fix the kit's pieces");
+						break;
+					case KitSignFault::None:
+					case KitSignFault::KitUnusable:
+						break;
+				}
+			}
+		}
+
+		/**
+		 * @brief Findings about the project's list of kits, each id once in list order: listed twice, ids only letter
+		 * case tells apart, kits that can't be used (with how many signs that sends to X-Plane's own signs: @p counts),
+		 * a manifest id other than the project's, a folder outside the project folder.
+		 */
+		void CheckSignKitList(const SceneryProject &project, const ProjectSignKits &signKits,
+			const std::map<std::string, size_t> &counts, std::vector<std::string> &problems)
+		{
+			try
+			{
+				std::vector<std::string> order;
+				std::set<std::string> seen;
+				std::map<std::string, std::vector<std::string>> byLowerCase;
+				for (const SignKitReference &reference : project.signKits)
+				{
+					if (!seen.insert(reference.id).second)
+						continue;
+					order.push_back(reference.id);
+					byLowerCase[LowerAscii(reference.id)].push_back(reference.id);
+				}
+
+				for (const std::string &id : order)
+				{
+					const std::string name = "Sign kit '" + id + "'";
+					const std::vector<std::string> &cased = byLowerCase[LowerAscii(id)];
+					if (cased.size() > 1 && cased.front() == id)
+					{
+						problems.push_back("Sign kits " + JoinNames(cased) + " differ only in letter case, so a "
+							"scenery pack export can't give each its own folder in " + SIGN_KIT_OBJECTS_FOLDER +
+							" (Windows and macOS ignore case): the signs of every kit but the first it meets are "
+							"written as X-Plane's own signs; give the kits ids that differ in more than letter case");
+					}
+
+					const ProjectSignKit *kit = signKits.Find(id);
+					if (!kit)
+						continue;		// Listed after the kits were read
+					if (kit->listed > 1)
+					{
+						std::string folders;
+						for (const SignKitReference &reference : project.signKits)
+						{
+							if (reference.id == id)
+								folders += (folders.empty() ? "" : ", ") + reference.folder;
+						}
+						problems.push_back(name + " is listed " + std::to_string(kit->listed) + " times (" + folders +
+							"): its signs use the last, " + kit->reference.folder + "; remove the others");
+					}
+
+					const auto found = counts.find(id);
+					const size_t used = found != counts.end() ? found->second : 0;
+					const std::string sent = used == 0 ? std::string() : used == 1 ?
+						std::string(". Its sign is exported as X-Plane's own sign") :
+						". Its " + std::to_string(used) + " signs are exported as X-Plane's own signs";
+					const std::string newId =
+						": give the kit another id (in its signkit.json and the project's sign kits)";
+					switch (kit->issue)
+					{
+						case SignKitIssue::XPlaneId:
+							problems.push_back(name + " (" + kit->reference.folder + "): the id '" + id + "' names "
+								"X-Plane's own signs, so no sign can be drawn with this kit" + newId);
+							break;
+						case SignKitIssue::BadId:
+							problems.push_back("Sign " + kit->problem + sent + newId);
+							break;
+						case SignKitIssue::NoProjectFolder:
+							problems.push_back("Sign " + kit->problem + sent);
+							break;
+						case SignKitIssue::Unreadable:
+						{
+							std::string text = name + " could not be read from " + VFS::ToUtf8(kit->folder);
+							constexpr size_t SHOWN = 3;
+							for (size_t i = 0; i < kit->errors.size() && i < SHOWN; ++i)
+								text += (i == 0 ? ": " : "; ") + kit->errors[i];
+							if (kit->errors.size() > SHOWN)
+								text += " (and " + std::to_string(kit->errors.size() - SHOWN) + " more problems)";
+							problems.push_back(text + sent + ": fix the kit, or the folder the project names for it (" +
+								kit->reference.folder + ")");
+							break;
+						}
+						case SignKitIssue::None:
+						{
+							if (kit->kit && kit->kit->id != id)
+							{
+								problems.push_back(name + " (" + kit->reference.folder + "): its signkit.json calls "
+									"it '" + kit->kit->id + "', but the project and its signs name it '" + id +
+									"': give the two the same id");
+							}
+							if (kit->outsideProject)
+							{
+								problems.push_back(name + ": its folder, " + VFS::ToUtf8(kit->folder) + ", is outside "
+									"the project folder, so the project isn't self-contained: moving or sharing the "
+									"project breaks the link to the kit (an export copies what the kit's signs use "
+									"into the pack); copy the kit into the project folder and point the project at "
+									"the copy");
+							}
+							break;
+						}
+					}
+				}
+			}
+			catch (const std::exception &e)
+			{
+				problems.push_back(std::string("The project's sign kits could not be checked: ") + e.what());
+			}
+		}
+	}
+
+	std::vector<std::string> ValidateProject(const SceneryProject &project, const std::filesystem::path &projectFolder)
+	{
+		ProjectSignKits signKits = LoadProjectSignKits(project, projectFolder);
+		return ValidateProject(project, signKits);
+	}
+
+	std::vector<std::string> ValidateProject(const SceneryProject &project, ProjectSignKits &signKits)
 	{
 		std::vector<std::string> problems;
 		std::unordered_set<std::string> ids;
@@ -590,13 +862,20 @@ namespace SceneryEditorX::ProjectFile
 		});
 
 		std::set<std::string> airportIds;
+		std::map<std::string, size_t> kitSigns;		// Signs drawn with each kit id, in every airport
 		for (const ProjectAirport &airport : project.airports)
 		{
 			if (!airportIds.insert(airport.airport.id).second)
 				problems.push_back("Airport id " + airport.airport.id + " is used twice");
-			for (const std::string &problem : XPlane::ValidateAptAirport(airport.airport))
+			// Kit signs the export places as their kit's objects have the kit's text; the rest is row-20 text
+			XPlane::AptValidationOptions options;
+			std::vector<std::string> kitProblems;
+			CheckAirportKitSigns(airport, signKits, options.kitSigns, kitSigns, kitProblems);
+			for (const std::string &problem : XPlane::ValidateAptAirport(airport.airport, options))
 				problems.push_back(airport.airport.id + ": " + problem);
+			problems.insert(problems.end(), kitProblems.begin(), kitProblems.end());
 		}
+		CheckSignKitList(project, signKits, kitSigns, problems);
 
 		if (project.library)
 		{
@@ -681,6 +960,129 @@ namespace SceneryEditorX::ProjectFile
 	std::string ResolveSignKitId(const XPlane::AptSign &sign, const ProjectAirport &airport)
 	{
 		return XPlane::ResolveSignKit(sign, airport.defaultSignKit);	// The scene resolves signs the same way
+	}
+
+	const ProjectSignKit *ProjectSignKits::Find(const std::string_view id) const
+	{
+		const auto it = kits.find(id);
+		return it != kits.end() ? &it->second : nullptr;
+	}
+
+	std::map<std::string, std::shared_ptr<const XPlane::SignKit>> ProjectSignKits::GetUsableKits() const
+	{
+		std::map<std::string, std::shared_ptr<const XPlane::SignKit>> usable;
+		for (const auto &[id, entry] : kits)
+		{
+			if (entry.kit)
+				usable.emplace(id, entry.kit);
+		}
+		return usable;
+	}
+
+	KitSignCheck ProjectSignKits::CheckSign(const XPlane::AptSign &sign, const std::string &kitId)
+	{
+		const ProjectSignKit *entry = Find(kitId);
+		if (!entry)
+			return { KitSignFault::NotListed, "kit '" + kitId + "' isn't one of the project's sign kits" };
+		if (!entry->kit)
+			return { KitSignFault::KitUnusable, entry->problem };
+		const XPlane::SignKit &kit = *entry->kit;
+
+		// The export's and the viewport's words, and the export's key: one verdict per distinct sign
+		const XPlane::SignText text = XPlane::ParseSignText(sign.text, entry->parse);
+		if (!text.IsValid())
+		{
+			return { KitSignFault::Text, text.errors.empty() ? std::string("the sign has no glyphs") :
+				"the sign text has errors: " + text.errors.front().message };
+		}
+		XPlane::SignKitLayoutOptions options;
+		options.shorterFace = XPlane::GetSignKitLayoutOptions(sign).shorterFace.value_or(kit.shorterFace);
+		const std::string key = kitId + '\n' + std::to_string(sign.size) + '\n' +
+			(*options.shorterFace == XPlane::SignKitPadSide::Start ? "start" : "end") + '\n' +
+			XPlane::WriteSignText(text);
+		if (const auto known = checked.find(key); known != checked.end())
+			return known->second;
+
+		KitSignCheck verdict;
+		try
+		{
+			const XPlane::SignKitLayout layout = XPlane::LayoutKitSign(kit, text, sign.size, options);
+			XPlane::Obj8Data object;
+			std::string error, obj;
+			if (!layout.errors.empty())
+				verdict = { KitSignFault::Layout, XPlane::DescribeKitLayoutError(kitId, layout.errors.front()) };
+			else if (!XPlane::BuildKitSignObject(kit, layout, pieces, object, &error))
+				verdict = { KitSignFault::Merge, "kit '" + kitId + "': its pieces can't be merged: " + error };
+			else if (!XPlane::WriteObj8(object, obj, &error))
+				verdict = { KitSignFault::Merge, "kit '" + kitId + "': the merged sign can't be written: " + error };
+		}
+		catch (const std::exception &e)
+		{
+			verdict = { KitSignFault::Merge, "kit '" + kitId + "': the sign can't be built: " + e.what() };
+		}
+		checked.emplace(key, verdict);
+		return verdict;
+	}
+
+	ProjectSignKits LoadProjectSignKits(const SceneryProject &project, const std::filesystem::path &projectFolder)
+	{
+		ProjectSignKits loaded;
+		loaded.projectFolder = projectFolder;
+		for (const SignKitReference &reference : project.signKits)
+		{
+			ProjectSignKit &entry = loaded.kits[reference.id];
+			entry.reference = reference;	// The last entry with an id is the one its signs use
+			++entry.listed;
+		}
+
+		for (auto &[id, entry] : loaded.kits)
+		{
+			try
+			{
+				if (XPlane::IsXPlaneSignKitId(id))
+				{
+					entry.issue = SignKitIssue::XPlaneId;
+					entry.problem = "kit '" + id + "' can't be used: '" + id + "' names X-Plane's own signs";
+					continue;
+				}
+				if (const std::string why = VFS::CheckPortableName(id); !why.empty())
+				{
+					entry.issue = SignKitIssue::BadId;
+					entry.problem = "kit '" + id + "' can't name a folder in " + SIGN_KIT_OBJECTS_FOLDER + ": " + why;
+					continue;
+				}
+				if (projectFolder.empty())
+				{
+					entry.issue = SignKitIssue::NoProjectFolder;
+					entry.problem = "kit '" + id + "' can't be read: the project has no folder yet (save it first)";
+					continue;
+				}
+				entry.folder = (projectFolder / VFS::FromUtf8(entry.reference.folder)).lexically_normal();
+				entry.outsideProject = !VFS::IsInside(entry.folder, projectFolder);
+				XPlane::SignKitLoadResult result = XPlane::LoadSignKit(entry.folder);
+				if (!result.kit)
+				{
+					entry.issue = SignKitIssue::Unreadable;
+					entry.problem = "kit '" + id + "' could not be read from " + VFS::ToUtf8(entry.folder);
+					if (!result.errors.empty())
+						entry.problem += ": " + result.errors.front();
+					if (result.errors.size() > 1)
+						entry.problem += " (and " + std::to_string(result.errors.size() - 1) + " more problems)";
+					entry.errors = std::move(result.errors);
+					continue;
+				}
+				entry.parse = result.kit->GetParseOptions();
+				entry.kit = std::make_shared<const XPlane::SignKit>(std::move(*result.kit));
+			}
+			catch (const std::exception &e)
+			{
+				entry.issue = SignKitIssue::Unreadable;
+				entry.problem = "kit '" + id + "' could not be read: " + e.what();
+				entry.errors = { e.what() };
+				entry.kit.reset();
+			}
+		}
+		return loaded;
 	}
 
 	// -------------------------------------------------------

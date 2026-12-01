@@ -114,11 +114,14 @@ namespace SceneryEditorX::EditorProjects
 			std::string airportId;								// Project airport open in the airport editor
 			std::set<std::string> warned;						// Resources already reported as missing / unsupported
 
-			// The project's sign kits, read from their folders (SceneryProject::signKits), for the scene's signs
-			std::map<std::string, std::shared_ptr<const XPlane::SignKit>> signKits;	// By the id signs name them by
+			// The project's sign kits, read from their folders (SceneryProject::signKits), for the scene's signs and
+			// validation (LoadProjectSignKits: the export reads them the same way)
+			ProjectSignKits signKits;
 			std::vector<SignKitReference> signKitList;			// What they were read from ...
 			fs::path signKitFolder;								// ... relative to this folder
 			bool signKitsRead = false;
+			uint64_t signKitsGeneration = 0;					// Counts the reads ...
+			uint64_t sceneSignKits = ~0ull;						// ... and the one the scene was given
 			std::string signKitDefault;							// The shown airport's default kit the scene has
 
 			// The other placed items (polygons, lines, strings, forests, facades, autogen) as a DSF through the overlay builder
@@ -137,6 +140,7 @@ namespace SceneryEditorX::EditorProjects
 
 			std::vector<std::string> validation;
 			uint64_t validationRevision = ~0ull;
+			fs::path validationFolder;							// The project folder it was found with
 
 			// Modals
 			Pending pending = Pending::None;
@@ -577,65 +581,67 @@ namespace SceneryEditorX::EditorProjects
 				XPlane::SceneAirports::SetSignKits({});		// The project's kits go with its airport
 			}
 			state.airportId.clear();
-			state.signKits.clear();		// Read again from their folders when the project's airport is shown again
+			state.signKits = ProjectSignKits{};	// Read again from their folders when they are needed again
 			state.signKitList.clear();
 			state.signKitsRead = false;
 		}
 
 		/**
-		 * @brief Reads the project's sign kits (again when its list or its folder changed; a kit that can't be read is
-		 * logged and left out) and gives them, with the shown airport's default kit, to the scene: before the airport
-		 * is opened (no document: its first build draws with them), or after (the open airport's signs are rebuilt).
+		 * @brief Reads the project's sign kits (LoadProjectSignKits, as the export reads them) when its list or its
+		 * folder changed, or they were dropped; what keeps a kit from being used is logged (validation lists it too).
+		 * They are kept, with what validation checked with them, until then. True when they were read.
 		 */
-		void ApplySignKits(const XPlane::AirportDocument *document)
+		bool RefreshSignKits()
 		{
 			State &state = GetState();
 			const SceneryProject &project = state.document.GetProject();
 			const fs::path folder = ProjectFolder();
-			if (!state.signKitsRead || project.signKits != state.signKitList || folder != state.signKitFolder)
+			if (state.signKitsRead && project.signKits == state.signKitList && folder == state.signKitFolder)
+				return false;
+			state.signKits = LoadProjectSignKits(project, folder);
+			for (const auto &[id, kit] : state.signKits.kits)
 			{
-				state.signKits.clear();
-				for (const SignKitReference &reference : project.signKits)
+				if (kit.listed > 1)
 				{
-					if (folder.empty())
-					{
-						EDITOR_WARN_TAG(LOG_TAG, "Sign kit '{}' ({}) not read: the project has no folder yet (save it "
-							"first)", reference.id, reference.folder);
-						continue;
-					}
-					const fs::path kitFolder = (folder / FromUtf8(reference.folder)).lexically_normal();
-					const XPlane::SignKitLoadResult result = XPlane::LoadSignKit(kitFolder);
-					if (!result.kit)
-					{
-						EDITOR_WARN_TAG(LOG_TAG, "Sign kit '{}' could not be read from {}; its signs are drawn as "
-							"invalid signs:", reference.id, ToUtf8(kitFolder));
-						for (const std::string &error : result.errors)
-							EDITOR_WARN_TAG(LOG_TAG, "  {}", error);
-						continue;
-					}
-					if (result.kit->id != reference.id)
-					{
-						EDITOR_WARN_TAG(LOG_TAG, "The sign kit in {} calls itself '{}'; the project's signs name it "
-							"'{}'", ToUtf8(kitFolder), result.kit->id, reference.id);
-					}
-					if (state.signKits.contains(reference.id))
-					{
-						EDITOR_WARN_TAG(LOG_TAG, "The project lists sign kit '{}' twice; {} is used", reference.id,
-							ToUtf8(kitFolder));
-					}
-					state.signKits[reference.id] = std::make_shared<const XPlane::SignKit>(*result.kit);
-					EDITOR_INFO_TAG(LOG_TAG, "Sign kit '{}' ({}) read from {}", reference.id, result.kit->name,
-						ToUtf8(kitFolder));
+					EDITOR_WARN_TAG(LOG_TAG, "The project lists sign kit '{}' {} times; the last, {}, is used", id,
+						kit.listed, kit.reference.folder);
 				}
-				state.signKitList = project.signKits;
-				state.signKitFolder = folder;
-				state.signKitsRead = true;
+				if (!kit.kit)
+				{
+					EDITOR_WARN_TAG(LOG_TAG, "Sign {}; its signs are drawn as invalid signs", kit.problem);
+					for (size_t i = 1; i < kit.errors.size(); ++i)
+						EDITOR_WARN_TAG(LOG_TAG, "  {}", kit.errors[i]);
+					continue;
+				}
+				if (kit.kit->id != id)
+				{
+					EDITOR_WARN_TAG(LOG_TAG, "The sign kit in {} calls itself '{}'; the project's signs name it "
+						"'{}'", ToUtf8(kit.folder), kit.kit->id, id);
+				}
+				EDITOR_INFO_TAG(LOG_TAG, "Sign kit '{}' ({}) read from {}", id, kit.kit->name, ToUtf8(kit.folder));
 			}
-			const ProjectAirport *airport = project.FindAirport(state.airportId);
+			state.signKitList = project.signKits;
+			state.signKitFolder = folder;
+			state.signKitsRead = true;
+			++state.signKitsGeneration;
+			return true;
+		}
+
+		/**
+		 * @brief Gives the project's sign kits (RefreshSignKits) that can be used, with the shown airport's default
+		 * kit, to the scene: before the airport is opened (no document: its first build draws with them), or after
+		 * (the open airport's signs are rebuilt).
+		 */
+		void ApplySignKits(const XPlane::AirportDocument *document)
+		{
+			State &state = GetState();
+			RefreshSignKits();
+			const ProjectAirport *airport = state.document.GetProject().FindAirport(state.airportId);
 			state.signKitDefault = airport ? airport->defaultSignKit : std::string();
 			XPlane::SceneAirports::SignKitSet kits;
-			kits.kits = state.signKits;
+			kits.kits = state.signKits.GetUsableKits();
 			kits.defaultKit = state.signKitDefault;
+			state.sceneSignKits = state.signKitsGeneration;
 			XPlane::SceneAirports::SetSignKits(std::move(kits), document);
 		}
 
@@ -1168,14 +1174,15 @@ namespace SceneryEditorX::EditorProjects
 			}
 
 			// The project's kit list, its folder (Save As elsewhere: kit folders are relative to it) or the shown
-			// airport's default kit changed: the kits are read again and the open airport's signs redrawn with them
+			// airport's default kit changed, or validation read the kits again: the open airport's signs are redrawn
 			if (!state.airportId.empty() && EditorAirports::IsProjectAirport())
 			{
 				const SceneryProject &project = state.document.GetProject();
 				const ProjectAirport *airport = project.FindAirport(state.airportId);
 				const std::string &defaultKit = airport ? airport->defaultSignKit : state.signKitDefault;
 				const bool changed = !state.signKitsRead || project.signKits != state.signKitList ||
-					defaultKit != state.signKitDefault || ProjectFolder() != state.signKitFolder;
+					defaultKit != state.signKitDefault || ProjectFolder() != state.signKitFolder ||
+					state.sceneSignKits != state.signKitsGeneration;
 				if (changed)
 					ApplySignKits(EditorAirports::GetDocument());
 			}
@@ -1196,11 +1203,16 @@ namespace SceneryEditorX::EditorProjects
 					EDITOR_WARN_TAG(LOG_TAG, "Autosave failed: {}", error);
 			}
 
-			if (state.validationRevision != state.document.GetRevision())
+			// Sign kits are read once and kept between runs, with the kit signs they checked (big kits are slow to
+			// read); the folder counts, as kit folders are relative to it
+			if (const fs::path folder = ProjectFolder();
+				state.validationRevision != state.document.GetRevision() || folder != state.validationFolder)
 			{
 				SEDX_PERF_SCOPE("Main: project validation");
-				state.validation = ValidateProject(state.document.GetProject());
+				RefreshSignKits();
+				state.validation = ValidateProject(state.document.GetProject(), state.signKits);
 				state.validationRevision = state.document.GetRevision();
+				state.validationFolder = folder;
 			}
 		}
 		UpdateWindowTitle();

@@ -32,8 +32,12 @@
 #include <SceneryEditorX/environment/environment_state.h>
 #include <SceneryEditorX/xplane/xp_apt.h>
 #include <SceneryEditorX/xplane/xp_library.h>
+#include <SceneryEditorX/xplane/xp_sign_kit.h>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -389,10 +393,14 @@ namespace SceneryEditorX::ProjectFile
 
 	/**
 	 * @brief Checks a project for problems X-Plane or the exporters would trip on: coordinates out of range, shapes
-	 * with too few nodes, items without a resource, unknown library references, duplicate ids, and every airport's
-	 * apt.dat problems (XPlane::ValidateAptAirport).
+	 * with too few nodes, items without a resource, unknown library references, duplicate ids, every airport's apt.dat
+	 * problems (XPlane::ValidateAptAirport) and its sign kits (see the overload taking ProjectSignKits). The kits are
+	 * read from their folders relative to @p projectFolder (LoadProjectSignKits, only when the project lists kits);
+	 * "" reads none, as for a project that has no folder yet. A project that lists no sign kits gets the same findings
+	 * whatever the folder.
 	 */
-	std::vector<std::string> ValidateProject(const SceneryProject &project);
+	std::vector<std::string> ValidateProject(const SceneryProject &project,
+		const std::filesystem::path &projectFolder = {});
 
 	/**
 	 * @brief Where the project's local frame is centered: the datum when set, else the first airport's datum, else the
@@ -416,6 +424,107 @@ namespace SceneryEditorX::ProjectFile
 	 * XPlane::ResolveSignKit with the airport's defaultSignKit (what the viewport draws signs with).
 	 */
 	std::string ResolveSignKitId(const XPlane::AptSign &sign, const ProjectAirport &airport);
+
+	/* @brief Where a scenery pack export puts the objects of signs drawn with sign kits: <this>/<kit id>. */
+	inline constexpr const char *SIGN_KIT_OBJECTS_FOLDER = "objects/signs";
+
+	/* @brief Why the project's signs can't use one of its kits (ProjectSignKit::problem says it in words). */
+	enum class SignKitIssue : uint8_t
+	{
+		None,
+		XPlaneId,							// Its id is XPlane::XPLANE_SIGN_KIT_ID (any case): X-Plane's own signs
+		BadId,								// Its id can't name a folder (VFS::CheckPortableName)
+		NoProjectFolder,					// The project has no folder yet, which kit folders are relative to
+		Unreadable							// XPlane::LoadSignKit failed (ProjectSignKit::errors)
+	};
+
+	/* @brief One kit of the project's list, as LoadProjectSignKits read it. */
+	struct ProjectSignKit
+	{
+		SignKitReference reference;			// The entry signs use: the last of the list with this id
+		size_t listed = 0;					// Entries of the list with this id (more than 1: listed twice)
+		std::filesystem::path folder;		// (project folder / reference.folder), normal; "" without a project folder
+		std::shared_ptr<const XPlane::SignKit> kit;	// Null when the project's signs can't use it
+		XPlane::SignParseOptions parse;		// Accepts the kit's own glyph names
+		SignKitIssue issue = SignKitIssue::None;
+		std::string problem;				// Why they can't, as the export words it: "kit 'x' could not be read ..."
+		std::vector<std::string> errors;	// XPlane::LoadSignKit's, when it couldn't be read
+		bool outsideProject = false;		// Its folder isn't inside the project folder (it is still used)
+	};
+
+	/* @brief Why a sign can't be drawn or exported with its kit (ProjectSignKits::CheckSign). */
+	enum class KitSignFault : uint8_t
+	{
+		None,								// It can: drawn and exported as the kit's merged object
+		NotListed,							// The project lists no kit with that id (letter case counts)
+		KitUnusable,						// The kit can't be used (ProjectSignKit::problem)
+		Text,								// Its text, read with the kit's glyph names, has errors or no glyphs
+		Layout,								// The kit can't show it (XPlane::LayoutKitSign's first error)
+		Merge								// Its pieces don't merge into one object, or that can't be written
+	};
+
+	/* @brief ProjectSignKits::CheckSign's verdict on a sign. */
+	struct KitSignCheck
+	{
+		KitSignFault fault = KitSignFault::None;
+		std::string problem;				// As the export and the viewport word it; "" for None
+
+		bool operator==(const KitSignCheck &) const = default;
+	};
+
+	/**
+	 * @brief A project's sign kits, each read once (LoadProjectSignKits), for whatever draws, exports or checks its
+	 * kit signs: the editor gives GetUsableKits() to the viewport, ExportSceneryPack places the signs CheckSign
+	 * passes (as X-Plane's own row-20 signs otherwise), and ValidateProject reports the others, so all three agree on
+	 * the kit a sign is drawn with (ResolveSignKitId) and whether it can be. Keeps what CheckSign read (the kits'
+	 * pieces, each distinct sign's verdict) until it is read again. Not thread safe.
+	 */
+	struct ProjectSignKits
+	{
+		std::filesystem::path projectFolder;	// The kit folders are relative to it ("": none could be read)
+		std::map<std::string, ProjectSignKit, std::less<>> kits;	// By id as signs name them (letter case counts)
+		XPlane::SignKitPieceCache pieces;		// The kits' pieces, read once (CheckSign; the export merges with it)
+		std::map<std::string, KitSignCheck> checked;	// CheckSign's verdicts by kit, size, padding and text
+
+		/* @brief The kit the project lists with this id (exactly), usable or not; nullptr when there is none. */
+		[[nodiscard]] const ProjectSignKit *Find(std::string_view id) const;
+
+		/* @brief The kits signs can use, by id: what the viewport draws them with (SceneAirports::SignKitSet). */
+		[[nodiscard]] std::map<std::string, std::shared_ptr<const XPlane::SignKit>> GetUsableKits() const;
+
+		/**
+		 * @brief Whether a sign can be drawn and exported with a kit (kitId: ResolveSignKitId, not ""): the project
+		 * lists it and it can be used, the sign's text reads with the kit's glyph names, the kit lays it out at its
+		 * size and padding (the sign's, else the kit's shorterFace) and the pieces merge into one object WriteObj8
+		 * writes, as the export makes it. Signs showing the same glyphs at the same size and padding are checked once.
+		 * Never throws.
+		 */
+		KitSignCheck CheckSign(const XPlane::AptSign &sign, const std::string &kitId);
+	};
+
+	/**
+	 * @brief Reads the sign kits a project lists (SceneryProject::signKits), each id once: the last entry with an id
+	 * is the one signs use, and the only one read. A kit can't be used (ProjectSignKit::issue) when its id is
+	 * XPlane::XPLANE_SIGN_KIT_ID or can't name a folder (the export's SIGN_KIT_OBJECTS_FOLDER/<id>), the project has
+	 * no folder (projectFolder ""), or XPlane::LoadSignKit fails in (projectFolder / folder). A kit whose signkit.json
+	 * gives another id, or whose folder is outside the project folder, is used (ValidateProject says so). Reads
+	 * nothing for a project that lists no kits. Never throws.
+	 */
+	ProjectSignKits LoadProjectSignKits(const SceneryProject &project, const std::filesystem::path &projectFolder);
+
+	/**
+	 * @brief ValidateProject with the project's kits read before (the editor keeps them, and CheckSign's verdicts,
+	 * between runs; @p signKits must have been read from this project's list). Sign kit findings, besides the rest:
+	 *  - per airport: a default kit or signs naming a kit the project doesn't list; kit signs the kit can't show or
+	 *    whose pieces don't merge (CheckSign), which the export writes as X-Plane's own signs; signs grouped by cause,
+	 *    named as the editor names them ("Sign 3 ({@Y}A)", from 1);
+	 *  - per kit of the list: listed twice, ids only letter case tells apart, an id of X-Plane's or that can't name a
+	 *    folder, a folder missing or a signkit.json that doesn't load (its first errors), a manifest id other than the
+	 *    project's, a folder outside the project folder (the project isn't self-contained).
+	 * Kit signs CheckSign passes have their text checked as the kit's (XPlane::AptValidationOptions::kitSigns); every
+	 * other sign's text as X-Plane's row-20 text, since that is what the export writes. Never throws.
+	 */
+	std::vector<std::string> ValidateProject(const SceneryProject &project, ProjectSignKits &signKits);
 
 	// -------------------------------------------------------
 	// Road networks

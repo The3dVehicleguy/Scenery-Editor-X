@@ -139,6 +139,40 @@ A kit is a folder holding `signkit.json` and the art. The manifest (my call, set
   airport opened outside a project has none (`--sign-kit <folder>` previews one on the `--xp-airport` airport, in
   memory). A missing kit, text the kit can't show or pieces that can't be merged draw the red invalid-sign marker
   (`SceneAirports::GetSignKitProblem` says why; logged once per problem).
+- Validation (my calls, Task 7): one std-only loader, `ProjectFile::LoadProjectSignKits(project, folder)` ->
+  `ProjectSignKits` (`scenery_project.h`), reads each listed id once (the last entry wins) and decides whether its
+  signs can use it: not an id of X-Plane's (`xplane`, any case), an id that can name a folder (`objects/signs/<id>`),
+  a project folder, a `signkit.json` that loads. The editor gives `GetUsableKits()` to the viewport (so a kit with a
+  bad id is now a red marker there too), `ExportSceneryPack` places the signs `ProjectSignKits::CheckSign` passes
+  (text with the kit's glyphs, layout, merge, write; its piece cache is shared with the export) and
+  `ValidateProject(project, kits)` reports the rest: per airport, signs grouped by cause ("KTST: Sign 3 ({@Y}A) and
+  2 more signs: kit 'x' has no red colour, so they are exported as X-Plane's own signs ...: change their text or
+  size, or choose another kit"), a default or signs naming an unlisted kit; per kit, listed twice, ids only letter
+  case tells apart, `xplane` / non-portable ids, a folder that doesn't load (first 3 errors), a manifest id other than
+  the project's, a folder outside the project folder (allowed: the project isn't self-contained). Findings stay plain
+  strings (the model has no severity). `ValidateProject(project)` (no folder) reports listed kits as unreadable; a
+  project listing no kits gets the same findings as before. The editor keeps its `ProjectSignKits` (and
+  `CheckSign`'s verdicts per distinct sign) until the list or folder changes, so a big kit is read once, not per
+  edit. Kit signs that pass are left out of the row-20 text check (`XPlane::AptValidationOptions::kitSigns`); the
+  others are checked as row 20, and a kit glyph name on them ("{logo}") is one finding saying X-Plane's signs don't
+  have it. PROPERTIES shows `GetSignKitProblem` on the sign.
+- Gateway (Task 7; the submit pipeline is on its own unpushed branch): `XPlane::WithKitSignsAsXPlaneSigns(airport,
+  defaultKit, &count)` gives the copy to submit (every sign X-Plane's, kit `xplane`, so no default makes one a kit
+  sign again; its apt.dat is the same bytes) and `XPlane::DescribeGatewayKitSigns(id, count)` the finding ("KTST:
+  Gateway airports can't hold custom objects: 3 signs drawn with sign kits are submitted as X-Plane's own signs with
+  the same text"). The pipeline should call it per airport where `project/project_gateway.*` builds the apt.dat it
+  packages (with the `ProjectAirport::defaultSignKit`), show the finding as a warning in its validation step
+  (`xplane/xp_gateway_validation.*`, not blocking), and never package `objects/signs/` OBJs or their DSF placements
+  (when it takes placements from an exported pack, `SelectAirportPlacements` must leave those out).
+
+### Editor UI (user, 2026-11-30)
+
+- **SIGN KITS lives in the PROJECT panel**: a section beside the project's libraries that lists the project's kits
+  (name, id, folder, sizes, problems), imports and removes them. The SIGN EDITOR's "Custom set..." entry picks a kit
+  from that list for the working sign (and previews with it); PROPERTIES gets the sign's kit (airport default / X-Plane
+  / a kit), its padding (kit default / start / end) and, on the airport, its default kit.
+- **Import links the kit where it is** (folder stored relative to the project), with an optional "Copy into project"
+  that copies it into `<project>/sign kits/<id>/` first. Export copies the files a pack uses either way.
 
 ## Open questions (to settle while building)
 

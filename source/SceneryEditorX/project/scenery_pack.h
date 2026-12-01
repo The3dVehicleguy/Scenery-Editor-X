@@ -51,8 +51,9 @@ namespace SceneryEditorX::ProjectFile
 	 *   <pack>/objects/signs/<kit id>/                 signs drawn with sign kits (written with the DSF tiles)
 	 *   <pack>/library.txt                             library projects
 	 *
-	 * Signs drawn with a sign kit (ResolveSignKitId, a kit the project lists in signKits) aren't apt.dat rows when the
-	 * DSF tiles are written: X-Plane would draw its own sign in the same place. Each distinct sign (kit, size, padding,
+	 * Signs drawn with a sign kit (ResolveSignKitId, a kit the project lists in signKits, read once with
+	 * LoadProjectSignKits as the viewport and ValidateProject read them) aren't apt.dat rows when the DSF tiles are
+	 * written: X-Plane would draw its own sign in the same place. Each distinct sign (kit, size, padding,
 	 * text) becomes one OBJ, its kit's pieces merged (XPlane::BuildKitSignObject), named
 	 * "objects/signs/<kit id>/sign-<size>-<16 hex digits>.obj": the digits are FNV-1a 64 of "<padding>\n<text>"
 	 * (padding "start" or "end", the text as XPlane::WriteSignText writes it with the kit's glyph names), so a sign

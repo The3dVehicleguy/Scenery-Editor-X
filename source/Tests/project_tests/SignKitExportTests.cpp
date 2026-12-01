@@ -712,3 +712,411 @@ TEST_CASE("AEP kit signs export as AEP-style merged objects", "[pack][export][si
 	WARN("AEP export: " << report.kitSigns << " signs, " << report.kitSignObjects << " objects, "
 		<< report.kitSignSupports << " supports, " << report.kitFiles << " kit files copied");
 }
+
+// -------------------------------------------------------
+// Validation (ValidateProject with the project's sign kits) and the Scenery Gateway's copy of an airport
+
+namespace
+{
+	bool Has(const std::vector<std::string> &problems, const std::string &exact)
+	{
+		return std::ranges::find(problems, exact) != problems.end();
+	}
+
+	size_t CountMentioning(const std::vector<std::string> &problems, const std::string &text)
+	{
+		return static_cast<size_t>(std::ranges::count_if(problems, [&text](const std::string &problem)
+		{
+			return problem.find(text) != std::string::npos;
+		}));
+	}
+
+	/* @brief The findings of after that before doesn't have (in order). */
+	std::vector<std::string> Added(const std::vector<std::string> &before, const std::vector<std::string> &after)
+	{
+		std::vector<std::string> added;
+		for (const std::string &problem : after)
+		{
+			if (std::ranges::find(before, problem) == before.end())
+				added.push_back(problem);
+		}
+		return added;
+	}
+
+	/* @brief KTST in a scratch folder, with the made-up kit at kits/test listed as test-kit, and no signs. */
+	struct KitProject
+	{
+		Scratch scratch;
+		fs::path folder;
+		SceneryProject project;
+		std::vector<std::string> baseline;		// The findings of the project without kits or signs
+
+		KitProject()
+		{
+			folder = scratch.path / "KTST - Test Field";
+			WriteExportKit(folder / "kits" / "test");
+			project = MakeSignProject(scratch.path);
+			baseline = ValidateProject(project, folder);
+			project.signKits.push_back({ "test-kit", "Export test kit", "kits/test" });
+		}
+
+		std::vector<XPlane::AptSign> &Signs() { return project.airports.front().airport.signs; }
+
+		void Add(const int size, const std::string &text, const std::string &kit = std::string(),
+			const XPlane::AptSignKitPadding padding = XPlane::AptSignKitPadding::Default)
+		{
+			const double offset = 0.0001 * static_cast<double>(Signs().size());
+			Signs().push_back(Sign(47.4490 + offset, -122.3090, 90.0f, size, text, kit, padding));
+		}
+
+		/* @brief What validation finds beyond the baseline. */
+		std::vector<std::string> Findings() const { return Added(baseline, ValidateProject(project, folder)); }
+	};
+}
+
+TEST_CASE("A kit project whose signs all work with their kits has no sign kit findings",
+	"[project][validation][sign-kit]")
+{
+	KitProject kits;
+	kits.project.airports.front().defaultSignKit = "test-kit";
+	kits.Add(1, "{@Y}A{@L}B", "test-kit");
+	kits.Add(1, "{@Y}{logo}A", "test-kit");
+	kits.Add(2, "{@Y}B");										// The airport's default
+	kits.Add(2, "{@Y}B", "test-kit", XPlane::AptSignKitPadding::Start);
+	kits.Add(2, "{@R}A", "xplane");								// X-Plane's own, valid row-20 text
+	kits.Add(1, "{@Y}A{@L}B", "test-kit");						// The same sign again
+	CHECK(kits.Findings().empty());
+
+	// Kits read once and kept (the editor's way): each distinct sign checked once, the same findings every run
+	ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+	REQUIRE(read.Find("test-kit"));
+	CHECK(read.Find("test-kit")->kit);
+	CHECK(read.Find("test-kit")->issue == SignKitIssue::None);
+	CHECK_FALSE(read.Find("test-kit")->outsideProject);
+	CHECK(read.Find("TEST-KIT") == nullptr);
+	CHECK(read.GetUsableKits().size() == 1);
+	const std::vector<std::string> first = ValidateProject(kits.project, read);
+	CHECK(read.checked.size() == 4);
+	CHECK(ValidateProject(kits.project, read) == first);
+	CHECK(read.checked.size() == 4);
+	CHECK(Added(kits.baseline, first).empty());
+}
+
+TEST_CASE("A project without sign kits has the findings it had before sign kits", "[project][validation][sign-kit]")
+{
+	KitProject kits;
+	kits.project.signKits.clear();
+	kits.Add(2, "{@Y}A");
+	kits.Add(2, "{@Y}A B");
+	kits.Add(3, "{@R}4-22");
+	kits.Add(9, "{@L}C");
+	// Row-20 findings as ValidateAptAirport has always worded them, whatever the folder
+	const std::vector<std::string> expected = { "KTST: Sign {@Y}A B: Whitespace is not allowed (column 6)",
+		"KTST: Sign {@L}C: unknown size code 9" };
+	CHECK(kits.Findings() == expected);
+	CHECK(Added(kits.baseline, ValidateProject(kits.project)) == expected);
+	CHECK(Added(kits.baseline, ValidateProject(kits.project, kits.scratch.path / "elsewhere")) == expected);
+	CHECK(LoadProjectSignKits(kits.project, kits.folder).kits.empty());
+}
+
+TEST_CASE("Sign kit validation names the airport, the signs and what to do", "[project][validation][sign-kit]")
+{
+	KitProject kits;
+	const fs::path pack = kits.scratch.path / "Exported";
+	ExportOptions options;
+	ExportReport report;
+	std::string error;
+
+	SECTION("Signs, or the airport's default, naming a kit the project doesn't list")
+	{
+		kits.project.airports.front().defaultSignKit = "gone";
+		kits.Add(1, "{@Y}A", "missing-kit");
+		kits.Add(1, "{@Y}B", "missing-kit");
+		kits.Add(1, "{@Y}A", "Test-Kit");
+		kits.Add(2, "{@Y}B");
+		const std::vector<std::string> expected = {
+			"KTST: the airport's default sign kit 'gone' isn't one of the project's sign kits, so its sign that "
+			"names no kit is exported as X-Plane's own sign: add the kit to the project's sign kits or choose another "
+			"default",
+			"KTST: Sign 1 ({@Y}A) and 1 more sign name the sign kit 'missing-kit', which isn't one of the project's "
+			"sign kits, so they are exported as X-Plane's own signs: add the kit to the project's sign kits or choose "
+			"another kit",
+			"KTST: Sign 3 ({@Y}A) names the sign kit 'Test-Kit', which isn't one of the project's sign kits (it "
+			"lists 'test-kit': letter case counts), so it is exported as X-Plane's own sign: add the kit to the "
+			"project's sign kits or choose another kit" };
+		CHECK(kits.Findings() == expected);
+
+		// The export does what they say
+		REQUIRE(ExportSceneryPack(kits.project, kits.folder, pack, options, report, &error));
+		CHECK(report.kitSigns == 0);
+		CHECK(report.kitSignsAsXPlaneSigns == 4);
+		CHECK(Added(kits.baseline, report.problems) == expected);
+
+		// A default nothing follows is still reported
+		kits.Signs().pop_back();
+		CHECK(Has(kits.Findings(), "KTST: the airport's default sign kit 'gone' isn't one of the project's sign kits: "
+			"add the kit to the project's sign kits or choose another default"));
+	}
+
+	SECTION("A kit listed twice, and kits only letter case tells apart")
+	{
+		kits.project.signKits = { { "test-kit", "Old", "kits/old" }, { "test-kit", "Export test kit", "kits/test" },
+			{ "TEST-KIT", "Shouting", "kits/test" } };
+		kits.Add(1, "{@Y}A", "test-kit");
+		const std::vector<std::string> findings = kits.Findings();
+		CHECK(Has(findings, "Sign kits 'test-kit' and 'TEST-KIT' differ only in letter case, so a scenery pack "
+			"export can't give each its own folder in objects/signs (Windows and macOS ignore case): the signs of "
+			"every kit but the first it meets are written as X-Plane's own signs; give the kits ids that differ in "
+			"more than letter case"));
+		CHECK(Has(findings, "Sign kit 'test-kit' is listed 2 times (kits/old, kits/test): its signs use the last, "
+			"kits/test; remove the others"));
+		// TEST-KIT's signkit.json says test-kit
+		CHECK(Has(findings, "Sign kit 'TEST-KIT' (kits/test): its signkit.json calls it 'test-kit', but the project "
+			"and its signs name it 'TEST-KIT': give the two the same id"));
+		CHECK(findings.size() == 3);
+		const ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+		REQUIRE(read.Find("test-kit"));
+		CHECK(read.Find("test-kit")->listed == 2);
+		CHECK(read.Find("test-kit")->reference.folder == "kits/test");
+		CHECK(read.Find("test-kit")->kit);
+	}
+
+	SECTION("An id of X-Plane's signs, and an id that can't name a folder")
+	{
+		kits.project.signKits = { { "xplane", "Not ours", "kits/test" }, { "con", "Reserved", "kits/test" } };
+		kits.Add(1, "{@Y}A", "con");
+		const std::vector<std::string> expected = {
+			"Sign kit 'xplane' (kits/test): the id 'xplane' names X-Plane's own signs, so no sign can be drawn with "
+			"this kit: give the kit another id (in its signkit.json and the project's sign kits)",
+			"Sign kit 'con' can't name a folder in objects/signs: \"con\" is a reserved name on Windows. Its sign is "
+			"exported as X-Plane's own sign: give the kit another id (in its signkit.json and the project's sign "
+			"kits)" };
+		const std::vector<std::string> findings = kits.Findings();
+		CHECK(findings.size() == 2);
+		for (const std::string &finding : expected)
+		{
+			INFO(finding);
+			CHECK(Has(findings, finding));
+		}
+		const ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+		CHECK(read.Find("xplane")->issue == SignKitIssue::XPlaneId);
+		CHECK(read.Find("con")->issue == SignKitIssue::BadId);
+		CHECK(read.GetUsableKits().empty());
+	}
+
+	SECTION("A kit folder that doesn't load: its first errors")
+	{
+		kits.project.signKits = { { "test-kit", "Export test kit", "kits/nowhere" } };
+		kits.Add(1, "{@Y}A", "test-kit");
+		kits.Add(1, "{@Y}B", "test-kit");
+		std::vector<std::string> findings = kits.Findings();
+		REQUIRE(findings.size() == 1);
+		const std::string where = VFS::ToUtf8((kits.folder / "kits" / "nowhere").lexically_normal());
+		CHECK(findings[0].starts_with("Sign kit 'test-kit' could not be read from " + where + ": signkit.json could "
+			"not be read in"));
+		CHECK(findings[0].ends_with(". Its 2 signs are exported as X-Plane's own signs: fix the kit, or the folder the "
+			"project names for it (kits/nowhere)"));
+
+		// Five pieces gone: three are named
+		const fs::path broken = kits.folder / "kits" / "broken";
+		WriteExportKit(broken);
+		for (const std::string piece : { "A", "B", "Logo", "Gap_1", "Gap_4" })
+			fs::remove(broken / "S" / "Y" / (piece + ".obj"));
+		kits.project.signKits = { { "test-kit", "Export test kit", "kits/broken" } };
+		findings = kits.Findings();
+		REQUIRE(findings.size() == 1);
+		CHECK_THAT(findings[0], ContainsSubstring(": Missing piece file: "));
+		CHECK(CountMentioning(findings, "Missing piece file") == 1);
+		CHECK_THAT(findings[0], ContainsSubstring(" (and 2 more problems). Its 2 signs are exported as X-Plane's own "
+			"signs: fix the kit, or the folder the project names for it (kits/broken)"));
+		const ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+		CHECK(read.Find("test-kit")->issue == SignKitIssue::Unreadable);
+		CHECK(read.Find("test-kit")->errors.size() == 5);
+	}
+
+	SECTION("A manifest id other than the project's, and a kit outside the project folder (still used)")
+	{
+		WriteExportKit(kits.scratch.path / "Shared kits" / "test");
+		kits.project.signKits = { { "other-id", "Renamed", "kits/test" },
+			{ "test-kit", "Export test kit", "../Shared kits/test" } };
+		kits.Add(1, "{@Y}A", "other-id");
+		kits.Add(1, "{@Y}B", "test-kit");
+		const std::string outside = VFS::ToUtf8((kits.folder / ".." / "Shared kits" / "test").lexically_normal());
+		const std::vector<std::string> expected = {
+			"Sign kit 'other-id' (kits/test): its signkit.json calls it 'test-kit', but the project and its signs name "
+			"it 'other-id': give the two the same id",
+			"Sign kit 'test-kit': its folder, " + outside + ", is outside the project folder, so the project isn't "
+			"self-contained: moving or sharing the project breaks the link to the kit (an export copies what the kit's "
+			"signs use into the pack); copy the kit into the project folder and point the project at the copy" };
+		CHECK(kits.Findings() == expected);
+		REQUIRE(ExportSceneryPack(kits.project, kits.folder, pack, options, report, &error));
+		CHECK(report.kitSigns == 2);
+		CHECK(fs::is_directory(pack / "objects" / "signs" / "other-id"));
+		CHECK(fs::is_directory(pack / "objects" / "signs" / "test-kit"));
+	}
+
+	SECTION("Kit signs the kit can't read, show or merge are exported as X-Plane's signs")
+	{
+		// A piece naming another texture than the others: signs with it can't be merged
+		WriteText(kits.folder / "kits" / "test" / "S" / "Y" / "B.obj", "I\n800\nOBJ\n\nTEXTURE ../../other.png\n"
+			"POINT_COUNTS 4 0 0 6\n" + Panel() + "TRIS 0 6\n");
+		kits.Add(1, "{@R}A", "test-kit");
+		kits.Add(1, "{@R}B", "test-kit");
+		kits.Add(3, "{@Y}A", "test-kit");
+		kits.Add(1, "{@Y}A{nonsense", "test-kit");
+		kits.Add(1, "{@Y}B", "test-kit");
+		kits.Add(1, "{@Y}A", "test-kit");				// Fine
+		const std::vector<std::string> findings = kits.Findings();
+		CHECK(Has(findings, "KTST: Sign 1 ({@R}A) and 1 more sign: kit 'test-kit' has no red colour, so they are "
+			"exported as X-Plane's own signs with the same text: change their text or size, or choose another kit"));
+		CHECK(Has(findings, "KTST: Sign 3 ({@Y}A): kit 'test-kit' has no size 3, so it is exported as X-Plane's own "
+			"sign with the same text: change its text or size, or choose another kit"));
+		CHECK(Has(findings, "KTST: Sign 4 ({@Y}A{nonsense): the sign text has errors: Unclosed { (read with kit "
+			"'test-kit'), so it is exported as X-Plane's own sign with the same text: correct its text"));
+		CHECK(CountMentioning(findings, "KTST: Sign 5 ({@Y}B): kit 'test-kit': its pieces can't be merged: ") == 1);
+		CHECK(CountMentioning(findings, ", so it is exported as X-Plane's own sign with the same text: fix the kit's "
+			"pieces") == 1);
+		// Written as row 20, its text is checked as X-Plane's
+		CHECK(Has(findings, "KTST: Sign {@Y}A{nonsense: Unclosed { (column 6)"));
+		CHECK(CountMentioning(findings, "Sign 6 ") == 0);
+		CHECK(findings.size() == 5);
+
+		REQUIRE(ExportSceneryPack(kits.project, kits.folder, pack, options, report, &error));
+		CHECK(report.kitSigns == 1);
+		CHECK(report.kitSignsAsXPlaneSigns == 5);
+		CHECK(Added(kits.baseline, report.problems) == findings);
+	}
+
+	SECTION("A kit glyph on a sign X-Plane draws is named as such")
+	{
+		kits.Add(1, "{@Y}{logo}A", "xplane");
+		kits.Add(1, "{@Y}{logo}A", "missing-kit");
+		kits.Add(1, "{@Y}{logo}A", "test-kit");		// The kit has it
+		const std::vector<std::string> findings = kits.Findings();
+		CHECK(CountMentioning(findings, "KTST: Sign {@Y}{logo}A: {logo} is a sign kit's glyph, which X-Plane's own "
+			"signs don't have: draw the sign with a kit that has it, or remove it (column 6)") == 2);
+		CHECK(CountMentioning(findings, "Unsupported character") == 0);
+		CHECK(CountMentioning(findings, "Sign 3 ") == 0);
+		CHECK(findings.size() == 3);	// And sign 2's kit isn't listed
+	}
+
+	SECTION("A project without a folder can't read its kits")
+	{
+		kits.Add(1, "{@Y}A", "test-kit");
+		const std::vector<std::string> findings = Added(kits.baseline, ValidateProject(kits.project));
+		const std::vector<std::string> expected = { "Sign kit 'test-kit' can't be read: the project has no folder yet "
+			"(save it first). Its sign is exported as X-Plane's own sign" };
+		CHECK(findings == expected);
+	}
+}
+
+TEST_CASE("Validation, the export and the viewport's kits agree on each kit sign", "[project][validation][sign-kit]")
+{
+	for (const std::string defaultKit : { "", "test-kit", "missing-kit" })
+	{
+		INFO("default kit '" << defaultKit << "'");
+		KitProject kits;
+		kits.project.signKits.clear();
+		AddSigns(kits.project);
+		kits.project.airports.front().defaultSignKit = defaultKit;
+		kits.Add(1, "{@Y}A", "TEST-KIT");
+		kits.Add(2, "{@L}A{@@}{@Y}{logo}");
+
+		ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+		const std::map<std::string, std::shared_ptr<const XPlane::SignKit>> usable = read.GetUsableKits();
+		const fs::path pack = kits.scratch.path / "Exported";
+		ExportOptions options;
+		ExportReport report;
+		std::string error;
+		REQUIRE(ExportSceneryPack(kits.project, kits.folder, pack, options, report, &error));
+		CHECK(report.problems == ValidateProject(kits.project, kits.folder));
+
+		// The rows apt.dat kept: X-Plane's signs, and kit signs the export couldn't place
+		XPlane::AptFile apt;
+		REQUIRE(XPlane::LoadAptDat(pack / "Earth nav data" / "apt.dat", apt, &error));
+		std::set<long long> rows;
+		for (const XPlane::AptSign &row : apt.airports.front().signs)
+			rows.insert(std::llround(row.latitude * 1e6));
+
+		const ProjectAirport &airport = kits.project.airports.front();
+		size_t placed = 0;
+		for (size_t i = 0; i < airport.airport.signs.size(); ++i)
+		{
+			const XPlane::AptSign &sign = airport.airport.signs[i];
+			INFO("sign " << i + 1 << " " << sign.text << " kit '" << sign.kit << "'");
+			const std::string kitId = ResolveSignKitId(sign, airport);
+			CHECK(kitId == XPlane::ResolveSignKit(sign, airport.defaultSignKit));	// The viewport's resolution
+			const KitSignCheck verdict = kitId.empty() ? KitSignCheck{} : read.CheckSign(sign, kitId);
+			const bool drawnWithKit = !kitId.empty() && verdict.fault == KitSignFault::None;
+			CHECK(drawnWithKit == !rows.contains(std::llround(sign.latitude * 1e6)));
+			if (!kitId.empty())
+			{
+				// The viewport has the kit exactly when the export could read it
+				const bool readable = verdict.fault != KitSignFault::NotListed &&
+					verdict.fault != KitSignFault::KitUnusable;
+				CHECK(usable.contains(kitId) == readable);
+			}
+			placed += drawnWithKit ? 1 : 0;
+		}
+		CHECK(report.kitSigns == placed);
+		CHECK(placed >= 4);
+	}
+}
+
+TEST_CASE("The Scenery Gateway's copy of an airport has X-Plane's signs for kit signs", "[project][gateway][sign-kit]")
+{
+	KitProject kits;
+	kits.project.signKits.clear();
+	AddSigns(kits.project);
+	const XPlane::AptAirport &airport = kits.project.airports.front().airport;
+
+	for (const std::string defaultKit : { "", "test-kit" })
+	{
+		INFO("default kit '" << defaultKit << "'");
+		size_t converted = 99;
+		const XPlane::AptAirport copy = XPlane::WithKitSignsAsXPlaneSigns(airport, defaultKit, &converted);
+		CHECK(converted == XPlane::CountKitSigns(airport, defaultKit));
+		CHECK(converted == (defaultKit.empty() ? 6u : 7u));
+		CHECK(XPlane::WithKitSignsAsXPlaneSigns(airport, defaultKit).signs.size() == airport.signs.size());
+
+		// Every sign is X-Plane's whatever default it is given later, with its text, size and place
+		REQUIRE(copy.signs.size() == airport.signs.size());
+		for (const std::string later : { "", "test-kit", "missing-kit" })
+			CHECK(XPlane::CountKitSigns(copy, later) == 0);
+		for (size_t i = 0; i < copy.signs.size(); ++i)
+		{
+			CHECK(copy.signs[i].kit == XPlane::XPLANE_SIGN_KIT_ID);
+			CHECK(copy.signs[i].kitPadding == XPlane::AptSignKitPadding::Default);
+			CHECK(copy.signs[i].text == airport.signs[i].text);
+			CHECK(copy.signs[i].size == airport.signs[i].size);
+			CHECK(copy.signs[i].latitude == airport.signs[i].latitude);
+			CHECK(copy.signs[i].heading == airport.signs[i].heading);
+		}
+
+		// Its apt.dat: a row 20 for every sign, the same bytes as the airport's
+		XPlane::AptFile file;
+		file.version = 1200;
+		file.airports = { copy };
+		XPlane::AptFile original = file;
+		original.airports = { airport };
+		const std::string written = XPlane::WriteAptDat(file);
+		CHECK(written == XPlane::WriteAptDat(original));
+		XPlane::AptFile parsed;
+		REQUIRE(XPlane::ParseAptDat(written, parsed));
+		REQUIRE(parsed.airports.size() == 1);
+		REQUIRE(parsed.airports.front().signs.size() == airport.signs.size());
+		for (size_t i = 0; i < airport.signs.size(); ++i)
+			CHECK(parsed.airports.front().signs[i].text == airport.signs[i].text);
+		size_t rows = 0;
+		std::istringstream lines(written);
+		for (std::string line; std::getline(lines, line);)
+			rows += line.starts_with("20 ") ? 1 : 0;
+		CHECK(rows == airport.signs.size());
+	}
+
+	CHECK(XPlane::DescribeGatewayKitSigns("KTST", 0).empty());
+	CHECK(XPlane::DescribeGatewayKitSigns("KTST", 1) == "KTST: Gateway airports can't hold custom objects: 1 sign "
+		"drawn with a sign kit is submitted as X-Plane's own sign with the same text");
+	CHECK(XPlane::DescribeGatewayKitSigns("KTST", 7) == "KTST: Gateway airports can't hold custom objects: 7 signs "
+		"drawn with sign kits are submitted as X-Plane's own signs with the same text");
+}

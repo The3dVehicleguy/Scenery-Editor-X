@@ -253,6 +253,12 @@ namespace SceneryEditorX::XPlane
 	SignKitLayout LayoutKitSign(const SignKit &kit, const SignText &text, int sizeCode,
 		const SignKitLayoutOptions &options);
 
+	/**
+	 * @brief A LayoutKitSign error naming the kit by the id signs use, as the viewport, the export and validation word
+	 * it: "The kit can't show '.' in yellow" -> "kit 'x' can't show '.' in yellow", anything else -> "kit 'x': ...".
+	 */
+	std::string DescribeKitLayoutError(std::string_view kitId, std::string message);
+
 	// -------------------------------------------------------
 	// Merged sign objects
 
