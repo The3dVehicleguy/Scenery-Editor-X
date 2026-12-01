@@ -30,7 +30,7 @@ The folder defaults to the project's own folder, which is already laid out as a 
 | **library.txt** | For projects that publish a library: the `library.txt` from the PROJECT panel's LIBRARY section. |
 | **earth.wed.xml** | A WorldEditor project of the pack, so it can be opened in WorldEditor (for example to upload it to the Gateway). |
 | **Include hidden items** | Exports hidden project items too. Off by default: hidden items stay in the project only. |
-| **Remove DSF tiles the project no longer places anything in** | Deletes tiles left over from an earlier export, so moved scenery doesn't stay behind in its old tile. |
+| **Remove DSF tiles and sign objects the project no longer uses** | Deletes DSF tiles left over from an earlier export, so moved scenery doesn't stay behind in its old tile, and the sign objects an earlier export generated for kit signs that no sign uses now (see [Sign kits](sign-kits.md#sign-objects-from-earlier-exports)). Left unticked, the export lists them as warnings. |
 | **List the pack in scenery_packs.ini** | Adds the pack to the top of `Custom Scenery/scenery_packs.ini` (highest priority). Only for packs inside Custom Scenery. |
 
 Under the options, the validation result: *No problems found*, or how many problems X-Plane may reject (open the list to read them). You can export anyway; X-Plane may then refuse part of the pack.

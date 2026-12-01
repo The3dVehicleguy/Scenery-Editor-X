@@ -29,6 +29,8 @@
  * -------------------------------------------------------
  */
 #include "properties_panel.h"
+#include <algorithm>
+#include <array>
 #include <Editor/core/edit_changes.h>
 #include <Editor/core/editor_commands.h>
 #include <Editor/core/editor_scene.h>
@@ -36,9 +38,11 @@
 #include <Editor/core/editor_tools.h>
 #include <Editor/core/editor_ui.h>
 #include <Editor/core/editor_visibility.h>
+#include <Editor/core/editor_project.h>
 #include <Editor/core/editor_xplane.h>
 #include <Editor/core/facade_tool.h>
 #include <Editor/core/node_tool.h>
+#include <Editor/core/sign_placement.h>
 #include <SceneryEditorX/renderer/font/font_awesome.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/misc/cpp/imgui_stdlib.h>
 #include <SceneryEditorX/renderer/gpu_scene.h>
@@ -245,6 +249,189 @@ namespace SceneryEditorX
 
 		const char *SurfaceNameOf(const int code) { return XPlane::GetSurfaceName(code); }
 
+		// -------------------------------------------------------
+		// Sign kits (project airports: a sign's kit and padding, the airport's default kit)
+		// -------------------------------------------------------
+
+		/* @brief A kit id as a combo shows it: its name (the kit's, else the project's), "<id> (missing)" unlisted. */
+		std::string SignKitName(const std::string &id)
+		{
+			if (const ProjectFile::ProjectSignKits *kits = EditorProjects::GetSignKits())
+			{
+				if (const ProjectFile::ProjectSignKit *kit = kits->Find(id))
+				{
+					if (kit->kit && !kit->kit->name.empty())
+						return kit->kit->name;
+					return kit->reference.name.empty() ? id : kit->reference.name;
+				}
+			}
+			// TRANSLATORS: {} is the id of a sign kit the project doesn't list (signs still name it)
+			return TrF("{} (missing)", id);
+		}
+
+		/* @brief The ids of the project's sign kits, each once, in list order. */
+		std::vector<std::string> ListedSignKits()
+		{
+			std::vector<std::string> ids;
+			if (const ProjectFile::ProjectDocument *document = EditorProjects::GetDocument())
+			{
+				for (const ProjectFile::SignKitReference &kit : document->GetProject().signKits)
+				{
+					if (std::ranges::find(ids, kit.id) == ids.end())
+						ids.push_back(kit.id);
+				}
+			}
+			return ids;
+		}
+
+		const char *XPlaneSignsLabel()
+		{
+			// TRANSLATORS: A sign kit choice: the sign is X-Plane's own (drawn from X-Plane's sign atlas)
+			return Tr(Ctx("sign kit choice", "X-Plane"));
+		}
+
+		/**
+		 * @brief A combo of sign kit ids: the given first entries (value, label), then the project's kits by name, then
+		 * the current value when it is none of those (a kit the project doesn't list: shown, never silently changed).
+		 * @param xplaneCaseless Any spelling of XPlane::XPLANE_SIGN_KIT_ID counts as the X-Plane entry.
+		 * @return True when another value was chosen (into value).
+		 */
+		bool SignKitCombo(const char *id, std::string &value, const std::string &preview,
+			const std::vector<std::pair<std::string, std::string>> &first, const bool xplaneCaseless)
+		{
+			const auto same = [xplaneCaseless](const std::string &a, const std::string &b)
+			{
+				return a == b || (xplaneCaseless && XPlane::IsXPlaneSignKitId(a) && XPlane::IsXPlaneSignKitId(b));
+			};
+			std::vector<std::pair<std::string, std::string>> options = first;
+			for (const std::string &kit : ListedSignKits())
+				options.emplace_back(kit, SignKitName(kit));
+			if (std::ranges::none_of(options, [&](const auto &option) { return same(option.first, value); }))
+				options.emplace_back(value, SignKitName(value));
+
+			bool changed = false;
+			ImGui::PushID(id);
+			if (ImGui::BeginCombo("##Value", preview.c_str()))
+			{
+				for (const auto &[kit, label] : options)
+				{
+					ImGui::PushID(kit.c_str());
+					const bool selected = same(kit, value);
+					if (ImGui::Selectable(label.c_str(), selected) && !selected)
+					{
+						value = kit;
+						changed = true;
+					}
+					if (!kit.empty() && !XPlane::IsXPlaneSignKitId(kit))
+						EditorUI::ItemTooltip(kit);
+					ImGui::PopID();
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::PopID();
+			return changed;
+		}
+
+		/* @brief The row an airport opened from a scenery pack shows instead of the kit controls. */
+		void SignKitsNeedProject(const Text label)
+		{
+			EditorUI::PropertyLabel(label);
+			ImGui::TextDisabled("%s", Tr("Needs a project"));
+			EditorUI::ItemTooltip("Sign kits need a project: import a kit in the PROJECT panel's SIGN KITS, then "
+				"choose it here. An airport opened from a scenery pack draws X-Plane's own signs");
+		}
+
+		/* @brief A sign's kit (its airport's default, X-Plane's or a project kit) and, for a kit sign, its padding. */
+		void DrawSignKit(const uint32_t index, const XPlane::AptSign &sign)
+		{
+			const ProjectFile::ProjectAirport *airport = EditorProjects::GetShownProjectAirport();
+			if (!airport)
+			{
+				SignKitsNeedProject("Sign kit");
+				return;
+			}
+
+			EditorUI::PropertyLabel("Sign kit");
+			const bool defaultIsXPlane = XPlane::ResolveSignKit(XPlane::AptSign{}, airport->defaultSignKit).empty();
+			// TRANSLATORS: A sign kit choice: the kit the airport's signs use; {} names it (a kit, or X-Plane)
+			const std::string airportDefault = TrF("Airport default ({})",
+				defaultIsXPlane ? std::string(XPlaneSignsLabel()) : SignKitName(airport->defaultSignKit));
+			const std::string preview = sign.kit.empty() ? airportDefault :
+				XPlane::IsXPlaneSignKitId(sign.kit) ? std::string(XPlaneSignsLabel()) : SignKitName(sign.kit);
+			std::string kit = sign.kit;
+			if (SignKitCombo("SignKit", kit, preview, { { std::string(), airportDefault },
+				{ XPlane::XPLANE_SIGN_KIT_ID, XPlaneSignsLabel() } }, true))
+			{
+				SignPlacement::SetSignKit(index, kit, sign.kitPadding);
+			}
+			EditorUI::ItemTooltip("What draws this sign: the airport's default kit (the airport's properties), "
+				"X-Plane's own sign, or one of the project's sign kits (PROJECT > SIGN KITS)");
+
+			// Padding: only a sign drawn with a kit has one
+			const std::string resolved = XPlane::ResolveSignKit(sign, airport->defaultSignKit);
+			if (resolved.empty())
+				return;
+			const ProjectFile::ProjectSignKits *kits = EditorProjects::GetSignKits();
+			const ProjectFile::ProjectSignKit *entry = kits ? kits->Find(resolved) : nullptr;
+			const char *start = Tr(Ctx("sign padding", "Start"));
+			const char *end = Tr(Ctx("sign padding", "End"));
+			const std::string kitDefault = entry && entry->kit ?
+				// TRANSLATORS: A sign padding choice: the kit's own; {} is where the kit pads (Start or End)
+				TrF("Kit default ({})", entry->kit->shorterFace == XPlane::SignKitPadSide::Start ? start : end) :
+				std::string(Tr("Kit default"));
+			const std::array<std::pair<XPlane::AptSignKitPadding, std::string>, 3> paddings = { {
+				{ XPlane::AptSignKitPadding::Default, kitDefault },
+				{ XPlane::AptSignKitPadding::Start, start },
+				{ XPlane::AptSignKitPadding::End, end } } };
+			EditorUI::PropertyLabel("Padding");
+			const auto current = std::ranges::find_if(paddings, [&sign](const auto &option)
+			{
+				return option.first == sign.kitPadding;
+			});
+			// A size that centres the shorter face splits the blank around it: the padding has nothing to choose
+			const bool centred = entry && entry->kit && sign.size >= 1 && sign.size <= 5 &&
+				entry->kit->sizes[static_cast<size_t>(sign.size - 1)].present &&
+				entry->kit->sizes[static_cast<size_t>(sign.size - 1)].centreShorterFace;
+			ImGui::BeginDisabled(centred);
+			if (ImGui::BeginCombo("##SignPadding", current != paddings.end() ? current->second.c_str() : ""))
+			{
+				for (const auto &[padding, label] : paddings)
+				{
+					if (ImGui::Selectable(label.c_str(), padding == sign.kitPadding) && padding != sign.kitPadding)
+						SignPlacement::SetSignKit(index, sign.kit, padding);
+				}
+				ImGui::EndCombo();
+			}
+			ImGui::EndDisabled();
+			if (centred)
+				EditorUI::ItemTooltip("This size centres the shorter face: the kit splits its blank around it");
+			else
+			{
+				EditorUI::ItemTooltip("Which end of the shorter face the kit fills with blank pieces when the two "
+					"faces aren't as long as each other, in its reading order: Start puts the blank before the text, "
+					"End after it");
+			}
+		}
+
+		/* @brief The airport's default sign kit: what its signs whose kit is "Airport default" are drawn with. */
+		void DrawAirportSignKit()
+		{
+			const ProjectFile::ProjectAirport *airport = EditorProjects::GetShownProjectAirport();
+			if (!airport)
+			{
+				SignKitsNeedProject("Default sign kit");
+				return;
+			}
+			EditorUI::PropertyLabel("Default sign kit");
+			const bool isXPlane = XPlane::ResolveSignKit(XPlane::AptSign{}, airport->defaultSignKit).empty();
+			std::string kit = isXPlane ? std::string() : airport->defaultSignKit;
+			const std::string preview = isXPlane ? std::string(XPlaneSignsLabel()) : SignKitName(kit);
+			if (SignKitCombo("DefaultSignKit", kit, preview, { { std::string(), XPlaneSignsLabel() } }, false))
+				EditorProjects::SetDefaultSignKit(airport->airport.id, kit);
+			EditorUI::ItemTooltip("The kit this airport's signs are drawn with when their Sign kit is \"Airport "
+				"default\". Signs that choose X-Plane or a kit of their own keep theirs");
+		}
+
 		/* "AIRPORT" section for an entity that draws an apt.dat row of the open airport. */
 		void DrawAirportElement(EditorContext *context, const uint64_t selected)
 		{
@@ -289,6 +476,7 @@ namespace SceneryEditorX
 						ImGui::InputText("##Id", &airport.id, ImGuiInputTextFlags_CharsUppercase | ImGuiInputTextFlags_CharsNoBlank);
 						moved |= ImGui::IsItemDeactivatedAfterEdit();
 						moved |= PropertyText("Name", airport.name);
+						DrawAirportSignKit();
 						EditorUI::PropertyLabel("Type");
 						ImGui::TextUnformatted(GetAirportTypeName(airport.type));
 						EditorUI::PropertyLabel("Scenery pack");
@@ -480,6 +668,19 @@ namespace SceneryEditorX
 						geometry |= PropertyIndexCombo("Size", sign.size, GetSignSizeName, 1, 5);
 						geometry |= PropertyText("Text", sign.text);
 						EditorUI::ItemTooltip("X-Plane sign syntax, e.g. {@Y}A{@L}22{^r}");
+						DrawSignKit(index, sign);
+						// Why its sign kit can't draw it (the red marker); the export writes it as X-Plane's sign
+						if (const std::string problem = SceneAirports::GetSignKitProblem(index); !problem.empty())
+						{
+							EditorUI::PropertyLabel(Text());
+							ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::ToStyle(EditorTheme::Palette::Warning));
+							ImGui::TextWrapped("%s %s", SEDX_ICON_EXCLAMATION_TRIANGLE,
+								// TRANSLATORS: {} says, in English, why its sign kit can't draw the sign
+								TrF("Drawn as an invalid sign: {}", problem).c_str());
+							ImGui::PopStyleColor();
+							EditorUI::ItemTooltip("A scenery pack export writes it as X-Plane's own sign with the "
+								"same text");
+						}
 						break;
 					}
 					case AirportElementKind::LightFixture:

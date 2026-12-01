@@ -97,6 +97,36 @@ namespace SceneryEditorX::XPlane
 	SignText ParseSignText(std::string_view text);
 
 	/**
+	 * A sign kit (xp_sign_kit.h) can add glyphs of its own, written like the built-in names: "{logo}". A kit glyph name
+	 * is lower-case a-z, 0-9, '_' and '-', two or more characters with at least one letter (so "{12}" stays the glyphs
+	 * 1 and 2), and not a built-in name (r1, no-entry, comma, ...).
+	 */
+
+	/* @brief A glyph name a sign kit adds. */
+	struct SignKitGlyphName
+	{
+		std::string name;
+		bool fixed = false;							/* Own art, no colour (like hazard); otherwise the sign's colour */
+	};
+
+	/* @brief What the parser accepts besides X-Plane's own sign text. */
+	struct SignParseOptions
+	{
+		std::vector<SignKitGlyphName> kitGlyphs;	/* Read inside braces; names IsKitGlyphName rejects are ignored */
+	};
+
+	/* @brief True when name can be a kit glyph name (see above). */
+	bool IsKitGlyphName(std::string_view name);
+
+	/**
+	 * @brief Parses sign text that may use a kit's glyphs. A listed coloured kit glyph takes the current colour, in any
+	 * colour (the kit decides what it can show), and a fixed one is SignColor::Fixed with the divider rules of the
+	 * built-in symbols. A kit-like name that isn't listed reads as X-Plane reads it. ParseSignText(text) is
+	 * ParseSignText(text, {}).
+	 */
+	SignText ParseSignText(std::string_view text, const SignParseOptions &options);
+
+	/**
 	 * @brief True when the sign has no glyphs and nothing else wrong: "", "{@Y}", "{@@}" or faces edited empty. Its
 	 * only errors (if any) are the parser's "empty" ones, so the edit operations still take it; any other error is not
 	 * empty.
@@ -169,7 +199,10 @@ namespace SceneryEditorX::XPlane
 	/* @brief The kind of a sign. Precedence: Mandatory, Direction, Distance, Location, Symbols. */
 	SignKind ClassifySign(const SignText &text);
 
-	/* @brief The sign text of a parsed sign: ParseSignText(WriteSignText(t)) has the same glyphs; "" when empty. */
+	/**
+	 * @brief The sign text of a parsed sign: ParseSignText(WriteSignText(t)) has the same glyphs; "" when empty. Kit
+	 * glyphs are written in braces, so the text reads back with the same SignParseOptions.
+	 */
 	std::string WriteSignText(const SignText &text);
 
 	/* @brief True when the parser accepts the glyph name (a character, "|", "^lu", "r2", "no-entry") in that colour. */
@@ -213,6 +246,13 @@ namespace SceneryEditorX::XPlane
 	/* @brief Inserts a glyph into the slot index (0..size) of a face; symbols are always SignColor::Fixed. */
 	SignEditResult InsertGlyph(SignText &text, bool back, size_t index, std::string_view name, SignColor color);
 
+	/**
+	 * @brief InsertGlyph that also takes the kit glyphs the options list, as ParseSignText(text, options) reads them:
+	 * a fixed one is a symbol (SignColor::Fixed), a coloured one takes the colour given, any of the four.
+	 */
+	SignEditResult InsertGlyph(SignText &text, bool back, size_t index, std::string_view name, SignColor color,
+		const SignParseOptions &options);
+
 	/* @brief Removes glyphs of a face. */
 	SignEditResult RemoveGlyphs(SignText &text, bool back, std::vector<size_t> indices);
 
@@ -221,6 +261,10 @@ namespace SceneryEditorX::XPlane
 
 	/* @brief Recolours glyphs; symbols are skipped, and a glyph the colour can't show refuses the whole operation. */
 	SignEditResult SetGlyphColor(SignText &text, bool back, std::vector<size_t> indices, SignColor color);
+
+	/* @brief SetGlyphColor in which the coloured kit glyphs the options list take any of the four colours. */
+	SignEditResult SetGlyphColor(SignText &text, bool back, std::vector<size_t> indices, SignColor color,
+		const SignParseOptions &options);
 
 	/* @brief Swaps the front and back faces. */
 	SignEditResult SwapFaces(SignText &text);

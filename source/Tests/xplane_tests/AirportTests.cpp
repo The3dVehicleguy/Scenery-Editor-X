@@ -20,6 +20,7 @@
 #include <SceneryEditorX/xplane/xp_gateway_types.h>
 #include <SceneryEditorX/xplane/xp_library.h>
 #include <SceneryEditorX/xplane/xp_obj8.h>
+#include <SceneryEditorX/xplane/xp_sign.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -426,6 +427,62 @@ TEST_CASE("Airport validation reports the problems X-Plane rejects", "[xplane][a
 	const std::vector<std::string> emptyProblems = ValidateAptAirport(empty);
 	REQUIRE(emptyProblems.size() == 1);
 	CHECK(emptyProblems[0].find("at least one runway") != std::string::npos);
+}
+
+TEST_CASE("Airport validation names a sign kit's glyph on X-Plane's sign, and leaves kit signs to their kit",
+	"[xplane][apt][sign-kit]")
+{
+	AptFile file;
+	REQUIRE(ParseAptDat(SAMPLE_APT, file));
+	AptAirport airport = file.airports[0];
+	REQUIRE(ValidateAptAirport(airport).empty());
+	const auto signProblems = [&airport](const AptValidationOptions &options = {})
+	{
+		std::vector<std::string> found;
+		for (const std::string &problem : ValidateAptAirport(airport, options))
+		{
+			if (problem.starts_with("Sign"))
+				found.push_back(problem);
+		}
+		return found;
+	};
+
+	// One problem per kit glyph name, at its column, in place of the parser's per character errors
+	airport.signs.resize(1);
+	airport.signs[0].text = "{@Y}{logo}A";
+	CHECK(signProblems() == std::vector<std::string>{ "Sign {@Y}{logo}A: {logo} is a sign kit's glyph, which "
+		"X-Plane's own signs don't have: draw the sign with a kit that has it, or remove it (column 6)" });
+	airport.signs[0].text = "{@Y,my_logo-2}A B";
+	CHECK(signProblems() == std::vector<std::string>{ "Sign {@Y,my_logo-2}A B: {my_logo-2} is a sign kit's glyph, "
+		"which X-Plane's own signs don't have: draw the sign with a kit that has it, or remove it (column 5)",
+		"Sign {@Y,my_logo-2}A B: Whitespace is not allowed (column 16)" });
+	// Built-in names, digits, groups the parser stops at or skips: as before
+	for (const char *text : { "{@Y}{r1}", "{@Y}{12}", "{@Y}A{ab", "{@Y}{x{ab}}C", "{@Y}{x{ab}C" })
+	{
+		INFO(text);
+		airport.signs[0].text = text;
+		std::vector<std::string> expected;
+		for (const SignError &error : ParseSignText(text).errors)
+			expected.push_back(std::string("Sign ") + text + ": " + error.message + " (column " +
+				std::to_string(error.column + 1) + ")");
+		CHECK(signProblems() == expected);
+	}
+
+	// Signs drawn with a kit have the kit's text: their position and size code are still checked
+	airport.signs[0].text = "{@Y}{logo}A";
+	airport.signs.push_back(airport.signs[0]);
+	airport.signs[1].text = "{@Y}A B";
+	AptValidationOptions options;
+	options.kitSigns = { 0, 1 };
+	CHECK(signProblems(options).empty());
+	airport.signs[1].size = 7;
+	airport.signs[1].latitude = 95.0;
+	const std::vector<std::string> kept = signProblems(options);
+	REQUIRE(kept.size() == 2);
+	CHECK(kept[0].starts_with("Sign {@Y}A B: coordinate out of range"));
+	CHECK(kept[1] == "Sign {@Y}A B: unknown size code 7");
+	options.kitSigns = { 1 };
+	CHECK(signProblems(options).size() == 3);
 }
 
 TEST_CASE("Metadata helpers and surface tables", "[xplane][apt]")

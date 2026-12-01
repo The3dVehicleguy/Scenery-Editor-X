@@ -33,6 +33,7 @@
 #include "asset_thumbnails.h"
 #include "editor_airports.h"
 #include "editor_camera.h"
+#include "edit_changes.h"
 #include "editor_context.h"
 #include "editor_history.h"
 #include "editor_project.h"
@@ -48,14 +49,19 @@
 #include "transform_tool.h"
 #include "viewport_gizmo.h"
 #include "viewport_menus.h"
+#include <Editor/panels/sign_editor_panel.h>
+#include <Editor/panels/sign_preview.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <unordered_set>
@@ -72,6 +78,7 @@
 #include <SceneryEditorX/xplane/xp_library_manager.h>
 #include <SceneryEditorX/xplane/xp_texture_loader.h>
 #include <SceneryEditorX/xplane/xp_scene.h>
+#include <SceneryEditorX/xplane/xp_sign_kit.h>
 #include <SceneryEditorX/xplane/xp_terrain_scene.h>
 
 // -------------------------------------------------------
@@ -187,6 +194,7 @@ namespace SceneryEditorX::ToolsSelfTest
 			SignUpdateCheck,
 			SignSource,
 			SignLocks,
+			SignKit,
 			SignEnd,
 			SignClick,
 			Finish,
@@ -356,6 +364,21 @@ namespace SceneryEditorX::ToolsSelfTest
 			std::optional<SignPlacement::SignSource> signSource;	// An airport sign kept as the SIGN EDITOR keeps one
 			XPlane::AptSign signLower;				// The sign deleted below it (compared after its undo)
 			size_t signsAtSource = 0;				// The airport's signs before those deletes
+
+			// Signs drawn with a sign kit (issue 116 part 4), after the SIGN EDITOR's checks
+			int kitPhase = 0;
+			int kitFrames = 0;
+			std::filesystem::path kitFolder;		// A made-up kit written for the checks (removed afterwards)
+			std::optional<XPlane::SceneAirports::SignKitSet> kitBefore;	// The scene's kits before (put back after)
+			std::shared_ptr<const XPlane::SignKit> kit;	// The kit the checks draw with
+			std::string kitId;
+			uint32_t kitOther = ~0u;				// Another sign drawn with the kit (left alone by an edit of ours)
+			std::vector<uint64_t> kitObjects;		// Our sign's objects (merged sign, then supports) before a step
+			std::vector<uint64_t> kitOtherObjects;	// ... and the other sign's
+			AirportEdit::Snapshot kitRow;			// Our sign before it is moved
+			size_t kitSignsBefore = 0;				// The airport's signs before the sign the kit can't show
+			std::string kitUnshowable;				// Sign text the kit can't show
+			uint64_t kitHistory = 0;				// EditorHistory's revision before a PROPERTIES edit
 		};
 
 		State &S()
@@ -760,7 +783,7 @@ namespace SceneryEditorX::ToolsSelfTest
 		bool SameSign(const XPlane::AptSign &a, const XPlane::AptSign &b)
 		{
 			return a.latitude == b.latitude && a.longitude == b.longitude && a.heading == b.heading &&
-				a.size == b.size && a.text == b.text;
+				a.size == b.size && a.text == b.text && a.kit == b.kit && a.kitPadding == b.kitPadding;
 		}
 
 		const XPlane::AptSign *FindSign(const uint32_t index)
@@ -834,6 +857,473 @@ namespace SceneryEditorX::ToolsSelfTest
 			s.signSelection = EditorSelection::GetRevision();
 			s.signHistory = EditorHistory::GetRevision();
 			s.step = Step::SignClick;
+		}
+
+		// -------------------------------------------------------
+		// Sign kit checks
+
+		/* @brief A piece of the made-up kit: upright panels {x0, x1, y0, y1, z} (metres), seen from both sides. */
+		std::string SelfTestKitPiece(const std::vector<std::array<float, 5>> &panels)
+		{
+			std::string vertices, indices;
+			int count = 0;
+			for (const auto &[x0, x1, y0, y1, z] : panels)
+			{
+				const std::array<std::pair<float, float>, 4> corners =
+					{ { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 } } };
+				for (const auto &[x, y] : corners)
+					vertices += std::format("VT {} {} {} 0 0 1 {} {}\n", x, y, z, x, y);
+				for (const int i : { 0, 1, 2, 0, 2, 3, 0, 2, 1, 0, 3, 2 })
+					indices += std::format("IDX {}\n", count + i);
+				count += 4;
+			}
+			const int triangles = count / 4 * 12;
+			return std::format("I\n800\nOBJ\n\nPOINT_COUNTS {} 0 0 {}\n", count, triangles) + vertices + indices +
+				std::format("ATTR_LOD 0 3000\nTRIS 0 {}\n", triangles);
+		}
+
+		/**
+		 * @brief Writes a made-up sign kit (no real kit's art or numbers): every size in one folder at 1 cm units,
+		 * every glyph X-Plane's signs have but "." as one 20 cm panel, fillers, a frame with end caps and posts every
+		 * 60 units.
+		 */
+		bool WriteSelfTestKit(const std::filesystem::path &folder, std::string &error)
+		{
+			std::string glyphs;
+			const auto add = [&glyphs](const std::string &name, const int width)
+			{
+				glyphs += std::format("{}\"{}\": [\"G.obj\", {}]", glyphs.empty() ? "" : ", ", name, width);
+			};
+			for (const char c : std::string_view("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-*,/_"))
+				add(std::string(1, c), 20);
+			add("|", 4);
+			for (const char *arrow : { "^u", "^d", "^l", "^r", "^lu", "^ru", "^ld", "^rd" })
+				add(arrow, 30);
+			add("r1", 20);
+			add("r2", 40);
+			add("r3", 60);
+			std::string sizes;
+			for (int size = 1; size <= 5; ++size)
+				sizes += std::format("{}\"{}\": {{ \"folder\": \"P\", \"unit\": 0.01 }}", size > 1 ? ", " : "", size);
+			const std::string run =
+				"\"folder\": \"\", \"fillers\": \"fill\", \"startPad\": 4, \"endPad\": 4, \"gapBefore\": 4";
+			const std::string manifest = std::format(R"({{
+	"format": 1, "id": "sedx-selftest-kit", "name": "SEDX self-test kit", "kind": "modular",
+	"sizes": {{ {} }},
+	"fillers": {{ "fill": [["F_5.obj", 5], ["F_1.obj", 1]] }},
+	"blank": {{ "folder": "", "fillers": "fill" }},
+	"glyphs": {{
+		"all": {{ {} }},
+		"fixed": {{ "no-entry": ["G.obj", 40], "critical": ["G.obj", 40], "safety": ["G.obj", 40],
+			"hazard": ["G.obj", 40] }}
+	}},
+	"colors": {{
+		"yellow": {{ "glyphs": "all", {} }}, "red": {{ "glyphs": "all", {} }}, "location": {{ "glyphs": "all", {} }},
+		"distance": {{ "glyphs": "all", {} }}, "fixed": {{ "glyphs": "fixed", {} }}
+	}},
+	"spacing": {{ "defaultGap": 2 }},
+	"frame": {{ "pieces": [["Frame_10.obj", 10], ["Frame_1.obj", 1]], "end": "End.obj" }},
+	"support": {{ "piece": "Post.obj", "spacing": 60, "inset": 5, "minCount": 2 }}
+}}
+)", sizes, glyphs, run, run, run, run, run);
+
+			const std::vector<std::pair<std::string, std::string>> files =
+			{
+				{ "signkit.json", manifest },
+				{ "P/G.obj", SelfTestKitPiece({ { 0.0f, 0.2f, 0.3f, 0.6f, 0.05f } }) },
+				{ "P/F_1.obj", SelfTestKitPiece({ { 0.0f, 0.01f, 0.3f, 0.6f, 0.05f } }) },
+				{ "P/F_5.obj", SelfTestKitPiece({ { 0.0f, 0.05f, 0.3f, 0.6f, 0.05f } }) },
+				{ "P/Frame_1.obj", SelfTestKitPiece({ { 0.0f, 0.01f, 0.25f, 0.65f, 0.0f } }) },
+				{ "P/Frame_10.obj", SelfTestKitPiece({ { 0.0f, 0.1f, 0.25f, 0.65f, 0.0f } }) },
+				{ "P/End.obj", SelfTestKitPiece({ { -0.02f, 0.0f, 0.25f, 0.65f, 0.0f } }) },
+				{ "P/Post.obj", SelfTestKitPiece({ { -0.02f, 0.02f, 0.0f, 0.3f, 0.0f } }) }
+			};
+			std::error_code ec;
+			std::filesystem::create_directories(folder / "P", ec);
+			for (const auto &[name, text] : files)
+			{
+				std::ofstream file(folder / name, std::ios::binary);
+				file << text;
+				if (!file)
+				{
+					error = "could not write " + (folder / name).string();
+					return false;
+				}
+			}
+			return true;
+		}
+
+		/* @brief The objects a sign placed: its merged kit sign (a private asset), then its supports. */
+		struct KitSignObjects
+		{
+			uint64_t sign = 0;
+			std::vector<uint64_t> supports;
+			std::vector<uint64_t> all;
+		};
+
+		KitSignObjects FindKitSignObjects(const uint32_t index)
+		{
+			KitSignObjects found;
+			XPlane::SceneAirports::FindRowObjects(AirportElementKind::Sign, index, found.all);
+			for (const uint64_t id : found.all)
+			{
+				const XPlane::XPlaneObjectComponent *object = XPlane::SceneObjects::FindObject(id);
+				if (object && object->asset && object->asset->IsPrivate() && found.sign == 0)
+					found.sign = id;
+				else
+					found.supports.push_back(id);
+			}
+			return found;
+		}
+
+		/* @brief An entity's world matrix (identity when it is gone). */
+		xMath::Matrix WorldOf(const uint64_t id)
+		{
+			Entity *entity = id != 0 ? EditorScene::FindEntity(EditorScene::FindHandle(id)) : nullptr;
+			return entity ? entity->GetMatrix() : xMath::Matrix::IDENTITY;
+		}
+
+		/**
+		 * @brief Metres between where an object stands and where a sign's own entity puts the point `x` metres along
+		 * the sign (its local +x through the entity's world transform), on the ground plane.
+		 */
+		double OffSign(const xMath::Matrix &sign, const xMath::Matrix &object, const float x)
+		{
+			return std::hypot(object.m30 - (sign.m30 + x * sign.m00), object.m32 - (sign.m32 + x * sign.m02));
+		}
+
+		/* @brief How far an object's ground-plane axes are from the sign's (turned: the object faces the other way). */
+		double TurnError(const xMath::Matrix &sign, const xMath::Matrix &object, const bool turned)
+		{
+			const float s = turned ? -1.0f : 1.0f;
+			return std::max(std::hypot(object.m00 - s * sign.m00, object.m02 - s * sign.m02),
+				std::hypot(object.m20 - s * sign.m20, object.m22 - s * sign.m22));
+		}
+
+		/* @brief The kit's layout of a sign (supports and all), as the scene lays it out. */
+		XPlane::SignKitLayout LayoutWithKit(const XPlane::SignKit &kit, const XPlane::AptSign &sign)
+		{
+			return XPlane::LayoutKitSign(kit, XPlane::ParseSignText(sign.text, kit.GetParseOptions()), sign.size,
+				XPlane::GetSignKitLayoutOptions(sign));
+		}
+
+		/* @brief The supports a kit sign places as objects of their own (none when the kit merges them). */
+		std::vector<XPlane::SignKitPlacement> KitSupports(const XPlane::SignKit &kit, const XPlane::AptSign &sign)
+		{
+			std::vector<XPlane::SignKitPlacement> supports;
+			if (kit.support.merge)
+				return supports;
+			for (const XPlane::SignKitPlacement &placement : LayoutWithKit(kit, sign).pieces)
+			{
+				if (placement.part == XPlane::SignKitPart::Support)
+					supports.push_back(placement);
+			}
+			return supports;
+		}
+
+		/**
+		 * @brief The PROJECT panel's SIGN KITS without the UI, on the open (saved) project: a made-up kit imported
+		 * where it is (CheckSignKitImport, AddSignKit), read with the project's kits, made the shown airport's default,
+		 * refused a second time, removed, then imported again as a copy in the project folder (CopySignKitFolder);
+		 * each change one undo step, all undone. The copy and the kit are deleted afterwards.
+		 */
+		void CheckProjectSignKits()
+		{
+			using namespace ProjectFile;
+			ProjectDocument *document = EditorProjects::GetDocument();
+			const std::filesystem::path folder = EditorProjects::GetProjectFolder();
+			const std::vector<SignKitReference> before = document->GetProject().signKits;
+			const std::filesystem::path kitFolder = std::filesystem::temp_directory_path() / std::format(
+				"sedx-selftest-import-kit-{}", std::chrono::steady_clock::now().time_since_epoch().count());
+			std::string error;
+			if (!WriteSelfTestKit(kitFolder, error))
+			{
+				Check(false, "sign kits (project): a made-up kit is written (" + error + ")");
+				return;
+			}
+			const auto listed = [](const std::string &id)
+			{
+				const ProjectDocument *open = EditorProjects::GetDocument();
+				return open && std::ranges::any_of(open->GetProject().signKits, [&id](const SignKitReference &kit)
+				{
+					return kit.id == id;
+				});
+			};
+
+			// Linked where it is
+			const SignKitImport linked = CheckSignKitImport(document->GetProject(), folder, kitFolder, false);
+			const std::string id = linked.kit ? linked.kit->id : std::string();
+			Check(linked.CanImport() && linked.copyTo.empty() && !linked.insideProject &&
+				linked.reference.folder == MakeSignKitFolderReference(kitFolder, folder), std::format("sign kits "
+				"(project): a kit outside the project is imported where it is, as '{}'", linked.reference.folder));
+			if (!linked.CanImport() || listed(id))
+			{
+				std::error_code ec;
+				std::filesystem::remove_all(kitFolder, ec);
+				return;
+			}
+			const uint64_t history = EditorHistory::GetRevision();
+			const bool added = EditorProjects::AddSignKit(linked.reference);
+			const ProjectSignKits *kits = EditorProjects::GetSignKits();
+			const ProjectSignKit *read = kits ? kits->Find(id) : nullptr;
+			Check(added && listed(id) && EditorHistory::GetRevision() == history + 1 &&
+				EditorHistory::GetUndoLabel() == "Import sign kit '" + id + "'",
+				"sign kits (project): Import adds it to the project's list, one undo step");
+			Check(read && read->kit && read->outsideProject && read->problem.empty(), "sign kits (project): ... read "
+				"with the project's kits from its folder, linked from outside the project");
+			Check(!CheckSignKitImport(document->GetProject(), folder, kitFolder, false).CanImport(),
+				"sign kits (project): ... and not imported twice (the panel offers Reload)");
+			// read points into what a reload replaces
+			const std::shared_ptr<const XPlane::SignKit> first = read ? read->kit : nullptr;
+			const uint64_t steps = EditorHistory::GetRevision();
+			EditorProjects::ReloadSignKits();
+			kits = EditorProjects::GetSignKits();
+			const ProjectSignKit *reloaded = kits ? kits->Find(id) : nullptr;
+			Check(reloaded && reloaded->kit && reloaded->kit != first && EditorHistory::GetRevision() == steps,
+				"sign kits (project): Reload reads it again (no undo step)");
+
+			// Its row's Reload reads only it again: the project's other kits stay the same objects
+			std::map<std::string, std::shared_ptr<const XPlane::SignKit>> others;
+			if (kits)
+			{
+				for (const auto &[otherId, entry] : kits->kits)
+				{
+					if (otherId != id)
+						others.emplace(otherId, entry.kit);
+				}
+			}
+			const std::shared_ptr<const XPlane::SignKit> second = reloaded ? reloaded->kit : nullptr;
+			const bool alone = EditorProjects::ReloadSignKit(id);
+			kits = EditorProjects::GetSignKits();
+			const ProjectSignKit *rowReloaded = kits ? kits->Find(id) : nullptr;
+			const bool othersKept = kits && std::ranges::all_of(others, [kits](const auto &other)
+			{
+				const ProjectSignKit *entry = kits->Find(other.first);
+				return entry && entry->kit == other.second;
+			});
+			Check(alone && rowReloaded && rowReloaded->kit && rowReloaded->kit != second && othersKept &&
+				EditorHistory::GetRevision() == steps, std::format("sign kits (project): its row's Reload reads only "
+				"it again ({} other kit(s) kept as they were)", others.size()));
+
+			// The shown airport's default, and back
+			const ProjectAirport *shown = EditorProjects::GetShownProjectAirport();
+			if (shown)
+			{
+				const std::string airport = shown->airport.id;
+				const std::string old = shown->defaultSignKit;
+				const bool set = EditorProjects::SetDefaultSignKit(airport, id);
+				const EditorProjects::SignKitUse use = EditorProjects::GetSignKitUse(id);
+				Check(set && EditorProjects::GetShownProjectAirport()->defaultSignKit == id &&
+					std::ranges::find(use.defaults, airport) != use.defaults.end(), std::format("sign kits (project): "
+					"Make airport default sets {}'s default kit ({} of its signs would draw with it)", airport,
+					use.signs));
+				Check(EditorHistory::Undo() && EditorProjects::GetShownProjectAirport()->defaultSignKit == old,
+					"sign kits (project): ... Undo puts the old default back");
+			}
+
+			// Removed, put back, then the import undone
+			const bool removed = EditorProjects::RemoveSignKit(id);
+			Check(removed && !listed(id) && EditorHistory::GetUndoLabel() == "Remove sign kit '" + id + "'",
+				"sign kits (project): Remove from project takes it off the list, one undo step");
+			Check(EditorHistory::Undo() && listed(id), "sign kits (project): ... Undo lists it again");
+			Check(EditorHistory::Undo() && document->GetProject().signKits == before,
+				"sign kits (project): Undo of the import leaves the list as it was");
+
+			// Copied into the project
+			const SignKitImport copied = CheckSignKitImport(document->GetProject(), folder, kitFolder, true);
+			const std::string expected = std::string(SIGN_KIT_COPY_FOLDER) + "/" + id;
+			Check(copied.CanImport() && copied.reference.folder == expected && !copied.copyTo.empty(), std::format(
+				"sign kits (project): Copy into project copies it to {}", VFS::ToUtf8(copied.copyTo)));
+			SignKitCopyProgress progress;
+			std::string copyError;
+			const bool copiedOk = copied.CanImport() && CopySignKitFolder(copied.folder, copied.copyTo, &progress,
+				&copyError);
+			std::error_code ec;
+			Check(copiedOk && std::filesystem::is_regular_file(copied.copyTo / "signkit.json", ec) &&
+				progress.files.load() == progress.totalFiles.load() && progress.totalFiles.load() > 0, std::format(
+				"sign kits (project): ... every file copied ({} of {}){}", progress.files.load(),
+				progress.totalFiles.load(), copyError.empty() ? std::string() : ": " + copyError));
+			if (copiedOk)
+			{
+				Check(EditorProjects::AddSignKit(copied.reference), "sign kits (project): ... the copy is listed");
+				kits = EditorProjects::GetSignKits();
+				const ProjectSignKit *copy = kits ? kits->Find(id) : nullptr;
+				Check(copy && copy->kit && !copy->outsideProject, "sign kits (project): ... and read from the project "
+					"folder");
+				const SignKitImport again = CheckSignKitImport(document->GetProject(), folder, kitFolder, true);
+				Check(std::ranges::find(again.issues, SignKitImportIssue::CopyExists) != again.issues.end(),
+					"sign kits (project): ... a second copy is refused: its folder exists");
+				Check(EditorHistory::Undo() && document->GetProject().signKits == before,
+					"sign kits (project): ... Undo leaves the list as it was");
+				std::filesystem::remove_all(copied.copyTo, ec);
+				const std::filesystem::path copies = folder / SIGN_KIT_COPY_FOLDER;
+				if (std::filesystem::is_empty(copies, ec))
+					std::filesystem::remove(copies, ec);
+			}
+			std::filesystem::remove_all(kitFolder, ec);
+		}
+
+		/**
+		 * @brief The SIGN EDITOR with a sign kit, without its UI, on a sign drawn with the kit: Place in scene writes
+		 * the working sign's kit and padding (AddSign, what the armed click calls; IsPlacedRow knows the row by them);
+		 * Update selected sign changes only the kit, or only the padding, in one undo step and keeps the text as
+		 * written; a kit sign loaded from the scene (SignEditorPanel::MakeSceneSign) keeps its kit and padding; the kit
+		 * preview the views draw (SignPreview::BuildKitSign) has one glyph span per glyph, left to right in reading
+		 * order on both faces, where the layout puts its piece; the palette greys a glyph the kit has no art for.
+		 * Everything it changes is undone.
+		 */
+		void CheckSignEditorKits(EditorContext *context, const XPlane::SignKit &kit, const std::string &kitId,
+			const uint32_t index)
+		{
+			using XPlane::AptSignKitPadding;
+			const XPlane::AptSign *found = FindSign(index);
+			if (!found)
+			{
+				Check(false, "sign kits (SIGN EDITOR): the sign is there");
+				return;
+			}
+			const XPlane::AptSign sign = *found;
+			const auto row = [index]()
+			{
+				const XPlane::AptSign *now = FindSign(index);
+				return now ? *now : XPlane::AptSign{};
+			};
+
+			// Place in scene: the new sign has the working sign's kit and padding, one undo step
+			const size_t count = SignCount();
+			uint64_t history = EditorHistory::GetRevision();
+			const bool added = SignPlacement::AddSign(context, sign.latitude + 0.00002, sign.longitude, sign.heading,
+				sign.text, sign.size, kitId, AptSignKitPadding::Start);
+			const XPlane::AptSign *placed = added ? FindSign(static_cast<uint32_t>(count)) : nullptr;
+			Check(placed && placed->kit == kitId && placed->kitPadding == AptSignKitPadding::Start &&
+				placed->text == sign.text && EditorHistory::GetRevision() == history + 1 &&
+				EditorHistory::GetUndoLabel() == "Add sign", "sign kits (SIGN EDITOR): Place in scene writes the "
+				"working sign's kit and padding (one undo step)");
+			if (placed)
+			{
+				const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+				SignPlacement::PlacedSign mine{ document, document->airport.id, static_cast<uint32_t>(count), sign.text,
+					sign.size, kitId, AptSignKitPadding::Start };
+				const bool own = SignPlacement::IsPlacedRow(mine);
+				mine.kitPadding = AptSignKitPadding::End;
+				Check(own && !SignPlacement::IsPlacedRow(mine), "sign kits (SIGN EDITOR): ... the panel takes that row "
+					"as its sign only while it has the kit and padding placed");
+			}
+			Check(added && EditorHistory::Undo() && SignCount() == count, "sign kits (SIGN EDITOR): ... and Undo takes "
+				"it away");
+
+			// Update selected sign: only another kit (X-Plane's sign), then only another padding, then text and kit
+			history = EditorHistory::GetRevision();
+			const bool kitOnly = SignPlacement::UpdateSign(index, sign.text, sign.size, XPlane::XPLANE_SIGN_KIT_ID,
+				sign.kitPadding);
+			XPlane::AptSign now = row();
+			Check(kitOnly && now.kit == XPlane::XPLANE_SIGN_KIT_ID && now.text == sign.text && now.size == sign.size &&
+				now.kitPadding == sign.kitPadding && EditorHistory::GetRevision() == history + 1 &&
+				EditorHistory::GetUndoLabel() == "Edit sign kit", "sign kits (SIGN EDITOR): Update selected sign with "
+				"only another kit is one undo step, \"Edit sign kit\", the text kept as written");
+			const bool same = SignPlacement::ShowsAlready(index, sign.text, sign.size, XPlane::XPLANE_SIGN_KIT_ID,
+				sign.kitPadding) &&
+				!SignPlacement::ShowsAlready(index, sign.text, sign.size, sign.kit, sign.kitPadding);
+			Check(same && !SignPlacement::UpdateSign(index, sign.text, sign.size, XPlane::XPLANE_SIGN_KIT_ID,
+				sign.kitPadding) && EditorHistory::GetRevision() == history + 1, "sign kits (SIGN EDITOR): ... the "
+				"same kit again records nothing");
+			Check(kitOnly && EditorHistory::Undo() && SameSign(row(), sign), "sign kits (SIGN EDITOR): ... Undo puts "
+				"the kit back, the row bit for bit");
+
+			const AptSignKitPadding otherPadding = sign.kitPadding == AptSignKitPadding::End ?
+				AptSignKitPadding::Start : AptSignKitPadding::End;
+			history = EditorHistory::GetRevision();
+			const bool paddingOnly = SignPlacement::UpdateSign(index, sign.text, sign.size, sign.kit, otherPadding);
+			now = row();
+			Check(paddingOnly && now.kitPadding == otherPadding && now.kit == sign.kit && now.text == sign.text &&
+				EditorHistory::GetRevision() == history + 1 && EditorHistory::GetUndoLabel() == "Edit sign padding",
+				"sign kits (SIGN EDITOR): ... only another padding, one undo step, \"Edit sign padding\"");
+			Check(paddingOnly && EditorHistory::Undo() && SameSign(row(), sign), "sign kits (SIGN EDITOR): ... Undo");
+
+			history = EditorHistory::GetRevision();
+			const bool both = SignPlacement::UpdateSign(index, SIGN_CLICKED, 2, kitId, AptSignKitPadding::Start);
+			now = row();
+			Check(both && now.text == SIGN_CLICKED && now.size == 2 && now.kit == kitId &&
+				now.kitPadding == AptSignKitPadding::Start && EditorHistory::GetRevision() == history + 1 &&
+				EditorHistory::GetUndoLabel() == "Edit sign", "sign kits (SIGN EDITOR): ... text, size and kit at "
+				"once, one undo step, \"Edit sign\"");
+			Check(both && EditorHistory::Undo() && SameSign(row(), sign), "sign kits (SIGN EDITOR): ... Undo");
+
+			// Loading a kit sign from the scene into the panel (Currently editing) keeps its kit and padding
+			const bool set = SignPlacement::SetSignKit(index, kitId, AptSignKitPadding::End);
+			const std::optional<SignEditorPanel::WorkingSign> loaded = SignEditorPanel::MakeSceneSign(index);
+			Check(set && loaded && loaded->kit == kitId && loaded->kitPadding == AptSignKitPadding::End &&
+				loaded->text == sign.text && loaded->size == sign.size && loaded->source &&
+				loaded->source->index == index && loaded->source->row.kit == kitId, "sign kits (SIGN EDITOR): a kit "
+				"sign loaded from the scene keeps its kit and padding");
+			Check(set && EditorHistory::Undo() && SameSign(row(), sign), "sign kits (SIGN EDITOR): ... (Undo)");
+
+			// The kit preview: one span per glyph of each face, left to right as it reads, at its piece's place
+			XPlane::SignKitPieceCache cache;
+			const XPlane::SignText text = XPlane::ParseSignText(SIGN_ADDED, kit.GetParseOptions());
+			float hAtStart = 0.0f, hAtEnd = 0.0f;
+			for (const AptSignKitPadding padding : { AptSignKitPadding::Start, AptSignKitPadding::End })
+			{
+				const SignPreview::KitSign preview = SignPreview::BuildKitSign(kit, kitId, text, 2, padding, cache);
+				const XPlane::SignKitElevation &views = preview.elevation;
+				bool mapped = preview.problems.empty() && !views.front.triangles.empty() &&
+					!views.back.triangles.empty() && views.front.glyphs.size() == text.front.glyphs.size() &&
+					views.back.glyphs.size() == text.back.glyphs.size();
+				for (const XPlane::SignKitView *view : { &views.front, &views.back })
+				{
+					for (size_t i = 0; mapped && i < view->glyphs.size(); ++i)
+						mapped = view->glyphs[i].glyph == i && view->glyphs[i].x1 > view->glyphs[i].x0;
+				}
+				for (const XPlane::SignKitPlacement &placement : preview.layout.pieces)
+				{
+					if (!mapped || placement.glyph < 0)
+						continue;
+					const XPlane::SignKitView &view = placement.back ? views.back : views.front;
+					const size_t glyph = static_cast<size_t>(placement.glyph);
+					const float x0 = placement.back ? -placement.x : placement.x;
+					mapped = glyph < view.glyphs.size() && std::fabs(view.glyphs[glyph].x0 - x0) < 1e-4f &&
+						std::fabs(view.glyphs[glyph].x1 - (x0 + placement.width)) < 1e-4f;
+				}
+				if (mapped)
+				{
+					const XPlane::SignKitGlyphSpan &h = views.front.glyphs.front();
+					(padding == AptSignKitPadding::Start ? hAtStart : hAtEnd) = (h.x0 + h.x1) * 0.5f;
+				}
+				Check(mapped, std::format("sign kits (SIGN EDITOR): the kit preview of {} (padding {}) has one span "
+					"per glyph, left to right on both faces, where the layout puts its piece ({} + {} triangles){}",
+					SIGN_ADDED, padding == AptSignKitPadding::Start ? "start" : "end", views.front.triangles.size(),
+					views.back.triangles.size(), preview.problems.empty() ? std::string() :
+					": " + preview.problems.front()));
+			}
+			Check(hAtStart > hAtEnd, std::format("sign kits (SIGN EDITOR): ... the shorter front padded at its start "
+				"puts its H to the right ({:.3f} m), at its end to the left ({:.3f} m)", hAtStart, hAtEnd));
+
+			// The palette greys a glyph the kit has no art for, saying why
+			std::string why;
+			const bool greyed = !XPlane::CanKitShowGlyph(kit, ".", XPlane::SignColor::Yellow, 2, &why) &&
+				why.find("'.'") != std::string::npos && XPlane::CanKitShowGlyph(kit, "A", XPlane::SignColor::Yellow, 2);
+			Check(greyed, std::format("sign kits (SIGN EDITOR): the palette greys '.', which the kit can't show "
+				"(\"{}\")", why));
+		}
+
+		/* @brief True when every entity is hidden (in the tree: itself or a parent). */
+		bool AllHidden(const std::vector<uint64_t> &ids)
+		{
+			return !ids.empty() && std::ranges::all_of(ids, [](const uint64_t id)
+			{
+				Entity *entity = EditorScene::FindEntity(EditorScene::FindHandle(id));
+				return entity && entity->IsHiddenInTree();
+			});
+		}
+
+		/* @brief True when no entity is hidden. */
+		bool NoneHidden(const std::vector<uint64_t> &ids)
+		{
+			return std::ranges::none_of(ids, [](const uint64_t id)
+			{
+				Entity *entity = EditorScene::FindEntity(EditorScene::FindHandle(id));
+				return !entity || entity->IsHiddenInTree();
+			});
 		}
 	}
 
@@ -3946,7 +4436,651 @@ namespace SceneryEditorX::ToolsSelfTest
 					"signs: no sign is added while the airport is locked (Place in scene is off)");
 				Check(EditorHistory::Undo() && !SignPlacement::IsAirportLocked(), "signs: ... unlocked again (Undo)");
 				s.wait = 5;
-				s.step = Step::SignEnd;
+				s.kitPhase = 0;
+				s.step = Step::SignKit;
+				break;
+			}
+
+			case Step::SignKit:
+			{
+				// Signs drawn with a sign kit (issue 116 part 4): the airport's default kit (--sign-kit), else a
+				// made-up one written for the checks and set as the airport's default in memory. The sign the checks
+				// added is drawn as the kit's merged object plus supports, mapped back to its row; moving and turning
+				// it moves them without a rebuild; its text edit rebuilds only it; a sign the kit can't show is the
+				// invalid marker; hide, lock and isolate (the sign's, the Signs group's) reach the objects; then the
+				// kits are put back.
+				using XPlane::SceneAirports;
+				using XPlane::SignKitPlacement;
+				using XPlane::XPlaneObjectComponent;
+				XPlane::AirportDocument *airport = EditorAirports::GetDocument();
+				const Target target = Target::ForElement(AirportElementKind::Sign, s.signIndex);
+				constexpr int RESTORE = 99;
+				constexpr const char *MISSING_KIT = "sedx-selftest-no-such-kit";
+				if ((!airport || !SceneAirports::IsLoaded()) && s.kitPhase < RESTORE)
+				{
+					Check(false, "sign kits: the airport is still open");
+					s.kitPhase = RESTORE;
+				}
+				switch (s.kitPhase)
+				{
+					case 0:
+					{
+						const SceneAirports::SignKitSet &current = SceneAirports::GetSignKits();
+						s.kitBefore = current;
+						const auto given = current.kits.find(current.defaultKit);
+						if (given != current.kits.end() && given->second)
+						{
+							s.kit = given->second;
+							s.kitId = current.defaultKit;
+							EDITOR_INFO_TAG(LOG_TAG, "Sign kit checks with the airport's default kit '{}' ({})",
+								s.kitId, VFS::ToUtf8(s.kit->folder));
+						}
+						else
+						{
+							s.kitFolder = std::filesystem::temp_directory_path() / std::format(
+								"sedx-selftest-sign-kit-{}",
+								std::chrono::steady_clock::now().time_since_epoch().count());
+							std::string error;
+							const bool written = WriteSelfTestKit(s.kitFolder, error);
+							XPlane::SignKitLoadResult loaded;
+							if (written)
+								loaded = XPlane::LoadSignKit(s.kitFolder);
+							if (written && !loaded.kit && !loaded.errors.empty())
+								error = loaded.errors.front();
+							Check(written && loaded.kit.has_value(), std::format("sign kits: a made-up kit is written "
+								"and loads{}", error.empty() ? std::string() : " (" + error + ")"));
+							if (!loaded.kit)
+							{
+								s.kitPhase = RESTORE;
+								break;
+							}
+							s.kit = std::make_shared<const XPlane::SignKit>(*loaded.kit);
+							s.kitId = s.kit->id;
+							SceneAirports::SignKitSet kits;
+							kits.kits[s.kitId] = s.kit;
+							kits.defaultKit = s.kitId;
+							const bool changed = SceneAirports::SetSignKits(kits, airport);
+							Check(changed && SceneAirports::GetSignKits().defaultKit == s.kitId, "sign kits: the kit "
+								"becomes the airport's default kit (in memory), the signs drawn again");
+						}
+						s.kitFrames = 0;
+						s.kitPhase = 1;
+						break;
+					}
+
+					case 1:
+					{
+						// Drawn with the kit, once the merged sign has loaded (in the background)
+						const XPlane::AptSign *sign = FindSign(s.signIndex);
+						const KitSignObjects objects = FindKitSignObjects(s.signIndex);
+						const XPlaneObjectComponent *merged =
+							objects.sign ? XPlane::SceneObjects::FindObject(objects.sign) : nullptr;
+						const bool settled = merged && merged->asset && merged->loaded &&
+							(merged->asset->IsReady() || merged->asset->HasFailed());
+						if (!settled && ++s.kitFrames < 900)
+							break;
+						Check(sign && objects.sign != 0, std::format("sign kits: the sign is drawn as the kit's merged "
+							"object ({} frame(s))", s.kitFrames + 1));
+						if (!sign || objects.sign == 0)
+						{
+							s.kitPhase = RESTORE;
+							break;
+						}
+						Check(merged && merged->asset->IsReady() && merged->loaded, std::format("sign kits: ... which "
+							"loads{}", merged && merged->asset->HasFailed() ? ": " + merged->asset->GetError() :
+							std::string()));
+						std::error_code ec;
+						const bool inKit = merged &&
+							std::filesystem::equivalent(merged->asset->GetPath().parent_path(), s.kit->folder, ec);
+						Check(inKit, "sign kits: ... a private OBJ in the kit folder (its textures resolve there)");
+						Check(SceneAirports::GetSignKitProblem(s.signIndex).empty(),
+							"sign kits: ... and the scene names no problem for it");
+
+						bool mapped = true;
+						for (const uint64_t id : objects.all)
+						{
+							AirportElementKind kind = AirportElementKind::Airport;
+							uint32_t index = ~0u;
+							mapped &= SceneAirports::FindRowSource(id, kind, index) &&
+								kind == AirportElementKind::Sign && index == s.signIndex;
+							const std::optional<Target> picked = EditorSelection::FromPick(id);
+							mapped &= picked && picked->SameAs(target);
+						}
+						Check(mapped, std::format("sign kits: its {} object(s) map back to its row (a pick selects the "
+							"sign)", objects.all.size()));
+
+						const std::vector<SignKitPlacement> supports = KitSupports(*s.kit, *sign);
+						Check(objects.supports.size() == supports.size(), std::format("sign kits: ... {} support(s) as "
+							"the kit lays them out ({} placed)", supports.size(), objects.supports.size()));
+
+						// Standing where the sign's own entity is, facing its way (the X-Plane sign's frame); supports
+						// at their places along it
+						const uint64_t part = SceneAirports::FindEntity(AirportElementKind::Sign, s.signIndex);
+						const XPlane::AirportElementComponent *element = SceneAirports::FindElement(part);
+						Check(part != 0 && element && element->triangles == 0,
+							"sign kits: the sign's own entity stays (selection, framing), with no mesh of its own");
+						const xMath::Matrix world = WorldOf(part), object = WorldOf(objects.sign);
+						const double off = OffSign(world, object, 0.0f);
+						Check(off < 0.01 && TurnError(world, object, false) < 1e-3, std::format("sign kits: the merged "
+							"sign stands at the sign and faces its way ({:.4f} m off)", off));
+						double worst = 0.0;
+						for (size_t i = 0; i < supports.size() && i < objects.supports.size(); ++i)
+						{
+							const xMath::Matrix post = WorldOf(objects.supports[i]);
+							worst = std::max({ worst, OffSign(world, post, supports[i].x),
+								TurnError(world, post, supports[i].back) });
+						}
+						Check(worst < 0.01, std::format("sign kits: the supports stand where the layout puts them "
+							"along the sign ({:.4f} m off at worst)", worst));
+
+						// Frame Selection (F) fits it
+						ViewFraming::Box box;
+						const bool framed = SelectionBounds::AddTarget(target, box) && box.IsValid();
+						const ViewFraming::Point center = framed ? box.GetCenter() : ViewFraming::Point{};
+						const double frameOff = framed ? std::hypot(center.x - world.m30, center.z - world.m32) : 1e9;
+						Check(frameOff < 1.0, std::format("sign kits: Frame Selection frames the kit sign ({:.2f} m "
+							"from it)", frameOff));
+
+						// Signs showing the same glyphs (same size and padding) share one object; another kit sign
+						// for later
+						std::map<std::string, std::vector<uint32_t>> same;
+						s.kitOther = ~0u;
+						for (uint32_t i = 0; i < SignCount(); ++i)
+						{
+							const XPlane::AptSign *other = FindSign(i);
+							if (!other || i == s.signIndex || FindKitSignObjects(i).sign == 0)
+								continue;
+							if (s.kitOther == ~0u)
+								s.kitOther = i;
+							same[std::format("{}\n{}\n{}", other->text, other->size,
+								static_cast<int>(other->kitPadding))].push_back(i);
+						}
+						size_t sharedGroups = 0;
+						bool shared = true;
+						for (const auto &[key, rows] : same)
+						{
+							if (rows.size() < 2)
+								continue;
+							++sharedGroups;
+							const auto mergedOf = [](const uint32_t row)
+							{
+								const XPlaneObjectComponent *found =
+									XPlane::SceneObjects::FindObject(FindKitSignObjects(row).sign);
+								return found ? found->asset.Get() : nullptr;
+							};
+							for (size_t i = 1; i < rows.size(); ++i)
+								shared &= mergedOf(rows[0]) && mergedOf(rows[0]) == mergedOf(rows[i]);
+						}
+						if (sharedGroups > 0)
+							Check(shared, std::format("sign kits: signs with the same text share one merged object ({} "
+								"group(s))", sharedGroups));
+						else
+							EDITOR_INFO_TAG(LOG_TAG, "Sign kits: no two kit signs read the same (sharing not checked)");
+						s.kitPhase = 2;
+						break;
+					}
+
+					case 2:
+					{
+						// Moved and turned (PROPERTIES / the gizmo write the row; one undo step): no rebuild
+						s.kitRow = AirportEdit::Capture(airport->airport, AirportElementKind::Sign, s.signIndex);
+						s.kitObjects = FindKitSignObjects(s.signIndex).all;
+						XPlane::AptSign &row = airport->airport.signs[s.signIndex];
+						const XPlane::GeoProjection &projection = SceneAirports::GetProjection();
+						XPlane::Point2 at = projection.ToLocal(row.latitude, row.longitude);
+						at.x += 4.0;
+						at.z -= 3.0;
+						projection.ToGeo(at, row.latitude, row.longitude);
+						row.heading = static_cast<float>(std::fmod(row.heading + 35.0f, 360.0f));
+						EditChanges::ChangeSet changes = EditChanges::Begin();
+						EditChanges::RowChange &change = changes.rows.emplace_back();
+						change.kind = AirportElementKind::Sign;
+						change.index = s.signIndex;
+						change.before = s.kitRow;
+						change.after = AirportEdit::Capture(airport->airport, AirportElementKind::Sign, s.signIndex);
+						EditChanges::Publish(changes);
+						EditChanges::Record("Move sign", std::move(changes));
+						s.wait = 3;
+						s.kitPhase = 3;
+						break;
+					}
+
+					case 3:
+					case 4:
+					{
+						// Moved (3), then undone (4): the same objects at the sign's new place, turned with it
+						const bool undone = s.kitPhase == 4;
+						const KitSignObjects objects = FindKitSignObjects(s.signIndex);
+						const XPlane::AptSign *sign = FindSign(s.signIndex);
+						const uint64_t part = SceneAirports::FindEntity(AirportElementKind::Sign, s.signIndex);
+						const xMath::Matrix world = WorldOf(part);
+						Check(objects.all == s.kitObjects, std::format("sign kits: {} the sign keeps its objects (no "
+							"rebuild)", undone ? "undoing the move," : "moved and turned,"));
+						const xMath::Matrix merged = WorldOf(objects.sign);
+						double worst = OffSign(world, merged, 0.0f) + TurnError(world, merged, false);
+						std::vector<SignKitPlacement> supports;
+						if (sign)
+							supports = KitSupports(*s.kit, *sign);
+						for (size_t i = 0; i < supports.size() && i < objects.supports.size(); ++i)
+						{
+							const xMath::Matrix post = WorldOf(objects.supports[i]);
+							worst = std::max({ worst, OffSign(world, post, supports[i].x),
+								TurnError(world, post, supports[i].back) });
+						}
+						// The sign's entity itself is where the row says (the heading as Place gives one: a turn
+						// about -Y)
+						const XPlane::GeoProjection &projection = SceneAirports::GetProjection();
+						const XPlane::Point2 local =
+							sign ? projection.ToLocal(sign->latitude, sign->longitude) : XPlane::Point2{};
+						const XPlane::Point2 forward = XPlane::HeadingToDirection(sign ? sign->heading : 0.0);
+						const double placed = sign ? std::hypot(world.m30 - local.x, world.m32 - local.z) : 1e9;
+						const double axis = std::hypot(world.m00 + forward.z, world.m02 - forward.x);
+						Check(placed < 0.05 && axis < 1e-3 && worst < 0.01, std::format("sign kits: ... its merged "
+							"object and supports follow it, turned with it ({:.4f} m off the row, axis {:.5f}, "
+							"objects {:.4f} m off)", placed, axis, worst));
+						if (!undone)
+						{
+							Check(EditorHistory::GetUndoLabel() == "Move sign" && EditorHistory::Undo(),
+								"sign kits: Undo the move");
+							const XPlane::AptSign *back = FindSign(s.signIndex);
+							const XPlane::AptSign *old = std::get_if<XPlane::AptSign>(&s.kitRow);
+							Check(back && old && SameSign(*back, *old), "sign kits: ... puts the row back bit for bit");
+							s.wait = 3;
+							s.kitPhase = 4;
+						}
+						else
+							s.kitPhase = 5;
+						break;
+					}
+
+					case 5:
+					{
+						// A text edit rebuilds only that sign: another kit sign keeps its objects
+						s.kitObjects = FindKitSignObjects(s.signIndex).all;
+						s.kitOtherObjects.clear();
+						if (s.kitOther != ~0u)
+							s.kitOtherObjects = FindKitSignObjects(s.kitOther).all;
+						const bool updated = SignPlacement::UpdateSign(s.signIndex, SIGN_CLICKED, 2);
+						Check(updated, "sign kits: the sign's text is edited (Update selected sign)");
+						s.kitFrames = 0;
+						s.kitPhase = updated ? 6 : RESTORE;
+						break;
+					}
+
+					case 6:
+					case 7:
+					{
+						const KitSignObjects objects = FindKitSignObjects(s.signIndex);
+						const bool rebuilt = objects.sign != 0 && objects.all != s.kitObjects;
+						if (!rebuilt && ++s.kitFrames < 600)
+							break;
+						if (s.kitPhase == 7)
+						{
+							Check(rebuilt, "sign kits: ... drawn with the kit again");
+							s.kitPhase = 20;	// PROPERTIES' kit and padding, then on to the sign the kit can't show
+							break;
+						}
+						Check(rebuilt, std::format("sign kits: an edited kit sign is rebuilt with its new text ({} "
+							"frame(s))", s.kitFrames + 1));
+						if (s.kitOther != ~0u)
+						{
+							const std::vector<uint64_t> other = FindKitSignObjects(s.kitOther).all;
+							const bool kept = !other.empty() && other == s.kitOtherObjects &&
+								std::ranges::all_of(other, [](const uint64_t id)
+								{
+									return EditorScene::FindHandle(id) != entt::null;
+								});
+							Check(kept, "sign kits: ... and only it: another kit sign keeps its objects");
+						}
+						else
+							EDITOR_INFO_TAG(LOG_TAG, "Sign kits: no other kit sign (only-that-sign not checked)");
+						const bool undone = EditorHistory::GetUndoLabel() == "Edit sign" && EditorHistory::Undo();
+						const XPlane::AptSign *sign = FindSign(s.signIndex);
+						Check(undone && sign && sign->text == SIGN_ADDED, "sign kits: Undo puts the old text back");
+						s.kitObjects = objects.all;
+						s.kitFrames = 0;
+						s.kitPhase = 7;
+						break;
+					}
+
+					case 8:
+					{
+						// A sign the kit can't show: the invalid marker, with the reason
+						s.kitUnshowable.clear();
+						for (const char *text : { "{@Y}A.B", "{@Y}.", "{@R}A.B", "{@B}1", "{@L}A|B", "{@Y}{r3}",
+							"{@Y}{safety}" })
+						{
+							XPlane::AptSign probe;
+							probe.text = text;
+							probe.size = 2;
+							if (XPlane::ParseSignText(text).IsValid() && !LayoutWithKit(*s.kit, probe).errors.empty())
+							{
+								s.kitUnshowable = text;
+								break;
+							}
+						}
+						const XPlane::AptSign *sign = FindSign(s.signIndex);
+						if (s.kitUnshowable.empty() || !sign)
+						{
+							EDITOR_INFO_TAG(LOG_TAG, "Sign kits: the kit shows every test text (marker not checked)");
+							s.kitPhase = 10;
+							break;
+						}
+						s.kitSignsBefore = SignCount();
+						const bool added = SignPlacement::AddSign(context, sign->latitude, sign->longitude,
+							sign->heading, s.kitUnshowable, 2);
+						Check(added && SignCount() == s.kitSignsBefore + 1, std::format("sign kits: a sign the kit "
+							"can't show ('{}') is added", s.kitUnshowable));
+						s.kitFrames = 0;
+						s.kitPhase = added ? 9 : 10;
+						break;
+					}
+
+					case 9:
+					{
+						const uint32_t index = static_cast<uint32_t>(s.kitSignsBefore);
+						const uint64_t part = SceneAirports::FindEntity(AirportElementKind::Sign, index);
+						const XPlane::AirportElementComponent *element =
+							part ? SceneAirports::FindElement(part) : nullptr;
+						if (!element && ++s.kitFrames < 600)
+							break;
+						std::vector<uint64_t> objects;
+						SceneAirports::FindRowObjects(AirportElementKind::Sign, index, objects);
+						const std::string problem = SceneAirports::GetSignKitProblem(index);
+						Check(element && element->triangles > 0 && objects.empty(),
+							"sign kits: ... drawn as the invalid sign marker, no objects");
+						Check(problem.find("kit '" + s.kitId + "'") != std::string::npos,
+							std::format("sign kits: ... the scene says why: \"{}\"", problem));
+						Check(EditorHistory::GetUndoLabel() == "Add sign" && EditorHistory::Undo() &&
+							SignCount() == s.kitSignsBefore, "sign kits: ... and Undo takes it away");
+						s.wait = 5;
+						s.kitPhase = 10;
+						break;
+					}
+
+					case 10:
+						// Hide the sign: its objects are hidden with it
+						s.kitObjects = FindKitSignObjects(s.signIndex).all;
+						EditorVisibility::SetHidden(context, { target }, true);
+						Check(EditorVisibility::IsHidden(target), "sign kits: the kit sign is hidden");
+						s.wait = 3;
+						s.kitPhase = 11;
+						break;
+
+					case 11:
+						Check(AllHidden(s.kitObjects), std::format("sign kits: ... its {} object(s) with it",
+							s.kitObjects.size()));
+						Check(EditorHistory::Undo() && !EditorVisibility::IsHidden(target),
+							"sign kits: ... shown again (Undo)");
+						s.wait = 3;
+						s.kitPhase = 12;
+						break;
+
+					case 12:
+						// Locked: its objects are locked with it (picks and tools leave them alone)
+						Check(NoneHidden(s.kitObjects), "sign kits: ... its objects shown again");
+						EditorVisibility::SetLocked(context, { target }, true);
+						s.wait = 2;
+						s.kitPhase = 13;
+						break;
+
+					case 13:
+					{
+						const bool locked = !s.kitObjects.empty() && std::ranges::all_of(s.kitObjects,
+							[](const uint64_t id) { return EditorVisibility::IsEntityLocked(id); });
+						Check(locked && EditorSelection::IsReadOnly(target),
+							"sign kits: a locked kit sign's objects are locked");
+						Check(EditorHistory::Undo(), "sign kits: ... and Undo unlocks it");
+						s.wait = 2;		// The visibility module updates its locked entities on its next tick
+						s.kitPhase = 14;
+						break;
+					}
+
+					case 14:
+					{
+						const bool unlocked = !EditorVisibility::IsLocked(target) && std::ranges::none_of(s.kitObjects,
+							[](const uint64_t id) { return EditorVisibility::IsEntityLocked(id); });
+						Check(unlocked, "sign kits: ... the sign and its objects unlocked");
+						// The Signs group hidden: the objects under it too
+						const entt::entity part =
+							EditorScene::FindHandle(SceneAirports::FindEntity(AirportElementKind::Sign, s.signIndex));
+						const RelationshipComponent *relation =
+							part != entt::null ? EditorScene::TryGet<RelationshipComponent>(part) : nullptr;
+						const uint64_t group = relation ? static_cast<uint64_t>(relation->pParentHandle) : 0;
+						const XPlane::AirportElementComponent *groupElement = SceneAirports::FindElement(group);
+						Check(groupElement && groupElement->kind == AirportElementKind::Group,
+							"sign kits: the Signs group is found");
+						if (groupElement)
+						{
+							EditorVisibility::SetHidden(context, { EditorVisibility::ForEntity(group) }, true);
+							s.wait = 3;
+							s.kitPhase = 15;
+						}
+						else
+							s.kitPhase = RESTORE;
+						break;
+					}
+
+					case 15:
+						Check(AllHidden(s.kitObjects), "sign kits: hiding the Signs group hides the sign's objects");
+						Check(EditorHistory::Undo(), "sign kits: ... shown again (Undo)");
+						s.wait = 3;
+						s.kitPhase = 16;
+						break;
+
+					case 16:
+						Check(NoneHidden(s.kitObjects), "sign kits: ... the objects shown again");
+						// Isolated: the sign keeps its objects, another kit sign's go
+						s.kitOtherObjects.clear();
+						if (s.kitOther != ~0u)
+							s.kitOtherObjects = FindKitSignObjects(s.kitOther).all;
+						EditorSelection::Select(context, target);
+						EditorVisibility::Isolate(context);
+						Check(EditorVisibility::IsIsolating(), "sign kits: the kit sign is isolated");
+						s.wait = 3;
+						s.kitPhase = 17;
+						break;
+
+					case 17:
+						Check(NoneHidden(s.kitObjects) && (s.kitOtherObjects.empty() || AllHidden(s.kitOtherObjects)),
+							"sign kits: ... its objects stay shown, another kit sign's are hidden");
+						EditorVisibility::ExitIsolation();
+						EditorSelection::Clear(context);
+						s.wait = 3;
+						s.kitPhase = 18;
+						break;
+
+					case 18:
+						Check(!EditorVisibility::IsIsolating() && NoneHidden(s.kitObjects) &&
+							NoneHidden(s.kitOtherObjects), "sign kits: ... and everything shows again after it");
+						s.kitPhase = 30;	// The project's SIGN KITS, when a project is open
+						break;
+
+					case 20:
+					{
+						// PROPERTIES: the sign's padding (SignPlacement::SetSignKit, what its Padding combo calls) is
+						// one undo step that rebuilds only that sign
+						const XPlane::AptSign *sign = FindSign(s.signIndex);
+						if (!sign)
+						{
+							Check(false, "sign kits (PROPERTIES): the sign is there");
+							s.kitPhase = RESTORE;
+							break;
+						}
+						s.kitRow = AirportEdit::Capture(airport->airport, AirportElementKind::Sign, s.signIndex);
+						s.kitObjects = FindKitSignObjects(s.signIndex).all;
+						s.kitOtherObjects.clear();
+						if (s.kitOther != ~0u)
+							s.kitOtherObjects = FindKitSignObjects(s.kitOther).all;
+						s.kitHistory = EditorHistory::GetRevision();
+						const bool unchanged = !SignPlacement::SetSignKit(s.signIndex, sign->kit, sign->kitPadding);
+						Check(unchanged && EditorHistory::GetRevision() == s.kitHistory, "sign kits (PROPERTIES): the "
+							"sign's own kit and padding chosen again change nothing (no undo step)");
+						const XPlane::AptSignKitPadding padding = sign->kitPadding == XPlane::AptSignKitPadding::Start ?
+							XPlane::AptSignKitPadding::End : XPlane::AptSignKitPadding::Start;
+						const std::string kit = sign->kit;
+						const bool edited = SignPlacement::SetSignKit(s.signIndex, kit, padding);
+						sign = FindSign(s.signIndex);
+						Check(edited && sign && sign->kitPadding == padding && sign->kit == kit &&
+							EditorHistory::GetRevision() == s.kitHistory + 1 &&
+							EditorHistory::GetUndoLabel() == "Edit sign padding", std::format("sign kits (PROPERTIES): "
+							"Padding {} is one undo step (\"Edit sign padding\")",
+							padding == XPlane::AptSignKitPadding::Start ? "Start" : "End"));
+						s.kitFrames = 0;
+						s.kitPhase = edited ? 21 : RESTORE;
+						break;
+					}
+
+					case 21:
+					case 22:
+					case 24:
+					case 26:
+					{
+						// 21: rebuilt with the new padding (only it); 22, 24, 26: drawn with the kit again after an
+						// Undo
+						const KitSignObjects objects = FindKitSignObjects(s.signIndex);
+						const bool rebuilt = objects.sign != 0 && objects.all != s.kitObjects;
+						if (!rebuilt && ++s.kitFrames < 600)
+							break;
+						const bool undone = s.kitPhase != 21;
+						Check(rebuilt, std::format("sign kits (PROPERTIES): {} ({} frame(s))", undone ?
+							"after the Undo, the sign is drawn with its kit again" : "the sign is rebuilt with its new "
+							"padding", s.kitFrames + 1));
+						if (s.kitOther != ~0u)
+						{
+							const std::vector<uint64_t> other = FindKitSignObjects(s.kitOther).all;
+							const bool kept = !other.empty() && other == s.kitOtherObjects &&
+								std::ranges::all_of(other, [](const uint64_t id)
+								{
+									return EditorScene::FindHandle(id) != entt::null;
+								});
+							Check(kept, "sign kits (PROPERTIES): ... and only it: another kit sign keeps its objects");
+						}
+						s.kitObjects = objects.all;
+						s.kitFrames = 0;
+						if (s.kitPhase == 21)
+						{
+							const bool undo = EditorHistory::GetUndoLabel() == "Edit sign padding" &&
+								EditorHistory::Undo();
+							const XPlane::AptSign *sign = FindSign(s.signIndex);
+							const XPlane::AptSign *old = std::get_if<XPlane::AptSign>(&s.kitRow);
+							Check(undo && sign && old && SameSign(*sign, *old), "sign kits (PROPERTIES): Undo puts the "
+								"padding back, the row bit for bit");
+							s.kitPhase = 22;
+							break;
+						}
+						if (s.kitPhase == 26)
+						{
+							s.kitPhase = 8;
+							break;
+						}
+						// 22: X-Plane's own sign; 24: a kit the project doesn't list
+						const XPlane::AptSign *sign = FindSign(s.signIndex);
+						const std::string kit =
+							s.kitPhase == 22 ? std::string(XPlane::XPLANE_SIGN_KIT_ID) : MISSING_KIT;
+						s.kitHistory = EditorHistory::GetRevision();
+						const bool edited = sign && SignPlacement::SetSignKit(s.signIndex, kit, sign->kitPadding);
+						Check(edited && EditorHistory::GetRevision() == s.kitHistory + 1 &&
+							EditorHistory::GetUndoLabel() == "Edit sign kit", std::format("sign kits (PROPERTIES): "
+							"Sign kit '{}' is one undo step (\"Edit sign kit\")", kit));
+						s.kitPhase = edited ? s.kitPhase + 1 : RESTORE;
+						break;
+					}
+
+					case 23:
+					case 25:
+					{
+						// 23: drawn as X-Plane's sign (its own mesh, no objects); 25: the invalid marker, with the
+						// reason
+						const bool xplane = s.kitPhase == 23;
+						const uint64_t part = SceneAirports::FindEntity(AirportElementKind::Sign, s.signIndex);
+						const XPlane::AirportElementComponent *element =
+							part ? SceneAirports::FindElement(part) : nullptr;
+						std::vector<uint64_t> objects;
+						SceneAirports::FindRowObjects(AirportElementKind::Sign, s.signIndex, objects);
+						const bool redrawn = element && element->triangles > 0 && objects.empty();
+						if (!redrawn && ++s.kitFrames < 600)
+							break;
+						const std::string problem = SceneAirports::GetSignKitProblem(s.signIndex);
+						if (xplane)
+						{
+							Check(redrawn && problem.empty(), std::format("sign kits (PROPERTIES): with Sign kit "
+								"X-Plane the sign is X-Plane's own (a mesh of its own, no kit objects; {} frame(s))",
+								s.kitFrames + 1));
+						}
+						else
+						{
+							Check(redrawn && problem.find(MISSING_KIT) != std::string::npos, std::format("sign kits "
+								"(PROPERTIES): a kit that isn't there draws the invalid sign marker, saying why: "
+								"\"{}\"", problem));
+						}
+						if (s.kitOther != ~0u)
+						{
+							Check(FindKitSignObjects(s.kitOther).all == s.kitOtherObjects,
+								"sign kits (PROPERTIES): ... another kit sign keeps its objects");
+						}
+						const bool undo = EditorHistory::GetUndoLabel() == "Edit sign kit" && EditorHistory::Undo();
+						const XPlane::AptSign *sign = FindSign(s.signIndex);
+						const XPlane::AptSign *old = std::get_if<XPlane::AptSign>(&s.kitRow);
+						Check(undo && sign && old && SameSign(*sign, *old), "sign kits (PROPERTIES): Undo puts the "
+							"sign's kit back, the row bit for bit");
+						s.kitObjects.clear();
+						s.kitFrames = 0;
+						s.kitPhase = xplane ? 24 : 26;
+						break;
+					}
+
+					case 30:
+					{
+						// The PROJECT panel's SIGN KITS through the functions it calls (a project with a file only;
+						// without one the import path is checked by ProjectFormatTests)
+						const ProjectFile::ProjectDocument *document = EditorProjects::GetDocument();
+						if (!document || !document->HasFile())
+						{
+							EDITOR_INFO_TAG(LOG_TAG, "Sign kits: no saved project open, so importing kits isn't "
+								"checked here (ProjectFormatTests check CheckSignKitImport and CopySignKitFolder)");
+							s.kitPhase = 40;
+							break;
+						}
+						CheckProjectSignKits();
+						s.wait = 5;
+						s.kitPhase = 40;
+						break;
+					}
+
+					case 40:
+					{
+						// The SIGN EDITOR's kit choice, Place / Update with a kit and its preview, without its UI
+						if (s.kit)
+							CheckSignEditorKits(context, *s.kit, s.kitId, s.signIndex);
+						s.wait = 5;
+						s.kitPhase = RESTORE;
+						break;
+					}
+
+					default:
+					{
+						// The kits as they were: a made-up kit's signs are X-Plane's again, its folder removed
+						if (!s.kitFolder.empty())
+						{
+							if (airport && s.kitBefore)
+							{
+								SceneAirports::SetSignKits(*s.kitBefore, airport);
+								Check(FindKitSignObjects(s.signIndex).all.empty() &&
+									SceneAirports::GetSignKits() == *s.kitBefore,
+									"sign kits: the kits are put back (the sign drawn without one)");
+							}
+							std::error_code ec;
+							std::filesystem::remove_all(s.kitFolder, ec);
+							s.kitFolder.clear();
+						}
+						s.kit.reset();
+						s.kitBefore.reset();
+						s.wait = 5;
+						s.step = Step::SignEnd;
+						break;
+					}
+				}
 				break;
 			}
 

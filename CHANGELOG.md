@@ -9,6 +9,20 @@ versions.
 
 ### Added
 
+- **Sign kits: your own modular sign art** (0.2.197.698, #116). A project's airport signs can be drawn with a *sign
+  kit*, a folder of OBJ pieces and a `signkit.json` manifest, instead of X-Plane's sign atlas (checked against X-Codr's
+  AEP taxi signs: the 752 signs AEP-Live generated are laid out and merged piece for piece the same). **PROJECT › SIGN
+  KITS** imports a kit (linked where it is or copied into the project), shows the sizes and colours it has, reloads and
+  removes it; **PROPERTIES** chooses each airport's default kit and each sign's kit and padding; the SIGN EDITOR
+  previews the sign built from the kit's pieces, greys out what the kit can't show and has a **Kit** tab for its own
+  glyphs. The viewport draws a kit sign as one merged object on its supports, or as the red invalid-sign marker with the
+  reason. **Export Scenery Pack** writes kit signs as generated OBJs in `objects/signs/<kit id>/` placed in the DSF
+  tile, not as apt.dat rows; a sign its kit can't show, and every kit sign of an apt.dat written alone, stays X-Plane's
+  own sign with a warning, and **VALIDATION** lists them before you export. Projects keep their kits in `.edX` and
+  `.sex` (a project without kits saves byte for byte as before); `earth.wed.xml` can't, and the WED export says so.
+  `--sign-kit <folder>` previews a kit on any airport. Manual chapter: [Sign kits](docs/manual/chapters/sign-kits.md),
+  with the `signkit.json` reference for kit authors. For developers: `xp_sign_kit.*` loads a kit, lays a sign out and
+  merges its pieces (std-only, `XPlaneFormatTests`), `xp_obj8_writer.*` writes static OBJ8 objects.
 - **SIGN EDITOR** (0.2.189.690, #116). A panel, open by default and docked on the right, that builds an airport sign
   (apt.dat row 20) from X-Plane's own sign art instead of its text syntax. Wide, it has three columns (**SIGN LAYOUT**,
   **GLYPHS** and **SIGN LIBRARY**; the front view; the back view) with the name, size, text and buttons under both

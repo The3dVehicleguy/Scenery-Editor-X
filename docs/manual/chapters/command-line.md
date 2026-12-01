@@ -15,6 +15,8 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--project <file>` | Opens a project (`.edX`, `.sex` or `earth.wed.xml`). This is what double-clicking a project file runs. A relative path is relative to the folder the editor was started from. |
 | `--xp-airport <id>` | Opens an airport from the airport index by its ID, for example `--xp-airport KSEA`. |
 | `--xp-airport-camera x,y,z,yaw,pitch` | After the airport (or project airport) opens, puts the camera here: meters from the airport's center (+X east, +Y up, +Z south), then heading and pitch in degrees. The center is the middle of the area the camera frames, not the datum that **PROPERTIES** positions are measured from. To look at a known spot, use its latitude and longitude in an `--env-scenario` file instead. |
+| `--sign-kit <folder>` | Draws the signs of the airport `--xp-airport` opens with the [sign kit](sign-kits.md) in this folder (the folder holding its `signkit.json`), as if it were the airport's default kit. A preview for checking a kit and for captures: nothing is written to the airport, its pack or a project, and other airports you open draw X-Plane's signs. A relative path is relative to the folder the editor was started from. |
+| `--select-sign <n>` | Once the first airport (or project airport) is built, selects its sign *n* (counted from 1, as the PROJECT panel's validation numbers signs), so **PROPERTIES** shows it; `0` selects the airport itself. A capture aid. |
 | `--xp-gateway <scenery id>` | Downloads and installs a Scenery Gateway submission by its scenery ID. |
 | `--xp-package-root <folder>` | Where `--xp-gateway` installs the pack. |
 | `--xp-object <file.obj>` | Places an X-Plane object file in the scene (repeat for several). |
@@ -22,6 +24,7 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--xp-position x,y,z` | Where `--xp-object` / `--xp-asset` place things, in meters (+X east, +Y up, +Z south). |
 | `--sign-editor "<text>"` | Opens the [SIGN EDITOR](sign-editor.md) with this sign text (X-Plane's sign syntax, for example `{@Y}A{@L}22{^r}`) as its working sign, and brings its tab to the front unless `--focus-panel` is given. For captures and checks. |
 | `--sign-editor-float <width>` | Floats the SIGN EDITOR as a window this many pixels wide, centered in the editor window. A capture aid for looking at the wide and compact layouts. |
+| `--project-float <width>` | Floats the **PROJECT** panel this many pixels wide and nearly as tall as the editor window, centered, and brings it to the front. A capture aid for its sections (**SIGN KITS** and the rest) when its dock is short; the floating panel isn't saved in the layout, so the next start finds it docked as before. |
 | `--lighting-editor <file.obj>` | Opens the [Lighting Editor](lighting-editor.md) on an object file. |
 | `--viewport2` | Opens VIEWPORT 2 at startup. |
 | `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
@@ -109,7 +112,7 @@ Without these options the editor starts at 10:00 local time on July 15, in clear
 | `--verbose` | More detail in the log. |
 | `--renderdoc` | Loads RenderDoc's capture library at startup (developers; RenderDoc must be installed). |
 | `--tools-selftest` | Runs the editor's automated viewport tool tests on the open airport or project and logs PASS / FAIL. For developers: it edits the scene (and undoes its edits). |
-| `--sign-selftest` | Runs the SIGN EDITOR's automated tests on the open airport: placing a sign, **Update selected sign** and undo, with the edits undone afterwards. Logs PASS / FAIL and a summary. For developers. |
+| `--sign-selftest` | Runs the SIGN EDITOR's automated tests on the open airport: placing a sign, **Update selected sign** and undo, then signs drawn with a sign kit (the airport's default kit, else a made-up one) and their **Sign kit** and **Padding** edits, with the edits undone afterwards. With a saved project open (`--project`), it also imports a made-up sign kit into the project (linked, then copied into its folder) the way **SIGN KITS** does, and undoes that. Logs PASS / FAIL and a summary. For developers. |
 | `--lighting-selftest` | Runs the Lighting Editor's automated tests on an object it writes to a temporary folder, and logs PASS / FAIL and a summary. With `--project`, it also checks that the project comes through untouched. For developers. |
 
 ### Vulkan check exit codes

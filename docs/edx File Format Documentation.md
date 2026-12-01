@@ -85,6 +85,7 @@ corrupts it (the editor detects that and says so).
 | `Project` | The header (below). Required: a file without it isn't a project. |
 | `Datum` | Optional reference point: `latitude`, `longitude`, `elevation` (m). Without it the first airport's datum is used. |
 | `Libraries` | Libraries the scenery uses. Items point at them with `associated-library` = `short-id`. |
+| `SignKits` | Sign kits the airports' signs are drawn with (below). Left out when there are none. |
 | `Airports` | Airports, as apt.dat 12.00 data (below). |
 | `Assets` | The scene hierarchy: groups, airports, placements. The top level is WorldEditor's "world". |
 | `Library` | For asset libraries: the `library.txt` being authored (below). |
@@ -110,6 +111,18 @@ corrupts it (the editor detects that and says so).
 `Library` (name), `local-path` (its library.txt, relative to the X-Plane folder), `entry-count`, `uuid`, `short-id`
 (8 hex digits). The PROJECT panel's *Find Used Libraries* fills this from the X-Plane library index: the short id is
 derived from the library name, so every machine computes the same one.
+
+### `SignKits`
+
+```json
+"SignKits": [
+	{"id": "aep-taxisigns", "name": "AEP taxi signs", "folder": "signkits/AEP Taxisigns"}
+]
+```
+
+`id` (the `id` in the kit's `signkit.json`; signs and airports name the kit by it, and it can't be `xplane` in any
+case), `name` (the kit's name, shown while the kit can't be read) and `folder` (the folder holding `signkit.json`,
+relative to the project folder, `/` separated).
 
 ### `Assets`: the hierarchy
 
@@ -162,6 +175,14 @@ verbatim). Empty lists are left out. Codes are apt.dat's (surface `26`, approach
 the apt.dat bezier control point; `line` / `light` the painted line / light string starting at the node).
 WorldEditor's airport flags are `has-atc` and `scenery-id` (the Gateway submission).
 
+Sign kits are the project's, not apt.dat's (row 20 has no field for them), and appear only when set:
+
+| Key | Where | Meaning |
+|---|---|---|
+| `default-sign-kit` | airport | The kit (an `id` in `SignKits`) its signs use when they name none. Absent: X-Plane's own signs. |
+| `kit` | sign | Absent: the airport's `default-sign-kit`; `xplane`: X-Plane's own sign whatever the default; else a kit `id`. |
+| `kit-padding` | sign | Where a kit sign pads its shorter face: `start` or `end`. Absent: what the kit says (its `shorterFace`). |
+
 The first version of this document's friendly keys are still read: an `Airport` object with `ICAO`, `IATA`, `FAA`,
 `City`, `State`, `Country`, `RegionCode`, `DatumLat`, `DatumLon`, `TransitionAlt`, `TransitionLevel` (they become 1302
 metadata), `Elevation` (feet), `MagVar` (kept in `other-properties`) and `Libraries`. Saving writes the current layout.
@@ -212,9 +233,10 @@ Little-endian throughout.
 | 24 | 8 | Total file size (truncation check) |
 | 32 | 32 × count | Chunk table: tag (4 chars), version (u32), offset (u64), size (u64), CRC-32 (u32), reserved (u32) |
 
-Chunks: `INFO` (project header, datum, WED preferences, properties), `LIBS` (library references), `APRT` (one per
-airport, in order), `ITEM` (the hierarchy), `LIBR` (asset libraries' library.txt). Other tags are skipped, so newer
-editors can add chunks; the editor's cache adds `STMP` (source file stamp) and `RCVR` (recovery record).
+Chunks: `INFO` (project header, datum, WED preferences, properties), `LIBS` (library references), `SKIT` (sign kits,
+only when the project lists some), `APRT` (one per airport, in order), `ITEM` (the hierarchy), `LIBR` (asset
+libraries' library.txt). Other tags are skipped, so newer editors can add chunks; the editor's cache adds `STMP`
+(source file stamp) and `RCVR` (recovery record).
 
 Every chunk is checked against its CRC before it is decoded; a damaged or truncated file is refused with the reason
 ("Chunk APRT 0 is damaged: checksum mismatch") instead of loading garbage. (The cache's recovery files load what
@@ -253,6 +275,8 @@ What doesn't cross, with the console warning it produces:
 * Row-15 legacy startups become ramp starts; WED keeps one ceiling, visibility and pattern rule per ATC flow.
 * Curved taxi routes become straight (apt.dat 1203 shape points aren't modeled yet).
 * Items' `other-properties` have no place in earth.wed.xml.
+* WED has no sign kits: a sign drawn with one is written as X-Plane's own sign with the same text and size (the
+  project keeps its kit). Importing gives signs no kit, so they follow their airport's default.
 
 ---
 

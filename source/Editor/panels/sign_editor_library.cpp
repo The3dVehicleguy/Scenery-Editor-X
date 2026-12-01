@@ -30,6 +30,7 @@
  */
 #include "sign_editor_panel.h"
 #include "sign_preview.h"
+#include <Editor/core/editor_project.h>
 #include <Editor/core/editor_theme.h>
 #include <Editor/core/editor_ui.h>
 #include <algorithm>
@@ -123,6 +124,13 @@ namespace SceneryEditorX
 		{
 			const size_t slash = virtualPath.find_last_of('/');
 			return slash == std::string::npos ? virtualPath : virtualPath.substr(slash + 1);
+		}
+
+		/* @brief The open project's kit with this id, when it lists it (usable or not); nullptr otherwise. */
+		const ProjectFile::ProjectSignKit *FindProjectKit(const std::string &id)
+		{
+			const ProjectFile::ProjectSignKits *kits = EditorProjects::GetSignKits();
+			return kits && !id.empty() ? kits->Find(id) : nullptr;
 		}
 	}
 
@@ -242,8 +250,17 @@ namespace SceneryEditorX
 		{
 			LibraryCard card;
 			card.entry = entry;
-			card.parsed = XPlane::ParseSignText(entry.text);
+			// A sign saved with a kit the open project has reads with the kit's glyph names; the card shows X-Plane's
+			// art either way, its kit as a badge
+			const ProjectFile::ProjectSignKit *kit = FindProjectKit(entry.kit);
+			card.parsed = XPlane::ParseSignText(entry.text, kit ? kit->parse : XPlane::SignParseOptions{});
 			card.layout = XPlane::LayoutSign(card.parsed, entry.size);
+			if (XPlane::IsXPlaneSignKitId(entry.kit))
+				card.kitName = Tr(Ctx("sign kit choice", "X-Plane"));
+			else if (kit)
+				card.kitName = kit->kit && !kit->kit->name.empty() ? kit->kit->name : kit->reference.name;
+			if (card.kitName.empty())
+				card.kitName = entry.kit;
 			card.kind = XPlane::ClassifySign(card.parsed);
 			card.backFace = card.parsed.front.glyphs.empty() && !card.parsed.back.glyphs.empty();
 			card.searchKey = Lower(entry.name) + "\n" + Lower(entry.text);
@@ -275,8 +292,9 @@ namespace SceneryEditorX
 	{
 		if (!CanSaveToLibrary(nullptr))
 			return;
+		// The sign's kit choice goes with it (the library names it; a project that has it gives it back)
 		const XPlane::SignLibraryEntry entry{ XPlane::TrimSignName(m_Working.name),
-			XPlane::WriteSignText(m_Working.parsed), m_Working.size };
+			XPlane::WriteSignText(m_Working.parsed), m_Working.size, {}, m_Working.kit, m_Working.kitPadding };
 		const std::optional<XPlane::SignLibraryChange> result = ChangeLibrary([&entry](XPlane::SignLibrary &library)
 			{ return XPlane::PutSignLibraryEntry(library, entry); });
 		if (result == XPlane::SignLibraryChange::Replaced)
@@ -294,12 +312,23 @@ namespace SceneryEditorX
 		PushUndo(TakeSnapshot());
 		m_Working.name = entry.name;
 		m_Working.size = std::clamp(entry.size, 1, 5);
+		// Its kit when the open project has it (or X-Plane's sign); else the airport's default, saying so
+		const bool missing = !entry.kit.empty() && !XPlane::IsXPlaneSignKitId(entry.kit) &&
+			!FindProjectKit(entry.kit);
+		TakeKit(missing ? std::string() : entry.kit, entry.kitPadding);
 		SetText(entry.text);
 		m_Working.source.reset();
 		m_Working.dirty = false;
 		m_NameEdit.reset();
 		ResetEditState();
-		SetHint(TrF("Loaded \"{}\" from the sign library", entry.name), false);
+		if (missing)
+		{
+			// TRANSLATORS: Loading a saved sign whose sign kit (its id) the open project doesn't have
+			SetHint(TrF("Loaded \"{}\" from the sign library. It was saved with the sign kit '{}', which this project "
+				"doesn't have: it uses the airport's default kit", entry.name, entry.kit), true);
+		}
+		else
+			SetHint(TrF("Loaded \"{}\" from the sign library", entry.name), false);
 	}
 
 	bool SignEditorPanel::RenameLibrarySign(const std::string &from, const std::string &name)
@@ -472,6 +501,11 @@ namespace SceneryEditorX
 				ImGui::TextDisabled("%s \xC2\xB7 %d \xC2\xB7 %s", Tr(KindName(card.kind)), card.entry.size,
 					XPlane::GetSignSizeName(card.entry.size));
 				ImGui::TextDisabled("%s", card.entry.text.c_str());
+				if (!card.kitName.empty())
+				{
+					// TRANSLATORS: A saved sign's tooltip: the sign kit it was saved with
+					ImGui::TextDisabled("%s %s", SEDX_ICON_PUZZLE_PIECE, TrF("Sign kit: {}", card.kitName).c_str());
+				}
 				ImGui::TextUnformatted(Tr("Click to load it into the editor; right-click to rename or delete"));
 				ImGui::EndTooltip();
 			}
@@ -487,6 +521,13 @@ namespace SceneryEditorX
 				options.scale = scale;
 				SignPreview::DrawSignElevation(draw, ImVec2(min.x + pad, min.y + pad),
 					ImVec2(max.x - pad, min.y + pad + previewHeight), card.parsed, card.layout, atlas, options);
+				// A sign saved with a kit: its badge in the preview's top-right corner
+				if (!card.kitName.empty())
+				{
+					const ImVec2 badge = ImGui::CalcTextSize(SEDX_ICON_PUZZLE_PIECE);
+					SignPreview::DrawTag(draw, ImVec2(max.x - pad * 2.0f - badge.x - std::round(4.0f * scale),
+						min.y + pad * 2.0f), SEDX_ICON_PUZZLE_PIECE, Palette::Accent, std::round(2.0f * scale));
+				}
 
 				// The name, then the kind and the size code ("Direction · 2")
 				const float textTop = min.y + pad * 2.0f + previewHeight;

@@ -34,6 +34,7 @@
 #include <optional>
 #include <string>
 #include <SceneryEditorX/xplane/xp_apt.h>
+#include <SceneryEditorX/xplane/xp_sign.h>
 
 // -------------------------------------------------------
 
@@ -77,15 +78,27 @@ namespace SceneryEditorX::SignPlacement
 		uint32_t index = 0;									/* Its row among the airport's signs */
 		std::string text;
 		int size = 2;
+		std::string kit;									/* AptSign::kit and kitPadding as added */
+		XPlane::AptSignKitPadding kitPadding = XPlane::AptSignKitPadding::Default;
 	};
 
 	/**
-	 * @brief The next left click on the ground adds this sign. Armed again, it takes the new text and size and stays
-	 * armed (the panel keeps it current as the sign is edited). Forgets an earlier PlacedSign nobody took.
-	 * @param text X-Plane sign text as it is written to apt.dat (WriteSignText's).
-	 * @param size apt.dat size code, 1 to 5.
+	 * @brief The sign parser's options for a sign with this kit choice (AptSign::kit) in the open airport's scene: the
+	 * glyph names of the kit the scene draws it with (its own kit, else the airport's default), none for X-Plane's
+	 * own sign or a kit the scene doesn't have. The text such a sign may hold is what ParseSignText reads with them.
 	 */
-	void Arm(std::string text, int size);
+	[[nodiscard]] XPlane::SignParseOptions GetParseOptions(const std::string &kit);
+
+	/**
+	 * @brief The next left click on the ground adds this sign. Armed again, it takes the new text, size and kit and
+	 * stays armed (the panel keeps it current as the sign is edited). Forgets an earlier PlacedSign nobody took.
+	 * @param text X-Plane sign text as it is written to apt.dat (WriteSignText's), with the kit's glyph names.
+	 * @param size apt.dat size code, 1 to 5.
+	 * @param kit The new sign's kit (AptSign::kit: "" its airport's default).
+	 * @param padding Its padding (AptSign::kitPadding).
+	 */
+	void Arm(std::string text, int size, std::string kit = {},
+		XPlane::AptSignKitPadding padding = XPlane::AptSignKitPadding::Default);
 
 	/* @brief Disarms without adding anything. */
 	void Cancel();
@@ -107,10 +120,11 @@ namespace SceneryEditorX::SignPlacement
 	 * @brief Adds a sign after the open airport's other signs as one undo step ("Add sign"), and selects it once the
 	 * scene has built it (on a later frame).
 	 * @param heading True degrees a viewer of the sign's front looks along (apt.dat row 20's heading).
-	 * @return False without an open airport, while it is locked, or for text X-Plane can't read.
+	 * @param kit The sign's kit (AptSign::kit: "" its airport's default) and padding.
+	 * @return False without an open airport, while it is locked, or for text that doesn't read (GetParseOptions(kit)).
 	 */
 	bool AddSign(EditorContext *context, double latitude, double longitude, float heading, const std::string &text,
-		int size);
+		int size, const std::string &kit = {}, XPlane::AptSignKitPadding padding = XPlane::AptSignKitPadding::Default);
 
 	/**
 	 * @brief Whether the open airport is locked (itself, or as a locked project item or in a locked folder): no sign
@@ -128,18 +142,40 @@ namespace SceneryEditorX::SignPlacement
 
 	/**
 	 * @brief True when the sign shows this already: the same glyphs in the same colours on each face (in any
-	 * spelling) and the same size code. False for a sign that isn't there or whose own text X-Plane can't read.
+	 * spelling) and the same size code, its kit whatever it is. False for a sign that isn't there or whose own text
+	 * doesn't read (each text read with its kit's glyph names, GetParseOptions).
 	 */
 	[[nodiscard]] bool ShowsAlready(uint32_t index, const std::string &text, int size);
 
+	/* @brief ShowsAlready, and the sign has this kit and padding too (AptSign::kit, kitPadding, exactly). */
+	[[nodiscard]] bool ShowsAlready(uint32_t index, const std::string &text, int size, const std::string &kit,
+		XPlane::AptSignKitPadding padding);
+
 	/**
-	 * @brief Writes a text and size into a sign of the open airport (heading and position kept) as one undo step
+	 * @brief Writes a text and size into a sign of the open airport (heading, position and kit kept) as one undo step
 	 * ("Edit sign"); that row is rebuilt. A sign that shows this already (ShowsAlready, whatever its spelling) is left
 	 * as it is: no undo step, its text not rewritten.
 	 * @return True when it wrote the sign; false when it changed nothing: no such sign, a read-only one (locked), text
-	 * X-Plane can't read, or a sign that shows this already.
+	 * that doesn't read, or a sign that shows this already.
 	 */
 	bool UpdateSign(uint32_t index, const std::string &text, int size);
+
+	/**
+	 * @brief UpdateSign that also writes the sign's kit and padding (the SIGN EDITOR's Update selected sign), all in
+	 * one undo step. When only the kit or padding differ, only they change ("Edit sign kit" / "Edit sign padding", as
+	 * PROPERTIES words them): the text keeps its spelling. The text is read with the new kit's glyph names.
+	 * @return False when it changed nothing (as UpdateSign; the same glyphs, size, kit and padding).
+	 */
+	bool UpdateSign(uint32_t index, const std::string &text, int size, const std::string &kit,
+		XPlane::AptSignKitPadding padding);
+
+	/**
+	 * @brief Sets which sign kit draws a sign of the open airport and where it pads its shorter face (PROPERTIES), as
+	 * one undo step ("Edit sign kit", or "Edit sign padding" when only that changed); only that sign is rebuilt.
+	 * @param kit "" for its airport's default kit, XPlane::XPLANE_SIGN_KIT_ID for X-Plane's own sign, else a kit id.
+	 * @return False when it changed nothing: no such sign, a read-only (locked) one, or the same kit and padding.
+	 */
+	bool SetSignKit(uint32_t index, const std::string &kit, XPlane::AptSignKitPadding padding);
 
 	/* @brief The sign the last armed placement added, once. */
 	[[nodiscard]] std::optional<PlacedSign> TakePlaced();
@@ -179,7 +215,7 @@ namespace SceneryEditorX::SignPlacement
 	 */
 	[[nodiscard]] SourceChange FollowSource(SignSource &source);
 
-	/* @brief True when the placed sign's row still holds what was placed (its text and size): not another sign. */
+	/* @brief True when the placed sign's row still holds what was placed (text, size, kit): not another sign. */
 	[[nodiscard]] bool IsPlacedRow(const PlacedSign &placed);
 }
 

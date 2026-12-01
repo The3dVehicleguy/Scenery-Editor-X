@@ -57,7 +57,10 @@ namespace SceneryEditorX::EditorAirports
 	/**
 	 * @brief Starts the airport index, the Gateway client and reads the command line: --xp-airport <id> opens an
 	 * indexed airport, --xp-gateway <scenery id> installs and opens a Gateway submission (into --xp-package-root
-	 * <folder>, or Custom Scenery).
+	 * <folder>, or Custom Scenery), --sign-kit <folder> makes a sign kit the default kit of the --xp-airport airport
+	 * (in memory: a preview, nothing is saved). Other airports opened outside a project draw X-Plane's signs.
+	 * --select-sign <n> selects the first airport's sign n (from 1; 0 the airport itself) once it is built, so
+	 * PROPERTIES shows it (a capture aid).
 	 */
 	void Init();
 

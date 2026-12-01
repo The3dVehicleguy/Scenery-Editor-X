@@ -107,11 +107,22 @@ namespace SceneryEditorX::XPlane
 			return used;
 		}
 
+		/* @brief The kit glyph named name in the options; nullptr when it isn't one. */
+		const SignKitGlyphName *FindKitGlyph(const SignParseOptions &options, const std::string_view name)
+		{
+			for (const SignKitGlyphName &glyph : options.kitGlyphs)
+			{
+				if (glyph.name == name && IsKitGlyphName(glyph.name))
+					return &glyph;
+			}
+			return nullptr;
+		}
+
 		/* @brief One parse: fills the sign and keeps the modal state (side, colour). */
 		class Parser
 		{
 		public:
-			explicit Parser(SignText &sign) : m_Sign(sign) {}
+			Parser(SignText &sign, const SignParseOptions &options) : m_Sign(sign), m_Options(options) {}
 
 			void Run(const std::string_view text)
 			{
@@ -219,6 +230,8 @@ namespace SceneryEditorX::XPlane
 					AddGlyph(std::string(item), SignColor::Fixed, column);
 				else if (Contains(kColouredNames, item))
 					AddColouredGlyph(item, column);
+				else if (const SignKitGlyphName *kit = FindKitGlyph(m_Options, item))
+					AddKitGlyph(*kit, column);
 				else if (item[0] == '^')
 					Error(column, "Unknown glyph '" + std::string(item) + "'");
 				else
@@ -279,6 +292,12 @@ namespace SceneryEditorX::XPlane
 						+ "' is not allowed on a distance-remaining sign (@B takes 0-9)");
 				else
 					AddGlyph(std::string(item), color, column);
+			}
+
+			/* @brief A kit glyph: a fixed one has its own art, a coloured one takes any colour (the kit decides). */
+			void AddKitGlyph(const SignKitGlyphName &glyph, const size_t column)
+			{
+				AddGlyph(glyph.name, glyph.fixed ? SignColor::Fixed : Colour(column), column);
 			}
 
 			void AddGlyph(std::string name, const SignColor color, const size_t column)
@@ -356,6 +375,7 @@ namespace SceneryEditorX::XPlane
 			}
 
 			SignText &m_Sign;
+			const SignParseOptions &m_Options;
 			bool m_OnBack = false;
 			bool m_HaveColour = false;
 			SignColor m_Colour = SignColor::Yellow;
@@ -390,10 +410,30 @@ namespace SceneryEditorX::XPlane
 		return errors.empty() && (!front.glyphs.empty() || !back.glyphs.empty());
 	}
 
+	bool IsKitGlyphName(const std::string_view name)
+	{
+		if (name.size() < 2 || name == "comma" || Contains(kColouredNames, name) || Contains(kFixedNames, name))
+			return false;
+		bool letter = false;
+		for (const char c : name)
+		{
+			const bool lower = c >= 'a' && c <= 'z';
+			if (!lower && !IsDigit(c) && c != '_' && c != '-')
+				return false;
+			letter = letter || lower;
+		}
+		return letter;
+	}
+
 	SignText ParseSignText(const std::string_view text)
 	{
+		return ParseSignText(text, SignParseOptions{});
+	}
+
+	SignText ParseSignText(const std::string_view text, const SignParseOptions &options)
+	{
 		SignText sign;
-		Parser(sign).Run(text);
+		Parser(sign, options).Run(text);
 		return sign;
 	}
 
@@ -1130,11 +1170,18 @@ namespace SceneryEditorX::XPlane
 	}
 
 	SignEditResult InsertGlyph(SignText &text, const bool back, const size_t index, const std::string_view name,
-		SignColor color)
+		const SignColor color)
+	{
+		return InsertGlyph(text, back, index, name, color, SignParseOptions{});
+	}
+
+	SignEditResult InsertGlyph(SignText &text, const bool back, const size_t index, const std::string_view name,
+		SignColor color, const SignParseOptions &options)
 	{
 		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
-		if (!IsKnownGlyph(name))
+		const SignKitGlyphName *kitGlyph = FindKitGlyph(options, name);
+		if (!kitGlyph && !IsKnownGlyph(name))
 			return Refuse("Unknown glyph '" + std::string(name) + "'");
 
 		SignText work = text;
@@ -1142,7 +1189,15 @@ namespace SceneryEditorX::XPlane
 		if (index > glyphs.size())
 			return Refuse("No position " + std::to_string(index) + " on that face");
 
-		if (CanShowGlyph(name, SignColor::Fixed))
+		if (kitGlyph)
+		{
+			// The kit's glyph: its own art (a symbol), or the colour given, as the parser reads it in any colour
+			if (kitGlyph->fixed)
+				color = SignColor::Fixed;
+			else if (color == SignColor::Fixed)
+				return Refuse("'" + std::string(name) + "' needs a colour");
+		}
+		else if (CanShowGlyph(name, SignColor::Fixed))
 		{
 			color = SignColor::Fixed;
 		}
@@ -1159,7 +1214,7 @@ namespace SceneryEditorX::XPlane
 			color = prev.color;
 		}
 
-		if (!CanShowGlyph(name, color))
+		if (!kitGlyph && !CanShowGlyph(name, color))
 			return Refuse(CannotShow(name, color));
 
 		SignGlyph glyph;
@@ -1218,6 +1273,12 @@ namespace SceneryEditorX::XPlane
 
 	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color)
 	{
+		return SetGlyphColor(text, back, std::move(indices), color, SignParseOptions{});
+	}
+
+	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color,
+		const SignParseOptions &options)
+	{
 		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
 
@@ -1235,7 +1296,9 @@ namespace SceneryEditorX::XPlane
 			if (glyphs[index].color == SignColor::Fixed)
 				continue;
 			anyPlain = true;
-			if (!CanShowGlyph(glyphs[index].name, color))
+			// A coloured kit glyph reads in any of the four colours (the kit decides what it can show)
+			const bool kitGlyph = color != SignColor::Fixed && FindKitGlyph(options, glyphs[index].name);
+			if (!kitGlyph && !CanShowGlyph(glyphs[index].name, color))
 				return Refuse(CannotShow(glyphs[index].name, color));
 		}
 		if (!anyPlain)

@@ -102,7 +102,9 @@ namespace SceneryEditorX
 	void SignEditorPanel::OnUIRender(bool &isOpen)
 	{
 		ApplyFloatRequest();
-		if (EditorUI::BeginPanel("SIGN EDITOR###SignEditor", &isOpen))
+		// Floated for a capture: kept out of editor.ini, so the next start finds the panel docked where it was
+		const ImGuiWindowFlags flags = s_FloatWidth > 0.0f ? ImGuiWindowFlags_NoSavedSettings : 0;
+		if (EditorUI::BeginPanel("SIGN EDITOR###SignEditor", &isOpen, flags))
 		{
 			m_KeyOwner = ImGui::GetID("##SignEditorKeys");
 			// The panel's own history while it has focus (Ctrl+Z elsewhere undoes the scene; an active text field
@@ -117,6 +119,7 @@ namespace SceneryEditorX
 			if (!m_LibraryLoaded)
 				LoadLibrary();
 			RefreshAtlas();
+			RefreshKit();
 			FollowPlacement();
 			FollowSelection();
 			ClampEditState();
@@ -181,6 +184,7 @@ namespace SceneryEditorX
 		m_Working.name = Tr("Command line sign");
 		m_Working.size = 2;
 		m_Working.dirty = true;		// Nothing in the scene holds it: a selection doesn't replace it unasked
+		TakeKit({}, XPlane::AptSignKitPadding::Default);
 		SetText(std::move(*s_RequestedText));
 		s_RequestedText.reset();
 		ResetEditState();
@@ -251,31 +255,47 @@ namespace SceneryEditorX
 		// undo / redo). Its undo starts again then: it must never bring back text the scene has moved past.
 		if (change == SourceChange::Edited && m_Working.source && !m_Working.dirty)
 		{
-			const XPlane::AptSign &sign = m_Working.source->row;
-			const bool follows = sign.size != m_Working.size || sign.text != m_Working.text;
+			const XPlane::AptSign sign = m_Working.source->row;
+			const bool kit = sign.kit != m_Working.kit || sign.kitPadding != m_Working.kitPadding;
+			const bool follows = kit || sign.size != m_Working.size || sign.text != m_Working.text;
+			if (kit)
+				TakeKit(sign.kit, sign.kitPadding);
 			if (sign.size != m_Working.size)
 				SetSize(sign.size);
-			if (sign.text != m_Working.text)
+			if (kit || sign.text != m_Working.text)
 				SetText(sign.text);
 			if (follows)
 				ClearHistory();
 		}
 	}
 
-	void SignEditorPanel::LoadSceneSign(const uint32_t index)
+	std::optional<SignEditorPanel::WorkingSign> SignEditorPanel::MakeSceneSign(const uint32_t index)
 	{
 		std::optional<SignPlacement::SignSource> source = SignPlacement::RememberSign(index);
 		if (!source)
+			return std::nullopt;
+		WorkingSign working;
+		// TRANSLATORS: The name a sign loaded from the scene starts with: "Sign 37 of KHVN" (its row, the airport)
+		working.name = TrF("Sign {} of {}", index + 1, source->airportId);
+		working.text = source->row.text;
+		working.size = source->row.size;
+		working.kit = source->row.kit;
+		working.kitPadding = source->row.kitPadding;
+		working.source = std::move(source);
+		return working;
+	}
+
+	void SignEditorPanel::LoadSceneSign(const uint32_t index)
+	{
+		std::optional<WorkingSign> sign = MakeSceneSign(index);
+		if (!sign)
 			return;
 		// The sign it replaces is one Ctrl+Z away (a library card replaced by selecting the target first, say)
 		PushUndo(TakeSnapshot());
-		const XPlane::AptSign sign = source->row;
-		m_Working = WorkingSign{};
-		// TRANSLATORS: The name a sign loaded from the scene starts with: "Sign 37 of KHVN" (its row, the airport)
-		m_Working.name = TrF("Sign {} of {}", index + 1, source->airportId);
-		m_Working.size = sign.size;
-		m_Working.source = std::move(source);
-		SetText(sign.text);
+		const std::string text = sign->text;
+		m_Working = std::move(*sign);
+		TakeKit(m_Working.kit, m_Working.kitPadding);		// Its kit reads its text
+		SetText(text);
 		ResetEditState();
 		m_NameEdit.reset();
 		SetHint("", false);
@@ -287,9 +307,12 @@ namespace SceneryEditorX
 		if (!source)
 			return;
 		const XPlane::AptSign &sign = source->row;
+		const bool kit = sign.kit != m_Working.kit || sign.kitPadding != m_Working.kitPadding;
+		if (kit)
+			TakeKit(sign.kit, sign.kitPadding);
 		if (sign.size != m_Working.size)
 			SetSize(sign.size);
-		if (sign.text != m_Working.text)
+		if (kit || sign.text != m_Working.text)
 			SetText(sign.text);		// The spelling written to apt.dat, so following the source changes nothing
 		m_Working.source = std::move(source);
 		m_Working.dirty = false;
@@ -324,13 +347,14 @@ namespace SceneryEditorX
 				SetHint(locked, true);
 			return;
 		}
-		SignPlacement::Arm(XPlane::WriteSignText(m_Working.parsed), m_Working.size);
+		SignPlacement::Arm(XPlane::WriteSignText(m_Working.parsed), m_Working.size, EffectiveKit(),
+			EffectivePadding());
 	}
 
 	void SignEditorPanel::SetText(std::string text)
 	{
 		m_Working.text = std::move(text);
-		m_Working.parsed = XPlane::ParseSignText(m_Working.text);
+		m_Working.parsed = XPlane::ParseSignText(m_Working.text, m_Kit.parse);	// With the kit's glyph names
 		++m_TextVersion;
 		UpdateLayout();
 	}
@@ -344,6 +368,7 @@ namespace SceneryEditorX
 	void SignEditorPanel::UpdateLayout()
 	{
 		m_Layout = XPlane::LayoutSign(m_Working.parsed, m_Working.size);
+		UpdateKitPreview();
 	}
 
 	void SignEditorPanel::SetActiveFace(const bool back)
@@ -434,13 +459,17 @@ namespace SceneryEditorX
 	{
 		const bool back = m_BackActive;
 		const size_t slot = m_Cursor;
-		if (!ApplyEdit([&](XPlane::SignText &text) { return XPlane::InsertGlyph(text, back, slot, name, color); }))
+		if (!ApplyEdit([&](XPlane::SignText &text)
+			{ return XPlane::InsertGlyph(text, back, slot, name, color, m_Kit.parse); }))
 			return;
 
 		// The glyph is at the slot, or one before it when the divider before the slot had to go
 		const std::vector<XPlane::SignGlyph> &glyphs = FaceOf(back).glyphs;
-		const XPlane::SignColor expected = XPlane::CanShowGlyph(name, XPlane::SignColor::Fixed) ?
-			XPlane::SignColor::Fixed : color;
+		const auto kitGlyph = std::ranges::find_if(m_Kit.parse.kitGlyphs,
+			[name](const XPlane::SignKitGlyphName &glyph) { return glyph.name == name; });
+		const bool fixed = kitGlyph != m_Kit.parse.kitGlyphs.end() ? kitGlyph->fixed :
+			XPlane::CanShowGlyph(name, XPlane::SignColor::Fixed);
+		const XPlane::SignColor expected = fixed ? XPlane::SignColor::Fixed : color;
 		const auto isNew = [&](const size_t i)
 		{
 			return i < glyphs.size() && glyphs[i].name == name && (name == "|" || glyphs[i].color == expected);
@@ -477,8 +506,8 @@ namespace SceneryEditorX
 	{
 		std::sort(indices.begin(), indices.end());
 		indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
-		if (indices.empty() ||
-			!ApplyEdit([&](XPlane::SignText &text) { return XPlane::SetGlyphColor(text, back, indices, color); }))
+		if (indices.empty() || !ApplyEdit([&](XPlane::SignText &text)
+			{ return XPlane::SetGlyphColor(text, back, indices, color, m_Kit.parse); }))
 			return;
 		m_BackActive = back;
 		TakeKeyboard();		// A selection comes with the keyboard
@@ -543,7 +572,8 @@ namespace SceneryEditorX
 
 	SignEditorPanel::Snapshot SignEditorPanel::TakeSnapshot() const
 	{
-		return { m_Working.name, m_Working.text, m_Working.size, m_BackActive, m_Cursor };
+		return { m_Working.name, m_Working.text, m_Working.size, m_BackActive, m_Cursor, m_Working.kit,
+			m_Working.kitPadding };
 	}
 
 	void SignEditorPanel::PushUndo(Snapshot snapshot)
@@ -577,6 +607,7 @@ namespace SceneryEditorX
 		// Undo keeps where the sign came from; it is a change of the working sign like any other
 		m_Working.name = snapshot.name;
 		m_Working.size = snapshot.size;
+		TakeKit(snapshot.kit, snapshot.kitPadding);
 		SetText(snapshot.text);
 		m_Working.dirty = true;
 		m_BackActive = snapshot.back;
@@ -604,9 +635,10 @@ namespace SceneryEditorX
 		const ImGuiStyle &style = ImGui::GetStyle();
 		const char *nameLabel = Tr(Ctx("sign name field", "Name"));
 		const char *sizeLabel = Tr(Ctx("sign size field", "Size"));
-		const std::string custom = EditorUI::IconLabel(SEDX_ICON_PUZZLE_PIECE, "Custom set\xE2\x80\xA6");
+		const std::string custom = GetKitButtonLabel();
 		const float comboWidth = 190.0f * scale;
-		const float customWidth = ImGui::CalcTextSize(custom.c_str(), nullptr, true).x + style.FramePadding.x * 2.0f;
+		const float customWidth = std::min(260.0f * scale,
+			ImGui::CalcTextSize(custom.c_str(), nullptr, true).x + style.FramePadding.x * 2.0f);
 		const float sizeRow = ImGui::CalcTextSize(sizeLabel).x + comboWidth + customWidth + style.ItemSpacing.x * 2.0f;
 		const float nameRoom = ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize(nameLabel).x - sizeRow -
 			style.ItemSpacing.x * 2.0f;
@@ -652,10 +684,24 @@ namespace SceneryEditorX
 		}
 		EditorUI::ItemTooltip("The apt.dat sign size: taxiway signs 1 to 3, distance remaining signs 4 and 5");
 		ImGui::SameLine();
-		ImGui::BeginDisabled();
-		ImGui::Button(custom.c_str());
+		// The sign kit: what draws the sign (a project's kits; outside a project X-Plane's own sign)
+		ImGui::BeginDisabled(!m_Kit.available);
+		if (ImGui::Button(custom.c_str(), ImVec2(customWidth, 0.0f)))
+			ImGui::OpenPopup("##SignKitChoice");
 		ImGui::EndDisabled();
-		EditorUI::ItemTooltip("Custom sign sets (your own atlas or OBJ parts) come in a later version");
+		if (!m_Kit.available)
+		{
+			EditorUI::ItemTooltip("Sign kits need a project: open one of a project's airports, then choose a kit "
+				"from its SIGN KITS (PROJECT panel). Outside a project a sign is X-Plane's own");
+		}
+		else
+		{
+			// TRANSLATORS: The SIGN EDITOR's sign kit button: what draws the sign (a kit's name, or X-Plane)
+			EditorUI::ItemTooltip(TrF("Sign kit: {}. Choose what draws this sign: the airport's default kit, X-Plane's "
+				"own sign or one of the project's sign kits", m_Kit.id.empty() ? std::string(Tr(Ctx("sign kit choice",
+				"X-Plane"))) : m_Kit.name));
+		}
+		DrawKitPopup();
 
 		if (!m_Atlas)
 		{
@@ -759,12 +805,9 @@ namespace SceneryEditorX
 		const ImVec2 min = ImGui::GetCursorScreenPos();
 		const ImVec2 max(min.x + size.x, min.y + size.y);
 		ImGui::InvisibleButton(id, size);
-		if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-		{
-			SetActiveFace(back);
-			TakeKeyboard();
-		}
-		EditorUI::ItemTooltip(back ? Text("Click to edit the back") : Text("Click to edit the front"));
+		const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+		EditorUI::ItemTooltip(back ? Text("Click a glyph to select it, or the view to edit the back") :
+			Text("Click a glyph to select it, or the view to edit the front"));
 
 		const std::string label = GetViewLabel(back, false);
 		SignPreview::Options options;
@@ -773,11 +816,54 @@ namespace SceneryEditorX
 		options.label = label;
 		options.outline = m_BackActive == back ? SignPreview::Outline::Active : SignPreview::Outline::Normal;
 		ImDrawList *draw = ImGui::GetWindowDrawList();
-		const SignPreview::FaceGeometry geometry = SignPreview::DrawSignElevation(draw, min, max, m_Working.parsed,
-			m_Layout, GetAtlasTexture(), options);
+		const SignPreview::FaceGeometry geometry = DrawFace(draw, min, max, options);
+		if (clicked)
+			ClickView(back, geometry);
 		draw->PushClipRect(min, max, true);
 		DrawGlyphMarks(draw, geometry, back);
 		draw->PopClipRect();
+	}
+
+	SignPreview::FaceGeometry SignEditorPanel::DrawFace(ImDrawList *draw, const ImVec2 min, const ImVec2 max,
+		const SignPreview::Options &options)
+	{
+		// A sign that reads, drawn with a kit: the kit's pieces, or why it can't draw it (the red "can't show")
+		if (!m_Kit.id.empty() && m_Working.parsed.IsValid())
+		{
+			const std::string problem = GetKitProblem();
+			if (problem.empty())
+				return SignPreview::DrawKitSignElevation(draw, min, max, m_KitSign, GetKitTexture(), options);
+			// TRANSLATORS: Over the SIGN EDITOR's view when the sign's kit can't draw it; {} is the kit's name
+			std::vector<std::string> lines = { TrF("The sign kit {} can't show this sign:", m_Kit.name) };
+			if (!m_Kit.kit)
+				lines.push_back(problem);
+			else
+				lines.insert(lines.end(), m_KitSign.problems.begin(), m_KitSign.problems.end());
+			SignPreview::DrawKitProblems(draw, min, max, lines, options);
+			return {};
+		}
+		return SignPreview::DrawSignElevation(draw, min, max, m_Working.parsed, m_Layout, GetAtlasTexture(), options);
+	}
+
+	void SignEditorPanel::ClickView(const bool back, const SignPreview::FaceGeometry &geometry)
+	{
+		// The glyph under the mouse, anywhere in the face's band (a glyph's art may be lower than the face)
+		const ImVec2 mouse = ImGui::GetIO().MousePos;
+		const float slack = std::round(4.0f * UiScale());
+		for (const SignPreview::GlyphRect &rect : geometry.glyphs)
+		{
+			const float top = std::min(rect.min.y, geometry.faceMin.y) - slack;
+			const float bottom = std::max(rect.max.y, geometry.faceMax.y) + slack;
+			if (mouse.x >= rect.min.x && mouse.x < rect.max.x && mouse.y >= top && mouse.y < bottom)
+			{
+				// As a click on the strip: Shift / Ctrl select as there, a plain click selects only it
+				PressStrip(back, rect.glyph, rect.glyph + 1);
+				ReleaseStrip(back);
+				return;
+			}
+		}
+		SetActiveFace(back);
+		TakeKeyboard();
 	}
 
 	void SignEditorPanel::DrawCompactPreview(const ImVec2 size)
@@ -788,27 +874,19 @@ namespace SceneryEditorX
 		const ImVec2 insetMin(min.x + std::round(6.0f * scale), min.y + std::round(6.0f * scale));
 		const ImVec2 insetMax(insetMin.x + std::round(size.x * 0.36f), insetMin.y + std::round(size.y * 0.32f));
 		ImGui::InvisibleButton("##SignPreview", size);
-		if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
-		{
-			const ImVec2 mouse = ImGui::GetIO().MousePos;
-			const bool inInset = mouse.x >= insetMin.x && mouse.x < insetMax.x && mouse.y >= insetMin.y &&
-				mouse.y < insetMax.y;
-			SetActiveFace(inInset);
-			TakeKeyboard();
-		}
-		EditorUI::ItemTooltip("Click the sign to edit the front, the corner view to edit the back");
+		const bool clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+		EditorUI::ItemTooltip("Click a glyph to select it; click the sign to edit the front, the corner view to edit "
+			"the back");
 
 		// The front, its sign kept clear of the inset; then the back, small, in the top-left corner
 		ImDrawList *draw = ImGui::GetWindowDrawList();
-		const ImTextureID atlas = GetAtlasTexture();
 		const std::string frontLabel = GetViewLabel(false, false);
 		SignPreview::Options front;
 		front.scale = scale;
 		front.reserveTop = insetMax.y - min.y;
 		front.label = frontLabel;
 		front.outline = m_BackActive ? SignPreview::Outline::Normal : SignPreview::Outline::Active;
-		const SignPreview::FaceGeometry frontGeometry = SignPreview::DrawSignElevation(draw, min, max,
-			m_Working.parsed, m_Layout, atlas, front);
+		const SignPreview::FaceGeometry frontGeometry = DrawFace(draw, min, max, front);
 		draw->PushClipRect(min, max, true);
 		DrawGlyphMarks(draw, frontGeometry, false);
 		draw->PopClipRect();
@@ -820,11 +898,18 @@ namespace SceneryEditorX
 		back.scale = scale;
 		back.label = backLabel;
 		back.outline = m_BackActive ? SignPreview::Outline::Active : SignPreview::Outline::Normal;
-		const SignPreview::FaceGeometry backGeometry = SignPreview::DrawSignElevation(draw, insetMin, insetMax,
-			m_Working.parsed, m_Layout, atlas, back);
+		const SignPreview::FaceGeometry backGeometry = DrawFace(draw, insetMin, insetMax, back);
 		draw->PushClipRect(insetMin, insetMax, true);
 		DrawGlyphMarks(draw, backGeometry, true);
 		draw->PopClipRect();
+
+		if (clicked)
+		{
+			const ImVec2 mouse = ImGui::GetIO().MousePos;
+			const bool inInset = mouse.x >= insetMin.x && mouse.x < insetMax.x && mouse.y >= insetMin.y &&
+				mouse.y < insetMax.y;
+			ClickView(inInset, inInset ? backGeometry : frontGeometry);
+		}
 	}
 
 	void SignEditorPanel::DrawGlyphMarks(ImDrawList *draw, const SignPreview::FaceGeometry &geometry,
@@ -871,9 +956,12 @@ namespace SceneryEditorX
 		ImGui::TextUnformatted(m_Working.name.empty() ? Tr("Unnamed sign") : m_Working.name.c_str());
 		UI::Fonts::PopFont();
 		ImGui::SameLine();
-		const float faceHeight = m_Layout.dimensions.faceHeight;
-		if (m_Layout.width > 0.0f)
-			ImGui::TextDisabled("%s", TrF("{:.2f} m \xC3\x97 {:.2f} m", m_Layout.width, faceHeight).c_str());
+		// A kit sign is as wide as the kit lays it out and as high as its face pieces
+		const bool kitDrawn = !m_Kit.id.empty() && m_Working.parsed.IsValid() && GetKitProblem().empty();
+		const float faceHeight = kitDrawn ? m_KitSign.faceHeight : m_Layout.dimensions.faceHeight;
+		const float signWidth = kitDrawn ? m_KitSign.layout.width : m_Layout.width;
+		if (signWidth > 0.0f)
+			ImGui::TextDisabled("%s", TrF("{:.2f} m \xC3\x97 {:.2f} m", signWidth, faceHeight).c_str());
 		else
 			ImGui::TextDisabled("%s", TrF("{:.2f} m high", faceHeight).c_str());
 		EditorUI::ItemTooltip("The face's width and height (the housing is a little larger)");
@@ -888,8 +976,23 @@ namespace SceneryEditorX
 		ImGui::PopStyleColor();
 		EditorUI::ItemTooltip("The sign's text as written to apt.dat (row 20): select it to copy");
 
-		if (m_Working.parsed.IsValid())
+		if (m_Working.parsed.IsValid() && m_Kit.id.empty())
 			ImGui::TextColored(ToStyle(VALID), "%s %s", SEDX_ICON_CHECK, Tr("Valid X-Plane sign"));
+		else if (m_Working.parsed.IsValid() && kitDrawn)
+		{
+			// TRANSLATORS: The SIGN EDITOR's status line; {} is the name of the sign kit that draws the sign
+			ImGui::TextColored(ToStyle(VALID), "%s %s", SEDX_ICON_CHECK,
+				TrF("Valid sign, drawn with the sign kit {}", m_Kit.name).c_str());
+		}
+		else if (m_Working.parsed.IsValid())
+		{
+			// The kit can't draw it: the scene shows the invalid sign marker, the export X-Plane's own sign
+			ImGui::PushStyleColor(ImGuiCol_Text, ToStyle(Palette::Warning));
+			// TRANSLATORS: {} says, in English, why the sign's kit can't draw it ("kit 'x' can't show '.' in yellow")
+			ImGui::TextWrapped("%s %s", SEDX_ICON_EXCLAMATION_TRIANGLE, TrF("The sign kit can't draw this sign ({}): "
+				"the export writes it as X-Plane's own sign", GetKitProblem()).c_str());
+			ImGui::PopStyleColor();
+		}
 		else if (XPlane::IsEmptySign(m_Working.parsed))
 			ImGui::TextDisabled("%s", Tr("Empty sign: nothing to draw yet"));
 		else
@@ -974,7 +1077,12 @@ namespace SceneryEditorX
 		const std::string written = valid ? XPlane::WriteSignText(m_Working.parsed) : std::string();
 		std::string readOnly;
 		const bool locked = selected && SignPlacement::IsSignReadOnly(*m_SelectedSign, &readOnly);
-		const bool same = selected && valid && SignPlacement::ShowsAlready(*m_SelectedSign, written, m_Working.size);
+		// With a project airport the kit is written too; elsewhere the sign keeps its own (none)
+		const std::string kit = EffectiveKit();
+		const XPlane::AptSignKitPadding padding = EffectivePadding();
+		const bool same = selected && valid && (m_Kit.available ?
+			SignPlacement::ShowsAlready(*m_SelectedSign, written, m_Working.size, kit, padding) :
+			SignPlacement::ShowsAlready(*m_SelectedSign, written, m_Working.size));
 		const bool canUpdate = valid && selected && !locked && !same;
 		const std::string update = EditorUI::IconLabel(SEDX_ICON_REFRESH, "Update selected sign");
 		ImGui::BeginDisabled(!canUpdate);
@@ -988,13 +1096,21 @@ namespace SceneryEditorX
 			EditorUI::ItemTooltip(notValid);
 		else if (same)
 			EditorUI::ItemTooltip("The selected sign already shows this");
+		else if (m_Kit.available)
+		{
+			// TRANSLATORS: Update selected sign's tooltip: the row it writes into and the airport ("sign 38 of KHVN")
+			EditorUI::ItemTooltip(TrF("Write into sign {} of {}, the sign selected in the scene: this sign's text, "
+				"size and sign kit (one undo step)", *m_SelectedSign + 1, document->airport.id));
+		}
 		else
 		{
 			// TRANSLATORS: Update selected sign's tooltip: the row it writes into and the airport ("sign 38 of KHVN")
 			EditorUI::ItemTooltip(TrF("Write into sign {} of {}, the sign selected in the scene: this sign's text and "
 				"size (one undo step)", *m_SelectedSign + 1, document->airport.id));
 		}
-		if (updatePressed && canUpdate && SignPlacement::UpdateSign(*m_SelectedSign, written, m_Working.size))
+		if (updatePressed && canUpdate && (m_Kit.available ?
+			SignPlacement::UpdateSign(*m_SelectedSign, written, m_Working.size, kit, padding) :
+			SignPlacement::UpdateSign(*m_SelectedSign, written, m_Working.size)))
 			AdoptSceneSign(*m_SelectedSign);
 		ImGui::SameLine();
 
@@ -1041,7 +1157,7 @@ namespace SceneryEditorX
 		}
 		else if (canPlace)
 		{
-			SignPlacement::Arm(XPlane::WriteSignText(m_Working.parsed), m_Working.size);
+			SignPlacement::Arm(XPlane::WriteSignText(m_Working.parsed), m_Working.size, kit, padding);
 			m_Placing = SignPlacement::IsArmed();
 			DropKeyboard();		// Esc goes to the viewport now (it cancels the placement), not to the strips
 		}

@@ -547,6 +547,13 @@ namespace SceneryEditorX
 				panel->IsOpen = true;
 			ImGui::SetWindowFocus(PANEL_FACADE_EDITOR.window);
 		}
+		// And the SIGN EDITOR's sign kit choices bring up the PROJECT panel's SIGN KITS
+		if (ProjectPanel::ConsumeShowRequest())
+		{
+			if (PanelData *panel = FindPanel(PANEL_PROJECT.id))
+				panel->IsOpen = true;
+			ImGui::SetWindowFocus(PANEL_PROJECT.window);
+		}
 
 		// Outlines for the selected / hovered objects (uploaded only when they changed)
 		EditorSelection::UpdateHighlight();
@@ -1386,6 +1393,13 @@ namespace SceneryEditorX
 				SignEditorPanel::RequestText(args[++i]);
 				if (m_FocusPanel.empty())
 					m_FocusPanel = PANEL_SIGN_EDITOR.id;
+			}
+			else if (args[i] == "--project-float")
+			{
+				// --project-float <width>: the PROJECT panel floats this wide, the window's height, centred (captures)
+				ProjectPanel::RequestFloat(std::strtof(args[++i].c_str(), nullptr));
+				if (m_FocusPanel.empty())
+					m_FocusPanel = PANEL_PROJECT.id;
 			}
 			else if (args[i] == "--sign-editor-float")
 			{
