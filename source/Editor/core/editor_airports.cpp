@@ -39,10 +39,12 @@
 #include <SceneryEditorX/core/application/application.h>
 #include <SceneryEditorX/core/platform/platform_context.h>
 #include <SceneryEditorX/filesystem/file_system.h>
+#include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/logging/logging.hpp>
 #include <SceneryEditorX/xplane/xp_airport_manager.h>
 #include <SceneryEditorX/xplane/xp_gateway_types.h>
 #include <SceneryEditorX/xplane/xp_library_manager.h>
+#include <SceneryEditorX/xplane/xp_sign_kit.h>
 #include <SceneryEditorX/xplane/xp_terrain_scene.h>
 
 // -------------------------------------------------------
@@ -73,6 +75,7 @@ namespace SceneryEditorX::EditorAirports
 			std::function<bool()> projectSave;	// Saves the project (set by EditorProjects)
 			std::vector<std::string> validation;
 			uint64_t validationRevision = ~0ull;
+			SceneAirports::SignKitSet validationKits;	// The scene's sign kits it was found with
 			std::vector<SceneAirports::ElementRef> editedRows;	// Rows whose geometry changed, rebuilt on the next Tick
 			bool terrainEnabled = true;				// SceneTerrain::IsEnabled() the open airport was built with
 
@@ -83,6 +86,8 @@ namespace SceneryEditorX::EditorAirports
 			int startupSceneryId = 0;			// --xp-gateway <scenery id>: install and open a Gateway submission at startup
 			fs::path startupPackageRoot;		// --xp-package-root <folder>: where that pack goes (Custom Scenery when empty)
 			bool startupInstallDone = false;
+			fs::path startupSignKit;			// --sign-kit <folder>: the startup airport's default kit (in memory)
+			int startupSelection = -1;			// --select-sign <n>: sign n (from 1) selected once built, 0 the airport
 
 			// Unsaved-changes modal
 			Pending pending = Pending::None;
@@ -125,16 +130,20 @@ namespace SceneryEditorX::EditorAirports
 			state.validationRevision = ~0ull;
 		}
 
-		void FinishOpen(std::unique_ptr<AirportDocument> document, EditorContext *context)
+		/* @brief Opens an airport that isn't the project's: no sign kits (a project's), unless given (--sign-kit). */
+		void FinishOpen(std::unique_ptr<AirportDocument> document, EditorContext *context,
+			SceneAirports::SignKitSet kits = {})
 		{
 			State &state = GetState();
 			state.document = std::move(document);
 			state.projectOwned = false;
+			SceneAirports::SetSignKits(std::move(kits));	// Before the first build, which draws with them
 			LoadIntoScene(context, true);
 			EDITOR_INFO_TAG(LOG_TAG, "Opened {} from {}{}", state.document->GetTitle(), state.document->GetPackageName(), state.document->IsReadOnly() ? " (read-only)" : "");
 		}
 
-		bool OpenEntryNow(const AirportIndex &index, const AirportEntry &entry, EditorContext *context)
+		bool OpenEntryNow(const AirportIndex &index, const AirportEntry &entry, EditorContext *context,
+			SceneAirports::SignKitSet kits = {})
 		{
 			auto document = std::make_unique<AirportDocument>();
 			std::string error;
@@ -143,8 +152,40 @@ namespace SceneryEditorX::EditorAirports
 				EDITOR_ERROR_TAG(LOG_TAG, "Could not open {}: {}", entry.id, error);
 				return false;
 			}
-			FinishOpen(std::move(document), context);
+			FinishOpen(std::move(document), context, std::move(kits));
 			return true;
+		}
+
+		/**
+		 * @brief --sign-kit <folder>: the kit as the default of the airport --xp-airport opens, in memory only (a
+		 * preview: nothing is written to the airport, a pack or a project). Empty when it can't be loaded (logged).
+		 */
+		SceneAirports::SignKitSet LoadStartupSignKit(const fs::path &folder)
+		{
+			SceneAirports::SignKitSet kits;
+			if (folder.empty())
+				return kits;
+			const SignKitLoadResult result = LoadSignKit(folder);
+			if (!result.kit)
+			{
+				EDITOR_ERROR_TAG(LOG_TAG, "--sign-kit: {} could not be loaded:", VFS::ToUtf8(folder));
+				for (const std::string &error : result.errors)
+					EDITOR_ERROR_TAG(LOG_TAG, "  {}", error);
+				return kits;
+			}
+			const std::string id = result.kit->id;
+			EDITOR_INFO_TAG(LOG_TAG, "--sign-kit: '{}' ({}) from {} is the default sign kit of the startup airport "
+				"(not saved)", id, result.kit->name, VFS::ToUtf8(folder));
+			kits.kits.emplace(id, std::make_shared<const SignKit>(*result.kit));
+			kits.defaultKit = id;
+			return kits;
+		}
+
+		/* @brief Row 20 can't name a sign kit: says how many of the airport's signs drawn with one became X-Plane's. */
+		void WarnKitSignsAsXPlaneSigns(const AptAirport &airport)
+		{
+			if (const size_t count = CountKitSigns(airport, SceneAirports::GetSignKits().defaultKit); count > 0)
+				EDITOR_WARN_TAG(LOG_TAG, "{}", DescribeKitSignsAsXPlaneSigns(airport.id, count));
 		}
 
 		bool OpenFileNow(const fs::path &aptDat, const std::string_view airportId, EditorContext *context)
@@ -306,6 +347,15 @@ namespace SceneryEditorX::EditorAirports
 					state.startupSceneryId = std::atoi(args[++i].c_str());
 				else if (args[i] == "--xp-package-root")
 					state.startupPackageRoot = args[++i];
+				else if (args[i] == "--sign-kit")
+				{
+					// A relative folder is the launcher's (the process may have moved to the install folder since)
+					state.startupSignKit = VFS::FromUtf8(args[++i]);
+					if (state.startupSignKit.is_relative() && !platform->GetLaunchDirectory().empty())
+						state.startupSignKit = platform->GetLaunchDirectory() / state.startupSignKit;
+				}
+				else if (args[i] == "--select-sign")
+					state.startupSelection = std::max(0, std::atoi(args[++i].c_str()));	// A capture aid
 			}
 		}
 	}
@@ -343,7 +393,8 @@ namespace SceneryEditorX::EditorAirports
 			const std::shared_ptr<const AirportIndex> index = AirportManager::GetIndex();
 			if (const AirportEntry *entry = index->FindBest(state.startupAirport))
 			{
-				if (OpenEntryNow(*index, *entry, context) && state.hasStartupCamera)
+				const bool opened = OpenEntryNow(*index, *entry, context, LoadStartupSignKit(state.startupSignKit));
+				if (opened && state.hasStartupCamera)
 				{
 					const std::array<float, 5> &view = state.startupCamera;
 					SceneAirports::LookFrom(view[0], view[1], view[2], view[3], view[4]);
@@ -363,6 +414,26 @@ namespace SceneryEditorX::EditorAirports
 
 		if (state.document)
 		{
+			// --select-sign <n>: the first airport opened, once its sign (or itself, for 0) is built
+			if (state.startupSelection >= 0 && SceneAirports::IsLoaded() && context)
+			{
+				const uint32_t sign = static_cast<uint32_t>(state.startupSelection - 1);
+				const uint64_t entity = state.startupSelection == 0 ? SceneAirports::GetRootId() :
+					SceneAirports::FindEntity(AirportElementKind::Sign, sign);
+				if (entity != 0)
+				{
+					context->selectedEntity = entity;
+					EDITOR_INFO_TAG(LOG_TAG, "--select-sign: selected {}", state.startupSelection == 0 ?
+						state.document->airport.id : "sign " + std::to_string(state.startupSelection));
+					state.startupSelection = -1;
+				}
+				else if (state.startupSelection > 0 && sign >= state.document->airport.signs.size())
+				{
+					EDITOR_WARN_TAG(LOG_TAG, "--select-sign: {} has {} signs", state.document->airport.id,
+						state.document->airport.signs.size());
+					state.startupSelection = -1;
+				}
+			}
 			if (SceneAirports::IsLoaded())
 			{
 				if (SceneAirports::GetBuiltGeometryRevision() != state.document->GetGeometryRevision())
@@ -413,10 +484,22 @@ namespace SceneryEditorX::EditorAirports
 						context->selectedEntity = SceneAirports::GetRootId();
 				}
 			}
-			if (state.validationRevision != state.document->GetRevision())
+			if (state.validationRevision != state.document->GetRevision() ||
+				state.validationKits != SceneAirports::GetSignKits())
 			{
-				state.validation = ValidateAptAirport(state.document->airport);
+				// Signs drawn with a kit the scene has use the kit's text (its glyph names), not row-20 text; why a kit
+				// can't draw one is in PROPERTIES (and in the PROJECT panel's validation, for a project's airport)
+				const SceneAirports::SignKitSet &kits = SceneAirports::GetSignKits();
+				AptValidationOptions options;
+				for (size_t i = 0; i < state.document->airport.signs.size(); ++i)
+				{
+					const std::string kitId = ResolveSignKit(state.document->airport.signs[i], kits.defaultKit);
+					if (!kitId.empty() && kits.kits.contains(kitId))
+						options.kitSigns.insert(i);
+				}
+				state.validation = ValidateAptAirport(state.document->airport, options);
 				state.validationRevision = state.document->GetRevision();
+				state.validationKits = kits;
 			}
 		}
 
@@ -572,6 +655,7 @@ namespace SceneryEditorX::EditorAirports
 		}
 		AirportManager::Rescan();
 		EDITOR_INFO_TAG(LOG_TAG, "Saved {} to {}", state.document->airport.id, state.document->GetAptDatPath().string());
+		WarnKitSignsAsXPlaneSigns(state.document->airport);
 		return true;
 	}
 
@@ -618,6 +702,7 @@ namespace SceneryEditorX::EditorAirports
 			EDITOR_WARN_TAG(LOG_TAG, "scenery_packs.ini not updated: {}", error);
 		IndexPackage(packageFolder);
 		EDITOR_INFO_TAG(LOG_TAG, "Saved {} to {}", state.document->airport.id, state.document->GetAptDatPath().string());
+		WarnKitSignsAsXPlaneSigns(state.document->airport);
 		return true;
 	}
 

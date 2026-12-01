@@ -58,6 +58,7 @@ struct gbuffer
     uint pick : SV_Target4;        // gbuffer_pick (R32_UINT): editor picking id of the surface, 0 = none
     float4 emissive : SV_Target5;  // gbuffer_emissive: emissive luminance (nits) x pre-exposure
     float4 weather : SV_Target6;   // gbuffer_weather: rain / damp, puddles, snow (0.5 + 0.5 s), ice receptivity
+    uint2 drape_order : SV_Target7; // gbuffer_drape_order (RG32_UINT): drape_key() of a drape, 0 = not draped
 };
 
 // constants
@@ -168,7 +169,7 @@ gbuffer_vertex main_vs(uint vertex_id: SV_VertexID, uint base_vertex: SV_StartVe
     Vertex_PosUvNorTan input = pull_vertex(vertex_id + base_vertex);
 #else
 [shader("vertex")]
-gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint instance_id: SV_InstanceID)
+gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID)
 {
     _draw = draw_data[buffer_pass.draw_index];
 #endif
@@ -178,6 +179,7 @@ gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint instance_id: SV_InstanceID
     gbuffer_vertex vertex = transform_to_world_space(input, instance_id, _draw.transform, position_world, position_world_previous);
     vertex.material_index = _draw.material_index;
     vertex.pick_id = _draw.pick_id;
+    vertex.drape_key = drape_key(_draw.drape_rank, vertex_id);	// the GPU scene's and indirect draws are never drapes (rank 0)
     return transform_to_clip_space(vertex, position_world, position_world_previous);
 }
 
@@ -435,5 +437,6 @@ gbuffer main_frag(gbuffer_vertex vertex, bool is_front_face: SV_IsFrontFace)
     g_buffer.pick = vertex.pick_id;
     g_buffer.emissive = float4(emissive, 1.0f);
     g_buffer.weather = weather_encode(receptivity);
+    g_buffer.drape_order = vertex.drape_key;	// the forward pass hides blended drape texels under it (issue #122)
     return g_buffer;
 }

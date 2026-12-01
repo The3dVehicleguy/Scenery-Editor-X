@@ -45,6 +45,7 @@ The open project:
 | **AIRPORTS** | The project's airports; **New airport**, **From apt.dat** |
 | **HIERARCHY** | Every item the project places; right-click to hide, lock, exclude from export or remove |
 | **LIBRARIES** | The X-Plane libraries the project uses; **Find Used Libraries** |
+| **SIGN KITS** | The sign kits the project's signs can be drawn with; **Import Sign Kit…**, **Reload**; per kit: reload, show folder, make the airport's default, remove. See [Sign kits](sign-kits.md) |
 | **LIBRARY** | The project's own `library.txt` exports; **Add Files…**, **Add Export**, **Export library.txt…** |
 | **VALIDATION** | Problems X-Plane may reject |
 
@@ -87,6 +88,22 @@ Buttons: **Reload**, **Draw with it**, **Edit**. See [Drawing facades](facades.m
 ## FACADE EDITOR
 
 Makes and edits facades: **New building**, **New sidewalk / curb**, **Edit selected**, **Open**; then name, Save, Undo, Redo, Revert, Place / Show preview, Live, Draw with it, Inspect; and the sections for the kind of facade (TEXTURES, WALL TYPES, ROOF, BUILDING; or CROSS-SECTION, TEXTURES, SEGMENTS). See [Making your own facades](facade-editor.md).
+
+## SIGN EDITOR
+
+Builds airport signs: the toolbar (**Name**, **Size**), the front and back views with a face strip under each, the colors, the hint line, the sign's text, **Update selected sign** and **Place in scene**; and the sections **SIGN LAYOUT**, **GLYPHS** and **SIGN LIBRARY**. See [Building airport signs](sign-editor.md).
+
+## LIGHT LIBRARY
+
+Lighting Editor only. Every light in X-Plane's `lights.txt`, grouped by name and searchable, with its sprite and what it does. Drag one onto the object, or double-click it, to add it. See [Adding lights](lighting-editor.md#adding-lights).
+
+## LIGHTS
+
+Lighting Editor only. The open object's lights in file order: name, position, how many LODs it's in. **Duplicate**, **Delete**, **Custom** (a `LIGHT_CUSTOM` or `LIGHT_SPILL_CUSTOM` light). With the **Custom** light state, the object's datarefs. See [Editing an object's lights](lighting-editor.md).
+
+## LIGHT PROPERTIES
+
+Lighting Editor only. The selected light's command, name, position and parameters, and **WHAT IT DRAWS**: its sprite, reach, cone and intensity. See [Light properties](lighting-editor.md#light-properties).
 
 ## ENVIRONMENT
 

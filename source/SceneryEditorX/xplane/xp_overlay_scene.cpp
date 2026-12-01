@@ -82,7 +82,7 @@ namespace SceneryEditorX::XPlane
 			std::vector<uint32_t> indices;
 			Bounds2 bounds;
 			uint32_t subMesh = 0;
-			float height = 0.0f;			// Draped kinds: the layer height the builder drew them at
+			float height = 0.0f;			// Draped kinds: the layer height the builder drew them at (their order; drawn GetDrapeLift of it up)
 			uint32_t placement = 0;			// The DSF placement of the first mesh
 			const OverlayMesh *shading = nullptr;	// The first mesh: its drape shading (normal map, decals, tiles, WEATHER mask)
 		};
@@ -379,21 +379,26 @@ namespace SceneryEditorX::XPlane
 					part.height = mesh->vertices.empty() ? 0.0f : mesh->vertices.front().y;
 					part.placement = mesh->placement;
 				}
-				if (surface.IsEmpty())
+				// Drapes are drawn GetDrapeLift of the layer height they were built at (part.height, their drape order) and cut
+				// along the terrain; facades and forests stand on it. Without terrain, only the drapes change
+				const bool drape = IsDraped(mesh->kind);
+				if (surface.IsEmpty() && !drape)
 				{
 					Append(parts[it->second], *mesh);
 					continue;
 				}
-				// On the terrain: drapes cut along it, facades and forests standing on it
-				if (clip && !IsDraped(mesh->kind) && mesh->bounds.valid)
+				if (clip && !drape && mesh->bounds.valid)
 				{
 					float ground = 0.0f;
 					if (!surface.HeightAt(0.5 * (mesh->bounds.minX + mesh->bounds.maxX), 0.5 * (mesh->bounds.minZ + mesh->bounds.maxZ), ground) && mesh->kind != OverlayKind::Forest)
 						continue;	// Forests are planted tree by tree where the caller allows
 				}
 				draped = *mesh;
-				if (IsDraped(mesh->kind))
-					surface.Drape(draped, clip);
+				if (drape)
+				{
+					ApplyDrapeLift(draped.vertices);
+					surface.Drape(draped, clip);	// Leaves the mesh as it is without terrain
+				}
 				else
 					surface.Lift(draped.vertices);
 				Append(parts[it->second], draped);

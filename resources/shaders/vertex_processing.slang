@@ -98,7 +98,31 @@ struct gbuffer_vertex
     float width_percent : TEXCOORD2;                 // temp, will remove
     nointerpolation uint material_index : TEXCOORD3; // for indirect draws, material index passed from vs
     nointerpolation uint pick_id : TEXCOORD4;        // editor picking: the drawing entity's index + 1 (DrawData::pick_id), 0 = none
+    nointerpolation uint2 drape_key : TEXCOORD5;     // drapes: drape_key(), 0 = not draped (gbuffer_drape_order)
 };
+
+/**
+ * Which drape, and which of its triangles, a drape fragment comes from: (drape rank, the provoking vertex's index), in
+ * the order the g-buffer draws them. Drapes draw in rank order and a drape's triangles in index order, and every
+ * triangle draped on the terrain gets vertices of its own appended in that order (TerrainSurface::Drape), so a later
+ * triangle's vertices are higher: a .lin's second row comes after its first (TerrainTests, "Draped triangles keep their
+ * draw order in their vertex order"). 0 for what isn't draped.
+ * The fragment stages read it flat, from the provoking vertex: the first of each triangle, Vulkan's default (nothing
+ * here enables VK_EXT_provoking_vertex). A draped piece's vertices are all its own, so its last vertex would order
+ * the triangles the same way. The g-buffer and the forward pass must give a triangle the same key: both draw the
+ * drape's same index range from the same buffers, and SV_VertexID leaves the draw's base vertex out (Slang emits
+ * VertexIndex - BaseVertex), so a drape moved within the shared vertex buffer keeps its keys.
+ */
+uint2 drape_key(uint drape_rank, uint vertex_id)
+{
+    return drape_rank != 0 ? uint2(drape_rank, vertex_id) : uint2(0, 0);
+}
+
+/* @brief Whether a drape the g-buffer left on top (stored, gbuffer_drape_order) comes after this drape fragment's key. */
+bool drape_key_covered(uint2 stored, uint2 key)
+{
+    return stored.x > key.x || (stored.x == key.x && stored.y > key.y);
+}
 
 // what the depth-only passes' alpha test reads (depth_prepass.slang, depth_light.slang): their vertex stages export
 // this rather than the whole gbuffer_vertex, so they write no interpolants the fragment stage never reads
@@ -395,6 +419,7 @@ gbuffer_vertex transform_to_world_space(Vertex_PosUvNorTan input, uint instance_
     gbuffer_vertex vertex;
     vertex.uv_misc.w = instance_id;
     vertex.pick_id = 0;
+    vertex.drape_key = uint2(0, 0);
 
     // compute UV with tiling and offset
     float2 uv = input.uv * material.tiling + material.offset;
@@ -452,9 +477,10 @@ gbuffer_vertex transform_to_clip_space(gbuffer_vertex vertex, float3 position, f
     return vertex;
 }
 
-// Drapes write depth (drape depth pass) and are tested (forward pass) a little nearer than they are, more for later
-// drapes: coplanar drapes then resolve by rank at any distance. Relative to depth (reverse-Z), so a rank step is about
-// four ULPs of a 32-bit float depth everywhere; the g-buffer draws them in rank order without this (painter's order).
+// Drapes write depth (drape depth pass) a little nearer than they are, more for later drapes, so the depth later passes
+// read is the top drape's (the forward pass nudges blended drapes the same way only when it must test them against it). Relative to depth (reverse-Z), so a rank step is about four ULPs of a 32-bit float depth
+// everywhere. Which drape covers which is never left to depth: the g-buffer draws them in rank order (painter's order) and
+// the forward pass hides blended texels by drape_key() (gbuffer_drape_order).
 static const float drape_depth_step = 4.76837158e-7f; // 2^-21
 
 gbuffer_vertex apply_drape_depth(gbuffer_vertex vertex, uint drape_rank)

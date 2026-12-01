@@ -31,9 +31,12 @@
 #include "xp_airport_scene.h"
 #include "xp_dsf.h"
 #include "xp_library_manager.h"
+#include "xp_obj8_writer.h"
 #include "xp_overlay.h"
 #include "xp_overlay_shading.h"
 #include "xp_scene.h"
+#include "xp_sign.h"
+#include "xp_sign_kit.h"
 #include "xp_terrain_scene.h"
 #include "xp_texture_loader.h"
 #include <algorithm>
@@ -44,6 +47,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <unordered_set>
 #include <SceneryEditorX/environment/environment.h>
@@ -101,6 +105,7 @@ namespace SceneryEditorX::XPlane
 			Truck,
 			Jetway,
 			Viewpoint,
+			SignInvalid,
 			Count
 		};
 
@@ -140,19 +145,21 @@ namespace SceneryEditorX::XPlane
 			{ "Taxi node",			0.55f, 0.65f, 0.85f, 1.0f, 0.80f },
 			{ "Ground service",		0.20f, 0.72f, 0.62f, 1.0f, 0.60f },
 			{ "Jetway",				0.60f, 0.32f, 0.92f, 1.0f, 0.60f },
-			{ "Viewpoint",			0.95f, 0.95f, 0.95f, 1.0f, 0.60f }
+			{ "Viewpoint",			0.95f, 0.95f, 0.95f, 1.0f, 0.60f },
+			{ "Invalid sign",		0.95f, 0.10f, 0.10f, 1.0f, 0.60f }
 		};
 
 		/**
-		 * Heights above the ground plane, so stacked flat geometry doesn't fight for the same pixels. From the bottom:
-		 * boundary, DSF polygons in the terrain / beaches / shoulders groups, apt.dat pavement (first row on top),
-		 * DSF "taxiways", runways, DSF "runways", painted lines, DSF "markings" and the higher groups, taxi routes,
-		 * markers. Reverse-Z depth keeps millimeters apart out to a few kilometers. Transparent (surface 15) runways,
+		 * Layer heights: where flat geometry goes in the drape stack, so stacked drapes cover each other in the right
+		 * order (the drape order is made from them, Renderable::MakeDrapeOrder). From the bottom: boundary, DSF polygons
+		 * in the terrain / beaches / shoulders groups, apt.dat pavement (first row on top), DSF "taxiways", runways, DSF
+		 * "runways", painted lines, DSF "markings" and the higher groups, taxi routes. Transparent (surface 15) runways,
 		 * pavement and helipads sit just above the boundary, under every DSF group: X-Plane draws nothing for them, so
 		 * the pack's own art (its orthophotos and pavement polygons) must cover their editing tint.
-		 * Nothing sits at 0: that is the terrain's own surface, and the g-buffer pass tests drapes against the terrain's
-		 * depth, so a drape in the terrain's plane is left to rounding and the terrain covers stretches of it (the boundary
-		 * until 0.2.101.602). A millimeter is about ten times the rounding of positions a kilometer out.
+		 * Drapes are drawn GetDrapeLift() of their layer height above the ground (1 cm + a tenth: 6 cm at the top),
+		 * not at it: the stack reaches half a meter, which hid the bases of objects standing on the terrain under it
+		 * (before 0.2.151.652). Nothing is at 0, the boundary is lowest (GetDrapeLift keeps even 0 a centimeter up).
+		 * Placed markers are no drapes: they stand markerHeight above the ground under their origin, over the stack.
 		 */
 		constexpr float HEIGHT_BOUNDARY = 0.001f;
 		constexpr float HEIGHT_TRANSPARENT = 0.002f;
@@ -255,6 +262,9 @@ namespace SceneryEditorX::XPlane
 			bool weatherTransparent = false;
 			bool hasSnowAlbedoLuma = false;
 			float snowAlbedoLuma[2] = {};
+			fs::path textureLit;			// Night lighting (signs: taxi_LIT.dds), always on: exposure hides it by day
+			float litNits = 0.0f;			// Luminance of a white LIT texel
+			bool castsShadows = false;		// Standing geometry (signs); facades and forests always cast
 
 			std::vector<Vertex_PosTexNorTan> vertices;
 			std::vector<uint32_t> indices;
@@ -268,6 +278,22 @@ namespace SceneryEditorX::XPlane
 			double heading = 0.0;
 		};
 
+		/**
+		 * @brief An object a kit sign places (SceneAirports::SetSignKits): its merged sign or one of its supports, at
+		 * an offset along the sign. Placed under the Signs group and mapped back to the row like a jetway's object.
+		 */
+		struct KitSignObject
+		{
+			uint32_t sign = 0;						// The row
+			fs::path file;							// A support's piece; the merged sign's private path
+			Ref<ObjectAsset> asset;					// The merged sign (a private asset); null: loaded from file
+			std::string name;
+			Point2 origin;							// The row's position and heading
+			double heading = 0.0;
+			float offset = 0.0f;					// Metres along the row's +x (90 degrees clockwise from its heading)
+			bool turned = false;					// Turned 180 degrees (a back piece)
+		};
+
 		struct Build
 		{
 			GeoProjection projection;
@@ -277,6 +303,8 @@ namespace SceneryEditorX::XPlane
 			float pavementTop = HEIGHT_PAVEMENT;
 			float runwayHeight = HEIGHT_PAVEMENT + HEIGHT_RUNWAY_ABOVE_PAVEMENT;
 			std::vector<OverlayObject> objects;		// OBJ8 placements: DSF objects, strings, facade attachments, apt.dat light strings
+			std::vector<KitSignObject> kitObjects;	// Kit signs' merged objects and supports
+			std::map<uint32_t, std::string> kitProblems;	// Kit signs drawn as the invalid marker, and why
 			std::vector<std::string> warnings;
 			uint32_t overlayMeshes = 0;
 			uint32_t overlayCulled = 0;
@@ -416,6 +444,304 @@ namespace SceneryEditorX::XPlane
 			part.bounds = Bounds2();
 			part.bounds.Add(Point2{ origin.x - size, origin.z - size });
 			part.bounds.Add(Point2{ origin.x + size, origin.z + size });
+		}
+
+		constexpr float SIGN_LIT_NITS = 33.0f;		// X-Plane's scenery LIT default (as xp_terrain_scene.cpp)
+		constexpr float SIGN_LEG_SIZE = 0.06f;		// Square legs, meters
+		constexpr float SIGN_LEG_INSET = 0.3f;		// Legs this far in from the ends at most (width / 4 on short signs)
+
+		/* @brief The missing atlas last logged, so rebuilds don't repeat it (BuildAirport runs on the main thread). */
+		std::string s_LoggedSignAtlasMissing;
+
+		/**
+		 * @brief Appends a textured quad from the bottom-left corner its viewer sees, along right and up: wound
+		 * counter-clockwise around its normal (right x up), the tangent along right (+s), the atlas rect corner to
+		 * corner.
+		 */
+		void EmitSignQuad(Part &part, const Vec3 &corner, const Vec3 &right, const Vec3 &up, const SignAtlasRect &uv)
+		{
+			const Vec3 normal = xMath::Normalize(xMath::Cross(right, up));
+			const Vec3 tangent = xMath::Normalize(right);
+			const uint32_t base = static_cast<uint32_t>(part.vertices.size());
+			part.vertices.push_back(Vertex_PosTexNorTan(corner, Vec2(uv.s0, uv.t0), normal, tangent));
+			part.vertices.push_back(Vertex_PosTexNorTan(corner + right, Vec2(uv.s1, uv.t0), normal, tangent));
+			part.vertices.push_back(Vertex_PosTexNorTan(corner + right + up, Vec2(uv.s1, uv.t1), normal, tangent));
+			part.vertices.push_back(Vertex_PosTexNorTan(corner + up, Vec2(uv.s0, uv.t1), normal, tangent));
+			for (const uint32_t index : { 0u, 1u, 2u, 0u, 2u, 3u })
+				part.indices.push_back(base + index);
+		}
+
+		/**
+		 * @brief Builds a laid out sign at the origin pointing north (part.origin already set). The viewer of the
+		 * front looks north (-Z): the front face is the +Z side, read from -X to +X, and the back face the -Z side,
+		 * read from +X to -X. The housing's top, bottom and ends and the two legs carry the atlas's housing art. The
+		 * footprint is kept in airport space for framing.
+		 */
+		void EmitSign(Part &part, const SignLayout &layout)
+		{
+			const SignDimensions &size = layout.dimensions;
+			const float width = layout.width;
+			const float halfWidth = width * 0.5f;
+			const float halfDepth = size.depth * 0.5f;
+			const float bottom = size.faceBottom;
+			const float top = bottom + size.faceHeight;
+			const Vec3 up(0.0f, size.faceHeight, 0.0f);
+
+			for (const SignQuad &quad : layout.front.quads)
+			{
+				const Vec3 corner(quad.x0 - halfWidth, bottom, halfDepth);
+				EmitSignQuad(part, corner, Vec3(quad.x1 - quad.x0, 0.0f, 0.0f), up, quad.uv);
+			}
+			for (const SignQuad &quad : layout.back.quads)
+			{
+				const Vec3 corner(halfWidth - quad.x0, bottom, -halfDepth);
+				EmitSignQuad(part, corner, Vec3(quad.x0 - quad.x1, 0.0f, 0.0f), up, quad.uv);
+			}
+
+			const SignAtlasRect housing = GetSignHousingRect();
+			const Vec3 along(width, 0.0f, 0.0f);
+			const Vec3 toBack(0.0f, 0.0f, -size.depth), toFront(0.0f, 0.0f, size.depth);
+			EmitSignQuad(part, Vec3(-halfWidth, top, halfDepth), along, toBack, housing);			// Top
+			EmitSignQuad(part, Vec3(-halfWidth, bottom, -halfDepth), along, toFront, housing);		// Bottom
+			EmitSignQuad(part, Vec3(halfWidth, bottom, halfDepth), toBack, up, housing);			// +X end
+			EmitSignQuad(part, Vec3(-halfWidth, bottom, -halfDepth), toFront, up, housing);			// -X end
+
+			const float half = SIGN_LEG_SIZE * 0.5f;
+			const float legOffset = halfWidth - std::min(SIGN_LEG_INSET, width * 0.25f);
+			const Vec3 legUp(0.0f, bottom, 0.0f);
+			const Vec3 plusX(SIGN_LEG_SIZE, 0.0f, 0.0f), minusX(-SIGN_LEG_SIZE, 0.0f, 0.0f);
+			const Vec3 plusZ(0.0f, 0.0f, SIGN_LEG_SIZE), minusZ(0.0f, 0.0f, -SIGN_LEG_SIZE);
+			for (const float x : { -legOffset, legOffset })
+			{
+				EmitSignQuad(part, Vec3(x - half, 0.0f, half), plusX, legUp, housing);		// +Z side
+				EmitSignQuad(part, Vec3(x + half, 0.0f, -half), minusX, legUp, housing);	// -Z side
+				EmitSignQuad(part, Vec3(x + half, 0.0f, half), minusZ, legUp, housing);		// +X side
+				EmitSignQuad(part, Vec3(x - half, 0.0f, -half), plusZ, legUp, housing);		// -X side
+			}
+
+			const double reach = 0.5 * static_cast<double>(std::max(width, size.depth));
+			part.bounds = Bounds2();
+			part.bounds.Add(Point2{ part.origin.x - reach, part.origin.z - reach });
+			part.bounds.Add(Point2{ part.origin.x + reach, part.origin.z + reach });
+		}
+
+		// -------------------------------------------------------
+		// Signs drawn with sign kits (SceneAirports::SetSignKits)
+
+		constexpr const char *SIGN_LOG_TAG = "Signs";
+
+		/* @brief A support of a kit sign: its piece and where it stands along the sign. */
+		struct KitSignSupport
+		{
+			fs::path file;
+			float x = 0.0f;							// Metres along the sign
+			bool back = false;						// Turned 180 degrees
+		};
+
+		/* @brief A kit sign's merged object, kept for the signs showing the same glyphs at one size and padding. */
+		struct KitSignEntry
+		{
+			Ref<ObjectAsset> asset;					// The merged sign; null when it can't be drawn
+			std::string problem;					// Why it can't
+			std::vector<KitSignSupport> supports;	// Placed as objects of their own (unless the kit merges them)
+			float width = 0.0f;						// Metres (the faces)
+			std::vector<std::string> warnings;		// BuildKitSignObject's (what its pieces disagree on)
+		};
+
+		/* @brief A kit of the set and what is kept for it. */
+		struct KitEntry
+		{
+			std::shared_ptr<const SignKit> kit;
+			SignParseOptions parse;					// Accepts the kit's own glyph names
+			SignKitPieceCache pieces;				// Each piece read once
+			Ref<ObjectAsset> donor;					// A merged sign whose textures (the kit's) later ones reuse
+		};
+
+		/* @brief The kits signs are drawn with and what is kept for them, until the set changes. Main thread only. */
+		struct SignKitState
+		{
+			SceneAirports::SignKitSet set;
+			std::map<std::string, std::unique_ptr<KitEntry>> kits;	// By id, made when a sign first needs the kit
+			std::map<std::string, KitSignEntry> signs;				// By kit, size, padding and text (BuildKitSign)
+			std::set<std::string> logged;							// "<sign>\n<problem>" already logged
+			std::set<std::pair<std::string, std::string>> loggedWarnings;	// (kit, merge warning) already logged
+		};
+
+		SignKitState s_SignKits;
+
+		/* @brief Where a build's merged kit signs spent their time (milliseconds), for the log. */
+		struct KitSignTimes
+		{
+			double layout = 0.0;
+			double merge = 0.0;						// Pieces read the first time a kit uses them, then merged
+			double write = 0.0;						// WriteObj8 and the private asset's request
+		};
+
+		KitSignTimes s_KitTimes;
+
+		double MillisecondsSince(const std::chrono::steady_clock::time_point start)
+		{
+			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		}
+
+		/* @brief Where an object placed off a row's origin stands: `offset` metres along the row's +x. */
+		Point2 RowObjectPosition(const Point2 &origin, const double heading, const float offset)
+		{
+			if (offset == 0.0f)
+				return origin;
+			const Point2 forward = HeadingToDirection(heading);
+			return { origin.x - forward.z * offset, origin.z + forward.x * offset };
+		}
+
+		/* @brief Lays out, merges and writes a kit sign's object, and starts loading it as a private asset. */
+		KitSignEntry MakeKitSign(KitEntry &entry, const std::string &kitId, const SignText &text, const AptSign &sign,
+			const KitSignKey &key)
+		{
+			const SignKit &kit = *entry.kit;
+			KitSignEntry made;
+			auto start = std::chrono::steady_clock::now();
+			const SignKitLayout layout = LayoutKitSign(kit, text, sign.size, GetSignKitLayoutOptions(sign));
+			s_KitTimes.layout += MillisecondsSince(start);
+			if (!layout.errors.empty())
+			{
+				made.problem = DescribeKitLayoutError(kitId, layout.errors.front());
+				return made;
+			}
+			Obj8Data object;
+			std::string error;
+			start = std::chrono::steady_clock::now();
+			const bool merged = BuildKitSignObject(kit, layout, entry.pieces, object, &error);
+			s_KitTimes.merge += MillisecondsSince(start);
+			if (!merged)
+			{
+				made.problem = DescribeKitMergeError(kitId, error);
+				return made;
+			}
+			made.warnings = std::move(object.warnings);
+			start = std::chrono::steady_clock::now();
+			std::string obj;
+			const bool written = WriteObj8(object, obj, &error);
+			s_KitTimes.write += MillisecondsSince(start);
+			if (!written)
+			{
+				made.problem = "kit '" + kitId + "': the merged sign can't be written: " + error;
+				return made;
+			}
+
+			// At the kit's root, where the merged object's texture paths start (BuildKitSignObject); the kit's textures
+			// are decoded once: later signs take them from the first one that is ready
+			// The name only labels the private asset (never cached or shared): the signs map is keyed by the whole key
+			const std::string name = "sedx-" + key.GetObjectName();
+			const bool donorReady = entry.donor && entry.donor->IsReady();
+			made.asset = ObjectAsset::RequestPrivate(kit.folder / name, std::move(obj),
+				donorReady ? entry.donor : Ref<ObjectAsset>());
+			if (!entry.donor || entry.donor->HasFailed())
+				entry.donor = made.asset;
+			made.width = layout.width;
+			if (!kit.support.merge)
+			{
+				for (const SignKitPlacement &placement : layout.pieces)
+				{
+					if (placement.part == SignKitPart::Support)
+					{
+						made.supports.push_back({ VFS::ResolveCase(kit.folder / VFS::FromUtf8(placement.piece)),
+							placement.x, placement.back });
+					}
+				}
+			}
+			return made;
+		}
+
+		/* @brief Signs drawn with each (kit, merge warning), in the order the build brings them, for the log. */
+		using KitWarningCounts = std::vector<std::pair<std::pair<std::string, std::string>, size_t>>;
+
+		/**
+		 * @brief Draws a sign with its kit: a placed part without geometry (selection, bounds, framing) and the objects
+		 * (merged sign, supports) into out.kitObjects, counting it in warnings for each of its merge warnings. False,
+		 * with the reason, when the sign can't be drawn with it.
+		 */
+		bool BuildKitSign(const uint32_t index, const AptSign &sign, const std::string &kitId, const Point2 &origin,
+			const double heading, Part &part, Build &out, std::string &problem, bool &invalidText, uint32_t &merged,
+			KitWarningCounts &warnings)
+		{
+			const auto found = s_SignKits.set.kits.find(kitId);
+			if (found == s_SignKits.set.kits.end() || !found->second)
+			{
+				problem = "kit '" + kitId + "' isn't loaded";
+				return false;
+			}
+			std::unique_ptr<KitEntry> &slot = s_SignKits.kits[kitId];
+			if (!slot)
+			{
+				slot = std::make_unique<KitEntry>();
+				slot->kit = found->second;
+				slot->parse = slot->kit->GetParseOptions();
+			}
+			KitEntry &entry = *slot;
+
+			const SignText text = ParseSignText(sign.text, entry.parse);
+			if (!text.IsValid())
+			{
+				invalidText = true;
+				problem = text.errors.empty() ? std::string("the sign has no glyphs") :
+					"the sign text has errors: " + text.errors.front().message;
+				return false;
+			}
+
+			// One object for every sign showing the same glyphs at the same size and padding
+			const KitSignKey signKey = MakeKitSignKey(*entry.kit, sign, text);
+			const std::string key = signKey.ToString(kitId);
+			auto it = s_SignKits.signs.find(key);
+			if (it == s_SignKits.signs.end())
+			{
+				it = s_SignKits.signs.emplace(key, MakeKitSign(entry, kitId, text, sign, signKey)).first;
+				++merged;
+			}
+			const KitSignEntry &made = it->second;
+			if (!made.asset)
+			{
+				problem = made.problem;
+				return false;
+			}
+			for (const std::string &warning : made.warnings)
+			{
+				const auto counted = std::find_if(warnings.begin(), warnings.end(), [&](const auto &entry)
+				{
+					return entry.first.first == kitId && entry.first.second == warning;
+				});
+				if (counted != warnings.end())
+					++counted->second;
+				else
+					warnings.push_back({ { kitId, warning }, 1 });
+			}
+
+			part.placed = true;
+			part.origin = origin;
+			part.heading = heading;
+			const double reach = std::max(0.5, 0.5 * static_cast<double>(made.width));
+			part.bounds = Bounds2();
+			part.bounds.Add(Point2{ origin.x - reach, origin.z - reach });
+			part.bounds.Add(Point2{ origin.x + reach, origin.z + reach });
+
+			KitSignObject &object = out.kitObjects.emplace_back();
+			object.sign = index;
+			object.file = made.asset->GetPath();
+			object.asset = made.asset;
+			object.name = "Sign " + sign.text + " (" + kitId + ")";
+			object.origin = origin;
+			object.heading = heading;
+			for (const KitSignSupport &support : made.supports)
+			{
+				KitSignObject &post = out.kitObjects.emplace_back();
+				post.sign = index;
+				post.file = support.file;
+				post.name = "Sign support";
+				post.origin = origin;
+				post.heading = heading;
+				post.offset = support.x;
+				post.turned = support.back;
+			}
+			return true;
 		}
 
 		/* @brief Copies an overlay mesh's material (texture and flags) onto a part. */
@@ -716,7 +1042,8 @@ namespace SceneryEditorX::XPlane
 						{
 							case OverlayKind::Pavement:
 							case OverlayKind::PavementLine:	return (*filter)(AirportElementKind::Pavement, index);
-							case OverlayKind::Runway:		return (*filter)(AirportElementKind::Runway, index);
+							case OverlayKind::Runway:
+							case OverlayKind::BlastPad:		return (*filter)(AirportElementKind::Runway, index);	// A runway's pads are its parts
 							case OverlayKind::Helipad:		return (*filter)(AirportElementKind::Helipad, index);
 							case OverlayKind::PaintedLine:	return (*filter)(AirportElementKind::LinearFeature, index);
 							default:						return true;
@@ -740,6 +1067,8 @@ namespace SceneryEditorX::XPlane
 							art += GetSurfaceFamily(runway.surface) == SurfaceFamily::Transparent ? "none (transparent)" : "flat color";
 						else
 							art += it->second.front()->resource + " (" + it->second.front()->texture.filename().string() + ")";
+						if (const auto pads = textured.find({ static_cast<int>(OverlayKind::BlastPad), i }); pads != textured.end())
+							art += ", blast pads " + pads->second.front()->resource + (pads->second.size() > 1 ? " with chevrons" : "");
 					}
 					SEDX_CORE_INFO_TAG(LOG_TAG, "{} runway art: {}", airport.id, art);
 				}
@@ -844,11 +1173,12 @@ namespace SceneryEditorX::XPlane
 				{
 					// The surface first (BuildAirportSurfaces pushes a runway's surface mesh before the layers over it); painted
 					// markings and tire rubber over it, each a part (and a blended material) of its own. Part ids stay unique and
-					// stable: 0 the surface, 1 the blast pads, 2 the markings, 3 and up the other layers in their order
+					// stable: 0 the surface, 1 the blast pads, 2 the markings, 3 the blast pads' chevrons, 4 and up the other
+					// layers in their order
 					ApplyOverlayMaterial(part, *meshes->front());
 					AppendOverlayMesh(part, *meshes->front());
 					bool markingsPlaced = false;
-					uint32_t nextLayer = 3;
+					uint32_t nextLayer = 4;
 					for (size_t m = 1; m < meshes->size(); ++m)
 					{
 						const OverlayMesh *mesh = (*meshes)[m];
@@ -867,14 +1197,37 @@ namespace SceneryEditorX::XPlane
 					EmitQuad(part, corners, FlatHeight(part.paint, runwayHeight + GetRunwaySurfaceLift(runwayRanks[i], airport.runways.size())));
 				}
 
-				// Blast pads, a shade lower so the runway proper reads on top
+				// Blast pads past the ends: X-Plane's blastpad art (in its shoulders layer, under the taxiways) with the chevrons
+				// over it, as the builder made them; else the runway's flat colour at that layer
 				if (runway.ends[0].blastPad > 0.0f || runway.ends[1].blastPad > 0.0f)
 				{
-					Point2 padded[4];
-					GetRunwayCorners(runway, projection, padded, true);
-					Part &pads = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), "Runway " + runway.GetName() + " blast pads", SurfacePaint(runway.surface, false));
+					Part &pads = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), "Runway " + runway.GetName() + " blast pads", SurfacePaint(runway.surface, true));
 					pads.subIndex = 1;
-					EmitQuad(pads, padded, pads.paint == Paint::Transparent ? HEIGHT_TRANSPARENT - 0.0005f : runwayHeight - 0.005f);
+					if (const auto *padMeshes = texturedMeshes(OverlayKind::BlastPad, static_cast<uint32_t>(i)))
+					{
+						ApplyOverlayMaterial(pads, *padMeshes->front());
+						AppendOverlayMesh(pads, *padMeshes->front());
+						// The chevrons after it: one part (one id) however many meshes, all painted from the pads' atlas
+						if (padMeshes->size() > 1)
+						{
+							const OverlayMesh &first = *(*padMeshes)[1];
+							Part &chevrons = start_part(AirportElementKind::Runway, static_cast<uint32_t>(i), first.name, Paint::YellowLine);
+							chevrons.subIndex = 3;
+							ApplyOverlayMaterial(chevrons, first);
+							for (size_t m = 1; m < padMeshes->size(); ++m)
+								AppendOverlayMesh(chevrons, *(*padMeshes)[m]);
+						}
+					}
+					else
+					{
+						const float padHeight = pads.paint == Paint::Transparent ? HEIGHT_TRANSPARENT - 0.0005f : OverlayLayerHeight(pavementTop, runwayHeight, "shoulders", 0);
+						for (int end = 0; end < 2; ++end)
+						{
+							Point2 corners[4];
+							if (GetBlastPadCorners(runway, projection, end, corners))
+								EmitQuad(pads, corners, padHeight);
+						}
+					}
 				}
 			}
 
@@ -995,14 +1348,114 @@ namespace SceneryEditorX::XPlane
 				GetPlacement(airport, projection, AirportElementKind::Windsock, static_cast<uint32_t>(i), origin, heading);
 				PlaceMarker(part, origin, heading, 2.0, markerHeight, false);
 			}
+			// Signs are textured from X-Plane's own sign atlas (looked up once, when the first valid sign needs it);
+			// invalid text, or no atlas, keeps a marker
+			std::optional<SceneAirports::SignAtlasFiles> signAtlas;
+			size_t invalidSigns = 0;
+			// Signs drawn with a kit: its pieces merged into one object (once for signs showing the same glyphs) and
+			// supports, placed like a jetway's object; what keeps one from being drawn makes it an invalid marker
+			uint32_t kitSigns = 0, kitMerged = 0;
+			double kitMilliseconds = 0.0;
+			std::vector<std::pair<uint32_t, std::string>> kitLog;
+			KitWarningCounts kitWarnings;
+			s_KitTimes = {};
 			for (size_t i = 0; i < airport.signs.size(); ++i)
 			{
 				const AptSign &sign = airport.signs[i];
 				if (!wanted(AirportElementKind::Sign, i))
 					continue;
-				Part &part = start_part(AirportElementKind::Sign, static_cast<uint32_t>(i), "Sign " + sign.text, Paint::Sign);
+				if (const std::string kitId = ResolveSignKit(sign, s_SignKits.set.defaultKit); !kitId.empty())
+				{
+					const auto kitStart = std::chrono::steady_clock::now();
+					++kitSigns;
+					const uint32_t index = static_cast<uint32_t>(i);
+					Part &part = start_part(AirportElementKind::Sign, index, "Sign " + sign.text, Paint::Sign);
+					GetPlacement(airport, projection, AirportElementKind::Sign, index, origin, heading);
+					std::string problem;
+					bool invalidText = false;
+					if (!BuildKitSign(index, sign, kitId, origin, heading, part, out, problem, invalidText, kitMerged,
+						kitWarnings))
+					{
+						part.paint = Paint::SignInvalid;
+						PlaceMarker(part, origin, heading, 1.5 + 0.5 * std::clamp(sign.size, 1, 5), markerHeight, true);
+						out.kitProblems[index] = problem;
+						if (invalidText)
+							++invalidSigns;		// Counted with X-Plane's signs
+						else
+							kitLog.emplace_back(index, problem);
+					}
+					kitMilliseconds += MillisecondsSince(kitStart);
+					continue;
+				}
+				const SignText text = ParseSignText(sign.text);
+				const bool valid = text.IsValid();
+				if (valid && !signAtlas)
+					signAtlas = SceneAirports::FindSignAtlas();
+				const Paint paint = valid ? Paint::Sign : Paint::SignInvalid;
+				Part &part = start_part(AirportElementKind::Sign, static_cast<uint32_t>(i), "Sign " + sign.text, paint);
 				GetPlacement(airport, projection, AirportElementKind::Sign, static_cast<uint32_t>(i), origin, heading);
-				PlaceMarker(part, origin, heading, 1.5 + 0.5 * std::clamp(sign.size, 1, 5), markerHeight, true);
+				if (valid && !signAtlas->texture.empty())
+				{
+					part.placed = true;
+					part.origin = origin;
+					part.heading = heading;
+					part.textured = true;
+					part.texture = signAtlas->texture;
+					part.textureLit = signAtlas->lit;
+					part.litNits = SIGN_LIT_NITS;
+					part.castsShadows = true;
+					EmitSign(part, LayoutSign(text, sign.size));
+				}
+				else
+				{
+					if (!valid)
+					{
+						++invalidSigns;
+					}
+					PlaceMarker(part, origin, heading, 1.5 + 0.5 * std::clamp(sign.size, 1, 5), markerHeight, true);
+				}
+			}
+			// Each cause is logged once: invalid text by a full build (a rebuilt row is in the validation list), a missing
+			// atlas only when what is missing changes
+			if (invalidSigns > 0 && !filter)
+				SEDX_CORE_WARN_TAG(LOG_TAG, "{} sign(s) with invalid text drawn as red markers", invalidSigns);
+			if (kitSigns > 0)
+			{
+				SEDX_CORE_INFO_TAG(SIGN_LOG_TAG, "{}: {} sign(s) drawn with sign kits ({} object(s) merged, the rest "
+					"shared; {} drawn as invalid signs) in {:.1f} ms (layout {:.1f}, pieces read and merged {:.1f}, "
+					"written {:.1f})",
+					airport.id, kitSigns, kitMerged, out.kitProblems.size(), kitMilliseconds, s_KitTimes.layout,
+					s_KitTimes.merge, s_KitTimes.write);
+			}
+			// What kept kit signs from being drawn, once per problem (with the first sign it hit not logged before)
+			std::map<std::string, std::vector<uint32_t>> kitProblems;
+			for (const auto &[index, problem] : kitLog)
+			{
+				if (s_SignKits.logged.insert(std::to_string(index) + '\n' + problem).second)
+					kitProblems[problem].push_back(index);
+			}
+			for (const auto &[problem, indices] : kitProblems)
+			{
+				const std::string more = indices.size() > 1 ? " (and " + std::to_string(indices.size() - 1) + " more)" :
+					std::string();
+				SEDX_CORE_WARN_TAG(SIGN_LOG_TAG, "Sign {} of {}{}: {}; drawn as an invalid sign", indices.front() + 1,
+					airport.id, more, problem);
+			}
+			// What the pieces of a kit's drawn signs disagree on (object settings, LODs): once per kit and warning,
+			// with the signs of this build it concerns, not once per sign
+			for (const auto &[warned, signs] : kitWarnings)
+			{
+				if (!s_SignKits.loggedWarnings.insert(warned).second)
+					continue;
+				std::string text = DescribeKitLayoutError(warned.first, warned.second);
+				text[0] = 'K';
+				SEDX_CORE_WARN_TAG(SIGN_LOG_TAG, "{} ({} sign{})", text, signs, signs == 1 ? "" : "s");
+			}
+			if (signAtlas)
+			{
+				if (signAtlas->texture.empty() && signAtlas->missing != s_LoggedSignAtlasMissing)
+					SEDX_CORE_WARN_TAG(LOG_TAG, "Sign atlas not found: {}", signAtlas->missing);
+				s_LoggedSignAtlasMissing = signAtlas->texture.empty() ? signAtlas->missing : std::string();
 			}
 			for (size_t i = 0; i < airport.lightFixtures.size(); ++i)
 			{
@@ -1107,18 +1560,28 @@ namespace SceneryEditorX::XPlane
 					continue;
 				Part &part = start_part(AirportElementKind::Jetway, static_cast<uint32_t>(i), Describe("Jetway", i, ""), Paint::Jetway);
 				GetPlacement(airport, projection, AirportElementKind::Jetway, static_cast<uint32_t>(i), origin, heading);
-
-				// Built pointing north from the origin: the parked tunnel as a ribbon, the cabin turned relative to it.
-				const double length = std::max(5.0, static_cast<double>(jetway.tunnelLength));
+				// The length the jetway shows (its object's tunnel is held within the size's range), for the marker and the bounds
+				const double length = std::max(5.0, static_cast<double>(GetJetwayTunnelLength(jetway)));
 				part.placed = true;
 				part.origin = origin;
 				part.heading = heading;
-				std::vector<Point2> path = { { 0.0, 0.0 }, { 0.0, -length } };
-				std::vector<Point2> points;
-				std::vector<uint32_t> indices;
-				BuildPolylineStrip(path, false, 3.0, points, indices);
-				EmitTriangles(part, points, indices, markerHeight);
-				EmitMarker(part, path[1], static_cast<double>(jetway.cabinHeading) - heading, 4.0, markerHeight + 0.005f, true);
+
+				// X-Plane 12's animated jetway, parked as the row says (the DSF only holds its fixed rotunda); without the
+				// library, a marker: the parked tunnel as a ribbon pointing north from the origin, the cabin turned relative to it
+				OverlayBuild jetwayObject;
+				const bool drawn = overlay && overlay->PlaceJetway(jetway, static_cast<uint32_t>(i), origin, heading, jetwayObject);
+				out.warnings.insert(out.warnings.end(), jetwayObject.warnings.begin(), jetwayObject.warnings.end());
+				for (OverlayObject &object : jetwayObject.objects)
+					out.objects.push_back(std::move(object));
+				if (!drawn)
+				{
+					std::vector<Point2> path = { { 0.0, 0.0 }, { 0.0, -length } };
+					std::vector<Point2> points;
+					std::vector<uint32_t> indices;
+					BuildPolylineStrip(path, false, 3.0, points, indices);
+					EmitTriangles(part, points, indices, markerHeight);
+					EmitMarker(part, path[1], static_cast<double>(jetway.cabinHeading) - heading, 4.0, markerHeight + 0.005f, true);
+				}
 				part.bounds = Bounds2();
 				part.bounds.Add(Point2{ origin.x - length, origin.z - length });
 				part.bounds.Add(Point2{ origin.x + length, origin.z + length });
@@ -1268,13 +1731,23 @@ namespace SceneryEditorX::XPlane
 			TextureInfo info;
 		};
 
-		/* @brief A placed OBJ8's root, the group it is under and, for light string objects, the apt.dat row that placed it. */
+		/**
+		 * @brief A placed OBJ8's root, the group it is under and, for light string objects, jetways and kit signs, the
+		 * apt.dat row that placed it.
+		 */
 		struct ObjectRoot
 		{
 			uint64_t id = 0;
 			AirportElementKind kind = AirportElementKind::SceneryObject;
-			AirportElementKind sourceKind = AirportElementKind::Airport;	// AirportLight: Pavement (edge lights) or LinearFeature
+			// The row (light strings: Pavement edge lights, Runway or LinearFeature; jetways: Jetway; kit signs and
+			// their supports: Sign); Airport for the pack's own objects, which no row placed
+			AirportElementKind sourceKind = AirportElementKind::Airport;
 			uint32_t sourceIndex = 0;
+			// Where a point row's object stands from the row (UpdatePlacements): metres along its +x; turned around
+			float offset = 0.0f;
+			bool turned = false;
+
+			bool IsRowObject() const { return sourceKind != AirportElementKind::Airport; }
 		};
 
 		struct Loaded
@@ -1283,6 +1756,7 @@ namespace SceneryEditorX::XPlane
 			std::array<uint64_t, static_cast<size_t>(AirportElementKind::Count)> groups{};
 			std::vector<uint64_t> entities;			// Every part entity
 			std::vector<ObjectRoot> objectRoots;	// Placed OBJ8 roots
+			std::map<uint32_t, std::string> kitProblems;	// Kit signs drawn as the invalid marker, and why
 			Ref<Mesh> mesh;							// The full build's parts
 			std::vector<std::pair<Ref<Mesh>, std::vector<uint64_t>>> patchMeshes;	// Rebuilt apt.dat rows' meshes and the parts drawing them
 			std::unique_ptr<OverlayBuilder> aptArt;	// Library art for the apt.dat rows, kept for rebuilds (it caches the assets it parsed)
@@ -1415,6 +1889,11 @@ namespace SceneryEditorX::XPlane
 			if (foliage)
 				key += "|foliage";
 
+			// Night lighting: LIT texels are nits, always on (exposure hides them by day)
+			ImageResource *lit = image ? LoadOverlayTexture(loaded, part.textureLit, TextureUsage::Lit) : nullptr;
+			if (lit)
+				key += "|lit:" + part.textureLit.generic_string() + std::to_string(part.litNits);
+
 			// The shading's textures load before the lookup: they are part of the key
 			Ref<MaterialAsset> material = CreateRef<MaterialAsset>();
 			if (image)
@@ -1444,6 +1923,11 @@ namespace SceneryEditorX::XPlane
 			material->SetProperty(MaterialProperty::XpFoliage, foliage ? 1.0f : 0.0f);
 			if (image)
 				material->SetTexture(MaterialTextureType::Color, image);
+			if (lit)
+			{
+				material->SetTexture(MaterialTextureType::Emission, lit);
+				material->SetProperty(MaterialProperty::EmissiveNits, part.litNits);
+			}
 			loaded.overlayMaterials.emplace(key, material);
 			return material;
 		}
@@ -1552,20 +2036,32 @@ namespace SceneryEditorX::XPlane
 		}
 
 		/**
-		 * @brief Puts a part on the terrain: flat kinds are draped (cut along the terrain's triangles, lifted onto it),
-		 * facades and forests stand on the ground under each vertex. Placed parts move with their entity instead.
+		 * @brief Puts a part on the terrain: flat kinds are draped (cut along the terrain's triangles, lifted onto it at
+		 * GetDrapeLift of the layer height they were built at), facades and forests stand on the ground under each vertex.
+		 * Placed parts move with their entity instead. Once per built part (CreateParts, which takes the layer height for
+		 * the drape order first): the heights it leaves are the drawn ones, so a second call would lift them again.
 		 */
 		void DrapePart(Part &part, const TerrainSurface &surface)
 		{
-			if (surface.IsEmpty() || part.indices.empty() || part.placed)
+			if (part.indices.empty() || part.placed)
 				return;
+			const bool draped = IsDraped(part.kind);
+			if (surface.IsEmpty())
+			{
+				if (draped)
+				{
+					for (Vertex_PosTexNorTan &v : part.vertices)
+						v.pos[1] = GetDrapeLift(v.pos[1]);
+				}
+				return;
+			}
 			std::vector<OverlayVertex> vertices;
 			vertices.reserve(part.vertices.size());
 			for (const Vertex_PosTexNorTan &v : part.vertices)
 			{
 				OverlayVertex vertex;
 				vertex.x = v.pos[0];
-				vertex.y = v.pos[1];
+				vertex.y = draped ? GetDrapeLift(v.pos[1]) : v.pos[1];
 				vertex.z = v.pos[2];
 				vertex.u = v.tex[0];
 				vertex.v = v.tex[1];
@@ -1574,7 +2070,7 @@ namespace SceneryEditorX::XPlane
 				vertex.nz = v.nor[2];
 				vertices.push_back(vertex);
 			}
-			if (IsDraped(part.kind))
+			if (draped)
 				surface.Drape(vertices, part.indices);
 			else
 				surface.Lift(vertices);
@@ -1599,7 +2095,7 @@ namespace SceneryEditorX::XPlane
 			return SceneTerrain::GetHeight(object.x, object.z) + static_cast<float>(object.msl ? 0.0 : object.y);
 		}
 
-		/* @brief Places the OBJ8s (DSF objects, strings, facade attachments, light strings) under their groups. */
+		/* @brief Places the OBJ8s (DSF objects, strings, facade attachments, light strings, jetways) under their groups. */
 		void PlaceObjects(Loaded &loaded, entt::registry &registry, const entt::entity rootHandle, const Build &build)
 		{
 			if (build.objects.empty())
@@ -1609,7 +2105,8 @@ namespace SceneryEditorX::XPlane
 			std::string firstError;
 			for (const OverlayObject &object : build.objects)
 			{
-				const AirportElementKind kind = object.source == OverlayObject::Source::AirportLights ? AirportElementKind::AirportLight : AirportElementKind::SceneryObject;
+				const AirportElementKind kind = object.source == OverlayObject::Source::AirportLights ? AirportElementKind::AirportLight
+					: object.source == OverlayObject::Source::Jetway ? AirportElementKind::Jetway : AirportElementKind::SceneryObject;
 				const entt::entity groupHandle = EnsureGroup(loaded, registry, rootHandle, kind);
 				if (groupHandle == entt::null)
 					break;
@@ -1622,6 +2119,7 @@ namespace SceneryEditorX::XPlane
 				options.virtualPath = object.resource.starts_with("lib/") ? object.resource : std::string();
 				options.name = object.name;
 				options.frameCamera = false;
+				options.datarefs = object.datarefs;
 				std::string error;
 				const uint64_t id = SceneObjects::Place(object.file, options, &error);
 				const entt::entity handle = FindHandle(registry, id);
@@ -1648,12 +2146,79 @@ namespace SceneryEditorX::XPlane
 						: (object.placement & AIRPORT_LIGHTS_RUNWAY) != 0 ? AirportElementKind::Runway : AirportElementKind::LinearFeature;
 					root.sourceIndex = object.placement & AIRPORT_LIGHTS_INDEX_MASK;
 				}
+				else if (object.source == OverlayObject::Source::Jetway)
+				{
+					root.sourceKind = AirportElementKind::Jetway;
+					root.sourceIndex = object.placement;
+				}
 				++placed;
 			}
 			loaded.stats.objects += placed;
 			loaded.stats.entities += placed;
 			SEDX_CORE_INFO_TAG(LOG_TAG, "Placed {} objects ({} light fixtures) in {:.0f} ms{}", placed,
 				std::count_if(loaded.objectRoots.begin(), loaded.objectRoots.end(), [](const ObjectRoot &entry) { return entry.kind == AirportElementKind::AirportLight; }),
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
+				failed ? "; " + std::to_string(failed) + " could not be placed: " + firstError : std::string());
+		}
+
+		/**
+		 * @brief Places the kit signs' objects (merged signs, supports) under the Signs group, each standing at its
+		 * offset along its row and mapped back to it (ObjectRoot): picked, selected, moved, hidden and locked with the
+		 * sign.
+		 */
+		void PlaceKitSignObjects(Loaded &loaded, entt::registry &registry, const entt::entity rootHandle,
+			const Build &build)
+		{
+			if (build.kitObjects.empty())
+				return;
+			const auto start = std::chrono::steady_clock::now();
+			const entt::entity groupHandle = EnsureGroup(loaded, registry, rootHandle, AirportElementKind::Sign);
+			if (groupHandle == entt::null)
+				return;
+			const bool visible = loaded.kindVisible[static_cast<size_t>(AirportElementKind::Sign)];
+			uint32_t placed = 0, supports = 0, failed = 0;
+			std::string firstError;
+			for (const KitSignObject &object : build.kitObjects)
+			{
+				const Point2 at = RowObjectPosition(object.origin, object.heading, object.offset);
+				SceneObjects::PlaceOptions options;
+				options.position[0] = static_cast<float>(at.x);
+				options.position[1] = SceneTerrain::GetHeight(at.x, at.z);
+				options.position[2] = static_cast<float>(at.z);
+				options.headingDegrees = static_cast<float>(object.heading + (object.turned ? 180.0 : 0.0));
+				options.name = object.name;
+				options.frameCamera = false;
+				options.asset = object.asset;
+				std::string error;
+				const uint64_t id = SceneObjects::Place(object.file, options, &error);
+				const entt::entity handle = FindHandle(registry, id);
+				if (handle == entt::null)
+				{
+					++failed;
+					if (firstError.empty())
+						firstError = error;
+					continue;
+				}
+				Attach(registry, handle, groupHandle);
+				if (!visible)
+				{
+					if (Entity *stored = Scene::GetStoredEntity(Entity(handle, Scene::GetActive())))
+						stored->SetActive(false);
+				}
+				ObjectRoot &root = loaded.objectRoots.emplace_back();
+				root.id = id;
+				root.kind = AirportElementKind::Sign;
+				root.sourceKind = AirportElementKind::Sign;
+				root.sourceIndex = object.sign;
+				root.offset = object.offset;
+				root.turned = object.turned;
+				++placed;
+				supports += object.asset ? 0 : 1;
+			}
+			loaded.stats.objects += placed;
+			loaded.stats.entities += placed;
+			SEDX_CORE_INFO_TAG(SIGN_LOG_TAG, "Placed {} kit sign object(s) and {} support(s) in {:.1f} ms{}",
+				placed - supports, supports,
 				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(),
 				failed ? "; " + std::to_string(failed) + " could not be placed: " + firstError : std::string());
 		}
@@ -1749,7 +2314,9 @@ namespace SceneryEditorX::XPlane
 							}
 							renderable->SetMesh(mesh.Get(), part.subMesh);
 							renderable->SetMaterial(material);
-							renderable->SetFlag(CastsShadows, part.kind == AirportElementKind::Facade || part.kind == AirportElementKind::Forest);
+							const bool casts = part.castsShadows || part.kind == AirportElementKind::Facade ||
+								part.kind == AirportElementKind::Forest;
+							renderable->SetFlag(CastsShadows, casts);
 
 							// Drapes stack by the layer height they were built at (apt.dat order and LAYER_GROUP are in
 							// it), then by row / DSF placement (later on top); stable across partial rebuilds
@@ -1834,6 +2401,8 @@ namespace SceneryEditorX::XPlane
 			std::vector<uint64_t> created;
 			loaded.mesh = CreateParts(loaded, *registry, rootHandle, build.parts, "Airport " + document.airport.id, created);
 			PlaceObjects(loaded, *registry, rootHandle, build);
+			PlaceKitSignObjects(loaded, *registry, rootHandle, build);
+			loaded.kitProblems = build.kitProblems;
 
 			loaded.revision = document.GetRevision();
 			loaded.geometryRevision = document.GetGeometryRevision();
@@ -1935,7 +2504,7 @@ namespace SceneryEditorX::XPlane
 
 			std::erase_if(loaded.objectRoots, [filter](const ObjectRoot &root)
 			{
-				if (root.kind != AirportElementKind::AirportLight || (filter && !(*filter)(root.sourceKind, root.sourceIndex)))
+				if (!root.IsRowObject() || (filter && !(*filter)(root.sourceKind, root.sourceIndex)))
 					return false;
 				DestroyById(root.id);
 				return true;
@@ -1977,6 +2546,17 @@ namespace SceneryEditorX::XPlane
 			if (Ref<Mesh> mesh = CreateParts(loaded, *registry, rootHandle, build.parts, "Airport " + document.airport.id + " edit", created))
 				loaded.patchMeshes.emplace_back(mesh, std::move(created));
 			PlaceObjects(loaded, *registry, rootHandle, build);
+			PlaceKitSignObjects(loaded, *registry, rootHandle, build);
+			if (filter)
+			{
+				std::erase_if(loaded.kitProblems, [filter](const auto &entry)
+				{
+					return (*filter)(AirportElementKind::Sign, entry.first);
+				});
+			}
+			else
+				loaded.kitProblems.clear();
+			loaded.kitProblems.insert(build.kitProblems.begin(), build.kitProblems.end());
 			loaded.bounds.Add(build.bounds);
 			if (AirportElementComponent *component = registry->try_get<AirportElementComponent>(rootHandle))
 				component->bounds = FocusOf(loaded);
@@ -1997,7 +2577,7 @@ namespace SceneryEditorX::XPlane
 			if (!filter)
 				loaded.geometryRevision = document.GetGeometryRevision();
 			const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: rebuilt {} ({} parts, {} light objects) in {:.1f} ms", document.airport.id, filter ? "the edited rows" : "the apt.dat layer",
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: rebuilt {} ({} parts, {} objects) in {:.1f} ms", document.airport.id, filter ? "the edited rows" : "the apt.dat layer",
 				build.parts.size(), build.objects.size(), milliseconds);
 		}
 
@@ -2156,6 +2736,8 @@ namespace SceneryEditorX::XPlane
 
 		auto loaded = std::make_unique<Loaded>();
 		loaded->root = GetId(*registry, rootHandle);
+		s_SignKits.logged.clear();		// Another airport: its kit signs' problems are logged afresh
+		s_SignKits.loggedWarnings.clear();
 		AirportElementComponent &component = registry->emplace<AirportElementComponent>(rootHandle);
 		component.kind = AirportElementKind::Airport;
 		component.airportRoot = loaded->root;
@@ -2317,11 +2899,44 @@ namespace SceneryEditorX::XPlane
 			transform.SetRotationEuler(Vec3(0.0f, -static_cast<float>(heading) * kDegToRad, 0.0f));
 			GpuScene::MarkTransformDirty(handle);
 
-			const double size = std::max(3.0, component->bounds.GetRadius());
+			// The footprint keeps its half size (its radius would grow it by a square root of 2 with every move)
+			const Bounds2 &old = component->bounds;
+			const double half = old.valid ? 0.5 * std::max(old.maxX - old.minX, old.maxZ - old.minZ) : 0.0;
+			const double size = std::max(3.0, half);
 			component->bounds = Bounds2();
 			component->bounds.Add(Point2{ origin.x - size, origin.z - size });
 			component->bounds.Add(Point2{ origin.x + size, origin.z + size });
 			bounds.Add(component->bounds);
+		}
+
+		// The objects point rows placed (jetways, kit signs and their supports) follow them, and a jetway's pose its
+		// headings: a new tunnel heading turns the cabin relative to the tunnel. Each object stands on the ground at
+		// its offset along the row's +x (a kit sign's support; 0 for a jetway or a merged sign), along the row's
+		// heading (the turn SceneObjects::Place gives a heading), turned around when it is a back piece.
+		for (const ObjectRoot &root : s_Loaded->objectRoots)
+		{
+			if (!root.IsRowObject() || !IsPlacedKind(root.sourceKind))
+				continue;
+			const entt::entity handle = FindHandle(*registry, root.id);
+			Point2 origin;
+			double heading = 0.0;
+			if (handle == entt::null || !GetPlacement(document.airport, s_Loaded->projection, root.sourceKind, root.sourceIndex, origin, heading))
+				continue;
+			const Point2 at = RowObjectPosition(origin, heading, root.offset);
+			const double turn = heading + (root.turned ? 180.0 : 0.0);
+			TransformComponent &transform = registry->get<TransformComponent>(handle);
+			transform.translation = Vec3(static_cast<float>(at.x), SceneTerrain::GetHeight(at.x, at.z),
+				static_cast<float>(at.z));
+			transform.SetRotationEuler(Vec3(0.0f, -static_cast<float>(turn) * kDegToRad, 0.0f));
+			GpuScene::MarkTransformDirty(handle);
+			if (root.sourceKind == AirportElementKind::Jetway && root.sourceIndex < document.airport.jetways.size())
+			{
+				if (XPlaneObjectComponent *object = registry->try_get<XPlaneObjectComponent>(handle))
+				{
+					object->instanceDatarefs = GetJetwayDatarefs(document.airport.jetways[root.sourceIndex]);
+					object->instanceIndicesGeneration = 0;	// Looked up again for the new values
+				}
+			}
 		}
 		s_Loaded->bounds = bounds;
 		s_Loaded->revision = document.GetRevision();
@@ -2360,6 +2975,19 @@ namespace SceneryEditorX::XPlane
 	{
 		if (!IsLoaded())
 			return;
+		// The airport's root and its groups (a group's index is the kind it holds): what is hidden or locked with them
+		// is below them (the parts and the objects rows placed)
+		if (kind == AirportElementKind::Airport)
+		{
+			out.push_back(s_Loaded->root);
+			return;
+		}
+		if (kind == AirportElementKind::Group)
+		{
+			if (index < s_Loaded->groups.size() && s_Loaded->groups[index] != 0)
+				out.push_back(s_Loaded->groups[index]);
+			return;
+		}
 		entt::registry *registry = GetRegistry();
 		for (const uint64_t id : s_Loaded->entities)
 		{
@@ -2372,18 +3000,18 @@ namespace SceneryEditorX::XPlane
 		}
 	}
 
-	void SceneAirports::FindLightObjects(const AirportElementKind kind, const uint32_t index, std::vector<uint64_t> &out)
+	void SceneAirports::FindRowObjects(const AirportElementKind kind, const uint32_t index, std::vector<uint64_t> &out)
 	{
 		if (!IsLoaded())
 			return;
 		for (const ObjectRoot &root : s_Loaded->objectRoots)
 		{
-			if (root.kind == AirportElementKind::AirportLight && root.sourceKind == kind && root.sourceIndex == index)
+			if (root.IsRowObject() && root.sourceKind == kind && root.sourceIndex == index)
 				out.push_back(root.id);
 		}
 	}
 
-	bool SceneAirports::FindLightSource(const uint64_t objectRootId, AirportElementKind &kind, uint32_t &index)
+	bool SceneAirports::FindRowSource(const uint64_t objectRootId, AirportElementKind &kind, uint32_t &index)
 	{
 		if (!IsLoaded() || objectRootId == 0)
 			return false;
@@ -2391,7 +3019,7 @@ namespace SceneryEditorX::XPlane
 		{
 			if (root.id != objectRootId)
 				continue;
-			if (root.kind != AirportElementKind::AirportLight)
+			if (!root.IsRowObject())
 				return false;
 			kind = root.sourceKind;
 			index = root.sourceIndex;
@@ -2513,6 +3141,80 @@ namespace SceneryEditorX::XPlane
 		return OverlayLayerHeight(pavementTop, runwayHeight, group.empty() ? std::string_view("terrain") : group, offset);
 	}
 
+	SceneAirports::SignAtlasFiles SceneAirports::FindSignAtlas()
+	{
+		SignAtlasFiles atlas;
+		const fs::path install = LibraryManager::GetInstallPath();
+		const fs::path folder = install / "Resources" / "bitmaps" / "runways";
+		if (!install.empty())
+		{
+			atlas.texture = TextureLoader::ResolveTexturePath(folder, "taxi.dds");
+			atlas.lit = TextureLoader::ResolveTexturePath(folder, "taxi_LIT.dds");
+		}
+		if (atlas.texture.empty())
+			atlas.missing = install.empty() ? "no X-Plane folder set" : (folder / "taxi.dds").generic_string();
+		return atlas;
+	}
+
+	bool SceneAirports::SetSignKits(SignKitSet kits, const AirportDocument *document)
+	{
+		if (kits == s_SignKits.set)
+			return false;
+		// What was kept for a kit that is still the same object stays (another kit read again, or another default):
+		// its pieces and merged signs. The rest goes (placements keep the assets they hold)
+		SignKitState previous = std::move(s_SignKits);
+		s_SignKits = SignKitState{};
+		s_SignKits.set = std::move(kits);
+		for (auto &[id, entry] : previous.kits)
+		{
+			const auto now = s_SignKits.set.kits.find(id);
+			if (!entry || now == s_SignKits.set.kits.end() || now->second != entry->kit)
+				continue;
+			const std::string prefix = id + '\n';		// BuildKitSign's keys start with the kit's id
+			for (auto it = previous.signs.lower_bound(prefix); it != previous.signs.end() &&
+				it->first.starts_with(prefix);)
+			{
+				s_SignKits.signs.insert(previous.signs.extract(it++));
+			}
+			for (const auto &warned : previous.loggedWarnings)
+			{
+				if (warned.first == id)
+					s_SignKits.loggedWarnings.insert(warned);	// Its merge warnings are the same: not logged again
+			}
+			s_SignKits.kits.emplace(id, std::move(entry));
+		}
+		std::string names;
+		for (const auto &[id, kit] : s_SignKits.set.kits)
+			names += (names.empty() ? "" : ", ") + id;
+		const std::string &defaultKit = s_SignKits.set.defaultKit;
+		SEDX_CORE_INFO_TAG(SIGN_LOG_TAG, "Sign kits: {}; the airport's default: {}", names.empty() ? "none" : names,
+			ResolveSignKit(AptSign{}, defaultKit).empty() ? std::string("X-Plane's signs") : defaultKit);
+
+		// Every sign may be drawn another way now (a sign without a kit of its own follows the default): just the signs
+		if (document && IsLoaded() && !document->airport.signs.empty())
+		{
+			const ElementFilter filter = [](const AirportElementKind kind, uint32_t)
+			{
+				return kind == AirportElementKind::Sign;
+			};
+			RebuildAptLayer(*s_Loaded, *document, &filter);
+		}
+		return true;
+	}
+
+	const SceneAirports::SignKitSet &SceneAirports::GetSignKits()
+	{
+		return s_SignKits.set;
+	}
+
+	std::string SceneAirports::GetSignKitProblem(const uint32_t signIndex)
+	{
+		if (!IsLoaded())
+			return {};
+		const auto it = s_Loaded->kitProblems.find(signIndex);
+		return it != s_Loaded->kitProblems.end() ? it->second : std::string();
+	}
+
 	SceneAirports::Stats SceneAirports::GetStats()
 	{
 		return s_Loaded ? s_Loaded->stats : Stats{};
@@ -2521,6 +3223,7 @@ namespace SceneryEditorX::XPlane
 	void SceneAirports::Shutdown()
 	{
 		Unload();
+		s_SignKits = SignKitState{};	// The merged signs' GPU assets go before the renderer does
 		SceneTerrain::Shutdown();
 	}
 }

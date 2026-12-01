@@ -78,6 +78,11 @@ namespace SceneryEditorX
 		};
 		ViewportCameraState viewport2;
 
+		// Lighting Editor (Plugins > Lighting Editor): the light icons drawn where lights sit
+		bool lightIconScales = true;	// The icon is a size in meters (it scales with zoom); off: a fixed size in pixels
+		float lightIconMeters = 0.25f;	// Its radius while it scales with zoom
+		float lightIconPixels = 9.0f;	// Its radius while it keeps its size on screen
+
 		// Updates (Help > Check for Updates, Preferences > Updates; Editor/core/editor_updates.*)
 		bool checkForUpdates = true;	// Ask GitHub for a newer release at startup, at most once a day
 		std::string skippedUpdate;		// A release version the user chose to skip ("" for none)

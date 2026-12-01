@@ -73,6 +73,19 @@ namespace SceneryEditorX::ToolsSelfTest
 	 */
 	void EnableGizmoTests(bool showcase);
 
+	/**
+	 * @brief --sign-selftest: only the SIGN EDITOR's ways into the scene (SignPlacement), on the open airport: a sign
+	 * added at the middle of the view (its row, heading, position and the scene's entity for it), undo / redo, the new
+	 * sign selected, placement clicks with a scripted mouse (in the sky: nothing; on the ground: the armed sign, then
+	 * disarmed), Esc cancelling only the placement, and Update selected sign with its undo (bit for bit). Then signs
+	 * drawn with a sign kit (the airport's default kit from --sign-kit, else a made-up kit written to a temporary
+	 * folder and set as the default in memory): the added sign as the kit's merged object and supports mapped back to
+	 * its row, moved and turned without a rebuild, a text edit rebuilding only that sign, a sign the kit can't show as
+	 * the invalid marker, hide / lock / isolate of the sign and the Signs group. Everything it adds is undone at the
+	 * end and the kits are put back.
+	 */
+	void EnableSignTests();
+
 	/* @brief Once per frame from the viewport, after the tools. */
 	void Tick(EditorContext *context, const ViewportView &view, float renderWidth, float renderHeight);
 }

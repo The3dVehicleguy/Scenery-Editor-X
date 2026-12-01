@@ -12,7 +12,7 @@ All three store positions as WGS84 latitude and longitude in decimal degrees (no
 
 ## .edX: made for version control
 
-An `.edX` file is a JSON document with sections for the project's header (`Project`), its reference point (`Datum`), the libraries it uses (`Libraries`), its airports (`Airports`, field for field from `apt.dat` 12.00), its placements (`Assets`, the hierarchy of groups and items), and, for libraries, the `library.txt` it authors (`Library`).
+An `.edX` file is a JSON document with sections for the project's header (`Project`), its reference point (`Datum`), the libraries it uses (`Libraries`), the sign kits its airports' signs are drawn with (`SignKits`), its airports (`Airports`, field for field from `apt.dat` 12.00, plus each airport's and sign's sign kit), its placements (`Assets`, the hierarchy of groups and items), and, for libraries, the `library.txt` it authors (`Library`).
 
 It's designed so git works well with it:
 
@@ -49,6 +49,7 @@ What doesn't cross, each with a console warning:
 - Legacy row-15 startup locations become ramp starts.
 - Curved taxi routes become straight.
 - Free-form *other properties* have no place in `earth.wed.xml`.
+- WorldEditor has no sign kits: a sign drawn with one is written as X-Plane's own sign with the same text and size, and the project's sign kits and its airports' default kits aren't written at all.
 
 ## Files X-Plane reads
 

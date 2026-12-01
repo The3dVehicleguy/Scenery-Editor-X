@@ -306,6 +306,7 @@ namespace SceneryEditorX::ProjectFile
 			case Section::Libraries:	m_LibrariesRevision = revision; break;
 			case Section::Items:		m_ItemsRevision = revision; ++m_Structure; break;
 			case Section::Library:		m_LibraryRevision = revision; break;
+			case Section::SignKits:		break;	// Only the document's revision: its chunk isn't cached
 			case Section::Airport:
 				m_AirportRevisions.resize(m_Project.airports.size(), revision);
 				if (airport < m_AirportRevisions.size())

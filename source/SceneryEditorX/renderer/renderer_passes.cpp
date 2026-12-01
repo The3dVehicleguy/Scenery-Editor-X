@@ -256,6 +256,7 @@ namespace SceneryEditorX
 			GetRenderTarget(Renderer_RenderTarget::gbuffer_velocity)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
 			GetRenderTarget(Renderer_RenderTarget::gbuffer_emissive)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
 			GetRenderTarget(Renderer_RenderTarget::gbuffer_weather)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
+			GetRenderTarget(Renderer_RenderTarget::gbuffer_drape_order)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
 			GetRenderTarget(Renderer_RenderTarget::gbuffer_depth)->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
 
 			// (5) Min / max depth pyramid (XP12: z_minmax; renderer_ssr.cpp) of the finished depth, for the reflections and the
@@ -404,6 +405,7 @@ namespace SceneryEditorX
 		GetRenderTarget(Renderer_RenderTarget::gbuffer_velocity)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
 		GetRenderTarget(Renderer_RenderTarget::gbuffer_emissive)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
 		GetRenderTarget(Renderer_RenderTarget::gbuffer_weather)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
+		GetRenderTarget(Renderer_RenderTarget::gbuffer_drape_order)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
 		GetRenderTarget(Renderer_RenderTarget::gbuffer_depth)->SetLayout(Layout::ImageLayout::Attachment, cmd, 0, 0);
 		ScenePicking::EndFrame(cmd);
 
@@ -671,13 +673,43 @@ namespace SceneryEditorX
 		}
 	}
 
+	namespace
+	{
+		// The gbuffer_depth_drapeless that Pass_Drape_Depth filled for the forward pass that follows it, null once that
+		// pass has used it. A view renders its passes in sequence, but extra views (VIEWPORT 2, thumbnails) have targets
+		// of their own: the forward pass tests blended drapes against the copy only when it is this view's and fresh, and
+		// against the whole depth otherwise, never a stale or another view's copy.
+		const ImageResource *s_DrapelessDepthCopy = nullptr;
+	}
+
 	void Renderer::Pass_Drape_Depth(CommandList *cmdList)
 	{
+		s_DrapelessDepthCopy = nullptr;
 		bool any = false;
-		for (uint32_t i = 0; i < m_DrawCall_Count && !any; i++)
-			any = m_DrawCalls[i].drapeOrder != 0 && m_DrawCalls[i].cameraVisible;
+		bool anyBlended = false;	// a blended drape in view: the forward pass draws drapes
+		for (uint32_t i = 0; i < m_DrawCall_Count && !anyBlended; i++)
+		{
+			const Renderer_DrawCall &drawCall = m_DrawCalls[i];
+			if (drawCall.drapeOrder == 0 || !drawCall.cameraVisible)
+				continue;
+			any = true;
+			MaterialAsset *materialAsset = drawCall.renderable->GetMaterialAsset();
+			anyBlended = materialAsset && materialAsset->GetProperty(MaterialProperty::BlendMode) > 0.0f;
+		}
 		if (!any)
 			return;
+
+		// The depth so far is the terrain's and the objects' (the drapes skip the prepass and wrote none in the g-buffer):
+		// kept for the forward pass, which tests blended drapes against it as the g-buffer tested the opaque ones, and
+		// leaves their order among the drapes to gbuffer_drape_order (issue #122). A full-resolution D32F copy, so only
+		// when blended drapes are in view.
+		if (anyBlended)
+		{
+			ImageResource *drapeless = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth_drapeless);
+			drapeless->SetLayout(Layout::ImageLayout::Attachment, cmdList, 0, 0);
+			cmdList->Copy(GetRenderTarget(Renderer_RenderTarget::gbuffer_depth), drapeless, false);
+			s_DrapelessDepthCopy = drapeless;
+		}
 
 		PipelineState pso;
 		pso.name = "drape_depth";
@@ -727,6 +759,10 @@ namespace SceneryEditorX
 
 	void Renderer::Pass_GBuffer(CommandList *cmdList, const bool isTransparentPass)
 	{
+		// The g-buffer takes every colour attachment a pipeline state has (render_data.h GBUFFER_COLOR_TARGET_COUNT, the
+		// last the drape order of #122): another target needs a different packing. GPUs with fewer aren't picked.
+		static_assert(GBUFFER_COLOR_TARGET_COUNT == MAX_RENDER_TARGET_COUNT, "Pass_GBuffer fills colour targets 0 - 7");
+
 		ImageResource *texColor = GetRenderTarget(Renderer_RenderTarget::gbuffer_color);
 		ImageResource *texNormal = GetRenderTarget(Renderer_RenderTarget::gbuffer_normal);
 		ImageResource *texMaterial = GetRenderTarget(Renderer_RenderTarget::gbuffer_material);
@@ -735,6 +771,7 @@ namespace SceneryEditorX
 		ImageResource *texPick = GetRenderTarget(Renderer_RenderTarget::gbuffer_pick);	// editor picking ids (ScenePicking)
 		ImageResource *texEmissive = GetRenderTarget(Renderer_RenderTarget::gbuffer_emissive);
 		ImageResource *texWeather = GetRenderTarget(Renderer_RenderTarget::gbuffer_weather);
+		ImageResource *texDrapeOrder = GetRenderTarget(Renderer_RenderTarget::gbuffer_drape_order);	// the drape on top (forward pass)
 
 		{
 			if (!isTransparentPass && m_Indirect_DrawCount > 0)
@@ -756,6 +793,7 @@ namespace SceneryEditorX
 				pso.renderTarget_ColorTextures[4] = texPick;
 				pso.renderTarget_ColorTextures[5] = texEmissive;
 				pso.renderTarget_ColorTextures[6] = texWeather;
+				pso.renderTarget_ColorTextures[7] = texDrapeOrder;
 				pso.renderTarget_DepthTexture = texDepth;
 				pso.clearColor[0] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 				pso.clearColor[1] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
@@ -764,6 +802,7 @@ namespace SceneryEditorX
 				pso.clearColor[4] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};	// pick id 0: nothing
 				pso.clearColor[5] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
 				pso.clearColor[6] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};
+				pso.clearColor[7] = PipelineStateColor{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = 0.0f};	// no drape
 				cmdList->SetPipelineState(pso);
 
 				cmdList->SetIndexBuffer(GeometryBuffer::GetIndexBuffer());
@@ -808,6 +847,7 @@ namespace SceneryEditorX
 				pso.renderTarget_ColorTextures[4] = texPick;
 				pso.renderTarget_ColorTextures[5] = texEmissive;
 				pso.renderTarget_ColorTextures[6] = texWeather;
+				pso.renderTarget_ColorTextures[7] = texDrapeOrder;
 				pso.renderTarget_DepthTexture = texDepth;
 
 				const bool indirectWrote = m_Indirect_DrawCount > 0;
@@ -857,6 +897,7 @@ namespace SceneryEditorX
 				pso.renderTarget_ColorTextures[4] = texPick;
 				pso.renderTarget_ColorTextures[5] = texEmissive;
 				pso.renderTarget_ColorTextures[6] = texWeather;
+				pso.renderTarget_ColorTextures[7] = texDrapeOrder;
 				pso.renderTarget_DepthTexture = texDepth;
 				// load when an indirect path already cleared and wrote the g-buffer, otherwise clear on the first draw
 				const bool indirectActive = !isTransparentPass && m_Indirect_DrawCount > 0;
@@ -868,6 +909,7 @@ namespace SceneryEditorX
 				pso.clearColor[4] = clearOrLoad;
 				pso.clearColor[5] = clearOrLoad;
 				pso.clearColor[6] = clearOrLoad;
+				pso.clearColor[7] = clearOrLoad;
 
 				bool pipeline_set = false;
 
@@ -1484,11 +1526,16 @@ namespace SceneryEditorX
 
 	void Renderer::Pass_Forward_Transparent(CommandList *cmdList, ImageResource *out)
 	{
+		// This view's drapeless depth if Pass_Drape_Depth just filled it; used up here either way
+		ImageResource *drapelessTarget = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth_drapeless);
+		const bool drapelessFresh = s_DrapelessDepthCopy != nullptr && s_DrapelessDepthCopy == drapelessTarget;
+		s_DrapelessDepthCopy = nullptr;
+
 		if (!cmdList || cmdList->IsStickyInvalid() || !out)
 			return;
 
-		// Blended drapes first, in drape order (their depth nudged by rank sorts them against the opaque drapes below),
-		// then the rest back to front; equal distances keep creation order (an X-Plane object's file order).
+		// Blended drapes first, in drape order, then the rest back to front; equal distances keep creation order (an X-Plane
+		// object's file order).
 		struct ForwardDraw
 		{
 			uint32_t drawCall;
@@ -1535,7 +1582,6 @@ namespace SceneryEditorX
 			return;
 
 		PipelineState pso;
-		pso.name = "forward_transparent";
 		pso.shaders[static_cast<uint32_t>(StageType::Vertex)] = shader;
 		pso.shaders[static_cast<uint32_t>(StageType::Fragment)] = shader;
 		pso.rasterizerState = cvar_wireframe.GetValueAs<bool>() ? GetRasterizerState(Renderer_RasterizerState::Wireframe)
@@ -1543,21 +1589,41 @@ namespace SceneryEditorX
 		pso.blendState = GetBlendState(Renderer_BlendState::Premultiplied);
 		pso.depthStencil_State = GetDepthStencilState(Renderer_DepthStencilState::ReadGreaterEqual); // test, don't write
 		pso.renderTarget_ColorTextures[0] = out;
-		pso.renderTarget_DepthTexture = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth);
 		pso.clearColor[0] = RHI_COLOR_LOAD;
-		cmdList->SetPipelineState(pso);
-		if (cmdList->IsStickyInvalid())
-			return;
 
-		// The environment's light, as light_composition.slang gives the deferred surfaces (environment_lighting.slang)
-		cmdList->SetTexture(Renderer_BindingsSrv::tex3, GetRenderTarget(Renderer_RenderTarget::lut_brdf_specular));
-		BindAtmosphere(cmdList, ATMOSPHERE_LIGHTING);
-		BindShadows(cmdList);
-		BindReflections(cmdList);	// glossy blended surfaces trace their own (ssr_common.slang)
-		// WEATHER_TRANSPARENT drapes take the receptivity of the deferred surface under them (weather.slang)
-		cmdList->SetTexture(Renderer_BindingsSrv::gbuffer_weather, GetRenderTarget(Renderer_RenderTarget::gbuffer_weather));
+		// Two passes (issue #122). The blended drapes are tested against the depth before the drapes' (the terrain's and the
+		// objects', what the g-buffer tested the opaque drapes against), not the drapes' own: a blended texel and an opaque
+		// one of another drape, or of another layer of its own (a .lin's rows), lie a hair apart or in one plane, so depth
+		// decided which showed per pixel. Which covers which is the drape order, as for the opaque drapes:
+		// forward_transparent.slang hides a texel under a later drape the g-buffer left on top (gbuffer_drape_order).
+		// The rest are tested against the whole depth, drapes included.
+		bool drapesPass = false;
+		bool passStarted = false;
 		for (const ForwardDraw &draw : draws)
 		{
+			const bool drape = draw.drapeOrder != 0;
+			if (!passStarted || drape != drapesPass)
+			{
+				drapesPass = drape;
+				passStarted = true;
+				// (the drapes pass falls back to the whole depth, and the depth nudge by rank, as before #122, should this view
+				// have no fresh copy; Pass_Drape_Depth copies whenever a blended drape is in view, so it shouldn't happen)
+				pso.name = drape ? "forward_transparent_drapes" : "forward_transparent";
+				pso.renderTarget_DepthTexture = drape && drapelessFresh ? drapelessTarget : GetRenderTarget(Renderer_RenderTarget::gbuffer_depth);
+				cmdList->SetPipelineState(pso);
+				if (cmdList->IsStickyInvalid())
+					return;
+
+				// The environment's light, as light_composition.slang gives the deferred surfaces (environment_lighting.slang)
+				cmdList->SetTexture(Renderer_BindingsSrv::tex3, GetRenderTarget(Renderer_RenderTarget::lut_brdf_specular));
+				BindAtmosphere(cmdList, ATMOSPHERE_LIGHTING);
+				BindShadows(cmdList);
+				BindReflections(cmdList);	// glossy blended surfaces trace their own (ssr_common.slang)
+				// WEATHER_TRANSPARENT drapes take the receptivity of the deferred surface under them (weather.slang)
+				cmdList->SetTexture(Renderer_BindingsSrv::gbuffer_weather, GetRenderTarget(Renderer_RenderTarget::gbuffer_weather));
+				cmdList->SetTexture(Renderer_BindingsSrv::drape_order, GetRenderTarget(Renderer_RenderTarget::gbuffer_drape_order));
+			}
+
 			const Renderer_DrawCall &drawCall = m_DrawCalls[draw.drawCall];
 			Renderable *renderable = drawCall.renderable;
 			MaterialAsset *materialAsset = renderable->GetMaterialAsset();
@@ -1565,9 +1631,14 @@ namespace SceneryEditorX
 			m_Pcb_Pass_Cpu.drawIndex = drawCall.drawData_Index;
 			m_Pcb_Pass_Cpu.isTransparent = 1;
 			m_Pcb_Pass_Cpu.materialIndex = materialAsset->GetIndex();
-			m_Pcb_Pass_Cpu.SetF4Value(m_Has_DirectionalLight ? 0.0f : 1.0f, 0.0f, 0.0f, 0.0f);
+			// y: a drape tested against the whole depth (no fresh drapeless copy) nudges its depth by rank, as the drape depth
+			// pass wrote the opaque drapes' there
+			const bool drapeDepthFallback = drape && !drapelessFresh;
+			m_Pcb_Pass_Cpu.SetF4Value(m_Has_DirectionalLight ? 0.0f : 1.0f, drapeDepthFallback ? 1.0f : 0.0f, 0.0f, 0.0f);
 			cmdList->PushConstants(m_Pcb_Pass_Cpu);
 
+			// The same draw as the g-buffer's (same buffers, index range and base vertex), so a drape fragment's drape_key
+			// here is the one the g-buffer wrote for the same triangle
 			cmdList->SetCullMode(cvar_wireframe.GetValueAs<bool>() ? CullMode::None :
 				static_cast<CullMode>(materialAsset->GetProperty(MaterialProperty::CullMode)));
 			cmdList->SetVertexBuffer(renderable->GetVertexBuffer(), renderable->GetInstanceBuffer());

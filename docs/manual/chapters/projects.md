@@ -172,6 +172,10 @@ Objects you place from the X-PLANE LIBRARY join the project automatically.
 
 Which X-Plane libraries the project's art comes from. **Find Used Libraries** records the library each placed asset comes from, so people who download your pack know what to install.
 
+### SIGN KITS
+
+The sign kits the project's airport signs can be drawn with: your own modular sign art in place of X-Plane's. **Import Sign Kit…** adds a kit folder, linked where it is or copied into the project folder; each row shows whether the kit can be used, its sizes and its folder, with buttons to reload it, show its folder, make it the shown airport's default kit and remove it. See [Sign kits](sign-kits.md).
+
 ### LIBRARY
 
 In a library project (or any project that publishes art), the `library.txt` the project authors: its exports, each mapping a **virtual path** (the name other packs use) to a file in the project folder.

@@ -113,6 +113,9 @@ namespace SceneryEditorX
 		}
 
 		uint32_t best = 0;
+		bool capable = false;		// a Vulkan 1.3 GPU with the colour attachments the renderer needs (Device::Choose picks only those)
+		std::string limited;		// else the Vulkan 1.3 GPU with the most of them
+		uint32_t limitedAttachments = 0;
 		for (VkPhysicalDevice device : devices)
 		{
 			VkPhysicalDeviceProperties properties{};
@@ -122,10 +125,31 @@ namespace SceneryEditorX
 				best = properties.apiVersion;
 				report.bestDevice = std::string(properties.deviceName) + ", Vulkan " + VersionText(best);
 			}
+			if (!AtLeast13(properties.apiVersion))
+				continue;
+			const uint32_t attachments = properties.limits.maxColorAttachments;
+			if (attachments >= VULKAN_REQUIRED_COLOR_ATTACHMENTS)
+				capable = true;
+			else if (limited.empty() || attachments > limitedAttachments)
+			{
+				limited = std::string(properties.deviceName) + ", Vulkan " + VersionText(properties.apiVersion);
+				limitedAttachments = attachments;
+			}
 		}
 		vkDestroyInstance(instance, nullptr);
 
-		report.status = devices.empty() ? VulkanSupport::NoDriver : AtLeast13(best) ? VulkanSupport::Supported : VulkanSupport::DriverTooOld;
+		if (devices.empty())
+			report.status = VulkanSupport::NoDriver;
+		else if (!AtLeast13(best))
+			report.status = VulkanSupport::DriverTooOld;
+		else if (!capable)
+		{
+			report.status = VulkanSupport::GpuTooLimited;
+			report.bestDevice = limited;
+			report.colorAttachments = limitedAttachments;
+		}
+		else
+			report.status = VulkanSupport::Supported;
 		return report;
 	}
 
@@ -151,6 +175,10 @@ namespace SceneryEditorX
 			case VulkanSupport::DriverTooOld:
 				return "Scenery Editor X needs Vulkan 1.3, but the best graphics card found offers less (" + report.bestDevice + ")." + drivers +
 					"\n\nIf the newest driver doesn't add Vulkan 1.3, the graphics card is too old for Scenery Editor X.";
+			case VulkanSupport::GpuTooLimited:
+				return "Scenery Editor X draws to " + std::to_string(VULKAN_REQUIRED_COLOR_ATTACHMENTS) + " colour targets at once, but the graphics card found (" +
+					report.bestDevice + ") allows only " + std::to_string(report.colorAttachments) + "." + drivers +
+					"\n\nIf the newest driver doesn't raise that, the graphics card can't run Scenery Editor X.";
 		}
 		return {};
 	}

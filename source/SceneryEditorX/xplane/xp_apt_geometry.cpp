@@ -742,53 +742,108 @@ namespace SceneryEditorX::XPlane
 
 	namespace
 	{
-		void RectangleCorners(const Point2 &start, const Point2 &end, const double width, Point2 corners[4])
+		/* @brief The axis from start to end (both already in local meters), under the RunwayAxis rules. */
+		RunwayAxis MakeAxis(const Point2 &start, const Point2 &end)
 		{
-			double dx = end.x - start.x;
-			double dz = end.z - start.z;
-			const double length = std::hypot(dx, dz);
-			if (length < 1e-9)
+			RunwayAxis axis;
+			axis.ends[0] = start;
+			axis.ends[1] = end;
+			const double dx = end.x - start.x;
+			const double dz = end.z - start.z;
+			axis.length = std::hypot(dx, dz);
+			if (axis.HasDirection())
 			{
-				dx = 0.0;
-				dz = -1.0;
+				axis.direction = { dx / axis.length, dz / axis.length };
+				axis.right = { -axis.direction.z, axis.direction.x };
 			}
-			else
-			{
-				dx /= length;
-				dz /= length;
-			}
+			return axis;
+		}
+
+		/* @brief A rectangle from start to end, width wide across right: start + right, start - right, end - right, end + right. */
+		void RectangleCorners(const Point2 &start, const Point2 &end, const Point2 &right, const double width, Point2 corners[4])
+		{
 			const double half = 0.5 * width;
-			const Point2 side = { -dz * half, dx * half };	// Left of the direction of travel, seen from above
+			const Point2 side = { right.x * half, right.z * half };
 			corners[0] = { start.x + side.x, start.z + side.z };
 			corners[1] = { start.x - side.x, start.z - side.z };
 			corners[2] = { end.x - side.x, end.z - side.z };
 			corners[3] = { end.x + side.x, end.z + side.z };
 		}
+
+		void RectangleCorners(const Point2 &start, const Point2 &end, const double width, Point2 corners[4])
+		{
+			RectangleCorners(start, end, MakeAxis(start, end).right, width, corners);
+		}
+	}
+
+	Point2 RunwayEndFrame::At(const double along, const double lateral) const
+	{
+		return { origin.x + forward.x * along + right.x * lateral, origin.z + forward.z * along + right.z * lateral };
+	}
+
+	RunwayEndFrame RunwayAxis::GetEndFrame(const int end) const
+	{
+		RunwayEndFrame frame;
+		if (end == 0)
+		{
+			frame.origin = ends[0];
+			frame.forward = direction;
+			frame.right = right;
+		}
+		else
+		{
+			frame.origin = ends[1];
+			frame.forward = { -direction.x, -direction.z };
+			frame.right = { -right.x, -right.z };
+		}
+		return frame;
+	}
+
+	double RunwayAxis::GetHeading() const
+	{
+		return DirectionToHeading(direction);
+	}
+
+	RunwayAxis GetRunwayAxis(const AptRunway &runway, const GeoProjection &projection)
+	{
+		return MakeAxis(projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude));
+	}
+
+	RunwayAxis GetRunwayAxis(const AptWaterRunway &runway, const GeoProjection &projection)
+	{
+		return MakeAxis(projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude));
 	}
 
 	void GetRunwayCorners(const AptRunway &runway, const GeoProjection &projection, Point2 corners[4], const bool includeBlastPads)
 	{
-		Point2 start = projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude);
-		Point2 end = projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude);
-		if (includeBlastPads)
-		{
-			double dx = end.x - start.x;
-			double dz = end.z - start.z;
-			const double length = std::hypot(dx, dz);
-			if (length > 1e-9)
-			{
-				dx /= length;
-				dz /= length;
-				start = { start.x - dx * runway.ends[0].blastPad, start.z - dz * runway.ends[0].blastPad };
-				end = { end.x + dx * runway.ends[1].blastPad, end.z + dz * runway.ends[1].blastPad };
-			}
-		}
-		RectangleCorners(start, end, runway.width, corners);
+		const RunwayAxis axis = GetRunwayAxis(runway, projection);
+		const bool pads = includeBlastPads && axis.HasDirection();
+		const Point2 start = pads ? axis.GetEndFrame(0).At(-runway.ends[0].blastPad, 0.0) : axis.ends[0];
+		const Point2 end = pads ? axis.GetEndFrame(1).At(-runway.ends[1].blastPad, 0.0) : axis.ends[1];
+		RectangleCorners(start, end, axis.right, runway.width, corners);
+	}
+
+	bool GetBlastPadCorners(const AptRunway &runway, const GeoProjection &projection, const int end, Point2 corners[4])
+	{
+		if (end < 0 || end > 1 || !(runway.ends[end].blastPad > 0.0f))
+			return false;
+		const RunwayAxis axis = GetRunwayAxis(runway, projection);
+		if (!axis.HasDirection())
+			return false;
+
+		// Along end 0 -> end 1 like the runway, so the corners keep its order and winding
+		const Point2 past = axis.GetEndFrame(end).At(-runway.ends[end].blastPad, 0.0);
+		if (end == 0)
+			RectangleCorners(past, axis.ends[0], axis.right, runway.width, corners);
+		else
+			RectangleCorners(axis.ends[1], past, axis.right, runway.width, corners);
+		return true;
 	}
 
 	void GetWaterRunwayCorners(const AptWaterRunway &runway, const GeoProjection &projection, Point2 corners[4])
 	{
-		RectangleCorners(projection.ToLocal(runway.ends[0].latitude, runway.ends[0].longitude), projection.ToLocal(runway.ends[1].latitude, runway.ends[1].longitude), runway.width, corners);
+		const RunwayAxis axis = GetRunwayAxis(runway, projection);
+		RectangleCorners(axis.ends[0], axis.ends[1], axis.right, runway.width, corners);
 	}
 
 	void GetHelipadCorners(const AptHelipad &helipad, const GeoProjection &projection, Point2 corners[4])

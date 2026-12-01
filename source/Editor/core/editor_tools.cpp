@@ -43,6 +43,7 @@
 #include "facade_tool.h"
 #include "node_tool.h"
 #include "selection_bounds.h"
+#include "sign_placement.h"
 #include "tools_selftest.h"
 #include "transform_tool.h"
 #include "viewport_gizmo.h"
@@ -515,9 +516,13 @@ namespace SceneryEditorX::EditorTools
 		State &s = S();
 		s.lastView = view;
 		const ImGuiIO &io = ImGui::GetIO();
-		// The tools get the mouse unless the camera has it (Alt orbits, right / middle buttons look and pan) or a box is being drawn
+		// An armed sign placement (SIGN EDITOR) sees left clicks on the image before any tool: no pick, box or gizmo
+		const bool placing = SignPlacement::HandleViewport(context, view,
+			imageHovered && !s.pressed && !ViewportMenus::IsOpen());
+		// The tools get the mouse unless the camera has it (Alt orbits, right / middle buttons look and pan), a box is
+		// being drawn or a sign is being placed
 		const bool cameraButtons = io.KeyAlt || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-		const bool allowInput = imageHovered && !s.pressed && !cameraButtons;
+		const bool allowInput = imageHovered && !s.pressed && !cameraButtons && !placing && !SignPlacement::IsArmed();
 
 		bool owns = false;
 		switch (s.tool)
@@ -551,8 +556,8 @@ namespace SceneryEditorX::EditorTools
 			default:
 				break;
 		}
-		s.toolOwnsMouse = owns;
-		return owns;
+		s.toolOwnsMouse = owns || placing;
+		return s.toolOwnsMouse;
 	}
 
 	void EndViewport(EditorContext *context, const ViewportView &view, const bool canvasHovered, const float renderWidth, const float renderHeight)
@@ -563,8 +568,10 @@ namespace SceneryEditorX::EditorTools
 
 		if (view.valid && renderWidth > 0.0f && renderHeight > 0.0f)
 		{
-			// A left press on the image that no tool took: a click (pick) or, once it moves, a box
-			if (!s.toolOwnsMouse && canvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt)
+			// A left press on the image that no tool took: a click (pick) or, once it moves, a box. Never while a sign
+			// placement is armed: a left click it didn't take (during a camera drag, say) reaches nothing else.
+			if (!s.toolOwnsMouse && canvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt &&
+				!SignPlacement::IsArmed())
 			{
 				s.pressed = true;
 				s.marquee = false;
@@ -630,7 +637,9 @@ namespace SceneryEditorX::EditorTools
 				s.rightPressed = false;
 				const float dx = mouse.x - s.rightPressMouse.x, dy = mouse.y - s.rightPressMouse.y;
 				const bool quick = dx * dx + dy * dy < MENU_CLICK_DRAG * MENU_CLICK_DRAG && ImGui::GetTime() - s.rightPressTime < MENU_CLICK_SECONDS;
-				if (quick && !(s.tool == Tool::Facade && FacadeTool::OnRightClick(context)))
+				if (quick && SignPlacement::IsArmed())
+					SignPlacement::Cancel();	// It cancels an armed sign placement instead (no menu)
+				else if (quick && !(s.tool == Tool::Facade && FacadeTool::OnRightClick(context)))
 				{
 					int x = 0, y = 0;
 					ToPixel(view, renderWidth, renderHeight, s.rightPressMouse, x, y);
@@ -643,8 +652,11 @@ namespace SceneryEditorX::EditorTools
 				}
 			}
 
-			// What is under the cursor (asked again when the mouse or the scene moved; one request at a time)
-			const bool idle = canvasHovered && !s.pressed && !s.toolOwnsMouse && !IsBusy() && !ImGui::IsAnyMouseDown();
+			// What is under the cursor (asked again when the mouse or the scene moved; one request at a time). Not
+			// while a sign is being placed: a click would place it, not select what is highlighted.
+			const bool placing = SignPlacement::IsArmed();
+			const bool idle = canvasHovered && !s.pressed && !s.toolOwnsMouse && !IsBusy() && !placing &&
+				!ImGui::IsAnyMouseDown();
 			if (idle)
 			{
 				const uint64_t structure = Scene::GetStructureVersion();
@@ -660,7 +672,7 @@ namespace SceneryEditorX::EditorTools
 					s.lastHoverStructure = structure;
 				}
 			}
-			else if (!canvasHovered || s.toolOwnsMouse || IsBusy())
+			else if (!canvasHovered || s.toolOwnsMouse || IsBusy() || placing)
 			{
 				ScenePicking::Cancel(s.hover.ticket);
 				s.hover.ticket = 0;
@@ -871,6 +883,12 @@ namespace SceneryEditorX::EditorTools
 
 	void Escape(EditorContext *context)
 	{
+		// An armed sign placement goes first, and only it: the selection stays
+		if (SignPlacement::IsArmed())
+		{
+			SignPlacement::Cancel();
+			return;
+		}
 		if (TransformTool::IsUsing())
 		{
 			TransformTool::Cancel();
@@ -905,6 +923,8 @@ namespace SceneryEditorX::EditorTools
 	std::string GetHint()
 	{
 		const State &s = S();
+		if (SignPlacement::IsArmed())
+			return SignPlacement::GetHint();
 		if (s.pressed && s.marquee)
 			return OnNodes(s.tool) && NodeTool::HasShapes() ? "Box: select the nodes inside" : "Box: select everything visible inside (Shift adds, Ctrl removes)";
 

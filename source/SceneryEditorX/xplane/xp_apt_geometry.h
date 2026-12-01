@@ -119,11 +119,72 @@ namespace SceneryEditorX::XPlane
 	 */
 	void BuildPolylineStrip(const std::vector<Point2> &path, bool closed, double width, std::vector<Point2> &outPoints, std::vector<uint32_t> &outIndices);
 
+	/* @brief Ends closer than this (meters) are the same point, to the projection's rounding: the runway has no direction. */
+	inline constexpr double RUNWAY_AXIS_MIN_LENGTH = 1.0e-9;
+
+	/* @brief One runway end's frame: its end point, the unit direction into the runway (toward the other end) and the right of it. */
+	struct RunwayEndFrame
+	{
+		Point2 origin;
+		Point2 forward{ 0.0, -1.0 };
+		Point2 right{ 1.0, 0.0 };		// forward turned clockwise seen from above: heading north (0, -1), east (1, 0)
+
+		/* @brief The point along meters from the end into the runway and lateral meters to the right (negative: past the end, left). */
+		[[nodiscard]] Point2 At(double along, double lateral) const;
+	};
+
 	/**
-	 * @brief The runway rectangle: corners in order end-0 left, end-0 right, end-1 right, end-1 left.
-	 * @param includeBlastPads Extend the ends by their blast pads.
+	 * @brief A runway's axis in local meters: the one definition every runway, blast pad, marking, light and rubber builder
+	 * lays its geometry along. Both ends projected once, the unit direction from end 0 to end 1, its right-hand normal and
+	 * the length between the ends.
+	 *
+	 * Zero-length rule: ends less than RUNWAY_AXIS_MIN_LENGTH apart have no direction. HasDirection() is false, direction
+	 * stays north (0, -1) and right east (1, 0), so a rectangle built on the axis is still well formed (no longer than the
+	 * ends are apart), and the runway gets no blast pads. Builders that need some length to draw anything at all (markings,
+	 * lights and rubber need a meter or more) keep that minimum on top of this rule.
+	 */
+	struct RunwayAxis
+	{
+		Point2 ends[2];					// End 0 and end 1, as projected
+		Point2 direction{ 0.0, -1.0 };	// Unit, end 0 -> end 1
+		Point2 right{ 1.0, 0.0 };		// Unit, direction turned clockwise seen from above (the right of travel from end 0)
+		double length = 0.0;			// Meters between the ends
+
+		[[nodiscard]] bool HasDirection() const { return length >= RUNWAY_AXIS_MIN_LENGTH; }
+
+		/* @brief End e's frame: end 0's runs along direction and right, end 1's the opposite way. */
+		[[nodiscard]] RunwayEndFrame GetEndFrame(int end) const;
+
+		/* @brief The point along meters from end 0 toward end 1 and lateral meters to the right of the axis. */
+		[[nodiscard]] Point2 At(double along, double lateral) const { return GetEndFrame(0).At(along, lateral); }
+
+		/**
+		 * @brief True heading of the direction in local space, the angle the runway is drawn at. Not AptRunway::GetHeading(),
+		 * the great-circle heading between the ends on a sphere: the projection keeps WGS84's arc lengths, so the two differ
+		 * by a median 0.06 degree over X-Plane 12's runways and up to ~0.2 on diagonal ones (issue #128). The textures and
+		 * lights take this one, so they run parallel to the runway's edges the whole length.
+		 */
+		[[nodiscard]] double GetHeading() const;
+	};
+
+	/* @brief A land runway's axis (see RunwayAxis for the zero-length rule). */
+	RunwayAxis GetRunwayAxis(const AptRunway &runway, const GeoProjection &projection);
+
+	/* @brief A water runway's axis, same rules. */
+	RunwayAxis GetRunwayAxis(const AptWaterRunway &runway, const GeoProjection &projection);
+
+	/**
+	 * @brief The runway rectangle: corners in order end-0 right, end-0 left, end-1 left, end-1 right (sides as seen
+	 * travelling from end 0 to end 1).
+	 * @param includeBlastPads Extend the ends by their blast pads (not when the runway has no direction).
 	 */
 	void GetRunwayCorners(const AptRunway &runway, const GeoProjection &projection, Point2 corners[4], bool includeBlastPads = false);
+
+	/**
+	 * @brief One runway end's blast pad: the rectangle past that end, the runway's width wide and its blast pad long, corners
+	 * in GetRunwayCorners' order (the side towards end 0 first). False when the end has no blast pad or the runway no direction.
+	 */
+	bool GetBlastPadCorners(const AptRunway &runway, const GeoProjection &projection, int end, Point2 corners[4]);
 
 	/* @brief The water runway rectangle, same order as GetRunwayCorners. */
 	void GetWaterRunwayCorners(const AptWaterRunway &runway, const GeoProjection &projection, Point2 corners[4]);

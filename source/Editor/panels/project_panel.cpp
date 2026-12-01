@@ -29,6 +29,11 @@
  * -------------------------------------------------------
  */
 #include "project_panel.h"
+#include <algorithm>
+#include <chrono>
+#include <future>
+#include <memory>
+#include <set>
 #include <portable-file-dialogs.h>
 #include <Editor/core/editor_project.h>
 #include <Editor/core/editor_selection.h>
@@ -37,6 +42,7 @@
 #include <Editor/core/editor_theme.h>
 #include <Editor/core/editor_ui.h>
 #include <Editor/core/editor_visibility.h>
+#include <SceneryEditorX/filesystem/file_system.h>
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/logging/logging.hpp>
 #include <SceneryEditorX/renderer/font/font_awesome.h>
@@ -98,6 +104,386 @@ namespace SceneryEditorX
 		{
 			return XPlane::GetExportKindName(kind);
 		}
+
+		float s_FloatWidth = 0.0f;					// --project-float <width>
+		bool s_ShowPanel = false;					// RequestShowSignKits: the panel opened and in front ...
+		bool s_ShowSignKits = false;				// ... its SIGN KITS open and scrolled into view
+		constexpr int FLOAT_SETTLE_FRAMES = 120;	// Held this long once the main window keeps its size
+
+		// -------------------------------------------------------
+		// Sign kits
+
+		constexpr const char *LOG_TAG = "Project";
+
+		/* @brief Import sign kit...: the folder chosen, what importing it would do, and its copy while that runs. */
+		struct KitImport
+		{
+			bool openModal = false;					// Opened on the next frame, at the panel's level
+			bool close = false;						// Done: the modal closes
+			fs::path folder;						// The kit folder chosen
+			fs::path lastFolder;					// Where the folder picker starts next time
+			bool copy = false;						// "Copy into project"
+			SignKitImport check;					// CheckSignKitImport of folder and copy
+
+			// Copy into project, on a worker thread
+			std::shared_ptr<SignKitCopyProgress> progress;
+			std::future<std::string> job;			// Its error, "" when it worked
+			SignKitReference reference;				// Listed once the copy is there ...
+			fs::path copyTo;
+			std::string projectUuid;				// ... when this project is still open ...
+			fs::path projectFolder;					// ... in this folder
+			std::string error;						// Why the last copy failed
+
+			~KitImport()
+			{
+				if (progress)
+					progress->cancel = true;		// A copy still running stops (the future waits for it)
+			}
+		};
+
+		KitImport &Import()
+		{
+			static KitImport import;
+			return import;
+		}
+
+		/* @brief Removing a kit something still names waits for an answer. */
+		struct KitRemoval
+		{
+			bool openModal = false;
+			std::string id;
+			std::string name;
+			EditorProjects::SignKitUse use;
+		};
+
+		KitRemoval &Removal()
+		{
+			static KitRemoval removal;
+			return removal;
+		}
+
+		// TRANSLATORS: Short names of the five sign sizes, as a sign kit lists the ones it offers
+		constexpr Msg KIT_SIZES[] = { Ctx("sign kit size", "Small"), Ctx("sign kit size", "Medium"),
+			Ctx("sign kit size", "Large"), Ctx("sign kit size", "Large distance"),
+			Ctx("sign kit size", "Small distance") };
+
+		/* @brief The sign sizes (apt.dat codes 1-5) a kit offers, by short name, joined with middle dots. */
+		std::string KitSizes(const XPlane::SignKit &kit)
+		{
+			std::string text;
+			for (size_t i = 0; i < kit.sizes.size() && i < std::size(KIT_SIZES); ++i)
+			{
+				if (kit.sizes[i].present)
+					text += (text.empty() ? "" : " \xC2\xB7 ") + std::string(Tr(KIT_SIZES[i]));
+			}
+			return text;
+		}
+
+		/* @brief What each size of a kit offers, a line each: "Small: Yellow, Red, Location, Symbols". */
+		std::string KitSizeColors(const XPlane::SignKit &kit)
+		{
+			static constexpr Msg COLORS[] = { Ctx("sign colour", "Yellow"), Ctx("sign colour", "Red"),
+				Ctx("sign colour", "Location"), Ctx("sign colour", "Distance"), Ctx("sign glyphs", "Symbols") };
+			std::string text;
+			for (size_t i = 0; i < kit.sizes.size() && i < std::size(KIT_SIZES); ++i)
+			{
+				if (!kit.sizes[i].present)
+					continue;
+				std::string colors;
+				for (size_t c = 0; c < std::size(COLORS); ++c)
+				{
+					if (kit.OffersColor(static_cast<int>(i) + 1, static_cast<XPlane::SignColor>(c)))
+						colors += (colors.empty() ? "" : ", ") + std::string(Tr(COLORS[c]));
+				}
+				// TRANSLATORS: A sign kit's size and the sign colours it has pieces of at that size
+				text += (text.empty() ? "" : "\n") + TrF("{0}: {1}", Tr(KIT_SIZES[i]), colors);
+			}
+			return text;
+		}
+
+		/* @brief The name a kit goes by: the kit's own, else the name the project keeps, else its id. */
+		std::string KitName(const ProjectSignKit *kit, const SignKitReference &reference)
+		{
+			if (kit && kit->kit && !kit->kit->name.empty())
+				return kit->kit->name;
+			return reference.name.empty() ? reference.id : reference.name;
+		}
+
+		/* @brief What importing the chosen folder (copied or not) would do, read again from disk. */
+		void CheckImport(KitImport &import)
+		{
+			const ProjectDocument *document = EditorProjects::GetDocument();
+			if (!document)
+			{
+				import.check = SignKitImport();
+				return;
+			}
+			const fs::path folder = document->HasFile() ? EditorProjects::GetProjectFolder() : fs::path();
+			import.check = CheckSignKitImport(document->GetProject(), folder, import.folder, import.copy);
+		}
+
+		/* @brief Asks for a kit folder, then opens Import Sign Kit on it. */
+		void ChooseKitFolder()
+		{
+			KitImport &import = Import();
+			const fs::path start = !import.lastFolder.empty() ? import.lastFolder : EditorProjects::GetProjectFolder();
+			const std::string chosen = pfd::select_folder(Tr("Choose a sign kit: the folder holding its signkit.json"),
+				ToUtf8(start)).result();
+			if (chosen.empty())
+				return;
+			import.folder = VFS::FromUtf8(chosen);
+			import.lastFolder = import.folder.parent_path();
+			import.copy = false;
+			import.error.clear();
+			import.close = false;
+			CheckImport(import);
+			import.openModal = true;
+		}
+
+		/* @brief Import: lists the kit where it is, or starts copying it into the project (listed once it is there). */
+		void StartImport(KitImport &import)
+		{
+			CheckImport(import);	// As the disk is now
+			if (!import.check.CanImport())
+				return;
+			if (import.check.copyTo.empty())
+			{
+				if (EditorProjects::AddSignKit(import.check.reference))
+					import.close = true;
+				return;
+			}
+			const ProjectDocument *document = EditorProjects::GetDocument();
+			import.reference = import.check.reference;
+			import.copyTo = import.check.copyTo;
+			import.projectUuid = document ? document->GetProject().info.uuid : std::string();
+			import.projectFolder = EditorProjects::GetProjectFolder();
+			import.error.clear();
+			import.progress = std::make_shared<SignKitCopyProgress>();
+			EDITOR_INFO_TAG(LOG_TAG, "Copying sign kit '{}' from {} into {}", import.reference.id,
+				ToUtf8(import.check.folder), ToUtf8(import.copyTo));
+			import.job = std::async(std::launch::async,
+				[from = import.check.folder, to = import.copyTo, progress = import.progress]
+				{
+					std::string error;
+					if (CopySignKitFolder(from, to, progress.get(), &error))
+						return std::string();
+					return error.empty() ? std::string("the copy failed") : error;
+				});
+		}
+
+		/* @brief A copy that finished: its kit is listed (the same project still open), or why it failed is kept. */
+		void FinishCopy(KitImport &import)
+		{
+			if (!import.job.valid() || import.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+				return;
+			const std::string error = import.job.get();
+			const bool cancelled = import.progress && import.progress->cancel;
+			import.progress.reset();
+			if (!error.empty())
+			{
+				import.error = cancelled ? std::string(Tr("The copy was cancelled: nothing was imported")) : error;
+				EDITOR_WARN_TAG(LOG_TAG, "Sign kit '{}' not copied into the project: {}", import.reference.id, error);
+				CheckImport(import);
+				return;
+			}
+			const ProjectDocument *document = EditorProjects::GetDocument();
+			if (!document || document->GetProject().info.uuid != import.projectUuid ||
+				EditorProjects::GetProjectFolder() != import.projectFolder)
+			{
+				EDITOR_WARN_TAG(LOG_TAG, "Sign kit '{}' was copied to {}, but the project it was for is closed: it "
+					"wasn't added to a project", import.reference.id, ToUtf8(import.copyTo));
+				import.close = true;
+				return;
+			}
+			EDITOR_INFO_TAG(LOG_TAG, "Sign kit '{}' copied into {}", import.reference.id, ToUtf8(import.copyTo));
+			EditorProjects::AddSignKit(import.reference);
+			import.close = true;
+		}
+
+		/* @brief Removes a kit, asking first when signs or an airport default still name it. */
+		void AskRemoveKit(const std::string &id, const std::string &name)
+		{
+			EditorProjects::SignKitUse use = EditorProjects::GetSignKitUse(id);
+			if (use.signs == 0 && use.defaults.empty())
+			{
+				EditorProjects::RemoveSignKit(id);
+				return;
+			}
+			KitRemoval &removal = Removal();
+			removal.id = id;
+			removal.name = name;
+			removal.use = std::move(use);
+			removal.openModal = true;
+		}
+
+		/* @brief Wrapped text in a palette colour. */
+		void ColoredWrapped(const ImVec4 &palette, const std::string &text)
+		{
+			ImGui::PushStyleColor(ImGuiCol_Text, Color(palette));
+			ImGui::TextWrapped("%s", text.c_str());
+			ImGui::PopStyleColor();
+		}
+
+		/* @brief Import Sign Kit's contents: the kit, why it can't be imported, the copy choice, the buttons. */
+		void DrawImportBody(KitImport &import, const float dpi)
+		{
+			const SignKitImport &check = import.check;
+			const bool copying = import.job.valid();
+			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 560.0f * dpi);
+
+			if (EditorUI::BeginPropertyGrid("##ImportSignKit", 90.0f))
+			{
+				EditorUI::PropertyLabel("Folder");
+				ImGui::TextWrapped("%s", ToUtf8(check.folder).c_str());
+				if (check.kit)
+				{
+					EditorUI::PropertyLabel("Name");
+					ImGui::TextWrapped("%s", check.kit->name.c_str());
+					EditorUI::PropertyLabel("Id");
+					ImGui::TextUnformatted(check.kit->id.c_str());
+					EditorUI::PropertyLabel("Kind");
+					ImGui::TextUnformatted(check.kit->kind.c_str());
+					if (!check.kit->author.empty())
+					{
+						EditorUI::PropertyLabel("Author");
+						ImGui::TextWrapped("%s", check.kit->author.c_str());
+					}
+					EditorUI::PropertyLabel("Sizes");
+					const std::string sizes = KitSizes(*check.kit);
+					ImGui::TextWrapped("%s", sizes.empty() ? Tr("None") : sizes.c_str());
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+						EditorUI::ItemTooltip(KitSizeColors(*check.kit));
+				}
+				EditorUI::EndPropertyGrid();
+			}
+
+			// What keeps it out
+			if (!check.kit)
+			{
+				ColoredWrapped(EditorTheme::Palette::Error, std::string(SEDX_ICON_EXCLAMATION_TRIANGLE) + "  " +
+					Tr("This folder holds no sign kit that can be read:"));
+				constexpr size_t SHOWN = 8;
+				for (size_t i = 0; i < check.kitErrors.size() && i < SHOWN; ++i)
+					ImGui::BulletText("%s", check.kitErrors[i].c_str());
+				if (check.kitErrors.size() > SHOWN)
+				{
+					const size_t more = check.kitErrors.size() - SHOWN;
+					ImGui::TextDisabled("%s", TrNF("... and {} more problem", "... and {} more problems",
+						static_cast<std::int64_t>(more)).c_str());
+				}
+			}
+			bool listed = false;
+			const std::string id = check.kit ? check.kit->id : std::string();
+			for (const SignKitImportIssue issue : check.issues)
+			{
+				std::string text;
+				switch (issue)
+				{
+					case SignKitImportIssue::NoProjectFolder:
+						text = Tr("Save the project first: kit folders are kept relative to the project file.");
+						break;
+					case SignKitImportIssue::BadId:
+						// TRANSLATORS: {0} is the kit's id, {1} says (in English) why it can't name a folder
+						text = TrF("Its id, '{0}', can't name a folder in a scenery pack: {1}.", id, check.badIdReason);
+						break;
+					case SignKitImportIssue::Listed:
+						// TRANSLATORS: {0} is a sign kit's id, {1} the folder the project keeps for it
+						text = TrF("The project has the sign kit '{0}' already ({1}). Reload it to read its files "
+							"again.", check.listedId, check.listedFolder);
+						listed = true;
+						break;
+					case SignKitImportIssue::ListedOtherCase:
+						// TRANSLATORS: {0} is the id of a sign kit the project lists, {1} the id of the one chosen
+						text = TrF("The project has the sign kit '{0}', an id only letter case tells apart from "
+							"'{1}': a scenery pack export can't keep both.", check.listedId, id);
+						break;
+					case SignKitImportIssue::CopyExists:
+						text = TrF("{} exists already: rename or remove it, or link the kit where it is.",
+							ToUtf8(check.copyTo));
+						break;
+					case SignKitImportIssue::CopyIntoItself:
+						text = Tr("The project folder is inside this kit's folder: the kit can't be copied into it.");
+						break;
+				}
+				ColoredWrapped(EditorTheme::Palette::Warning,
+					std::string(SEDX_ICON_EXCLAMATION_TRIANGLE) + "  " + text);
+			}
+
+			// Linked where it is, or copied first
+			ImGui::Spacing();
+			const bool canCopy = check.kit && !check.insideProject &&
+				std::ranges::find(check.issues, SignKitImportIssue::NoProjectFolder) == check.issues.end();
+			ImGui::BeginDisabled(copying || !canCopy);
+			if (ImGui::Checkbox(TrL("Copy into project"), &import.copy))
+				CheckImport(import);
+			ImGui::EndDisabled();
+			EditorUI::ItemTooltip("Copies the kit's folder into the project folder (sign kits/<kit id>) and links the "
+				"copy, so the project folder holds everything it needs");
+			ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+			if (check.insideProject)
+				ImGui::TextWrapped("%s", Tr("The kit is in the project folder already: the project links it there."));
+			else if (!check.copyTo.empty())
+			{
+				ImGui::TextWrapped("%s", TrF("Copied into {} first; the project links the copy.",
+					ToUtf8(check.copyTo)).c_str());
+			}
+			else if (check.kit && !check.reference.folder.empty())
+			{
+				// TRANSLATORS: {} is the kit's folder as the project keeps it (relative to the project folder)
+				ImGui::TextWrapped("%s", TrF("Linked where it is: the project keeps its folder as {}. Moving or "
+					"sharing the project needs the kit too; an export copies what its signs use into the pack.",
+					check.reference.folder).c_str());
+			}
+			ImGui::PopStyleColor();
+
+			ImGui::Spacing();
+			const float buttonWidth = 130.0f * dpi;
+			if (copying)
+			{
+				const SignKitCopyProgress *progress = import.progress.get();
+				const uint64_t done = progress ? progress->files.load() : 0;
+				const uint64_t total = progress ? progress->totalFiles.load() : 0;
+				const double megabytes = progress ? static_cast<double>(progress->bytes.load()) / 1048576.0 : 0.0;
+				const float fraction = total > 0 ? static_cast<float>(static_cast<double>(done) / total) : 0.0f;
+				// TRANSLATORS: Progress of a sign kit copy: {0} files of {1} copied, {2} megabytes so far
+				const std::string label =
+					TrF("{0} of {1} files ({2} MB)", done, total, std::format("{:.1f}", megabytes));
+				ImGui::ProgressBar(fraction, ImVec2(-FLT_MIN, 0.0f), label.c_str());
+				const bool cancelling = progress && progress->cancel;
+				ImGui::BeginDisabled(cancelling);
+				if (ImGui::Button(TrL("Cancel##CancelKitCopy"), ImVec2(buttonWidth, 0.0f)) && import.progress)
+					import.progress->cancel = true;
+				ImGui::EndDisabled();
+				ImGui::SameLine();
+				ImGui::TextDisabled("%s", cancelling ? Tr("Cancelling...") : Tr("Copying the kit..."));
+			}
+			else
+			{
+				if (!import.error.empty())
+				{
+					ColoredWrapped(EditorTheme::Palette::Error,
+						std::string(SEDX_ICON_EXCLAMATION_TRIANGLE) + "  " + import.error);
+				}
+				ImGui::BeginDisabled(!check.CanImport());
+				if (ImGui::Button(EditorUI::IconLabel(SEDX_ICON_DOWNLOAD, "Import").c_str(), ImVec2(buttonWidth, 0.0f)))
+					StartImport(import);
+				ImGui::EndDisabled();
+				if (listed)
+				{
+					ImGui::SameLine();
+					if (ImGui::Button(EditorUI::IconLabel(SEDX_ICON_REFRESH, "Reload Sign Kits").c_str()))
+					{
+						EditorProjects::ReloadSignKits();
+						import.close = true;
+					}
+					EditorUI::ItemTooltip("Read the project's sign kits again from their folders");
+				}
+				ImGui::SameLine();
+				if (ImGui::Button(TrL("Cancel"), ImVec2(buttonWidth, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+					import.close = true;
+			}
+			ImGui::PopTextWrapPos();
+		}
 	}
 
 	// -------------------------------------------------------
@@ -107,9 +493,54 @@ namespace SceneryEditorX
 		m_Title = "PROJECT";
 	}
 
+	void ProjectPanel::RequestShowSignKits()
+	{
+		s_ShowPanel = true;
+		s_ShowSignKits = true;
+	}
+
+	bool ProjectPanel::ConsumeShowRequest()
+	{
+		const bool show = s_ShowPanel;
+		s_ShowPanel = false;
+		return show;
+	}
+
+	void ProjectPanel::RequestFloat(const float width)
+	{
+		s_FloatWidth = std::max(0.0f, width);
+	}
+
+	void ProjectPanel::ApplyFloatRequest()
+	{
+		if (s_FloatWidth <= 0.0f)
+			return;
+		// Held in place until the main window has kept its size for a while (captures resize it after startup)
+		const ImGuiViewport *viewport = ImGui::GetMainViewport();
+		if (viewport->WorkSize.x != m_FloatViewport.x || viewport->WorkSize.y != m_FloatViewport.y)
+		{
+			m_FloatViewport = viewport->WorkSize;
+			m_FloatFrames = 0;
+		}
+		if (m_FloatFrames >= FLOAT_SETTLE_FRAMES)
+			return;
+		++m_FloatFrames;
+		const ImVec2 work = viewport->WorkSize;
+		const float width = std::max(200.0f, std::min(s_FloatWidth, work.x - 40.0f));
+		const float height = std::max(200.0f, work.y - 60.0f);
+		ImGui::SetNextWindowDockID(0, ImGuiCond_Always);
+		ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + (work.x - width) * 0.5f,
+			viewport->WorkPos.y + (work.y - height) * 0.5f), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
+	}
+
 	void ProjectPanel::OnUIRender(bool &isOpen)
 	{
-		if (EditorUI::BeginPanel("PROJECT###Project", &isOpen))
+		FinishCopy(Import());	// A kit copied into the project is listed even while the panel is hidden
+		ApplyFloatRequest();
+		// Floated for a capture: kept out of editor.ini, so the next start finds the panel docked where it was
+		const ImGuiWindowFlags flags = s_FloatWidth > 0.0f ? ImGuiWindowFlags_NoSavedSettings : 0;
+		if (EditorUI::BeginPanel("PROJECT###Project", &isOpen, flags))
 		{
 			DrawToolbar();
 			ProjectDocument *document = EditorProjects::GetDocument();
@@ -122,12 +553,14 @@ namespace SceneryEditorX
 				DrawAirports(project);
 				DrawHierarchy(project);
 				DrawLibraries(project);
+				DrawSignKits(project);
 				DrawLibraryExports(project);
 				DrawValidation();
 				ImGui::EndChild();
 			}
 			else
 				ImGui::EndChild();
+			DrawSignKitModals();
 
 			if (!m_PendingRemove.empty())
 			{
@@ -449,6 +882,260 @@ namespace SceneryEditorX
 		{
 			project.libraries.erase(project.libraries.begin() + remove);
 			EditorProjects::MarkEdited(Section::Libraries);
+		}
+	}
+
+	void ProjectPanel::DrawSignKits(const SceneryProject &project)
+	{
+		const ProjectSignKits *kits = EditorProjects::GetSignKits();
+		std::set<std::string> ids;
+		for (const SignKitReference &listed : project.signKits)
+			ids.insert(listed.id);
+		// TRANSLATORS: A section header of the PROJECT panel, in capitals; {} is how many sign kits the project has
+		const std::string header = TrF("SIGN KITS ({})", ids.size()) + "###SignKits";
+		const bool show = s_ShowSignKits;		// The SIGN EDITOR asked for this section
+		s_ShowSignKits = false;
+		if (show)
+			ImGui::SetNextItemOpen(true);
+		if (!EditorUI::SectionHeader(header))
+			return;
+		if (show)
+			ImGui::SetScrollHereY(0.0f);
+
+		const ProjectDocument *document = EditorProjects::GetDocument();
+		const bool saved = document && document->HasFile();
+		ImGui::BeginDisabled(!saved || Import().job.valid());
+		if (ImGui::Button(EditorUI::IconLabel(SEDX_ICON_PLUS, "Import Sign Kit...").c_str()))
+			ChooseKitFolder();
+		ImGui::EndDisabled();
+		EditorUI::ItemTooltip(saved ? Text("Add a sign kit: choose the folder holding its signkit.json. The project "
+			"links it where it is, or copies it into the project folder first") :
+			Text("Save the project first: kit folders are kept relative to the project file"));
+		if (!project.signKits.empty())
+		{
+			ImGui::SameLine();
+			if (ImGui::Button(EditorUI::IconLabel(SEDX_ICON_REFRESH, "Reload").c_str()))
+				EditorProjects::ReloadSignKits();
+			EditorUI::ItemTooltip("Read every sign kit again from its folder (after their files changed) and draw "
+				"their signs again");
+		}
+		if (!saved)
+		{
+			ImGui::SameLine();
+			ImGui::TextDisabled("%s", Tr("Save the project first"));
+		}
+
+		if (project.signKits.empty())
+		{
+			ImGui::PushTextWrapPos(0.0f);
+			EditorUI::EmptyState("No sign kits. A sign kit draws airport signs with modular OBJ pieces of its own (a "
+				"folder holding a signkit.json) instead of X-Plane's sign art. Import one, then choose it as the "
+				"airport's default kit or for single signs in PROPERTIES.");
+			ImGui::PopTextWrapPos();
+			return;
+		}
+
+		const ProjectAirport *shown = EditorProjects::GetShownProjectAirport();
+		std::string remove, removeName;
+		constexpr ImGuiTableFlags TABLE =
+			ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingStretchProp;
+		if (ImGui::BeginTable("##SignKits", 4, TABLE))
+		{
+			ImGui::TableSetupColumn(TrL("Kit"), ImGuiTableColumnFlags_WidthStretch, 2.0f);
+			ImGui::TableSetupColumn(TrL("Sizes"), ImGuiTableColumnFlags_WidthStretch, 1.6f);
+			ImGui::TableSetupColumn(TrL("Folder"), ImGuiTableColumnFlags_WidthStretch, 2.0f);
+			ImGui::TableSetupColumn("##Actions", ImGuiTableColumnFlags_WidthFixed);
+			ImGui::TableHeadersRow();
+
+			std::set<std::string> seen;
+			for (const SignKitReference &listed : project.signKits)
+			{
+				if (!seen.insert(listed.id).second)
+					continue;		// Listed twice: one row, the entry its signs use
+				const ProjectSignKit *kit = kits ? kits->Find(listed.id) : nullptr;
+				const SignKitReference &reference = kit ? kit->reference : listed;
+				const bool usable = kit && kit->kit;
+				const std::string name = KitName(kit, reference);
+				const bool isDefault = shown && shown->defaultSignKit == listed.id;
+				ImGui::PushID(listed.id.c_str());
+				ImGui::TableNextRow();
+
+				// The kit: whether it can be used, its name and id
+				ImGui::TableNextColumn();
+				ImGui::TextColored(Color(usable ? EditorTheme::Palette::Accent : EditorTheme::Palette::Warning), "%s",
+					usable ? SEDX_ICON_CHECK_CIRCLE : SEDX_ICON_EXCLAMATION_TRIANGLE);
+				if (usable)
+					EditorUI::ItemTooltip(TrF("Read from {}", ToUtf8(kit->folder)));
+				ImGui::SameLine();
+				ImGui::TextUnformatted(name.c_str());
+				if (isDefault)
+				{
+					ImGui::SameLine();
+					ImGui::TextColored(Color(EditorTheme::Palette::Accent), "%s", SEDX_ICON_STAR);
+					EditorUI::ItemTooltip(TrF("The default sign kit of {}", shown->airport.id));
+				}
+				ImGui::TextDisabled("%s", listed.id.c_str());
+				if (!usable)
+				{
+					// Why its signs can't use it: a kit that can't be read in short (its errors name the folder at
+					// length), every error in the tooltip; the other reasons as the loader words them
+					std::string why = kit ? kit->problem : std::string(Tr("Not read yet"));
+					if (kit && kit->issue == SignKitIssue::Unreadable)
+					{
+						std::error_code ec;
+						why = !fs::is_directory(kit->folder, ec) ? std::string(Tr("Can't be read: its folder isn't "
+							"there")) : TrNF("Can't be read: {} problem", "Can't be read: {} problems",
+							static_cast<std::int64_t>(std::max<size_t>(kit->errors.size(), 1)));
+					}
+					ColoredWrapped(EditorTheme::Palette::Warning, why);
+					if (kit && !kit->errors.empty())
+					{
+						std::string all = ToUtf8(kit->folder);
+						for (const std::string &error : kit->errors)
+							all += "\n" + error;
+						EditorUI::ItemTooltip(all);
+					}
+				}
+				if (kit && kit->listed > 1)
+				{
+					ImGui::TextDisabled("%s", TrNF("Listed {} times: its signs use the last",
+						"Listed {} times: its signs use the last", static_cast<std::int64_t>(kit->listed)).c_str());
+				}
+
+				// What it offers
+				ImGui::TableNextColumn();
+				if (usable)
+				{
+					const std::string sizes = KitSizes(*kit->kit);
+					ImGui::TextWrapped("%s", sizes.empty() ? Tr("None") : sizes.c_str());
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+						EditorUI::ItemTooltip(KitSizeColors(*kit->kit));
+				}
+				else
+					ImGui::TextDisabled("-");
+
+				// Its folder, as the project keeps it
+				ImGui::TableNextColumn();
+				ImGui::TextWrapped("%s", reference.folder.c_str());
+				if (kit && !kit->folder.empty())
+					EditorUI::ItemTooltip(ToUtf8(kit->folder));
+				if (kit && kit->outsideProject)
+				{
+					ImGui::TextDisabled("%s  %s", SEDX_ICON_LINK, Tr("Linked from outside the project"));
+					EditorUI::ItemTooltip("Linked from outside the project: moving or sharing the project needs the "
+						"kit too. An export copies what the kit's signs use into the scenery pack");
+				}
+
+				// Reload, show its folder, make it the shown airport's default, remove
+				ImGui::TableNextColumn();
+				if (ImGui::SmallButton(SEDX_ICON_REFRESH))
+					EditorProjects::ReloadSignKit(listed.id);
+				EditorUI::ItemTooltip("Reload: read this kit again from its folder (after its files changed) and draw "
+					"its signs again; the other kits aren't read again");
+				ImGui::SameLine();
+				if (ImGui::SmallButton(SEDX_ICON_FOLDER_OPEN) &&
+					(!kit || kit->folder.empty() || !IO::FileSystem::OpenDirectoryInExplorer(kit->folder)))
+				{
+					EDITOR_WARN_TAG(LOG_TAG, "Sign kit '{}': its folder {} can't be shown (is it there?)", listed.id,
+						kit ? ToUtf8(kit->folder) : reference.folder);
+				}
+				EditorUI::ItemTooltip("Show in folder");
+				ImGui::SameLine();
+				ImGui::BeginDisabled(!shown || isDefault);
+				if (ImGui::SmallButton(isDefault ? SEDX_ICON_STAR : SEDX_ICON_STAR_O) && shown)
+					EditorProjects::SetDefaultSignKit(shown->airport.id, listed.id);
+				ImGui::EndDisabled();
+				if (!shown)
+					EditorUI::ItemTooltip("Make it an airport's default kit: show the airport first (AIRPORTS above)");
+				else if (isDefault)
+					EditorUI::ItemTooltip(TrF("The default sign kit of {}", shown->airport.id));
+				else
+				{
+					// TRANSLATORS: {} is an airport's id
+					EditorUI::ItemTooltip(TrF("Make it the default sign kit of {}: its signs whose kit is \"Airport "
+						"default\" are drawn with it", shown->airport.id));
+				}
+				ImGui::SameLine();
+				if (ImGui::SmallButton(SEDX_ICON_TRASH))
+				{
+					remove = listed.id;
+					removeName = name;
+				}
+				EditorUI::ItemTooltip("Remove from project");
+				ImGui::PopID();
+			}
+			ImGui::EndTable();
+		}
+		if (!remove.empty())
+			AskRemoveKit(remove, removeName);
+	}
+
+	void ProjectPanel::DrawSignKitModals()
+	{
+		const float dpi = ImGui::GetStyle().FontScaleDpi;
+		const ImVec2 center = ImGui::GetMainViewport()->GetCenter();
+
+		KitImport &import = Import();
+		if (import.openModal)
+		{
+			ImGui::OpenPopup("Import Sign Kit###ImportSignKit");
+			import.openModal = false;
+			import.close = false;
+		}
+		ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		if (ImGui::BeginPopupModal(TrL("Import Sign Kit###ImportSignKit"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			DrawImportBody(import, dpi);
+			if (import.close)
+			{
+				import.close = false;
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::EndPopup();
+		}
+
+		KitRemoval &removal = Removal();
+		if (removal.openModal)
+		{
+			ImGui::OpenPopup("Remove Sign Kit###RemoveSignKit");
+			removal.openModal = false;
+		}
+		ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+		if (ImGui::BeginPopupModal(TrL("Remove Sign Kit###RemoveSignKit"), nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+		{
+			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 480.0f * dpi);
+			// TRANSLATORS: {0} is a sign kit's name, {1} its id
+			ImGui::TextWrapped("%s", TrF("Remove the sign kit {0} ({1}) from the project?", removal.name,
+				removal.id).c_str());
+			if (removal.use.signs > 0)
+			{
+				ImGui::TextWrapped("%s", TrNF("{} sign is drawn with it. Without the kit it is exported as X-Plane's "
+					"own sign with the same text, and the viewport shows it as an invalid sign.", "{} signs are drawn "
+					"with it. Without the kit they are exported as X-Plane's own signs with the same text, and the "
+					"viewport shows them as invalid signs.", static_cast<std::int64_t>(removal.use.signs)).c_str());
+			}
+			if (!removal.use.defaults.empty())
+			{
+				std::string airports;
+				for (const std::string &airport : removal.use.defaults)
+					airports += (airports.empty() ? "" : ", ") + airport;
+				// TRANSLATORS: {} lists airport ids
+				ImGui::TextWrapped("%s", TrF("It is the default sign kit of {}.", airports).c_str());
+			}
+			ImGui::TextDisabled("%s", Tr("Signs and airports keep naming it: importing the kit again, or Undo, brings "
+				"them back."));
+			ImGui::PopTextWrapPos();
+			ImGui::Spacing();
+			const float buttonWidth = 130.0f * dpi;
+			if (ImGui::Button(EditorUI::IconLabel(SEDX_ICON_TRASH, "Remove").c_str(), ImVec2(buttonWidth, 0.0f)))
+			{
+				EditorProjects::RemoveSignKit(removal.id);
+				ImGui::CloseCurrentPopup();
+			}
+			ImGui::SameLine();
+			if (ImGui::Button(TrL("Cancel"), ImVec2(buttonWidth, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+				ImGui::CloseCurrentPopup();
+			ImGui::EndPopup();
 		}
 	}
 

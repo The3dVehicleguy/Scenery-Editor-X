@@ -59,6 +59,8 @@ namespace SceneryEditorX::EditorTools
 	 * keymap: EditorCamera::HandleShortcuts), Del deletes it, Esc cancels a drag or deselects,
 	 * X switches the gizmo between world and local axes, Ctrl inverts snapping while dragging, Ctrl+D duplicates.
 	 * A quick right-click (no drag) opens the quad menu for what is under the cursor (ViewportMenus).
+	 * While the SIGN EDITOR's Place in scene is armed (SignPlacement), left clicks on the image go to it before any
+	 * tool, and Esc or a quick right-click cancel it (the selection stays).
 	 */
 
 	enum class Tool : uint8_t

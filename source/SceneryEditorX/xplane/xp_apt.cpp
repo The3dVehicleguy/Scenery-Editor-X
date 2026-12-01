@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include "xp_apt.h"
+#include "xp_sign.h"
 #include "xp_text.h"
 #include <algorithm>
 #include <cmath>
@@ -206,6 +207,59 @@ namespace SceneryEditorX::XPlane
 	const char *GetLightFixtureName(const int type) { return LookupIndex(LIGHT_FIXTURES, type); }
 	const char *GetHelipadEdgeLightsName(const int code) { return code == 0 ? "None" : (code == 1 ? "Yellow" : "Unknown"); }
 
+	bool IsXPlaneSignKitId(const std::string_view id)
+	{
+		return ToLower(id) == XPLANE_SIGN_KIT_ID;
+	}
+
+	std::string ResolveSignKit(const AptSign &sign, const std::string_view airportDefault)
+	{
+		const std::string_view kit = sign.kit.empty() ? airportDefault : std::string_view(sign.kit);
+		return IsXPlaneSignKitId(kit) ? std::string() : std::string(kit);
+	}
+
+	size_t CountKitSigns(const AptAirport &airport, const std::string_view airportDefault)
+	{
+		return static_cast<size_t>(std::count_if(airport.signs.begin(), airport.signs.end(),
+			[airportDefault](const AptSign &sign) { return !ResolveSignKit(sign, airportDefault).empty(); }));
+	}
+
+	std::string DescribeKitSignsAsXPlaneSigns(const std::string_view airportId, const size_t count)
+	{
+		const std::string signs = count == 1 ? std::string("1 sign drawn with a sign kit was") :
+			std::to_string(count) + " signs drawn with sign kits were";
+		return std::string(airportId) + ": " + signs + " written as X-Plane's own signs with the same text (apt.dat "
+			"can't name a sign kit; a scenery pack export with DSF tiles places them as their kit's objects)";
+	}
+
+	AptAirport WithKitSignsAsXPlaneSigns(const AptAirport &airport, const std::string_view airportDefaultKit,
+		size_t *converted)
+	{
+		AptAirport copy = airport;
+		size_t count = 0;
+		for (AptSign &sign : copy.signs)
+		{
+			if (!ResolveSignKit(sign, airportDefaultKit).empty())
+				++count;
+			// Every sign names X-Plane's own, so no default kit given later makes one a kit sign again
+			sign.kit = XPLANE_SIGN_KIT_ID;
+			sign.kitPadding = AptSignKitPadding::Default;
+		}
+		if (converted)
+			*converted = count;
+		return copy;
+	}
+
+	std::string DescribeGatewayKitSigns(const std::string_view airportId, const size_t count)
+	{
+		if (count == 0)
+			return {};
+		const std::string signs = count == 1 ? std::string("1 sign drawn with a sign kit is") :
+			std::to_string(count) + " signs drawn with sign kits are";
+		return std::string(airportId) + ": Gateway airports can't hold custom objects: " + signs + " submitted as "
+			"X-Plane's own " + (count == 1 ? "sign" : "signs") + " with the same text";
+	}
+
 	const char *GetLineTypeName(const int type)
 	{
 		if (type >= 100)
@@ -249,6 +303,64 @@ namespace SceneryEditorX::XPlane
 
 	const char *GetJetwayStyleName(const int style) { return LookupIndex(JETWAY_STYLES, style); }
 	const char *GetJetwaySizeName(const int size) { return LookupIndex(JETWAY_SIZES, size); }
+
+	namespace
+	{
+		// Tunnel length range (meters) of each jetway size: the objects' jw_tunnel_extension keys and their file names
+		constexpr int JETWAY_LENGTHS[4][2] = { { 11, 23 }, { 14, 29 }, { 17, 38 }, { 20, 47 } };
+	}
+
+	std::string GetJetwayObjectPath(const int style, const int size)
+	{
+		if (style < 0 || style > 3 || size < 0 || size > 3)
+			return {};
+		// Light (1) or dark (2) paint, solid (s) or glass (g) sidewalls: the library's own spelling, lower case
+		std::string path = "lib/airport/ramp_equipment/jetways/jetway_";
+		path += style < 2 ? '1' : '2';
+		path += style % 2 == 0 ? 's' : 'g';
+		path += "_3t_" + std::to_string(JETWAY_LENGTHS[size][0]) + "-" + std::to_string(JETWAY_LENGTHS[size][1]) + ".obj";
+		return path;
+	}
+
+	float GetJetwayTunnelLength(const AptJetway &jetway)
+	{
+		// The tunnel only telescopes over its size's range (past it, the object's keyframes would extrapolate it inside out
+		// or apart), as WorldEditor takes the range from the object's animation limits; a non-number parks it shortest
+		float tunnel = std::isfinite(jetway.tunnelLength) ? jetway.tunnelLength : 0.0f;
+		if (jetway.size >= 0 && jetway.size <= 3)
+			tunnel = std::clamp(tunnel, static_cast<float>(JETWAY_LENGTHS[jetway.size][0]), static_cast<float>(JETWAY_LENGTHS[jetway.size][1]));
+		return tunnel;
+	}
+
+	std::vector<std::pair<std::string, float>> GetJetwayDatarefs(const AptJetway &jetway)
+	{
+		// A row with a non-number in it (an apt.dat "nan") parks straight and as short as its size allows. The cabin's turn
+		// is not held to the objects' 0 to -90 keys, unlike the tunnel: past them the animation turns it on (a rotation stays
+		// rigid), so the jetway shows the heading its row says rather than a clamped one.
+		double cabin = std::fmod(static_cast<double>(jetway.cabinHeading) - static_cast<double>(jetway.heading), 360.0);
+		if (!std::isfinite(cabin))
+			cabin = 0.0;
+		else if (cabin > 180.0)
+			cabin -= 360.0;
+		else if (cabin <= -180.0)
+			cabin += 360.0;
+		const float tunnel = GetJetwayTunnelLength(jetway);
+
+		const std::string prefix = "sim/graphics/animation/jetways/";
+		return {
+			{ prefix + "jw_base_rotation", 0.0f },
+			{ prefix + "jw_tunnel_pitch", 0.0f },
+			{ prefix + "jw_tunnel_extension", tunnel },
+			{ prefix + "jw_cabin_rotation", static_cast<float>(cabin) },
+			{ prefix + "jw_bogie_elevation", 0.0f },
+			{ prefix + "jw_bogie_rotation", 0.0f },
+			{ prefix + "jw_bogie_bogie_tilt", 0.0f },
+			{ prefix + "jw_wheel_left", 0.0f },
+			{ prefix + "jw_wheel_right", 0.0f },
+			{ prefix + "jw_stairs_angle", 0.0f },
+			{ prefix + "jw_stairs_bogie_angle", 0.0f },
+		};
+	}
 
 	const char *GetStartupTypeName(const std::string_view type)
 	{
@@ -1598,7 +1710,67 @@ namespace SceneryEditorX::XPlane
 	// Validation
 	// -------------------------------------------------------
 
+	namespace
+	{
+		/* @brief A sign kit's glyph name in a closed {...} group of sign text: its byte range and name. */
+		struct KitGlyphItem
+		{
+			size_t begin = 0;
+			size_t end = 0;
+			std::string_view name;
+		};
+
+		/**
+		 * @brief The comma separated items of the text's groups that are kit glyph names (IsKitGlyphName), which
+		 * X-Plane's own signs don't have. Groups the parser stops at or skips (unclosed, nested) give none.
+		 */
+		std::vector<KitGlyphItem> FindKitGlyphItems(const std::string_view text)
+		{
+			std::vector<KitGlyphItem> items;
+			size_t open = text.find('{');
+			while (open != std::string_view::npos)
+			{
+				const size_t close = text.find_first_of("{}", open + 1);
+				if (close == std::string_view::npos)
+					break;		// Unclosed: the parser stops there
+				if (text[close] == '{')
+				{
+					// Nested: the parser skips both groups (and stops when they aren't closed)
+					size_t depth = 2;
+					size_t pos = close + 1;
+					for (; pos < text.size() && depth > 0; ++pos)
+					{
+						if (text[pos] == '{')
+							++depth;
+						else if (text[pos] == '}')
+							--depth;
+					}
+					if (depth > 0)
+						break;
+					open = text.find('{', pos);
+					continue;
+				}
+				size_t start = open + 1;
+				while (start <= close)
+				{
+					const size_t comma = std::min(text.find(',', start), close);
+					const std::string_view item = text.substr(start, comma - start);
+					if (IsKitGlyphName(item))
+						items.push_back({ start, comma, item });
+					start = comma + 1;
+				}
+				open = text.find('{', close + 1);
+			}
+			return items;
+		}
+	}
+
 	std::vector<std::string> ValidateAptAirport(const AptAirport &airport)
+	{
+		return ValidateAptAirport(airport, AptValidationOptions{});
+	}
+
+	std::vector<std::string> ValidateAptAirport(const AptAirport &airport, const AptValidationOptions &options)
 	{
 		std::vector<std::string> problems;
 		const auto problem = [&problems](std::string text) { problems.push_back(std::move(text)); };
@@ -1697,11 +1869,44 @@ namespace SceneryEditorX::XPlane
 			checkCoordinate("Beacon", airport.beacon->latitude, airport.beacon->longitude);
 		for (const AptWindsock &windsock : airport.windsocks)
 			checkCoordinate("Windsock " + windsock.name, windsock.latitude, windsock.longitude);
-		for (const AptSign &sign : airport.signs)
+		for (size_t i = 0; i < airport.signs.size(); ++i)
 		{
+			const AptSign &sign = airport.signs[i];
 			checkCoordinate("Sign " + sign.text, sign.latitude, sign.longitude);
 			if (sign.text.empty())
 				problem("Sign without text");
+			else if (!options.kitSigns.contains(i))
+			{
+				// Columns count characters (UTF-8 lead bytes) for people; the parser reports byte offsets
+				const auto columnOf = [&sign](const size_t offset)
+				{
+					const std::string_view before = std::string_view(sign.text).substr(0, offset);
+					return std::to_string(std::ranges::count_if(before, [](const char c)
+					{
+						return (static_cast<unsigned char>(c) & 0xC0) != 0x80;
+					}) + 1);
+				};
+				// A kit's glyph name is one problem, not one per character the parser can't read in it
+				const std::vector<KitGlyphItem> kitGlyphs = FindKitGlyphItems(sign.text);
+				for (const KitGlyphItem &glyph : kitGlyphs)
+				{
+					problem("Sign " + sign.text + ": {" + std::string(glyph.name) + "} is a sign kit's glyph, which "
+						"X-Plane's own signs don't have: draw the sign with a kit that has it, or remove it (column " +
+						columnOf(glyph.begin) + ")");
+				}
+				for (const SignError &error : ParseSignText(sign.text).errors)
+				{
+					const bool inKitGlyph = std::ranges::any_of(kitGlyphs, [&error](const KitGlyphItem &glyph)
+					{
+						return error.column >= glyph.begin && error.column < glyph.end;
+					});
+					if (!inKitGlyph)
+					{
+						problem("Sign " + sign.text + ": " + error.message + " (column " + columnOf(error.column) +
+							")");
+					}
+				}
+			}
 			if (sign.size < 1 || sign.size > 5)
 				problem("Sign " + sign.text + ": unknown size code " + std::to_string(sign.size));
 		}

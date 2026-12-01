@@ -32,8 +32,10 @@
 #include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // -------------------------------------------------------
@@ -148,7 +150,7 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] float GetShoulderWidth() const { return shoulder >= 100 ? static_cast<float>(shoulder / 100) : 0.0f; }
 		[[nodiscard]] std::string GetName() const { return ends[0].designator + "/" + ends[1].designator; }
 		[[nodiscard]] double GetLengthMeters() const;
-		[[nodiscard]] double GetHeading() const;			// True heading from end 0 to end 1
+		[[nodiscard]] double GetHeading() const;			// True heading from end 0 to end 1 (great circle; drawing uses RunwayAxis::GetHeading)
 	};
 
 	/* @brief Row 101. */
@@ -266,7 +268,29 @@ namespace SceneryEditorX::XPlane
 		std::string name;
 	};
 
-	/* @brief Row 20: a taxiway sign. text uses X-Plane's sign syntax ("{@Y}A{@L}22{^r}"). */
+	/**
+	 * @brief The sign kit id that names X-Plane's own row-20 sign: a sign whose kit is this draws X-Plane's sign
+	 * whatever its airport's default kit is. No sign kit can take this id (compared ignoring case).
+	 */
+	inline constexpr const char *XPLANE_SIGN_KIT_ID = "xplane";
+
+	/* @brief True when a kit id names X-Plane's own signs (XPLANE_SIGN_KIT_ID in any case). */
+	bool IsXPlaneSignKitId(std::string_view id);
+
+	/* @brief Where a kit sign pads its shorter face (the kit's own choice unless the sign makes one). */
+	enum class AptSignKitPadding : uint8_t
+	{
+		Default,							// The kit's shorterFace
+		Start,								// At the start of the face, in its reading order
+		End									// At its end
+	};
+
+	/**
+	 * @brief Row 20: a taxiway sign. text uses X-Plane's sign syntax ("{@Y}A{@L}22{^r}").
+	 *
+	 * kit and kitPadding are the project's, not apt.dat's: row 20 has no field for them, so ParseAptDat leaves them at
+	 * their defaults and WriteAptAirport writes the row without them.
+	 */
 	struct AptSign
 	{
 		double latitude = 0.0;
@@ -274,7 +298,16 @@ namespace SceneryEditorX::XPlane
 		float heading = 0.0f;				// Orientation of the sign face
 		int size = 2;						// GetSignSizeName
 		std::string text;
+		std::string kit;					// "": its airport's default; XPLANE_SIGN_KIT_ID: X-Plane's; else a kit id
+		AptSignKitPadding kitPadding = AptSignKitPadding::Default;	// Kit signs: where the shorter face is padded
 	};
+
+	/**
+	 * @brief The id of the sign kit a sign is drawn with: its own kit, else its airport's default. "" for X-Plane's own
+	 * row-20 sign: a sign whose kit is XPLANE_SIGN_KIT_ID (in any case, whatever the default), or whose airport's
+	 * default is X-Plane's ("" or XPLANE_SIGN_KIT_ID). Ids are returned as written.
+	 */
+	std::string ResolveSignKit(const AptSign &sign, std::string_view airportDefault);
 
 	/* @brief Row 21: VASI / PAPI / wig-wag. */
 	struct AptLightFixture
@@ -470,6 +503,32 @@ namespace SceneryEditorX::XPlane
 
 	const char *GetJetwayStyleName(int style);
 	const char *GetJetwaySizeName(int size);
+
+	/**
+	 * @brief X-Plane 12's animated jetway object for a 1500 row: the library object the sim draws for its style and size
+	 * ("lib/airport/ramp_equipment/jetways/jetway_1s_3t_17-38.obj"; the jetway facades' #tunnel lines name the same files).
+	 * The row's DSF facade only draws the fixed rotunda: the tunnel and the cabin are this object.
+	 * @return Empty when the style or size is outside 0 - 3.
+	 */
+	std::string GetJetwayObjectPath(int style, int size);
+
+	/**
+	 * @brief The tunnel length a jetway shows: the row's, held within its size's range (the objects' keyframes; past them
+	 * the tunnel would come apart), its size's shortest when the row's isn't a number. A size outside 0 - 3 keeps the
+	 * row's length (0 for a non-number).
+	 */
+	float GetJetwayTunnelLength(const AptJetway &jetway);
+
+	/**
+	 * @brief The dataref values that park a jetway's object (GetJetwayObjectPath()) where its 1500 row says, which the sim
+	 * gives each jetway on its own: jw_tunnel_extension is the tunnel length (meters, held within the size's range, which the
+	 * objects key it over),
+	 * jw_cabin_rotation the cabin heading relative to the tunnel (degrees clockwise, in (-180, 180]; the shipped objects
+	 * key it 0 to -90 and turn on past that, which is kept so the cabin shows the row's heading), and every other jw_ dataref 0 (base along the row's heading, level tunnel, bogie, wheels and stairs at rest).
+	 * A heading that isn't a finite number parks the cabin straight; a length that isn't one, the tunnel at its size's shortest.
+	 * @return Dataref name and value pairs.
+	 */
+	std::vector<std::pair<std::string, float>> GetJetwayDatarefs(const AptJetway &jetway);
 	const char *GetStartupTypeName(std::string_view type);
 	const char *GetTruckTypeName(std::string_view type);
 
@@ -541,6 +600,33 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] size_t GetElementCount() const;
 	};
 
+	/* @brief How many of an airport's signs are drawn with a sign kit (ResolveSignKit with its default isn't ""). */
+	size_t CountKitSigns(const AptAirport &airport, std::string_view airportDefault);
+
+	/**
+	 * @brief What an export that writes apt.dat without placing sign kits' objects says about an airport's kit signs:
+	 * row 20 can't name a kit, so they are written as X-Plane's own signs with the same text.
+	 */
+	std::string DescribeKitSignsAsXPlaneSigns(std::string_view airportId, size_t count);
+
+	/**
+	 * @brief A copy of an airport for the Scenery Gateway, which takes apt.dat and no custom objects: every sign drawn
+	 * with a sign kit (ResolveSignKit with airportDefaultKit) is X-Plane's own row-20 sign with the same text and size.
+	 * So that the copy never depends on a default kit (signs naming no kit follow one), every sign of it, converted or
+	 * not, names XPLANE_SIGN_KIT_ID with AptSignKitPadding::Default: CountKitSigns(copy, any default) is 0, and its
+	 * apt.dat is the same bytes as the airport's (row 20 has no field for a kit). Everything else is copied unchanged.
+	 * @param converted When given, set to how many signs were drawn with a kit (CountKitSigns of the airport).
+	 */
+	AptAirport WithKitSignsAsXPlaneSigns(const AptAirport &airport, std::string_view airportDefaultKit,
+		size_t *converted = nullptr);
+
+	/**
+	 * @brief What the Gateway submission says about an airport's kit signs (WithKitSignsAsXPlaneSigns), "" when count
+	 * is 0: "KTST: Gateway airports can't hold custom objects: 3 signs drawn with sign kits are submitted as X-Plane's
+	 * own signs with the same text".
+	 */
+	std::string DescribeGatewayKitSigns(std::string_view airportId, size_t count);
+
 	/* @brief A whole apt.dat. */
 	struct AptFile
 	{
@@ -578,12 +664,26 @@ namespace SceneryEditorX::XPlane
 
 	// -------------------------------------------------------
 
+	/* @brief What ValidateAptAirport leaves to its caller. */
+	struct AptValidationOptions
+	{
+		/* Signs (indices into AptAirport::signs) drawn with a sign kit that can show them: their text is the kit's
+		 * (its glyph names, its layout), checked by the caller (ProjectFile::ValidateProject), not as row-20 text.
+		 * Their position and size code are still checked. */
+		std::set<size_t> kitSigns;
+	};
+
 	/**
 	 * @brief Checks an airport for the problems X-Plane and the Gateway reject: missing id / name, bad coordinates,
 	 * runways under 1 m, unclosed pavement, startup names that repeat, taxi edges to unknown nodes, ...
+	 * Sign text is checked as X-Plane's row-20 text; a sign kit's glyph name in it ("{logo}") is one problem saying
+	 * X-Plane's signs don't have it, in place of the parser's errors about its characters.
 	 * @return Problems found (empty when the airport is valid).
 	 */
 	std::vector<std::string> ValidateAptAirport(const AptAirport &airport);
+
+	/* @brief ValidateAptAirport leaving out what options give the caller. */
+	std::vector<std::string> ValidateAptAirport(const AptAirport &airport, const AptValidationOptions &options);
 
 	/* @brief Distance in meters along the great circle between two coordinates (WGS84 mean radius). */
 	double GreatCircleDistance(double lat1, double lon1, double lat2, double lon2);
