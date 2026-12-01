@@ -1170,11 +1170,18 @@ namespace SceneryEditorX::XPlane
 	}
 
 	SignEditResult InsertGlyph(SignText &text, const bool back, const size_t index, const std::string_view name,
-		SignColor color)
+		const SignColor color)
+	{
+		return InsertGlyph(text, back, index, name, color, SignParseOptions{});
+	}
+
+	SignEditResult InsertGlyph(SignText &text, const bool back, const size_t index, const std::string_view name,
+		SignColor color, const SignParseOptions &options)
 	{
 		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
-		if (!IsKnownGlyph(name))
+		const SignKitGlyphName *kitGlyph = FindKitGlyph(options, name);
+		if (!kitGlyph && !IsKnownGlyph(name))
 			return Refuse("Unknown glyph '" + std::string(name) + "'");
 
 		SignText work = text;
@@ -1182,7 +1189,15 @@ namespace SceneryEditorX::XPlane
 		if (index > glyphs.size())
 			return Refuse("No position " + std::to_string(index) + " on that face");
 
-		if (CanShowGlyph(name, SignColor::Fixed))
+		if (kitGlyph)
+		{
+			// The kit's glyph: its own art (a symbol), or the colour given, as the parser reads it in any colour
+			if (kitGlyph->fixed)
+				color = SignColor::Fixed;
+			else if (color == SignColor::Fixed)
+				return Refuse("'" + std::string(name) + "' needs a colour");
+		}
+		else if (CanShowGlyph(name, SignColor::Fixed))
 		{
 			color = SignColor::Fixed;
 		}
@@ -1199,7 +1214,7 @@ namespace SceneryEditorX::XPlane
 			color = prev.color;
 		}
 
-		if (!CanShowGlyph(name, color))
+		if (!kitGlyph && !CanShowGlyph(name, color))
 			return Refuse(CannotShow(name, color));
 
 		SignGlyph glyph;
@@ -1258,6 +1273,12 @@ namespace SceneryEditorX::XPlane
 
 	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color)
 	{
+		return SetGlyphColor(text, back, std::move(indices), color, SignParseOptions{});
+	}
+
+	SignEditResult SetGlyphColor(SignText &text, const bool back, std::vector<size_t> indices, const SignColor color,
+		const SignParseOptions &options)
+	{
 		if (NeedsFixing(text))
 			return Refuse("Fix the sign text first");
 
@@ -1275,7 +1296,9 @@ namespace SceneryEditorX::XPlane
 			if (glyphs[index].color == SignColor::Fixed)
 				continue;
 			anyPlain = true;
-			if (!CanShowGlyph(glyphs[index].name, color))
+			// A coloured kit glyph reads in any of the four colours (the kit decides what it can show)
+			const bool kitGlyph = color != SignColor::Fixed && FindKitGlyph(options, glyphs[index].name);
+			if (!kitGlyph && !CanShowGlyph(glyphs[index].name, color))
 				return Refuse(CannotShow(glyphs[index].name, color));
 		}
 		if (!anyPlain)

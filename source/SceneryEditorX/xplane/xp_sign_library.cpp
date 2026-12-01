@@ -92,12 +92,36 @@ namespace SceneryEditorX::XPlane
 			}
 		}
 
-		/* @brief Fields kept as JSON text without the one named key (empty when none are left). */
-		std::string WithoutField(const std::string &other, const std::string_view key)
+		/* @brief Fields kept as JSON text without the named keys (empty when none are left). */
+		std::string WithoutFields(const std::string &other, const std::initializer_list<std::string_view> keys)
 		{
 			Json fields = ParseFields(other);
-			fields.erase(std::string(key));
+			for (const std::string_view key : keys)
+				fields.erase(std::string(key));
 			return fields.empty() ? std::string() : Dump(fields, -1);
+		}
+
+		/* @brief A "kit-padding" value: "default", "start" or "end"; false for anything else. */
+		bool ReadPadding(const Json &value, AptSignKitPadding &out)
+		{
+			if (!value.is_string())
+				return false;
+			const std::string text = value.get<std::string>();
+			if (text == "default")
+				out = AptSignKitPadding::Default;
+			else if (text == "start")
+				out = AptSignKitPadding::Start;
+			else if (text == "end")
+				out = AptSignKitPadding::End;
+			else
+				return false;
+			return true;
+		}
+
+		const char *PaddingText(const AptSignKitPadding padding)
+		{
+			return padding == AptSignKitPadding::Start ? "start" : padding == AptSignKitPadding::End ? "end" :
+				"default";
 		}
 	}
 
@@ -157,8 +181,23 @@ namespace SceneryEditorX::XPlane
 					sizeRead = true;
 				}
 			}
-			entry.other = sizeRead ? OtherFields(item, { "name", "text", "size" }) :
-				OtherFields(item, { "name", "text" });
+			// So are a kit that isn't a string and a padding this build doesn't know
+			const auto kit = item.find("kit");
+			const bool kitRead = kit == item.end() || kit->is_string();
+			if (kit != item.end() && kit->is_string())
+				entry.kit = kit->get<std::string>();
+			const auto padding = item.find("kit-padding");
+			const bool paddingRead = padding == item.end() || ReadPadding(*padding, entry.kitPadding);
+
+			Json other = Json::object();
+			for (const auto &[key, value] : item.items())
+			{
+				const bool known = key == "name" || key == "text" || (key == "size" && sizeRead) ||
+					(key == "kit" && kitRead) || (key == "kit-padding" && paddingRead);
+				if (!known)
+					other[key] = value;
+			}
+			entry.other = other.empty() ? std::string() : Dump(other, -1);
 			out.signs.push_back(std::move(entry));
 		}
 		return true;
@@ -176,6 +215,11 @@ namespace SceneryEditorX::XPlane
 			sign["name"] = entry.name;
 			sign["text"] = entry.text;
 			sign["size"] = keptSize != other.end() ? *keptSize : Json(entry.size);
+			// The kit and padding, unless a kept one this build couldn't read takes their place (written below)
+			if (!entry.kit.empty() && !other.contains("kit"))
+				sign["kit"] = entry.kit;
+			if (entry.kitPadding != AptSignKitPadding::Default && !other.contains("kit-padding"))
+				sign["kit-padding"] = PaddingText(entry.kitPadding);
 			AddOtherFields(sign, other, { "name", "text", "size" });
 			signs.push_back(std::move(sign));
 		}
@@ -248,16 +292,19 @@ namespace SceneryEditorX::XPlane
 		if (name.empty())
 			return SignLibraryChange::EmptyName;
 		const size_t existing = FindSignLibraryName(library, name);
-		// The size given is the one written: a size kept from the file (one this build couldn't use) goes
+		// The size and kit given are the ones written: ones kept from the file (this build couldn't use them) go
 		if (existing != static_cast<size_t>(-1))
 		{
 			SignLibraryEntry &replaced = library.signs[existing];
 			replaced.text = entry.text;
 			replaced.size = entry.size;
-			replaced.other = WithoutField(replaced.other, "size");
+			replaced.kit = entry.kit;
+			replaced.kitPadding = entry.kitPadding;
+			replaced.other = WithoutFields(replaced.other, { "size", "kit", "kit-padding" });
 			return SignLibraryChange::Replaced;
 		}
-		library.signs.push_back({ std::move(name), entry.text, entry.size, WithoutField(entry.other, "size") });
+		library.signs.push_back({ std::move(name), entry.text, entry.size,
+			WithoutFields(entry.other, { "size", "kit", "kit-padding" }), entry.kit, entry.kitPadding });
 		return SignLibraryChange::Added;
 	}
 

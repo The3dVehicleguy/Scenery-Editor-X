@@ -224,6 +224,10 @@ namespace SceneryEditorX::XPlane
 		float x = 0.0f;					/* Metres along the sign where the piece's x = 0 goes */
 		bool back = false;				/* Turned 180 degrees about +y (x -> x - px, z -> -z): it covers [x - w, x] */
 		SignKitPart part = SignKitPart::Face;
+		int glyph = -1;					/* A glyph's piece: its index in its face's glyphs; -1 for pads, caps, fillers,
+										   blanks, frame and supports */
+		float width = 0.0f;				/* Metres along the sign it advances the layout by (w above; its art may
+										   overhang); 0 for frame end caps and supports */
 	};
 
 	/* @brief A sign laid out with a kit, centred on x = 0. */
@@ -258,6 +262,15 @@ namespace SceneryEditorX::XPlane
 	 * it: "The kit can't show '.' in yellow" -> "kit 'x' can't show '.' in yellow", anything else -> "kit 'x': ...".
 	 */
 	std::string DescribeKitLayoutError(std::string_view kitId, std::string message);
+
+	/**
+	 * @brief Whether LayoutKitSign can place a glyph in a colour at a size: the kit has that size, that colour
+	 * (SignColor::Fixed: its symbols) and the glyph in that colour's glyph table. It says nothing about whether
+	 * X-Plane's sign text allows the glyph in that colour (CanShowGlyph) or whether a whole sign fits the kit's
+	 * fillers. False, and *why in LayoutKitSign's words ("The kit can't show '.' in yellow"), when it can't.
+	 */
+	bool CanKitShowGlyph(const SignKit &kit, std::string_view name, SignColor color, int sizeCode,
+		std::string *why = nullptr);
 
 	// -------------------------------------------------------
 	// Merged sign objects
@@ -330,6 +343,76 @@ namespace SceneryEditorX::XPlane
 	 */
 	bool BuildKitSignObject(const SignKit &kit, const SignKitLayout &layout, SignKitPieceCache &cache, Obj8Data &out,
 		std::string *error = nullptr);
+
+	// -------------------------------------------------------
+	// Flat views (the SIGN EDITOR's front and back elevations)
+
+	/**
+	 * A laid out kit sign seen straight on, without perspective, from in front (looking along -z at its front face)
+	 * and from behind (the sign turned 180 degrees about +y, looking at its back face). View coordinates are metres:
+	 * x to the viewer's right (the front view's x is the sign's x, the back view's is -x, so both faces read left to
+	 * right and nothing is mirrored), y up from the ground the sign stands on (the pieces' own y).
+	 *
+	 * Each view keeps the triangles of every placed piece (supports and frame included; draped and disabled batches
+	 * left out) that face its viewer: OBJ8's front faces are clockwise as their viewer sees them, and a batch drawn
+	 * with ATTR_no_cull shows both sides. Each piece draws its nearest LOD (the one with the smallest near distance,
+	 * plus geometry outside any LOD). Triangles are sorted far to near (by their mean depth, layout order kept on a
+	 * tie), so painting them in order hides what is behind.
+	 */
+
+	/* @brief A triangle of a flat view: corners in view metres, texture coordinates as the piece has them. */
+	struct SignKitViewTriangle
+	{
+		float x[3] = { 0.0f, 0.0f, 0.0f };
+		float y[3] = { 0.0f, 0.0f, 0.0f };
+		float s[3] = { 0.0f, 0.0f, 0.0f };
+		float t[3] = { 0.0f, 0.0f, 0.0f };
+		float depth = 0.0f;				/* Mean distance towards the viewer (larger is nearer) */
+		SignKitPart part = SignKitPart::Face;
+		int glyph = -1;					/* Its placement's glyph (SignKitPlacement::glyph) */
+		bool backPiece = false;			/* Its placement is a back face piece (SignKitPlacement::back) */
+	};
+
+	/* @brief Where a glyph's piece is in a view: x0 to x1 the width it advances the layout by, y0 to y1 its art's. */
+	struct SignKitGlyphSpan
+	{
+		size_t glyph = 0;				/* Index in that face's glyphs */
+		float x0 = 0.0f;
+		float x1 = 0.0f;
+		float y0 = 0.0f;				/* Its triangles in that view (the face's when it shows none) */
+		float y1 = 0.0f;
+	};
+
+	/* @brief One flat view of a kit sign. */
+	struct SignKitView
+	{
+		std::vector<SignKitViewTriangle> triangles;	/* Far to near */
+		std::vector<SignKitGlyphSpan> glyphs;	/* The glyphs of the face it shows, left to right (reading order) */
+		float faceX0 = 0.0f;			/* The face pieces it shows (their widths in x, their triangles in y) */
+		float faceX1 = 0.0f;
+		float faceY0 = 0.0f;
+		float faceY1 = 0.0f;
+	};
+
+	/* @brief A kit sign's two flat views. */
+	struct SignKitElevation
+	{
+		SignKitView front;
+		SignKitView back;
+		float minX = 0.0f;				/* Every triangle of both views (0 when there are none) */
+		float maxX = 0.0f;
+		float minY = 0.0f;
+		float maxY = 0.0f;
+		std::string texture;			/* The day texture the triangles' (s, t) are in, relative to the kit folder:
+										   the kit's (SignKitTextures::day), else the first drawing piece's; "" none */
+		std::vector<std::string> errors;	/* Pieces that couldn't be read (they are left out) */
+	};
+
+	/**
+	 * @brief Both flat views of a laid out kit sign (see above), its pieces read through the cache. Never throws; a
+	 * layout with errors gives none (with an error), a piece that can't be read is left out (with an error).
+	 */
+	SignKitElevation BuildKitSignElevation(const SignKit &kit, const SignKitLayout &layout, SignKitPieceCache &cache);
 }
 
 // -------------------------------------------------------

@@ -547,6 +547,13 @@ namespace SceneryEditorX
 				panel->IsOpen = true;
 			ImGui::SetWindowFocus(PANEL_FACADE_EDITOR.window);
 		}
+		// And the SIGN EDITOR's sign kit choices bring up the PROJECT panel's SIGN KITS
+		if (ProjectPanel::ConsumeShowRequest())
+		{
+			if (PanelData *panel = FindPanel(PANEL_PROJECT.id))
+				panel->IsOpen = true;
+			ImGui::SetWindowFocus(PANEL_PROJECT.window);
+		}
 
 		// Outlines for the selected / hovered objects (uploaded only when they changed)
 		EditorSelection::UpdateHighlight();

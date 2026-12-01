@@ -106,6 +106,8 @@ namespace SceneryEditorX
 		}
 
 		float s_FloatWidth = 0.0f;					// --project-float <width>
+		bool s_ShowPanel = false;					// RequestShowSignKits: the panel opened and in front ...
+		bool s_ShowSignKits = false;				// ... its SIGN KITS open and scrolled into view
 		constexpr int FLOAT_SETTLE_FRAMES = 120;	// Held this long once the main window keeps its size
 
 		// -------------------------------------------------------
@@ -464,6 +466,19 @@ namespace SceneryEditorX
 	ProjectPanel::ProjectPanel(EditorContext *context) : m_Context(context)
 	{
 		m_Title = "PROJECT";
+	}
+
+	void ProjectPanel::RequestShowSignKits()
+	{
+		s_ShowPanel = true;
+		s_ShowSignKits = true;
+	}
+
+	bool ProjectPanel::ConsumeShowRequest()
+	{
+		const bool show = s_ShowPanel;
+		s_ShowPanel = false;
+		return show;
 	}
 
 	void ProjectPanel::RequestFloat(const float width)
@@ -853,8 +868,14 @@ namespace SceneryEditorX
 			ids.insert(listed.id);
 		// TRANSLATORS: A section header of the PROJECT panel, in capitals; {} is how many sign kits the project has
 		const std::string header = TrF("SIGN KITS ({})", ids.size()) + "###SignKits";
+		const bool show = s_ShowSignKits;		// The SIGN EDITOR asked for this section
+		s_ShowSignKits = false;
+		if (show)
+			ImGui::SetNextItemOpen(true);
 		if (!EditorUI::SectionHeader(header))
 			return;
+		if (show)
+			ImGui::SetScrollHereY(0.0f);
 
 		const ProjectDocument *document = EditorProjects::GetDocument();
 		const bool saved = document && document->HasFile();

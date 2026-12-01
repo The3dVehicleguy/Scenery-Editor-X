@@ -29,30 +29,29 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "sign_preview.h"
 #include <Editor/core/editor_context.h>
 #include <Editor/core/sign_placement.h>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 #include <SceneryEditorX/renderer/ui/editor_panel.h>
 #include <SceneryEditorX/renderer/vulkan/image_resource.h>
+#include <SceneryEditorX/xplane/xp_apt.h>
 #include <SceneryEditorX/xplane/xp_sign.h>
+#include <SceneryEditorX/xplane/xp_sign_kit.h>
 #include <SceneryEditorX/xplane/xp_sign_library.h>
 
 // -------------------------------------------------------
 
 namespace SceneryEditorX
 {
-	namespace SignPreview
-	{
-		struct FaceGeometry;
-	}
-
 	namespace XPlane
 	{
 		class AirportDocument;
@@ -75,6 +74,12 @@ namespace SceneryEditorX
 	 * writes it back as the working text (WriteSignText), one step of the panel's own undo (Ctrl+Z / Ctrl+Y while the
 	 * panel has focus). The face strips, keyboard and drag are in sign_editor_strips.cpp; the colour bar, palette and
 	 * sign layout rows in sign_editor_tools.cpp; the saved-sign library in sign_editor_library.cpp.
+	 *
+	 * Sign kits (issue 116 part 4): with one of a project's airports shown, the working sign chooses what draws it, as
+	 * AptSign::kit does (the airport's default kit, X-Plane's own sign or one of the project's SIGN KITS) and, for a
+	 * kit, its padding. Its text is then read with the kit's glyph names, and the views draw the kit's pieces flat
+	 * (SignPreview::BuildKitSign, laid out again only when the sign or the kit changes) or why the kit can't show it.
+	 * Outside a project the choice is X-Plane's sign. The kit choices are in sign_editor_kits.cpp.
 	 */
 	class SignEditorPanel : public UI::EditorPanel
 	{
@@ -95,13 +100,23 @@ namespace SceneryEditorX
 			std::string name;							/* Library name and preview title */
 			std::string text;							/* X-Plane sign text as last set */
 			int size = 2;								/* apt.dat size code, 1 to 5 */
-			XPlane::SignText parsed;					/* ParseSignText(text) */
+			XPlane::SignText parsed;					/* ParseSignText(text, the kit's glyph names) */
 			bool dirty = false;							/* Changed since it was loaded (from the scene, the library) */
 			std::optional<SignPlacement::SignSource> source;	/* The open airport's sign it came from */
+			std::string kit;							/* AptSign::kit: "" the airport's default, XPLANE_SIGN_KIT_ID
+														   X-Plane's own sign, else a kit id */
+			XPlane::AptSignKitPadding kitPadding = XPlane::AptSignKitPadding::Default;	/* AptSign::kitPadding */
 		};
 
+		/**
+		 * @brief The working sign the panel makes of the open airport's sign `index` when it loads it (Currently
+		 * editing): its name, text, size, kit and padding and the source, the text not yet parsed. None without that
+		 * row. (The self-test checks loading through it.)
+		 */
+		[[nodiscard]] static std::optional<WorkingSign> MakeSceneSign(uint32_t index);
+
 	private:
-		/* @brief What undo / redo bring back: the working sign's name, text and size, and the face and cursor. */
+		/* @brief What undo / redo bring back: the working sign's name, text, size and kit, and the face and cursor. */
 		struct Snapshot
 		{
 			std::string name;
@@ -109,6 +124,30 @@ namespace SceneryEditorX
 			int size = 2;
 			bool back = false;
 			size_t cursor = 0;
+			std::string kit;
+			XPlane::AptSignKitPadding kitPadding = XPlane::AptSignKitPadding::Default;
+		};
+
+		/* @brief What draws the working sign: its kit choice as the open project resolves it, this frame. */
+		struct KitChoice
+		{
+			bool available = false;						/* A project airport is shown: a kit can be chosen */
+			std::string id;								/* The kit it is drawn with; "" X-Plane's own sign */
+			std::shared_ptr<const XPlane::SignKit> kit;	/* That kit; null for X-Plane's sign or an unusable kit */
+			std::string name;							/* The kit's name as the panel shows it */
+			std::string problem;						/* Why the kit can't be used (not listed, can't be read) */
+			XPlane::SignParseOptions parse;				/* The kit's glyph names: the text is read with them */
+			std::string defaultName;					/* The airport's default: a kit's name, or X-Plane */
+		};
+
+		/* @brief A Kit tab tile: one of the kit's own glyphs, in the colour it is inserted in, drawn from its piece. */
+		struct KitTile
+		{
+			std::string name;
+			XPlane::SignColor color = XPlane::SignColor::Yellow;	/* The current colour when the kit shows it */
+			bool enabled = false;						/* The kit shows it in some colour at this size */
+			std::string why;							/* Why not (the kit's words) */
+			SignPreview::KitSign sign;					/* A sign of just this glyph, for its picture */
 		};
 
 		/* @brief A press on a face strip, until the mouse button is released. */
@@ -148,6 +187,7 @@ namespace SceneryEditorX
 			XPlane::SignKind kind = XPlane::SignKind::Symbols;
 			bool backFace = false;						/* The preview shows the back (the front is empty) */
 			std::string searchKey;						/* Name and text, lower case, for the search box */
+			std::string kitName;						/* The kit it was saved with, as shown; "" none */
 		};
 
 		/* @brief UI scale: 1 at the default 15 px font. */
@@ -161,6 +201,50 @@ namespace SceneryEditorX
 
 		/* @brief Finds and loads taxi.dds again when the X-Plane library changed (a folder set later). */
 		void RefreshAtlas();
+
+		// Sign kits (sign_editor_kits.cpp)
+
+		/* @brief The working sign's kit choice as the open project resolves it now. */
+		[[nodiscard]] KitChoice ResolveKit() const;
+
+		/**
+		 * @brief Follows the project each frame: a kit read again, listed or removed, another airport shown or its
+		 * default changed reads the text again (with the kit's glyph names) and lays it out again; the library cards
+		 * are read again when the project's kits changed.
+		 */
+		void RefreshKit();
+
+		/* @brief Sets the working sign's kit and padding and resolves them (no undo step, the text not read again). */
+		void TakeKit(std::string kit, XPlane::AptSignKitPadding padding);
+
+		/* @brief A kit or padding chosen in the toolbar: one panel undo step, the text read again, the sign changed. */
+		void ChooseKit(std::string kit, XPlane::AptSignKitPadding padding);
+
+		/* @brief The kit and padding written into the scene: the working sign's with a project airport, else none. */
+		[[nodiscard]] std::string EffectiveKit() const;
+		[[nodiscard]] XPlane::AptSignKitPadding EffectivePadding() const;
+
+		/* @brief The kit's preview of the working sign laid out again (after the sign or the kit changed). */
+		void UpdateKitPreview();
+
+		/* @brief Loads the kit's day texture (relative to the kit folder; a .png's .dds twin wins) unless it has it. */
+		void LoadKitTexture(const std::string &texture);
+
+		/* @brief The kit's day texture for this frame's draw lists (ImTextureID_Invalid without one: flat greys). */
+		[[nodiscard]] ImTextureID GetKitTexture() const;
+
+		/* @brief The toolbar's sign kit button: its label (the choice) and the popup it opens. */
+		[[nodiscard]] std::string GetKitButtonLabel() const;
+		void DrawKitPopup();
+
+		/* @brief Why the kit can't draw the working sign (the kit's words); empty when it can or there is no kit. */
+		[[nodiscard]] std::string GetKitProblem() const;
+
+		/* @brief The Kit tab's tiles made again when the kit, the size or the colour changed. */
+		void UpdateKitTiles();
+
+		/* @brief The Kit tab: the kit's own glyphs as tiles drawn from their pieces, inserted at the cursor. */
+		void DrawKitPalette();
 
 		/**
 		 * @brief Follows the scene's selection and the source sign: finds the source again (FollowSource), drops it
@@ -321,8 +405,19 @@ namespace SceneryEditorX
 		/* @brief The sign atlas for this frame's draw lists (ImTextureID_Invalid without one: labelled boxes). */
 		[[nodiscard]] ImTextureID GetAtlasTexture() const;
 
-		/* @brief One face's view (SignPreview::DrawSignElevation): clicking it makes its face the active one. */
+		/* @brief One face's view (SignPreview::DrawSignElevation, or DrawKitSignElevation with a kit): clicking a glyph
+		 * selects it, clicking elsewhere makes its face the active one. */
 		void DrawFaceView(const char *id, bool back, ImVec2 size);
+
+		/* @brief Draws a face as the working sign is drawn: from the kit's pieces, why the kit can't, or the atlas. */
+		SignPreview::FaceGeometry DrawFace(ImDrawList *draw, ImVec2 min, ImVec2 max,
+			const SignPreview::Options &options);
+
+		/**
+		 * @brief A click on a view: on a glyph it selects it as a click on that face's strip does (Shift, Ctrl too),
+		 * elsewhere it makes the face the active one; the strips take the keyboard either way.
+		 */
+		void ClickView(bool back, const SignPreview::FaceGeometry &geometry);
 
 		/* @brief The compact preview: the front with the back inset in its top-left corner. */
 		void DrawCompactPreview(ImVec2 size);
@@ -450,6 +545,16 @@ namespace SceneryEditorX
 
 		int m_FloatFrames = 0;							/* Frames the float request has held the window still */
 		ImVec2 m_FloatViewport = ImVec2(0.0f, 0.0f);	/* Main window size it was applied for */
+
+		KitChoice m_Kit;								/* What draws the working sign (RefreshKit) */
+		SignPreview::KitSign m_KitSign;					/* The working sign as m_Kit.kit draws it */
+		XPlane::SignKitPieceCache m_KitPieces;			/* The kit's pieces, read once (cleared for another kit) */
+		const XPlane::SignKit *m_KitPiecesFor = nullptr;	/* The kit object they were read for */
+		Ref<ImageResource> m_KitTexture;				/* Its day texture (released with the kit, before the device) */
+		std::filesystem::path m_KitTextureFile;
+		std::vector<KitTile> m_KitTiles;				/* The Kit tab's tiles */
+		std::string m_KitTilesKey;						/* What they were made for (kit, size, colour) */
+		std::string m_KitsSeen;							/* The project's kits the library cards were read with */
 	};
 }
 

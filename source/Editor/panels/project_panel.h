@@ -55,6 +55,12 @@ namespace SceneryEditorX
 		/* @brief --project-float <width>: the panel floats this wide, the window's height, centred (captures). */
 		static void RequestFloat(float width);
 
+		/* @brief Shows the panel, in front, with its SIGN KITS section open and scrolled into view (SIGN EDITOR). */
+		static void RequestShowSignKits();
+
+		/* @brief True once after RequestShowSignKits: the editor opens the panel and brings it to the front. */
+		[[nodiscard]] static bool ConsumeShowRequest();
+
 	private:
 		void ApplyFloatRequest();
 		void DrawToolbar();

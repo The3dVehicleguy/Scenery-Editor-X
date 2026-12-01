@@ -49,6 +49,8 @@
 #include "transform_tool.h"
 #include "viewport_gizmo.h"
 #include "viewport_menus.h"
+#include <Editor/panels/sign_editor_panel.h>
+#include <Editor/panels/sign_preview.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -1136,6 +1138,149 @@ namespace SceneryEditorX::ToolsSelfTest
 					std::filesystem::remove(copies, ec);
 			}
 			std::filesystem::remove_all(kitFolder, ec);
+		}
+
+		/**
+		 * @brief The SIGN EDITOR with a sign kit, without its UI, on a sign drawn with the kit: Place in scene writes
+		 * the working sign's kit and padding (AddSign, what the armed click calls; IsPlacedRow knows the row by them);
+		 * Update selected sign changes only the kit, or only the padding, in one undo step and keeps the text as
+		 * written; a kit sign loaded from the scene (SignEditorPanel::MakeSceneSign) keeps its kit and padding; the kit
+		 * preview the views draw (SignPreview::BuildKitSign) has one glyph span per glyph, left to right in reading
+		 * order on both faces, where the layout puts its piece; the palette greys a glyph the kit has no art for.
+		 * Everything it changes is undone.
+		 */
+		void CheckSignEditorKits(EditorContext *context, const XPlane::SignKit &kit, const std::string &kitId,
+			const uint32_t index)
+		{
+			using XPlane::AptSignKitPadding;
+			const XPlane::AptSign *found = FindSign(index);
+			if (!found)
+			{
+				Check(false, "sign kits (SIGN EDITOR): the sign is there");
+				return;
+			}
+			const XPlane::AptSign sign = *found;
+			const auto row = [index]()
+			{
+				const XPlane::AptSign *now = FindSign(index);
+				return now ? *now : XPlane::AptSign{};
+			};
+
+			// Place in scene: the new sign has the working sign's kit and padding, one undo step
+			const size_t count = SignCount();
+			uint64_t history = EditorHistory::GetRevision();
+			const bool added = SignPlacement::AddSign(context, sign.latitude + 0.00002, sign.longitude, sign.heading,
+				sign.text, sign.size, kitId, AptSignKitPadding::Start);
+			const XPlane::AptSign *placed = added ? FindSign(static_cast<uint32_t>(count)) : nullptr;
+			Check(placed && placed->kit == kitId && placed->kitPadding == AptSignKitPadding::Start &&
+				placed->text == sign.text && EditorHistory::GetRevision() == history + 1 &&
+				EditorHistory::GetUndoLabel() == "Add sign", "sign kits (SIGN EDITOR): Place in scene writes the "
+				"working sign's kit and padding (one undo step)");
+			if (placed)
+			{
+				const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+				SignPlacement::PlacedSign mine{ document, document->airport.id, static_cast<uint32_t>(count), sign.text,
+					sign.size, kitId, AptSignKitPadding::Start };
+				const bool own = SignPlacement::IsPlacedRow(mine);
+				mine.kitPadding = AptSignKitPadding::End;
+				Check(own && !SignPlacement::IsPlacedRow(mine), "sign kits (SIGN EDITOR): ... the panel takes that row "
+					"as its sign only while it has the kit and padding placed");
+			}
+			Check(added && EditorHistory::Undo() && SignCount() == count, "sign kits (SIGN EDITOR): ... and Undo takes "
+				"it away");
+
+			// Update selected sign: only another kit (X-Plane's sign), then only another padding, then text and kit
+			history = EditorHistory::GetRevision();
+			const bool kitOnly = SignPlacement::UpdateSign(index, sign.text, sign.size, XPlane::XPLANE_SIGN_KIT_ID,
+				sign.kitPadding);
+			XPlane::AptSign now = row();
+			Check(kitOnly && now.kit == XPlane::XPLANE_SIGN_KIT_ID && now.text == sign.text && now.size == sign.size &&
+				now.kitPadding == sign.kitPadding && EditorHistory::GetRevision() == history + 1 &&
+				EditorHistory::GetUndoLabel() == "Edit sign kit", "sign kits (SIGN EDITOR): Update selected sign with "
+				"only another kit is one undo step, \"Edit sign kit\", the text kept as written");
+			const bool same = SignPlacement::ShowsAlready(index, sign.text, sign.size, XPlane::XPLANE_SIGN_KIT_ID,
+				sign.kitPadding) &&
+				!SignPlacement::ShowsAlready(index, sign.text, sign.size, sign.kit, sign.kitPadding);
+			Check(same && !SignPlacement::UpdateSign(index, sign.text, sign.size, XPlane::XPLANE_SIGN_KIT_ID,
+				sign.kitPadding) && EditorHistory::GetRevision() == history + 1, "sign kits (SIGN EDITOR): ... the "
+				"same kit again records nothing");
+			Check(kitOnly && EditorHistory::Undo() && SameSign(row(), sign), "sign kits (SIGN EDITOR): ... Undo puts "
+				"the kit back, the row bit for bit");
+
+			const AptSignKitPadding otherPadding = sign.kitPadding == AptSignKitPadding::End ?
+				AptSignKitPadding::Start : AptSignKitPadding::End;
+			history = EditorHistory::GetRevision();
+			const bool paddingOnly = SignPlacement::UpdateSign(index, sign.text, sign.size, sign.kit, otherPadding);
+			now = row();
+			Check(paddingOnly && now.kitPadding == otherPadding && now.kit == sign.kit && now.text == sign.text &&
+				EditorHistory::GetRevision() == history + 1 && EditorHistory::GetUndoLabel() == "Edit sign padding",
+				"sign kits (SIGN EDITOR): ... only another padding, one undo step, \"Edit sign padding\"");
+			Check(paddingOnly && EditorHistory::Undo() && SameSign(row(), sign), "sign kits (SIGN EDITOR): ... Undo");
+
+			history = EditorHistory::GetRevision();
+			const bool both = SignPlacement::UpdateSign(index, SIGN_CLICKED, 2, kitId, AptSignKitPadding::Start);
+			now = row();
+			Check(both && now.text == SIGN_CLICKED && now.size == 2 && now.kit == kitId &&
+				now.kitPadding == AptSignKitPadding::Start && EditorHistory::GetRevision() == history + 1 &&
+				EditorHistory::GetUndoLabel() == "Edit sign", "sign kits (SIGN EDITOR): ... text, size and kit at "
+				"once, one undo step, \"Edit sign\"");
+			Check(both && EditorHistory::Undo() && SameSign(row(), sign), "sign kits (SIGN EDITOR): ... Undo");
+
+			// Loading a kit sign from the scene into the panel (Currently editing) keeps its kit and padding
+			const bool set = SignPlacement::SetSignKit(index, kitId, AptSignKitPadding::End);
+			const std::optional<SignEditorPanel::WorkingSign> loaded = SignEditorPanel::MakeSceneSign(index);
+			Check(set && loaded && loaded->kit == kitId && loaded->kitPadding == AptSignKitPadding::End &&
+				loaded->text == sign.text && loaded->size == sign.size && loaded->source &&
+				loaded->source->index == index && loaded->source->row.kit == kitId, "sign kits (SIGN EDITOR): a kit "
+				"sign loaded from the scene keeps its kit and padding");
+			Check(set && EditorHistory::Undo() && SameSign(row(), sign), "sign kits (SIGN EDITOR): ... (Undo)");
+
+			// The kit preview: one span per glyph of each face, left to right as it reads, at its piece's place
+			XPlane::SignKitPieceCache cache;
+			const XPlane::SignText text = XPlane::ParseSignText(SIGN_ADDED, kit.GetParseOptions());
+			float hAtStart = 0.0f, hAtEnd = 0.0f;
+			for (const AptSignKitPadding padding : { AptSignKitPadding::Start, AptSignKitPadding::End })
+			{
+				const SignPreview::KitSign preview = SignPreview::BuildKitSign(kit, kitId, text, 2, padding, cache);
+				const XPlane::SignKitElevation &views = preview.elevation;
+				bool mapped = preview.problems.empty() && !views.front.triangles.empty() &&
+					!views.back.triangles.empty() && views.front.glyphs.size() == text.front.glyphs.size() &&
+					views.back.glyphs.size() == text.back.glyphs.size();
+				for (const XPlane::SignKitView *view : { &views.front, &views.back })
+				{
+					for (size_t i = 0; mapped && i < view->glyphs.size(); ++i)
+						mapped = view->glyphs[i].glyph == i && view->glyphs[i].x1 > view->glyphs[i].x0;
+				}
+				for (const XPlane::SignKitPlacement &placement : preview.layout.pieces)
+				{
+					if (!mapped || placement.glyph < 0)
+						continue;
+					const XPlane::SignKitView &view = placement.back ? views.back : views.front;
+					const size_t glyph = static_cast<size_t>(placement.glyph);
+					const float x0 = placement.back ? -placement.x : placement.x;
+					mapped = glyph < view.glyphs.size() && std::fabs(view.glyphs[glyph].x0 - x0) < 1e-4f &&
+						std::fabs(view.glyphs[glyph].x1 - (x0 + placement.width)) < 1e-4f;
+				}
+				if (mapped)
+				{
+					const XPlane::SignKitGlyphSpan &h = views.front.glyphs.front();
+					(padding == AptSignKitPadding::Start ? hAtStart : hAtEnd) = (h.x0 + h.x1) * 0.5f;
+				}
+				Check(mapped, std::format("sign kits (SIGN EDITOR): the kit preview of {} (padding {}) has one span "
+					"per glyph, left to right on both faces, where the layout puts its piece ({} + {} triangles){}",
+					SIGN_ADDED, padding == AptSignKitPadding::Start ? "start" : "end", views.front.triangles.size(),
+					views.back.triangles.size(), preview.problems.empty() ? std::string() :
+					": " + preview.problems.front()));
+			}
+			Check(hAtStart > hAtEnd, std::format("sign kits (SIGN EDITOR): ... the shorter front padded at its start "
+				"puts its H to the right ({:.3f} m), at its end to the left ({:.3f} m)", hAtStart, hAtEnd));
+
+			// The palette greys a glyph the kit has no art for, saying why
+			std::string why;
+			const bool greyed = !XPlane::CanKitShowGlyph(kit, ".", XPlane::SignColor::Yellow, 2, &why) &&
+				why.find("'.'") != std::string::npos && XPlane::CanKitShowGlyph(kit, "A", XPlane::SignColor::Yellow, 2);
+			Check(greyed, std::format("sign kits (SIGN EDITOR): the palette greys '.', which the kit can't show "
+				"(\"{}\")", why));
 		}
 
 		/* @brief True when every entity is hidden (in the tree: itself or a parent). */
@@ -4871,10 +5016,20 @@ namespace SceneryEditorX::ToolsSelfTest
 						{
 							EDITOR_INFO_TAG(LOG_TAG, "Sign kits: no saved project open, so importing kits isn't "
 								"checked here (ProjectFormatTests check CheckSignKitImport and CopySignKitFolder)");
-							s.kitPhase = RESTORE;
+							s.kitPhase = 40;
 							break;
 						}
 						CheckProjectSignKits();
+						s.wait = 5;
+						s.kitPhase = 40;
+						break;
+					}
+
+					case 40:
+					{
+						// The SIGN EDITOR's kit choice, Place / Update with a kit and its preview, without its UI
+						if (s.kit)
+							CheckSignEditorKits(context, *s.kit, s.kitId, s.signIndex);
 						s.wait = 5;
 						s.kitPhase = RESTORE;
 						break;

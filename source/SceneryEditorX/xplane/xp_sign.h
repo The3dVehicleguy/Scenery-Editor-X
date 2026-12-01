@@ -246,6 +246,13 @@ namespace SceneryEditorX::XPlane
 	/* @brief Inserts a glyph into the slot index (0..size) of a face; symbols are always SignColor::Fixed. */
 	SignEditResult InsertGlyph(SignText &text, bool back, size_t index, std::string_view name, SignColor color);
 
+	/**
+	 * @brief InsertGlyph that also takes the kit glyphs the options list, as ParseSignText(text, options) reads them:
+	 * a fixed one is a symbol (SignColor::Fixed), a coloured one takes the colour given, any of the four.
+	 */
+	SignEditResult InsertGlyph(SignText &text, bool back, size_t index, std::string_view name, SignColor color,
+		const SignParseOptions &options);
+
 	/* @brief Removes glyphs of a face. */
 	SignEditResult RemoveGlyphs(SignText &text, bool back, std::vector<size_t> indices);
 
@@ -254,6 +261,10 @@ namespace SceneryEditorX::XPlane
 
 	/* @brief Recolours glyphs; symbols are skipped, and a glyph the colour can't show refuses the whole operation. */
 	SignEditResult SetGlyphColor(SignText &text, bool back, std::vector<size_t> indices, SignColor color);
+
+	/* @brief SetGlyphColor in which the coloured kit glyphs the options list take any of the four colours. */
+	SignEditResult SetGlyphColor(SignText &text, bool back, std::vector<size_t> indices, SignColor color,
+		const SignParseOptions &options);
 
 	/* @brief Swaps the front and back faces. */
 	SignEditResult SwapFaces(SignText &text);

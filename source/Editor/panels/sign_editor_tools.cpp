@@ -35,6 +35,7 @@
 #include <algorithm>
 #include <cmath>
 #include <SceneryEditorX/renderer/font/font_awesome.h>
+#include <SceneryEditorX/xplane/xp_sign_kit.h>
 
 // -------------------------------------------------------
 
@@ -87,6 +88,21 @@ namespace SceneryEditorX
 			{ Ctx("sign colour", "Distance"), SignColor::Distance },
 			{ Ctx("sign glyphs", "Symbols"), SignColor::Fixed }
 		};
+
+		/* @brief The sixth tab, shown while a sign kit with glyphs of its own draws the sign. */
+		constexpr int KIT_TAB = static_cast<int>(std::size(TABS));
+		constexpr Msg KIT_TAB_LABEL = Ctx("sign glyphs", "Kit");
+
+		/* @brief A colour's name, for tooltips ("symbol" for a kit glyph with art of its own). */
+		const char *ColorName(const SignColor color)
+		{
+			for (const PaletteTab &tab : TABS)
+			{
+				if (tab.color == color && color != SignColor::Fixed)
+					return Tr(tab.label);
+			}
+			return Tr(Ctx("sign glyph colour", "symbol"));
+		}
 
 		/* @brief What a glyph that isn't a plain character is, for the palette's tooltips. */
 		struct GlyphLabel
@@ -243,6 +259,10 @@ namespace SceneryEditorX
 
 	void SignEditorPanel::DrawPalette()
 	{
+		// The Kit tab while a kit with glyphs of its own draws the sign; gone with it
+		const bool kitTab = m_Kit.kit && !m_Kit.kit->GetGlyphNames().empty();
+		if (!kitTab && m_PaletteTab == KIT_TAB)
+			m_PaletteTab = static_cast<int>(m_Color);
 		if (!ImGui::BeginTabBar("##GlyphTabs"))
 			return;
 		for (int i = 0; i < static_cast<int>(std::size(TABS)); ++i)
@@ -284,6 +304,21 @@ namespace SceneryEditorX
 			}
 			ImGui::EndTabItem();
 		}
+		// The kit's own glyphs, after X-Plane's
+		if (kitTab)
+		{
+			const ImGuiTabItemFlags flags = m_PaletteTab == KIT_TAB ? ImGuiTabItemFlags_SetSelected : 0;
+			const bool open = ImGui::BeginTabItem(TrL(KIT_TAB_LABEL), nullptr, flags);
+			if (ImGui::IsItemClicked(ImGuiMouseButton_Left))
+				m_PaletteTab = KIT_TAB;
+			// TRANSLATORS: The SIGN EDITOR's Kit tab tooltip; {} is the name of the sign's kit
+			EditorUI::ItemTooltip(TrF("The glyphs of the sign kit {} that X-Plane's signs don't have", m_Kit.name));
+			if (open)
+			{
+				DrawKitPalette();
+				ImGui::EndTabItem();
+			}
+		}
 		ImGui::EndTabBar();
 	}
 
@@ -307,7 +342,11 @@ namespace SceneryEditorX
 		const float scale = UiScale();
 		const bool editable = IsEditable();
 		const bool showable = XPlane::CanShowGlyph(name, color);
-		const bool enabled = editable && showable;
+		// With a sign kit, what it has art for in this colour at the sign's size
+		std::string kitWhy;
+		const bool kitShows = !showable || !m_Kit.kit ||
+			XPlane::CanKitShowGlyph(*m_Kit.kit, name, color, m_Working.size, &kitWhy);
+		const bool enabled = editable && showable && kitShows;
 		const float width = PaletteTileWidth(name, color, height);
 
 		ImGui::BeginDisabled(!enabled);
@@ -364,6 +403,11 @@ namespace SceneryEditorX
 			EditorUI::ItemTooltip("Location signs show A-Z, 0-9 and the divider only");
 		else if (!showable)
 			EditorUI::ItemTooltip("Distance remaining signs show 0-9 only");
+		else if (!kitShows)
+		{
+			// TRANSLATORS: A greyed glyph tile's tooltip; {} says, in English, why the sign's kit can't show it
+			EditorUI::ItemTooltip(TrF("Not in this sign's kit: {}", XPlane::DescribeKitLayoutError(m_Kit.id, kitWhy)));
+		}
 		else if (hovered)
 		{
 			const Msg *label = FindGlyphLabel(name);
@@ -373,6 +417,80 @@ namespace SceneryEditorX
 		}
 		if (clicked && enabled)
 			InsertAtCursor(name, color);
+	}
+
+	void SignEditorPanel::DrawKitPalette()
+	{
+		UpdateKitTiles();
+		if (m_KitTiles.empty())
+			return;
+		const float scale = UiScale();
+		const bool editable = IsEditable();
+		const float height = std::round(30.0f * scale);
+		const float spacing = std::round(3.0f * scale);
+		const float pad = std::round(4.0f * scale);
+		const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+		const ImTextureID texture = GetKitTexture();
+		ImDrawList *draw = ImGui::GetWindowDrawList();
+		float lastRight = 0.0f;
+		for (size_t n = 0; n < m_KitTiles.size(); ++n)
+		{
+			const KitTile &tile = m_KitTiles[n];
+			const std::string braced = "{" + tile.name + "}";
+
+			// As wide as the piece's art at the tile's height (its name when it has none)
+			float art = ImGui::CalcTextSize(braced.c_str()).x + 4.0f * scale;
+			if (tile.enabled && !tile.sign.elevation.front.glyphs.empty())
+			{
+				const XPlane::SignKitGlyphSpan &span = tile.sign.elevation.front.glyphs.front();
+				if (span.y1 > span.y0)
+					art = (height - 2.0f * pad) * (span.x1 - span.x0) / (span.y1 - span.y0);
+			}
+			const float width = std::max(std::round(height * 0.8f), std::round(art + 2.0f * pad));
+			if (n > 0 && lastRight + spacing + width <= right)
+				ImGui::SameLine(0.0f, spacing);
+			ImGui::PushID(static_cast<int>(n));
+
+			const bool enabled = editable && tile.enabled;
+			ImGui::BeginDisabled(!enabled);
+			const bool clicked = ImGui::InvisibleButton("##KitTile", ImVec2(width, height));
+			ImGui::EndDisabled();
+			const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+			const ImVec2 min = ImGui::GetItemRectMin();
+			const ImVec2 max = ImGui::GetItemRectMax();
+			draw->AddRectFilled(min, max, ToU32(Faded(hovered && enabled ? Palette::FrameHovered : Palette::Frame,
+				enabled ? 1.0f : 0.5f)), 3.0f);
+			const bool drawn = enabled &&
+				SignPreview::DrawKitGlyph(draw, ImVec2(min.x + pad, min.y + pad), ImVec2(max.x - pad, max.y - pad),
+					tile.sign, 0, texture);
+			if (!drawn)
+			{
+				const ImVec2 text = ImGui::CalcTextSize(braced.c_str());
+				draw->AddText(ImVec2(std::round((min.x + max.x - text.x) * 0.5f),
+					std::round((min.y + max.y - text.y) * 0.5f)),
+					ToU32(enabled ? Palette::Text : Palette::TextDisabled), braced.c_str());
+			}
+			if (hovered && enabled)
+				draw->AddRect(min, max, ToU32(Palette::Accent), 3.0f);
+
+			if (!editable)
+				EditorUI::ItemTooltip("Fix or clear the sign text first");
+			else if (!tile.enabled)
+			{
+				// TRANSLATORS: A greyed Kit tile's tooltip: the sign's size code, then why (in English)
+				EditorUI::ItemTooltip(TrF("The kit can't show it at size {}: {}", m_Working.size, tile.why));
+			}
+			else if (hovered)
+			{
+				// TRANSLATORS: A Kit tile's tooltip: "Insert {half} (Distance) at the cursor" (the glyph as it is
+				// written in the sign's text, the colour it goes in)
+				EditorUI::ItemTooltip(TrF("Insert {} ({}) at the cursor", braced, ColorName(tile.color)));
+			}
+			if (clicked && enabled)
+				InsertAtCursor(tile.name, tile.color);
+			ImGui::PopID();
+			lastRight = ImGui::GetItemRectMax().x;
+		}
 	}
 
 	// -------------------------------------------------------

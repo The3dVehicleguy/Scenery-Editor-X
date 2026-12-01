@@ -45,6 +45,7 @@
 #include <SceneryEditorX/xplane/xp_airport_scene.h>
 #include <SceneryEditorX/xplane/xp_apt_geometry.h>
 #include <SceneryEditorX/xplane/xp_sign.h>
+#include <SceneryEditorX/xplane/xp_sign_kit.h>
 
 // -------------------------------------------------------
 
@@ -62,6 +63,8 @@ namespace SceneryEditorX::SignPlacement
 			bool armed = false;
 			std::string text;					// The sign the next click on the ground adds
 			int size = 2;
+			std::string kit;
+			XPlane::AptSignKitPadding padding = XPlane::AptSignKitPadding::Default;
 			bool holding = false;				// A left press the placement took, until it is let go
 			std::optional<PlacedSign> placed;	// What the last armed click added, for the panel
 
@@ -164,18 +167,47 @@ namespace SceneryEditorX::SignPlacement
 		{
 			return a.text == b.text && a.size == b.size && a.kit == b.kit && a.kitPadding == b.kitPadding;
 		}
+
+		const char *PaddingName(const XPlane::AptSignKitPadding padding)
+		{
+			return padding == XPlane::AptSignKitPadding::Start ? "start" :
+				padding == XPlane::AptSignKitPadding::End ? "end" : "the kit's";
+		}
+
+		/**
+		 * @brief The sign shows this text and size (the same glyphs in the same colours, in any spelling), the row's
+		 * text read with its own kit's glyph names and the text with those of the kit it would have.
+		 */
+		bool SameGlyphs(const XPlane::AptSign &sign, const std::string &text, const int size, const std::string &kit)
+		{
+			if (sign.size != std::clamp(size, 1, 5))
+				return false;
+			const XPlane::SignText shown = XPlane::ParseSignText(sign.text, GetParseOptions(sign.kit));
+			const XPlane::SignText next = XPlane::ParseSignText(text, GetParseOptions(kit));
+			return shown.IsValid() && next.IsValid() && XPlane::SameSignGlyphs(shown, next);
+		}
+	}
+
+	XPlane::SignParseOptions GetParseOptions(const std::string &kit)
+	{
+		const XPlane::SceneAirports::SignKitSet &kits = XPlane::SceneAirports::GetSignKits();
+		XPlane::AptSign sign;
+		sign.kit = kit;
+		const auto found = kits.kits.find(XPlane::ResolveSignKit(sign, kits.defaultKit));
+		return found != kits.kits.end() && found->second ? found->second->GetParseOptions() :
+			XPlane::SignParseOptions{};
 	}
 
 	// -------------------------------------------------------
 
-	void Arm(std::string text, const int size)
+	void Arm(std::string text, const int size, std::string kit, const XPlane::AptSignKitPadding padding)
 	{
 		State &s = S();
 		const int code = std::clamp(size, 1, 5);
-		if (s.armed && s.text == text && s.size == code)
+		if (s.armed && s.text == text && s.size == code && s.kit == kit && s.padding == padding)
 			return;
-		// Only signs X-Plane reads (the panel arms valid signs only; this keeps anything else out)
-		if (!XPlane::ParseSignText(text).IsValid())
+		// Only signs that read (the panel arms valid signs only; this keeps anything else out)
+		if (!XPlane::ParseSignText(text, GetParseOptions(kit)).IsValid())
 		{
 			Cancel();
 			return;
@@ -185,6 +217,8 @@ namespace SceneryEditorX::SignPlacement
 		s.armed = true;
 		s.text = std::move(text);
 		s.size = code;
+		s.kit = std::move(kit);
+		s.padding = padding;
 	}
 
 	void Cancel()
@@ -233,9 +267,11 @@ namespace SceneryEditorX::SignPlacement
 		const uint32_t index = static_cast<uint32_t>(document->airport.signs.size());
 		const std::string text = s.text;
 		const int size = s.size;
-		if (AddSign(context, latitude, longitude, WrapHeading(ViewHeading(view)), text, size))
+		const std::string kit = s.kit;
+		const XPlane::AptSignKitPadding padding = s.padding;
+		if (AddSign(context, latitude, longitude, WrapHeading(ViewHeading(view)), text, size, kit, padding))
 		{
-			s.placed = PlacedSign{ document, document->airport.id, index, text, size };
+			s.placed = PlacedSign{ document, document->airport.id, index, text, size, kit, padding };
 			s.armed = false;	// One sign per arm
 		}
 		return true;
@@ -251,7 +287,7 @@ namespace SceneryEditorX::SignPlacement
 	}
 
 	bool AddSign(EditorContext *context, const double latitude, const double longitude, const float heading,
-		const std::string &text, const int size)
+		const std::string &text, const int size, const std::string &kit, const XPlane::AptSignKitPadding padding)
 	{
 		(void)context;	// The new sign is selected on the frame the scene draws it (HandleViewport)
 		XPlane::AirportDocument *document = EditorAirports::GetDocument();
@@ -262,7 +298,7 @@ namespace SceneryEditorX::SignPlacement
 			EDITOR_WARN_TAG(LOG_TAG, "Not adding the sign \"{}\": {} is locked", text, document->airport.id);
 			return false;
 		}
-		if (!XPlane::ParseSignText(text).IsValid())
+		if (!XPlane::ParseSignText(text, GetParseOptions(kit)).IsValid())
 		{
 			EDITOR_WARN_TAG(LOG_TAG, "Not adding the sign \"{}\": X-Plane can't read its text", text);
 			return false;
@@ -274,6 +310,8 @@ namespace SceneryEditorX::SignPlacement
 		sign.heading = WrapHeading(heading);
 		sign.size = std::clamp(size, 1, 5);
 		sign.text = text;
+		sign.kit = kit;
+		sign.kitPadding = padding;
 
 		auto added = std::make_shared<AddedSign>();
 		added->document = document;
@@ -295,8 +333,10 @@ namespace SceneryEditorX::SignPlacement
 		s.selectDocument = document;
 		s.selectAirport = document->airport.id;
 		s.selectFrames = 0;
-		EDITOR_INFO_TAG(LOG_TAG, "Added sign {} of {}: \"{}\", size {}, heading {:.1f}, at {:.7f}, {:.7f}",
-			added->index + 1, document->airport.id, sign.text, sign.size, sign.heading, latitude, longitude);
+		EDITOR_INFO_TAG(LOG_TAG, "Added sign {} of {}: \"{}\", size {}, heading {:.1f}, at {:.7f}, {:.7f}{}",
+			added->index + 1, document->airport.id, sign.text, sign.size, sign.heading, latitude, longitude,
+			kit.empty() && padding == XPlane::AptSignKitPadding::Default ? std::string() :
+			", kit '" + kit + "', padding " + PaddingName(padding));
 		return true;
 	}
 
@@ -334,14 +374,30 @@ namespace SceneryEditorX::SignPlacement
 		if (!document || index >= document->airport.signs.size())
 			return false;
 		const XPlane::AptSign &sign = document->airport.signs[index];
-		if (sign.size != std::clamp(size, 1, 5))
+		return SameGlyphs(sign, text, size, sign.kit);
+	}
+
+	bool ShowsAlready(const uint32_t index, const std::string &text, const int size, const std::string &kit,
+		const XPlane::AptSignKitPadding padding)
+	{
+		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+		if (!document || index >= document->airport.signs.size())
 			return false;
-		const XPlane::SignText shown = XPlane::ParseSignText(sign.text);
-		const XPlane::SignText next = XPlane::ParseSignText(text);
-		return shown.IsValid() && next.IsValid() && XPlane::SameSignGlyphs(shown, next);
+		const XPlane::AptSign &sign = document->airport.signs[index];
+		return sign.kit == kit && sign.kitPadding == padding && SameGlyphs(sign, text, size, kit);
 	}
 
 	bool UpdateSign(const uint32_t index, const std::string &text, const int size)
+	{
+		const XPlane::AirportDocument *document = EditorAirports::GetDocument();
+		if (!document || index >= document->airport.signs.size())
+			return false;
+		const XPlane::AptSign &sign = document->airport.signs[index];
+		return UpdateSign(index, text, size, sign.kit, sign.kitPadding);
+	}
+
+	bool UpdateSign(const uint32_t index, const std::string &text, const int size, const std::string &kit,
+		const XPlane::AptSignKitPadding padding)
 	{
 		XPlane::AirportDocument *document = EditorAirports::GetDocument();
 		if (!document || index >= document->airport.signs.size())
@@ -353,30 +409,49 @@ namespace SceneryEditorX::SignPlacement
 				document->airport.id, why);
 			return false;
 		}
-		if (!XPlane::ParseSignText(text).IsValid())
+		if (!XPlane::ParseSignText(text, GetParseOptions(kit)).IsValid())
 		{
 			EDITOR_WARN_TAG(LOG_TAG, "Not writing \"{}\" into sign {}: X-Plane can't read it", text, index + 1);
 			return false;
 		}
 		const int code = std::clamp(size, 1, 5);
-		if (ShowsAlready(index, text, code))
-			return false;	// The same glyphs and size: its text isn't respelled, and no undo step
 		XPlane::AptSign &sign = document->airport.signs[index];
+		// The same glyphs and size: the text isn't respelled. With the same kit and padding too nothing changes (no
+		// undo step); otherwise only they do
+		const bool sameGlyphs = SameGlyphs(sign, text, code, kit);
+		const bool kitChanged = sign.kit != kit;
+		if (sameGlyphs && !kitChanged && sign.kitPadding == padding)
+			return false;
 
 		EditChanges::ChangeSet changes = EditChanges::Begin();
 		EditChanges::RowChange row;
 		row.kind = AirportElementKind::Sign;
 		row.index = index;
-		row.rebuild = true;		// Text and size are how it looks: the row is rebuilt, not just moved
+		row.rebuild = true;		// Text, size and kit are how it looks: the row is rebuilt, not just moved
 		row.before = AirportEdit::Capture(document->airport, AirportElementKind::Sign, index);
-		sign.text = text;
-		sign.size = code;
+		if (!sameGlyphs)
+		{
+			sign.text = text;
+			sign.size = code;
+		}
+		sign.kit = kit;
+		sign.kitPadding = padding;
 		row.after = AirportEdit::Capture(document->airport, AirportElementKind::Sign, index);
 		changes.rows.push_back(std::move(row));
 		EditChanges::Publish(changes);
-		EditChanges::Record("Edit sign", std::move(changes));
-		EDITOR_INFO_TAG(LOG_TAG, "Sign {} of {} now reads \"{}\", size {}", index + 1, document->airport.id, text,
-			code);
+		EditChanges::Record(!sameGlyphs ? "Edit sign" : kitChanged ? "Edit sign kit" : "Edit sign padding",
+			std::move(changes));
+		if (sameGlyphs)
+		{
+			EDITOR_INFO_TAG(LOG_TAG, "Sign {} of {}: kit {}, padding {}", index + 1, document->airport.id,
+				kit.empty() ? std::string("the airport's default") : "'" + kit + "'", PaddingName(padding));
+		}
+		else
+		{
+			EDITOR_INFO_TAG(LOG_TAG, "Sign {} of {} now reads \"{}\", size {}{}", index + 1, document->airport.id,
+				text, code, kit.empty() && padding == XPlane::AptSignKitPadding::Default ? std::string() :
+				", kit '" + kit + "', padding " + PaddingName(padding));
+		}
 		return true;
 	}
 
@@ -410,9 +485,7 @@ namespace SceneryEditorX::SignPlacement
 		EditChanges::Publish(changes);
 		EditChanges::Record(kitChanged ? "Edit sign kit" : "Edit sign padding", std::move(changes));
 		EDITOR_INFO_TAG(LOG_TAG, "Sign {} of {}: kit {}, padding {}", index + 1, document->airport.id,
-			kit.empty() ? std::string("the airport's default") : "'" + kit + "'",
-			padding == XPlane::AptSignKitPadding::Start ? "start" :
-			padding == XPlane::AptSignKitPadding::End ? "end" : "the kit's");
+			kit.empty() ? std::string("the airport's default") : "'" + kit + "'", PaddingName(padding));
 		return true;
 	}
 
@@ -485,7 +558,8 @@ namespace SceneryEditorX::SignPlacement
 			placed.index >= document->airport.signs.size())
 			return false;
 		const XPlane::AptSign &sign = document->airport.signs[placed.index];
-		return sign.text == placed.text && sign.size == placed.size;
+		return sign.text == placed.text && sign.size == placed.size && sign.kit == placed.kit &&
+			sign.kitPadding == placed.kitPadding;
 	}
 }
 

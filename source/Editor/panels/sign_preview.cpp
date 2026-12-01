@@ -66,6 +66,45 @@ namespace SceneryEditorX::SignPreview
 		constexpr ImVec4 SIGN_WHITE = { 0.949f, 0.949f, 0.949f, 1.0f };
 		constexpr ImVec4 SIGN_SYMBOL = { 0.431f, 0.431f, 0.431f, 1.0f };
 
+		// A kit sign without its texture: its pieces in flat greys
+		constexpr ImVec4 KIT_FACE = { 0.722f, 0.722f, 0.722f, 1.0f };				// #B8B8B8
+		constexpr ImVec4 KIT_FRAME = { 0.290f, 0.290f, 0.290f, 1.0f };				// #4A4A4A
+		constexpr ImVec4 KIT_SUPPORT = { 0.231f, 0.231f, 0.231f, 1.0f };			// #3B3B3B
+
+		constexpr size_t KIT_TRIANGLE_CHUNK = 4096;		// Triangles per PrimReserve (16-bit indices: under 65536)
+
+		/* @brief Sky and ground across [min, max]; returns the ground line's y (80 % down). */
+		float DrawBackdrop(ImDrawList *draw, const ImVec2 min, const ImVec2 max)
+		{
+			const float groundY = std::floor(min.y + (max.y - min.y) * 0.8f);
+			const ImU32 skyTop = ToU32(SKY_TOP), skyHorizon = ToU32(SKY_HORIZON);
+			const ImU32 groundTop = ToU32(GROUND_TOP), groundBottom = ToU32(GROUND_BOTTOM);
+			draw->AddRectFilledMultiColor(min, ImVec2(max.x, groundY), skyTop, skyTop, skyHorizon, skyHorizon);
+			draw->AddRectFilledMultiColor(ImVec2(min.x, groundY), max, groundTop, groundTop, groundBottom,
+				groundBottom);
+			return groundY;
+		}
+
+		/* @brief Lines of text on red tags, centred in [min, max] (the first three and how many more). */
+		void DrawLines(ImDrawList *draw, const ImVec2 min, const ImVec2 max, const std::vector<std::string> &all,
+			const float scale)
+		{
+			std::vector<std::string> lines(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(
+				std::min<size_t>(all.size(), 3)));
+			if (const auto more = static_cast<int64_t>(all.size()) - 3; more > 0)
+				lines.push_back(TrNF("and {} more problem", "and {} more problems", more));
+
+			const float step = ImGui::GetTextLineHeight() + 6.0f * scale;
+			float y = std::round((min.y + max.y - step * static_cast<float>(lines.size())) * 0.5f);
+			for (const std::string &line : lines)
+			{
+				const ImVec2 size = ImGui::CalcTextSize(line.c_str());
+				const float x = std::max(min.x + 8.0f * scale, std::round((min.x + max.x - size.x) * 0.5f));
+				DrawTag(draw, ImVec2(x, y), line, Palette::Error, 4.0f * scale);
+				y += step;
+			}
+		}
+
 		/* @brief Colours whose runs have margins at their ends (location frames and symbols have none). */
 		bool HasMargins(const SignColor color)
 		{
@@ -205,13 +244,8 @@ namespace SceneryEditorX::SignPreview
 		const bool inset = options.inset;
 		const float width = max.x - min.x;
 		const float height = max.y - min.y;
-		const float groundY = std::floor(min.y + height * 0.8f);
 		draw->PushClipRect(min, max, true);
-
-		const ImU32 skyTop = ToU32(SKY_TOP), skyHorizon = ToU32(SKY_HORIZON);
-		const ImU32 groundTop = ToU32(GROUND_TOP), groundBottom = ToU32(GROUND_BOTTOM);
-		draw->AddRectFilledMultiColor(min, ImVec2(max.x, groundY), skyTop, skyTop, skyHorizon, skyHorizon);
-		draw->AddRectFilledMultiColor(ImVec2(min.x, groundY), max, groundTop, groundTop, groundBottom, groundBottom);
+		const float groundY = DrawBackdrop(draw, min, max);
 
 		const bool empty = XPlane::IsEmptySign(text);
 		if (!text.IsValid() && !empty)
@@ -297,24 +331,184 @@ namespace SceneryEditorX::SignPreview
 		const float scale)
 	{
 		std::vector<std::string> lines;
-		for (size_t i = 0; i < errors.size() && i < 3; ++i)
+		for (const XPlane::SignError &error : errors)
 		{
 			// TRANSLATORS: A problem in a sign's text and where it is: the column number, then the parser's message
 			// (the message is English)
-			lines.push_back(TrF("Column {}: {}", errors[i].column + 1, errors[i].message));
+			lines.push_back(TrF("Column {}: {}", error.column + 1, error.message));
 		}
-		if (const auto more = static_cast<int64_t>(errors.size()) - 3; more > 0)
-			lines.push_back(TrNF("and {} more problem", "and {} more problems", more));
+		DrawLines(draw, min, max, lines, scale);
+	}
 
-		const float step = ImGui::GetTextLineHeight() + 6.0f * scale;
-		float y = std::round((min.y + max.y - step * static_cast<float>(lines.size())) * 0.5f);
-		for (const std::string &line : lines)
+	// -------------------------------------------------------
+	// Signs drawn with a sign kit
+
+	KitSign BuildKitSign(const XPlane::SignKit &kit, const std::string_view kitId, const XPlane::SignText &text,
+		const int sizeCode, const XPlane::AptSignKitPadding padding, XPlane::SignKitPieceCache &cache)
+	{
+		KitSign sign;
+		XPlane::AptSign row;
+		row.kitPadding = padding;
+		sign.layout = XPlane::LayoutKitSign(kit, text, sizeCode, XPlane::GetSignKitLayoutOptions(row));
+		for (const std::string &error : sign.layout.errors)
+			sign.problems.push_back(XPlane::DescribeKitLayoutError(kitId, error));
+		if (!sign.problems.empty())
+			return sign;
+
+		sign.elevation = XPlane::BuildKitSignElevation(kit, sign.layout, cache);
+		for (const std::string &error : sign.elevation.errors)
+			sign.problems.push_back(XPlane::DescribeKitLayoutError(kitId, error));
+		if (sign.problems.empty() && sign.elevation.front.triangles.empty() && sign.elevation.back.triangles.empty())
+			sign.problems.push_back(XPlane::DescribeKitLayoutError(kitId, "Its pieces draw nothing"));
+		sign.faceHeight = sign.elevation.front.faceY1 - sign.elevation.front.faceY0;
+		return sign;
+	}
+
+	FaceGeometry DrawKitSignElevation(ImDrawList *draw, const ImVec2 min, const ImVec2 max, const KitSign &sign,
+		const ImTextureID texture, const Options &options)
+	{
+		FaceGeometry geometry;
+		const float scale = options.scale;
+		const bool inset = options.inset;
+		const float width = max.x - min.x;
+		const float height = max.y - min.y;
+		draw->PushClipRect(min, max, true);
+		const float groundY = DrawBackdrop(draw, min, max);
+
+		// Fitted like an atlas sign, both views alike (their extent together): margins at the sides, sky above, the
+		// sign standing on the pad (its y = 0)
+		const XPlane::SignKitElevation &elevation = sign.elevation;
+		const XPlane::SignKitView &view = options.back ? elevation.back : elevation.front;
+		const float half = std::max({ std::fabs(elevation.minX), std::fabs(elevation.maxX), 0.05f });
+		const float signTop = std::max(elevation.maxY, 0.05f);
+		const float padHeight = std::max(2.0f, std::round((inset ? 2.0f : 4.0f) * scale));
+		const float edge = std::max(1.0f, std::round(2.0f * scale));
+		const float margin = std::max(8.0f * scale, width * 0.08f);
+		const float top = min.y + options.reserveTop + height * (inset ? 0.06f : 0.10f);
+		const float padTop = groundY - padHeight;
+		float pixelsPerMetre = (width - 2.0f * margin) / (2.0f * half);
+		pixelsPerMetre = std::min(pixelsPerMetre, (padTop - top) / signTop);
+		pixelsPerMetre = std::max(pixelsPerMetre, 1.0f);
+		const float centre = std::round(min.x + width * 0.5f);
+		const auto toScreen = [&](const float x, const float y)
 		{
-			const ImVec2 size = ImGui::CalcTextSize(line.c_str());
-			const float x = std::max(min.x + 8.0f * scale, std::round((min.x + max.x - size.x) * 0.5f));
-			DrawTag(draw, ImVec2(x, y), line, Palette::Error, 4.0f * scale);
-			y += step;
+			return ImVec2(centre + x * pixelsPerMetre, padTop - y * pixelsPerMetre);
+		};
+
+		// The concrete pad's edge, a little wider than the sign
+		const float padHalf = half * pixelsPerMetre + std::max(6.0f * scale, 0.25f * pixelsPerMetre);
+		draw->AddRectFilled(ImVec2(centre - padHalf, padTop), ImVec2(centre + padHalf, groundY), ToU32(PAD));
+		draw->AddRectFilled(ImVec2(centre - padHalf, groundY), ImVec2(centre + padHalf, groundY + edge),
+			ToU32(PAD_EDGE));
+
+		// The pieces far to near: the kit's art (its rows flipped on load like the atlas, so t is v), else greys
+		if (texture != ImTextureID_Invalid)
+		{
+			draw->PushTexture(texture);
+			for (size_t first = 0; first < view.triangles.size(); first += KIT_TRIANGLE_CHUNK)
+			{
+				const size_t count = std::min(KIT_TRIANGLE_CHUNK, view.triangles.size() - first);
+				draw->PrimReserve(static_cast<int>(count * 3), static_cast<int>(count * 3));
+				for (size_t i = first; i < first + count; ++i)
+				{
+					const XPlane::SignKitViewTriangle &triangle = view.triangles[i];
+					for (int k = 0; k < 3; ++k)
+					{
+						draw->PrimVtx(toScreen(triangle.x[k], triangle.y[k]), ImVec2(triangle.s[k], triangle.t[k]),
+							IM_COL32_WHITE);
+					}
+				}
+			}
+			draw->PopTexture();
 		}
+		else
+		{
+			for (const XPlane::SignKitViewTriangle &triangle : view.triangles)
+			{
+				const ImVec4 &color = triangle.part == XPlane::SignKitPart::Face ? KIT_FACE :
+					triangle.part == XPlane::SignKitPart::Frame ? KIT_FRAME : KIT_SUPPORT;
+				draw->AddTriangleFilled(toScreen(triangle.x[0], triangle.y[0]), toScreen(triangle.x[1], triangle.y[1]),
+					toScreen(triangle.x[2], triangle.y[2]), ToU32(color));
+			}
+		}
+
+		geometry.drawn = true;
+		geometry.faceMin = toScreen(view.faceX0, view.faceY1);
+		geometry.faceMax = toScreen(view.faceX1, view.faceY0);
+		geometry.pixelsPerMetre = pixelsPerMetre;
+		for (const XPlane::SignKitGlyphSpan &span : view.glyphs)
+			geometry.glyphs.push_back({ span.glyph, toScreen(span.x0, span.y1), toScreen(span.x1, span.y0) });
+
+		DrawFrame(draw, min, max, options);
+		draw->PopClipRect();
+		return geometry;
+	}
+
+	void DrawKitProblems(ImDrawList *draw, const ImVec2 min, const ImVec2 max, const std::vector<std::string> &problems,
+		const Options &options)
+	{
+		draw->PushClipRect(min, max, true);
+		const float groundY = DrawBackdrop(draw, min, max);
+		DrawLines(draw, ImVec2(min.x, min.y + options.reserveTop), ImVec2(max.x, groundY), problems, options.scale);
+		DrawFrame(draw, min, max, options);
+		draw->PopClipRect();
+	}
+
+	bool DrawKitGlyph(ImDrawList *draw, const ImVec2 min, const ImVec2 max, const KitSign &sign, const size_t glyph,
+		const ImTextureID texture)
+	{
+		// The glyph's own triangles: the front view's, of its front face piece
+		std::vector<const XPlane::SignKitViewTriangle *> triangles;
+		float x0 = 0.0f, x1 = 0.0f, y0 = 0.0f, y1 = 0.0f;
+		for (const XPlane::SignKitViewTriangle &triangle : sign.elevation.front.triangles)
+		{
+			if (triangle.backPiece || triangle.glyph != static_cast<int>(glyph))
+				continue;
+			for (int k = 0; k < 3; ++k)
+			{
+				x0 = triangles.empty() && k == 0 ? triangle.x[k] : std::min(x0, triangle.x[k]);
+				x1 = triangles.empty() && k == 0 ? triangle.x[k] : std::max(x1, triangle.x[k]);
+				y0 = triangles.empty() && k == 0 ? triangle.y[k] : std::min(y0, triangle.y[k]);
+				y1 = triangles.empty() && k == 0 ? triangle.y[k] : std::max(y1, triangle.y[k]);
+			}
+			triangles.push_back(&triangle);
+		}
+		if (triangles.empty() || x1 <= x0 || y1 <= y0)
+			return false;
+
+		const float pixelsPerMetre = std::min((max.x - min.x) / (x1 - x0), (max.y - min.y) / (y1 - y0));
+		const ImVec2 origin(std::round((min.x + max.x - (x1 - x0) * pixelsPerMetre) * 0.5f),
+			std::round((min.y + max.y + (y1 - y0) * pixelsPerMetre) * 0.5f));
+		const auto toScreen = [&](const float x, const float y)
+		{
+			return ImVec2(origin.x + (x - x0) * pixelsPerMetre, origin.y - (y - y0) * pixelsPerMetre);
+		};
+		draw->PushClipRect(min, max, true);
+		if (texture != ImTextureID_Invalid)
+		{
+			draw->PushTexture(texture);
+			draw->PrimReserve(static_cast<int>(triangles.size() * 3), static_cast<int>(triangles.size() * 3));
+			for (const XPlane::SignKitViewTriangle *triangle : triangles)
+			{
+				for (int k = 0; k < 3; ++k)
+				{
+					draw->PrimVtx(toScreen(triangle->x[k], triangle->y[k]), ImVec2(triangle->s[k], triangle->t[k]),
+						IM_COL32_WHITE);
+				}
+			}
+			draw->PopTexture();
+		}
+		else
+		{
+			for (const XPlane::SignKitViewTriangle *triangle : triangles)
+			{
+				draw->AddTriangleFilled(toScreen(triangle->x[0], triangle->y[0]),
+					toScreen(triangle->x[1], triangle->y[1]), toScreen(triangle->x[2], triangle->y[2]),
+					ToU32(KIT_FACE));
+			}
+		}
+		draw->PopClipRect();
+		return true;
 	}
 
 	BoxColors ColorsOf(const SignColor color)

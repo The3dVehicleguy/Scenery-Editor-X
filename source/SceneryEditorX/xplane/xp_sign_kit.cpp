@@ -869,6 +869,7 @@ namespace SceneryEditorX::XPlane
 		{
 			std::string piece;
 			double width = 0.0;
+			int glyph = -1;				/* The face's glyph it shows; -1 for pads, caps, gaps and blanks */
 		};
 
 		std::string_view ColorWord(const SignColor color)
@@ -981,7 +982,7 @@ namespace SceneryEditorX::XPlane
 					{
 						if (g > run.first)
 							Fill(color, Gap(color, side.glyphs[g - 1].name, side.glyphs[g].name));
-						Glyph(color, side.glyphs[g]);
+						Glyph(color, side.glyphs[g], static_cast<int>(g));
 					}
 					Fill(color, color.innerPad);
 					Cap(color, color.endCap);
@@ -1038,7 +1039,7 @@ namespace SceneryEditorX::XPlane
 					m_Items.push_back({ Join({ m_Size.folder, color.folder, cap.piece }), cap.width });
 			}
 
-			void Glyph(const SignKitColor &color, const SignGlyph &glyph)
+			void Glyph(const SignKitColor &color, const SignGlyph &glyph, const int index)
 			{
 				const SignKitPiece *piece = nullptr;
 				if (const auto table = m_Kit.glyphTables.find(color.glyphs); table != m_Kit.glyphTables.end())
@@ -1053,7 +1054,7 @@ namespace SceneryEditorX::XPlane
 					return;
 				}
 				m_Items.push_back({ Join({ m_Size.folder, color.folder, piece->piece }),
-					static_cast<double>(piece->width) + color.widthExtra });
+					static_cast<double>(piece->width) + color.widthExtra, index });
 			}
 
 			const SignKit &m_Kit;
@@ -1094,6 +1095,32 @@ namespace SceneryEditorX::XPlane
 		if (!message.empty() && message[0] >= 'A' && message[0] <= 'Z')
 			message[0] = static_cast<char>(message[0] - 'A' + 'a');
 		return kit + ": " + message;
+	}
+
+	bool CanKitShowGlyph(const SignKit &kit, const std::string_view name, const SignColor color, const int sizeCode,
+		std::string *why)
+	{
+		const size_t index = static_cast<size_t>(color);
+		std::string reason;
+		if (sizeCode < 1 || sizeCode > 5 || !kit.sizes[static_cast<size_t>(sizeCode - 1)].present)
+			reason = "The kit has no size " + std::to_string(sizeCode);
+		else if (index >= kit.colors.size() || !kit.colors[index].present)
+		{
+			reason = color == SignColor::Fixed ? std::string("The kit has no symbols") :
+				"The kit has no " + std::string(ColorWord(color)) + " colour";
+		}
+		else
+		{
+			const auto table = kit.glyphTables.find(kit.colors[index].glyphs);
+			if (table == kit.glyphTables.end() || !table->second.contains(std::string(name)))
+			{
+				reason = color == SignColor::Fixed ? "The kit has no " + Quote(name) + " symbol" :
+					"The kit can't show " + Quote(name) + " in " + std::string(ColorWord(color));
+			}
+		}
+		if (why)
+			*why = reason;
+		return reason.empty();
 	}
 
 	SignKitLayout LayoutKitSign(const SignKit &kit, const SignText &text, const int sizeCode,
@@ -1167,7 +1194,8 @@ namespace SceneryEditorX::XPlane
 				if (!item.piece.empty())
 				{
 					const double x = isBack ? half - cursor : cursor - half;
-					layout.pieces.push_back({ item.piece, static_cast<float>(x * unit), isBack, SignKitPart::Face });
+					layout.pieces.push_back({ item.piece, static_cast<float>(x * unit), isBack, SignKitPart::Face,
+						item.glyph, static_cast<float>(item.width * unit) });
 				}
 				cursor += item.width;
 			}
@@ -1190,7 +1218,7 @@ namespace SceneryEditorX::XPlane
 			for (const SignKitPiece *piece : pieces)
 			{
 				layout.pieces.push_back({ Join({ size.folder, piece->piece }), static_cast<float>(cursor * unit), false,
-					SignKitPart::Frame });
+					SignKitPart::Frame, -1, static_cast<float>(piece->width * unit) });
 				cursor += piece->width;
 			}
 		}
@@ -1767,8 +1795,8 @@ namespace SceneryEditorX::XPlane
 				const Obj8Lod &from = piece.lods[static_cast<size_t>(lod)];
 				for (size_t i = 0; i < m_Out.lods.size(); ++i)
 				{
-					const Obj8Lod &lod = m_Out.lods[i];
-					if (lod.nearDistance == from.nearDistance && lod.farDistance == from.farDistance)
+					const Obj8Lod &existing = m_Out.lods[i];
+					if (existing.nearDistance == from.nearDistance && existing.farDistance == from.farDistance)
 						return static_cast<int>(i);
 				}
 				Obj8Lod added;
@@ -1982,6 +2010,239 @@ namespace SceneryEditorX::XPlane
 		if (error)
 			*error = std::move(message);
 		return false;
+	}
+
+	// -------------------------------------------------------
+	// Flat views
+
+	namespace
+	{
+		/* @brief The LOD a piece shows up close: the one with the smallest near distance; -1 when it has none. */
+		int NearestLod(const Obj8Data &piece)
+		{
+			int nearest = -1;
+			for (size_t i = 0; i < piece.lods.size(); ++i)
+			{
+				if (nearest < 0 || piece.lods[i].nearDistance < piece.lods[static_cast<size_t>(nearest)].nearDistance)
+					nearest = static_cast<int>(i);
+			}
+			return nearest;
+		}
+
+		/* @brief A rectangle grown to take in points; empty until the first. */
+		struct Bounds
+		{
+			bool set = false;
+			float x0 = 0.0f, x1 = 0.0f, y0 = 0.0f, y1 = 0.0f;
+
+			void Add(const float x, const float y)
+			{
+				if (!set)
+				{
+					x0 = x1 = x;
+					y0 = y1 = y;
+					set = true;
+					return;
+				}
+				x0 = std::min(x0, x);
+				x1 = std::max(x1, x);
+				y0 = std::min(y0, y);
+				y1 = std::max(y1, y);
+			}
+
+			void Add(const SignKitViewTriangle &triangle)
+			{
+				for (int k = 0; k < 3; ++k)
+					Add(triangle.x[k], triangle.y[k]);
+			}
+		};
+
+		void AddUnique(std::vector<std::string> &list, std::string text)
+		{
+			if (std::find(list.begin(), list.end(), text) == list.end())
+				list.push_back(std::move(text));
+		}
+	}
+
+	SignKitElevation BuildKitSignElevation(const SignKit &kit, const SignKitLayout &layout, SignKitPieceCache &cache)
+	{
+		SignKitElevation elevation;
+		try
+		{
+			if (!layout.errors.empty())
+			{
+				elevation.errors.push_back("The sign's layout has errors: " + layout.errors.front());
+				return elevation;
+			}
+			if (kit.textures.present)
+				elevation.texture = kit.textures.day;
+
+			// Per placement, the y its triangles reach in the view of its own face (a glyph's art)
+			std::vector<Bounds> pieceBounds(layout.pieces.size());
+			for (size_t p = 0; p < layout.pieces.size(); ++p)
+			{
+				const SignKitPlacement &placement = layout.pieces[p];
+				std::string error;
+				const Obj8Data *piece = cache.Get(kit, placement.piece, &error);
+				if (!piece)
+				{
+					AddUnique(elevation.errors, std::move(error));
+					continue;
+				}
+
+				const int lod = NearestLod(*piece);
+				bool drew = false;
+				for (const Obj8Batch &batch : piece->batches)
+				{
+					if ((batch.lod != lod && batch.lod >= 0) || !batch.state.drawEnabled || batch.state.draped)
+						continue;
+					for (const Obj8Batch::Range &range : batch.ranges)
+					{
+						for (uint32_t i = range.offset; i + 2 < range.offset + range.count; i += 3)
+						{
+							if (i + 2 >= piece->indices.size())
+								break;
+							SignKitViewTriangle front;
+							front.part = placement.part;
+							front.glyph = placement.glyph;
+							front.backPiece = placement.back;
+							float z[3] = {};
+							bool valid = true;
+							for (int k = 0; k < 3; ++k)
+							{
+								const uint32_t v = piece->indices[i + static_cast<uint32_t>(k)];
+								if (v >= piece->vertices.size())
+								{
+									valid = false;
+									break;
+								}
+								const Obj8Vertex &vertex = piece->vertices[v];
+								// Placed as LayoutKitSign says: moved along x, a back piece turned about +y
+								front.x[k] = placement.back ? placement.x - vertex.position[0] :
+									placement.x + vertex.position[0];
+								front.y[k] = vertex.position[1];
+								z[k] = placement.back ? 0.0f - vertex.position[2] : vertex.position[2];
+								front.s[k] = vertex.uv[0];
+								front.t[k] = vertex.uv[1];
+							}
+							if (!valid)
+								continue;
+							drew = true;
+
+							// Clockwise in the front view faces its viewer; counter-clockwise faces the back's
+							const float area = (front.x[1] - front.x[0]) * (front.y[2] - front.y[0]) -
+								(front.x[2] - front.x[0]) * (front.y[1] - front.y[0]);
+							if (std::fabs(area) <= 1e-12f)
+								continue;	// Edge on: nothing to see from either side
+							const float depth = (z[0] + z[1] + z[2]) / 3.0f;
+							const bool cull = batch.state.cull;
+							if (area < 0.0f || !cull)
+							{
+								SignKitViewTriangle shown = front;
+								shown.depth = depth;
+								elevation.front.triangles.push_back(shown);
+								if (!placement.back)
+									pieceBounds[p].Add(shown);
+							}
+							if (area > 0.0f || !cull)
+							{
+								// Seen from behind x turns over, and so does the winding: clockwise for its viewer
+								SignKitViewTriangle shown = front;
+								for (int k = 0; k < 3; ++k)
+									shown.x[k] = 0.0f - front.x[k];
+								shown.depth = 0.0f - depth;
+								elevation.back.triangles.push_back(shown);
+								if (placement.back)
+									pieceBounds[p].Add(shown);
+							}
+						}
+					}
+				}
+
+				// The texture: the kit's, else the first piece that draws something names it
+				if (drew && elevation.texture.empty() && !kit.textures.present && !piece->texture.empty())
+				{
+					TextureSet set;
+					std::string why;
+					if (ResolveTextures(placement.piece, *piece, set, why))
+						elevation.texture = set.paths[0];
+				}
+			}
+
+			for (SignKitView *view : { &elevation.front, &elevation.back })
+			{
+				std::stable_sort(view->triangles.begin(), view->triangles.end(),
+					[](const SignKitViewTriangle &a, const SignKitViewTriangle &b) { return a.depth < b.depth; });
+			}
+
+			// The faces: their pieces' widths along x, their triangles' height; the glyphs' spans within them
+			Bounds faces[2];
+			Bounds faceArt[2];
+			for (size_t p = 0; p < layout.pieces.size(); ++p)
+			{
+				const SignKitPlacement &placement = layout.pieces[p];
+				if (placement.part != SignKitPart::Face)
+					continue;
+				const int side = placement.back ? 1 : 0;
+				const float x0 = placement.back ? 0.0f - placement.x : placement.x;
+				faces[side].Add(x0, 0.0f);
+				faces[side].Add(x0 + placement.width, 0.0f);
+				if (pieceBounds[p].set)
+				{
+					faceArt[side].Add(pieceBounds[p].x0, pieceBounds[p].y0);
+					faceArt[side].Add(pieceBounds[p].x1, pieceBounds[p].y1);
+				}
+			}
+			for (int side = 0; side < 2; ++side)
+			{
+				SignKitView &view = side == 0 ? elevation.front : elevation.back;
+				const Bounds &face = faces[side];
+				const Bounds &art = faceArt[side];
+				view.faceX0 = face.set ? face.x0 : (art.set ? art.x0 : 0.0f);
+				view.faceX1 = face.set ? face.x1 : (art.set ? art.x1 : 0.0f);
+				view.faceY0 = art.set ? art.y0 : 0.0f;
+				view.faceY1 = art.set ? art.y1 : 0.0f;
+			}
+			for (size_t p = 0; p < layout.pieces.size(); ++p)
+			{
+				const SignKitPlacement &placement = layout.pieces[p];
+				if (placement.part != SignKitPart::Face || placement.glyph < 0)
+					continue;
+				SignKitView &view = placement.back ? elevation.back : elevation.front;
+				SignKitGlyphSpan span;
+				span.glyph = static_cast<size_t>(placement.glyph);
+				span.x0 = placement.back ? 0.0f - placement.x : placement.x;
+				span.x1 = span.x0 + placement.width;
+				span.y0 = pieceBounds[p].set ? pieceBounds[p].y0 : view.faceY0;
+				span.y1 = pieceBounds[p].set ? pieceBounds[p].y1 : view.faceY1;
+				view.glyphs.push_back(span);
+			}
+			for (SignKitView *view : { &elevation.front, &elevation.back })
+			{
+				std::stable_sort(view->glyphs.begin(), view->glyphs.end(),
+					[](const SignKitGlyphSpan &a, const SignKitGlyphSpan &b) { return a.x0 < b.x0; });
+			}
+
+			Bounds all;
+			for (const SignKitView *view : { &elevation.front, &elevation.back })
+			{
+				for (const SignKitViewTriangle &triangle : view->triangles)
+					all.Add(triangle);
+			}
+			if (all.set)
+			{
+				elevation.minX = all.x0;
+				elevation.maxX = all.x1;
+				elevation.minY = all.y0;
+				elevation.maxY = all.y1;
+			}
+		}
+		catch (const std::exception &e)
+		{
+			elevation = SignKitElevation{};
+			elevation.errors.push_back(std::string("The sign's views could not be made: ") + e.what());
+		}
+		return elevation;
 	}
 }
 

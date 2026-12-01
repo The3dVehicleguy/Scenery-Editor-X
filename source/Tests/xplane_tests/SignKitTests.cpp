@@ -780,6 +780,209 @@ TEST_CASE("Sign kit layouts", "[sign][kit]")
 	}
 }
 
+namespace
+{
+	/* @brief Path parts joined with '/', empty ones left out (as the layout names pieces). */
+	std::string JoinPath(const std::initializer_list<std::string_view> parts)
+	{
+		std::string out;
+		for (const std::string_view part : parts)
+		{
+			if (part.empty())
+				continue;
+			if (!out.empty())
+				out += '/';
+			out += part;
+		}
+		return out;
+	}
+
+	/**
+	 * @brief Why a layout's glyph pieces aren't where its glyphs are; empty when they are. Every glyph of both faces
+	 * has exactly one face placement naming it, with the piece and width the kit's table gives it in its colour (the
+	 * colour's widthExtra included). Along each face in reading order (the front from -x to +x, the back from +x to
+	 * -x) the face's pieces don't overlap, stay inside the sign's width and meet the glyphs in their order. Frame
+	 * and support placements name no glyph.
+	 */
+	std::string GlyphMappingProblem(const SignKit &kit, const SignText &text, const int sizeCode,
+		const SignKitLayout &layout)
+	{
+		constexpr float kTolerance = 1e-4f;
+		const SignKitSize &size = kit.sizes[static_cast<size_t>(sizeCode - 1)];
+		const float half = layout.width * 0.5f;
+		for (const SignKitPlacement &placement : layout.pieces)
+		{
+			if (placement.part != SignKitPart::Face && placement.glyph != -1)
+				return "the frame or support piece " + placement.piece + " names glyph " +
+					std::to_string(placement.glyph);
+		}
+		for (const bool back : { false, true })
+		{
+			const SignSide &side = back ? text.back : text.front;
+			const std::string face = back ? "back" : "front";
+			struct Span
+			{
+				float from = 0.0f;
+				float to = 0.0f;
+				int glyph = -1;
+				std::string piece;
+			};
+			std::vector<Span> spans;
+			std::vector<int> found(side.glyphs.size(), 0);
+			for (const SignKitPlacement &placement : layout.pieces)
+			{
+				if (placement.part != SignKitPart::Face || placement.back != back)
+					continue;
+				// Reading order: the back's pieces cover [x - w, x], read from +x
+				const float from = back ? 0.0f - placement.x : placement.x;
+				spans.push_back({ from, from + placement.width, placement.glyph, placement.piece });
+				if (placement.glyph < 0)
+					continue;
+				if (static_cast<size_t>(placement.glyph) >= side.glyphs.size())
+					return face + ": " + placement.piece + " names glyph " + std::to_string(placement.glyph);
+				++found[static_cast<size_t>(placement.glyph)];
+				const SignGlyph &glyph = side.glyphs[static_cast<size_t>(placement.glyph)];
+				const SignKitColor &color = kit.colors[static_cast<size_t>(glyph.color)];
+				const SignKitPiece &piece = kit.glyphTables.at(color.glyphs).at(glyph.name);
+				const std::string expected = JoinPath({ size.folder, color.folder, piece.piece });
+				if (placement.piece != expected)
+					return face + " glyph " + glyph.name + ": " + placement.piece + ", not " + expected;
+				const float width = (piece.width + color.widthExtra) * size.unit;
+				if (std::fabs(placement.width - width) > kTolerance)
+				{
+					return face + " glyph " + glyph.name + ": " + std::to_string(placement.width) + " m wide, not " +
+						std::to_string(width);
+				}
+			}
+			for (size_t g = 0; g < found.size(); ++g)
+			{
+				if (found[g] != 1)
+					return face + " glyph " + std::to_string(g) + " has " + std::to_string(found[g]) + " pieces";
+			}
+			std::sort(spans.begin(), spans.end(), [](const Span &a, const Span &b) { return a.from < b.from; });
+			int last = -1;
+			for (size_t i = 0; i < spans.size(); ++i)
+			{
+				if (spans[i].from < -half - kTolerance || spans[i].to > half + kTolerance)
+					return face + ": " + spans[i].piece + " is outside the sign";
+				if (i + 1 < spans.size() && spans[i].to > spans[i + 1].from + kTolerance)
+					return face + ": " + spans[i].piece + " overlaps " + spans[i + 1].piece;
+				if (spans[i].glyph >= 0)
+				{
+					if (spans[i].glyph <= last)
+						return face + ": glyph " + std::to_string(spans[i].glyph) + " is out of reading order";
+					last = spans[i].glyph;
+				}
+			}
+		}
+		return {};
+	}
+}
+
+TEST_CASE("Sign kit layouts: each glyph's piece", "[sign][kit]")
+{
+	const SignKit kit = LoadTestKit();
+
+	SECTION("Glyph pieces name their glyph and say how wide they are; nothing else names one")
+	{
+		const SignKitLayout layout = LayoutKitSign(kit, Parse(kit, "{@Y}AB{@@}{@R}77"), 1);
+		REQUIRE(layout.errors.empty());
+		std::vector<std::string> glyphs;
+		for (const SignKitPlacement &placement : layout.pieces)
+		{
+			if (placement.glyph < 0)
+				continue;
+			std::ostringstream text;
+			text << (placement.back ? "~" : "") << placement.glyph << ":" << placement.piece << "@" <<
+				std::round(placement.x * 1000.0f) / 10.0f << "+" << std::round(placement.width * 1000.0f) / 10.0f;
+			glyphs.push_back(text.str());
+		}
+		// Front A at -11 units (10 wide), B at 0 (12); back red 7s 7 wide (6 + 1), the first at the back's start
+		// (3 units in from +14, the back read from +x), 4 units apart (5 - 1)
+		CHECK(glyphs == std::vector<std::string>{ "0:S/Y/A.obj@-11+10", "1:S/Y/B.obj@0+12", "~0:S/R/7.obj@11+7",
+			"~1:S/R/7.obj@0+7" });
+		for (const SignKitPlacement &placement : layout.pieces)
+		{
+			if (placement.part == SignKitPart::Frame && placement.piece == "S/Rail_8.obj")
+				CHECK(placement.width == Catch::Approx(0.08f));
+			if (placement.part == SignKitPart::Frame && placement.piece == "S/Cap.obj")
+				CHECK(placement.width == 0.0f);
+			if (placement.part == SignKitPart::Support)
+				CHECK(placement.width == 0.0f);
+			const bool filler = placement.piece.find("Gap_") != std::string::npos ||
+				placement.piece.find("Blank_") != std::string::npos;
+			if (filler)
+			{
+				CHECK(placement.glyph == -1);
+				CHECK(placement.width > 0.0f);
+			}
+		}
+	}
+
+	SECTION("Every glyph of both faces is in its piece, in reading order")
+	{
+		SignKitLayoutOptions start;
+		start.shorterFace = SignKitPadSide::Start;
+		SignKitLayoutOptions end;
+		end.shorterFace = SignKitPadSide::End;
+		for (const std::string_view text : { "{@Y}AB", "{@L}A{@Y}{^l}B{safety}{@@}{@R}77{badge}", "{@Y}{logo}|A{badge}",
+			"{@Y}A{@@}{@Y}AB", "{@Y}B{@@}{@R}A", "{@@}{@L}AB|7", "{@R}7{@@}{@Y}B{^l}{@L}A" })
+		{
+			for (const int size : { 1, 2 })
+			{
+				for (const SignKitLayoutOptions &options : { start, end })
+				{
+					const SignText sign = Parse(kit, text);
+					const SignKitLayout layout = LayoutKitSign(kit, sign, size, options);
+					INFO(text << " at size " << size << (options.shorterFace == SignKitPadSide::Start ? ", start" :
+						", end"));
+					INFO(Joined(layout.errors));
+					REQUIRE(layout.errors.empty());
+					CHECK(GlyphMappingProblem(kit, sign, size, layout) == "");
+				}
+			}
+		}
+	}
+
+	SECTION("What a kit can show, glyph by glyph, as LayoutKitSign says it")
+	{
+		std::string why;
+		CHECK(CanKitShowGlyph(kit, "A", SignColor::Yellow, 1, &why));
+		CHECK(why.empty());
+		CHECK(CanKitShowGlyph(kit, "logo", SignColor::Red, 2));
+		CHECK(CanKitShowGlyph(kit, "safety", SignColor::Fixed, 1));
+		const auto refused = [&kit](const std::string_view name, const SignColor color, const int size)
+		{
+			std::string reason;
+			CHECK_FALSE(CanKitShowGlyph(kit, name, color, size, &reason));
+			return reason;
+		};
+		CHECK(refused("Z", SignColor::Yellow, 1) == "The kit can't show 'Z' in yellow");
+		CHECK(refused("1", SignColor::Distance, 1) == "The kit has no distance colour");
+		CHECK(refused("hazard", SignColor::Fixed, 1) == "The kit has no 'hazard' symbol");
+		CHECK(refused("A", SignColor::Yellow, 3) == "The kit has no size 3");
+		CHECK(refused("A", SignColor::Yellow, 0) == "The kit has no size 0");
+
+		// The same verdict as laying out a sign of that one glyph, for every glyph X-Plane's text allows
+		for (const SignColor color : { SignColor::Yellow, SignColor::Red, SignColor::Location, SignColor::Fixed })
+		{
+			for (const std::string &name : GetPaletteGlyphs(color == SignColor::Fixed ? color : SignColor::Yellow))
+			{
+				if (!CanShowGlyph(name, color) || name == "|")
+					continue;
+				SignText one;
+				one.front.glyphs.push_back({ name, color, 0 });
+				const SignKitLayout layout = LayoutKitSign(kit, one, 1);
+				INFO(name);
+				std::string reason;
+				CHECK(CanKitShowGlyph(kit, name, color, 1, &reason) == layout.errors.empty());
+				if (!layout.errors.empty())
+					CHECK(layout.errors.front() == reason);
+			}
+		}
+	}
+}
+
 // -------------------------------------------------------
 // Merged sign objects
 
@@ -1248,6 +1451,227 @@ TEST_CASE("Kit sign objects", "[sign][kit][object]")
 		CHECK(object.warnings == std::vector<std::string>{ "Some pieces have LODs (ATTR_LOD) and some don't: the "
 			"geometry and lights outside any LOD show at every distance" });
 		CHECK(object.batches.size() == 2);
+	}
+}
+
+// -------------------------------------------------------
+// Flat views
+
+namespace
+{
+	/*
+	 * @brief A panel from (x0, y0) to (x1, y1) at z, its first vertex `first`: its corners clockwise as seen from +z
+	 * when it faces the front (OBJ8's front faces are clockwise), else as seen from -z.
+	 */
+	std::string ViewPanel(const int first, const float x0, const float x1, const float y0, const float y1,
+		const float z, const bool facesFront)
+	{
+		std::ostringstream text;
+		const std::pair<float, float> corners[] = { { x0, y0 }, { x0, y1 }, { x1, y1 }, { x1, y0 } };
+		for (const auto &[x, y] : corners)
+		{
+			text << "VT " << x << " " << y << " " << z << " 0 0 " << (facesFront ? 1 : -1) << " " <<
+				(x - x0) / (x1 - x0) << " " << (y - y0) / (y1 - y0) << "\n";
+		}
+		const std::array<int, 6> clockwise = { 0, 1, 2, 0, 2, 3 };
+		const std::array<int, 6> other = { 0, 2, 1, 0, 3, 2 };
+		for (const int i : facesFront ? clockwise : other)
+			text << "IDX " << first + i << "\n";
+		return text.str();
+	}
+
+	/*
+	 * Made-up art for the flat views (none of it is AEP's): every piece a 0.1 x 0.2 m face panel from y = 0.3 at
+	 * z = 0.05 facing +z and a rear panel at z = -0.04 facing -z, in its 0 - 1000 m LOD, plus a panel higher up for
+	 * 1000 - 3000 m that no view shows; posts are one ATTR_no_cull panel from the ground (both sides show).
+	 */
+	std::string ViewPiece(const std::string &file)
+	{
+		const std::string name = file.substr(file.rfind('/') + 1);
+		const std::string text = "I\n800\nOBJ\n\nTEXTURE " + UpToKit(file) + "sign.png\n";
+		if (name == "Post.obj")
+		{
+			return text + "POINT_COUNTS 4 0 0 6\n" + ViewPanel(0, -0.01f, 0.01f, 0.0f, 0.3f, 0.0f, true) +
+				"ATTR_no_cull\nTRIS 0 6\n";
+		}
+		return text + "POINT_COUNTS 12 0 0 18\n" + ViewPanel(0, 0.0f, 0.1f, 0.3f, 0.5f, 0.05f, true) +
+			ViewPanel(4, 0.0f, 0.1f, 0.3f, 0.5f, -0.04f, false) + ViewPanel(8, 0.0f, 0.1f, 0.6f, 0.7f, 0.05f, true) +
+			"ATTR_LOD 0 1000\nTRIS 0 12\nATTR_LOD 1000 3000\nTRIS 12 6\n";
+	}
+
+	/* @brief Twice the triangle's signed area in its view: negative when its corners run clockwise. */
+	float SignedArea(const SignKitViewTriangle &t)
+	{
+		return (t.x[1] - t.x[0]) * (t.y[2] - t.y[0]) - (t.x[2] - t.x[0]) * (t.y[1] - t.y[0]);
+	}
+
+	/* @brief The x range of a view's triangles of one placement kind (glyph, part, back piece). */
+	std::pair<float, float> RangeOf(const SignKitView &view, const std::function<bool(const SignKitViewTriangle &)> &of)
+	{
+		std::pair<float, float> range = { INFINITY, -INFINITY };
+		for (const SignKitViewTriangle &triangle : view.triangles)
+		{
+			if (!of(triangle))
+				continue;
+			for (const float x : triangle.x)
+			{
+				range.first = std::min(range.first, x);
+				range.second = std::max(range.second, x);
+			}
+		}
+		return range;
+	}
+
+	/**
+	 * @brief Why a sign's flat views don't show its glyphs where they read; empty when they do: each view has
+	 * triangles and one span per glyph of its face, its glyphs left to right in reading order, each span with art
+	 * (its y range not empty).
+	 */
+	std::string ViewProblem(const SignText &text, const SignKitElevation &elevation)
+	{
+		for (const bool back : { false, true })
+		{
+			const SignKitView &view = back ? elevation.back : elevation.front;
+			const SignSide &side = back ? text.back : text.front;
+			const std::string face = back ? "back" : "front";
+			if (view.triangles.empty())
+				return face + ": no triangles";
+			if (view.glyphs.size() != side.glyphs.size())
+			{
+				return face + ": " + std::to_string(view.glyphs.size()) + " spans for " +
+					std::to_string(side.glyphs.size()) + " glyphs";
+			}
+			for (size_t i = 0; i < view.glyphs.size(); ++i)
+			{
+				const SignKitGlyphSpan &span = view.glyphs[i];
+				if (span.glyph != i)
+					return face + ": glyph " + std::to_string(span.glyph) + " is span " + std::to_string(i);
+				if (!(span.x1 > span.x0) || !(span.y1 > span.y0))
+					return face + ": glyph " + std::to_string(i) + " has an empty span";
+			}
+		}
+		return {};
+	}
+}
+
+TEST_CASE("Kit sign flat views", "[sign][kit][object]")
+{
+	TempDir dir;
+	WriteTestKit(dir, kTestManifest, ViewPiece);
+	const SignKitLoadResult loaded = LoadSignKit(dir.path);
+	INFO(Joined(loaded.errors));
+	REQUIRE(loaded.kit);
+	const SignKit &kit = *loaded.kit;
+	SignKitPieceCache cache;
+	using Catch::Approx;
+
+	SECTION("Each view shows the sides facing it, nearest last, the back's x turned so it isn't mirrored")
+	{
+		SignKitPlacement front{ "S/Y/A.obj", -0.3f, false, SignKitPart::Face, 0, 0.1f };
+		SignKitPlacement back{ "S/Y/A.obj", 0.4f, true, SignKitPart::Face, 0, 0.1f };
+		const SignKitElevation elevation = BuildKitSignElevation(kit, HandLayout({ front, back }), cache);
+		INFO(Joined(elevation.errors));
+		CHECK(elevation.errors.empty());
+		CHECK(elevation.texture == "sign.png");
+
+		// From the front: the front piece's face (z 0.05) over the back piece's rear turned to face it (z 0.04)
+		REQUIRE(elevation.front.triangles.size() == 4);
+		CHECK((elevation.front.triangles[0].backPiece && elevation.front.triangles[1].backPiece));
+		CHECK((!elevation.front.triangles[2].backPiece && !elevation.front.triangles[3].backPiece));
+		CHECK((elevation.front.triangles[0].depth == Approx(0.04f) && elevation.front.triangles[3].depth ==
+			Approx(0.05f)));
+		const auto frontFace = RangeOf(elevation.front, [](const SignKitViewTriangle &t) { return !t.backPiece; });
+		CHECK((frontFace.first == Approx(-0.3f) && frontFace.second == Approx(-0.2f)));
+		const auto turnedRear = RangeOf(elevation.front, [](const SignKitViewTriangle &t) { return t.backPiece; });
+		CHECK((turnedRear.first == Approx(0.3f) && turnedRear.second == Approx(0.4f)));
+
+		// From behind: the back piece's face, read left to right (x turned), over the front piece's rear
+		REQUIRE(elevation.back.triangles.size() == 4);
+		CHECK((elevation.back.triangles[0].depth == Approx(0.04f) && elevation.back.triangles[3].depth ==
+			Approx(0.05f)));
+		const auto backFace = RangeOf(elevation.back, [](const SignKitViewTriangle &t) { return t.backPiece; });
+		CHECK((backFace.first == Approx(-0.4f) && backFace.second == Approx(-0.3f)));
+		const auto frontRear = RangeOf(elevation.back, [](const SignKitViewTriangle &t) { return !t.backPiece; });
+		CHECK((frontRear.first == Approx(0.2f) && frontRear.second == Approx(0.3f)));
+
+		// Every triangle clockwise as its viewer sees it; the far LOD's panel (y 0.6 - 0.7) in neither view
+		for (const SignKitView *view : { &elevation.front, &elevation.back })
+		{
+			for (const SignKitViewTriangle &triangle : view->triangles)
+			{
+				CHECK(SignedArea(triangle) < 0.0f);
+				for (const float y : triangle.y)
+					CHECK(y <= 0.5f + 1e-6f);
+			}
+		}
+		CHECK((elevation.minX == Approx(-0.4f) && elevation.maxX == Approx(0.4f)));
+		CHECK((elevation.minY == Approx(0.3f) && elevation.maxY == Approx(0.5f)));
+
+		// The glyph spans: the width the layout gives, the art's height
+		REQUIRE(elevation.front.glyphs.size() == 1);
+		const SignKitGlyphSpan &a = elevation.front.glyphs[0];
+		CHECK((a.glyph == 0 && a.x0 == Approx(-0.3f) && a.x1 == Approx(-0.2f)));
+		CHECK((a.y0 == Approx(0.3f) && a.y1 == Approx(0.5f)));
+		REQUIRE(elevation.back.glyphs.size() == 1);
+		CHECK((elevation.back.glyphs[0].x0 == Approx(-0.4f) && elevation.back.glyphs[0].x1 == Approx(-0.3f)));
+		CHECK((elevation.front.faceX0 == Approx(-0.3f) && elevation.front.faceX1 == Approx(-0.2f)));
+		CHECK((elevation.front.faceY0 == Approx(0.3f) && elevation.front.faceY1 == Approx(0.5f)));
+	}
+
+	SECTION("A laid out sign: glyphs in reading order on both views, supports from both sides")
+	{
+		const SignText text = Parse(kit, "{@Y}AB{@@}{@L}B7{@Y}{^l}");
+		const SignKitLayout layout = LayoutKitSign(kit, text, 1);
+		REQUIRE(layout.errors.empty());
+		const SignKitElevation elevation = BuildKitSignElevation(kit, layout, cache);
+		INFO(Joined(elevation.errors));
+		CHECK(elevation.errors.empty());
+		CHECK(ViewProblem(text, elevation) == "");
+
+		// Each span is its placement's width, turned for the back
+		for (const SignKitPlacement &placement : layout.pieces)
+		{
+			if (placement.glyph < 0)
+				continue;
+			const SignKitView &view = placement.back ? elevation.back : elevation.front;
+			const SignKitGlyphSpan &span = view.glyphs[static_cast<size_t>(placement.glyph)];
+			const float x0 = placement.back ? -placement.x : placement.x;
+			CHECK((span.x0 == Approx(x0) && span.x1 == Approx(x0 + placement.width)));
+		}
+		// The back reads B 7 ^l from the left: B's span is left of ^l's
+		CHECK(elevation.back.glyphs.front().x0 < elevation.back.glyphs.back().x0);
+
+		// ATTR_no_cull posts: both sides, in both views (two triangles each)
+		const auto posts = std::count_if(layout.pieces.begin(), layout.pieces.end(),
+			[](const SignKitPlacement &p) { return p.part == SignKitPart::Support; });
+		REQUIRE(posts >= 2);
+		for (const SignKitView *view : { &elevation.front, &elevation.back })
+		{
+			const auto shown = std::count_if(view->triangles.begin(), view->triangles.end(),
+				[](const SignKitViewTriangle &t) { return t.part == SignKitPart::Support; });
+			CHECK(shown == posts * 2);
+		}
+		CHECK(elevation.minY == Approx(0.0f));
+		CHECK(std::is_sorted(elevation.front.triangles.begin(), elevation.front.triangles.end(),
+			[](const SignKitViewTriangle &a, const SignKitViewTriangle &b) { return a.depth < b.depth; }));
+	}
+
+	SECTION("A layout with errors draws nothing; a piece that can't be read is left out, saying so")
+	{
+		SignKitLayout broken;
+		broken.errors.push_back("The kit has no size 3");
+		const SignKitElevation none = BuildKitSignElevation(kit, broken, cache);
+		CHECK(none.front.triangles.empty());
+		CHECK(none.errors == std::vector<std::string>{ "The sign's layout has errors: The kit has no size 3" });
+
+		const SignKitElevation partly = BuildKitSignElevation(kit, HandLayout({
+			{ "S/Y/Missing.obj", 0.0f, false, SignKitPart::Face, 0, 0.1f },
+			{ "S/Y/A.obj", 0.1f, false, SignKitPart::Face, 1, 0.1f } }), cache);
+		CHECK(partly.errors == std::vector<std::string>{ "Missing piece file: S/Y/Missing.obj" });
+		CHECK(partly.front.triangles.size() == 2);
+		REQUIRE(partly.front.glyphs.size() == 2);
+		// The unread glyph keeps its span, with the face's height
+		CHECK((partly.front.glyphs[0].y0 == Approx(0.3f) && partly.front.glyphs[0].y1 == Approx(0.5f)));
 	}
 }
 
@@ -1786,9 +2210,41 @@ namespace
 TEST_CASE("AEP-Live's generated signs laid out again with the AEP sign kit", "[sign][kit][sign-kit-aep]")
 {
 	const std::pair<SignKit, fs::path> setup = AepSetup();
-	const AepOracleCounts counts = WalkAepOracle(setup.first, setup.second, {});
+	const SignKit &kit = setup.first;
+
+	// Each laid out sign's glyphs in their pieces, and the SIGN EDITOR's flat views of it reading as it reads
+	SignKitPieceCache cache;
+	size_t mapped = 0;
+	size_t viewed = 0;
+	std::string viewProblems;
+	const auto noteView = [&viewProblems](const std::string &line)
+	{
+		if (std::count(viewProblems.begin(), viewProblems.end(), '\n') < 12)
+			viewProblems += "\n  " + line;
+	};
+	const AepOracleCounts counts = WalkAepOracle(kit, setup.second, [&](const AepMatch &match)
+	{
+		const SignText text = ParseSignText(match.text, kit.GetParseOptions());
+		const std::string mapping = GlyphMappingProblem(kit, text, match.sizeCode, *match.layout);
+		if (mapping.empty())
+			++mapped;
+		else
+			noteView(match.name + " (" + match.text + "): " + mapping);
+		const SignKitElevation elevation = BuildKitSignElevation(kit, *match.layout, cache);
+		const std::string view = elevation.errors.empty() ? ViewProblem(text, elevation) : elevation.errors.front();
+		if (view.empty())
+			++viewed;
+		else
+			noteView(match.name + " (" + match.text + ") view: " + view);
+	});
 
 	const size_t representable = counts.decoded - counts.emptyLocation;
+	INFO(mapped << " signs with every glyph in its piece, " << viewed << " whose flat views read as they read, of "
+		<< counts.matched << viewProblems);
+	WARN("AEP-Live: " << mapped << " of " << counts.matched << " laid out signs map every glyph to its piece; "
+		<< viewed << " flat views read in order");
+	CHECK(mapped == counts.matched);
+	CHECK(viewed == counts.matched);
 	INFO(counts.signs << " generated signs: " << counts.decoded << " decoded, " << counts.emptyLocation
 		<< " with an empty location run SEDX's text can't express, " << counts.unreadable
 		<< " whose text doesn't read back, " << counts.matched << " of the other " << representable

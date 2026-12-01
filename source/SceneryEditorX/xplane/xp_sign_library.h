@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "xp_apt.h"
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -44,7 +45,10 @@ namespace SceneryEditorX::XPlane
 	 * text and written back as it was: a newer build's entries and fields survive an older build's save.
 	 */
 
-	/* @brief One saved sign: a name for the library, the sign text (apt.dat row 20) and its size code (1 to 5). */
+	/*
+	 * @brief One saved sign: a name for the library, the sign text (apt.dat row 20), its size code (1 to 5) and the
+	 * sign kit it was saved with (a project's: the file only names it, as AptSign::kit and kitPadding do).
+	 */
 	struct SignLibraryEntry
 	{
 		std::string name;
@@ -53,9 +57,12 @@ namespace SceneryEditorX::XPlane
 		/*
 		 * The entry's other fields as a JSON object, or empty when it has none. A "size" here is the file's own, one
 		 * this build can't use (not a whole number from 1 to 5, so `size` reads 2): it is written instead of `size`
-		 * until a new size is put (PutSignLibraryEntry).
+		 * until a new size is put (PutSignLibraryEntry). So are a "kit" that isn't a string and a "kit-padding" that
+		 * isn't "default", "start" or "end".
 		 */
 		std::string other = {};
+		std::string kit = {};			/* "kit": "" none (the airport's default), XPLANE_SIGN_KIT_ID, or a kit id */
+		AptSignKitPadding kitPadding = AptSignKitPadding::Default;	/* "kit-padding": "start" or "end" */
 	};
 
 	/* @brief The user's saved signs, in the order they were saved. */
@@ -82,10 +89,12 @@ namespace SceneryEditorX::XPlane
 	bool ParseSignLibrary(std::string_view json, SignLibrary &out, std::string *error = nullptr);
 
 	/*
-	 * @brief Writes a sign library as JSON: {"version", "signs": [{"name", "text", "size", other fields}], other
-	 * fields}, with a 4-space indent and a trailing newline. The unread entries follow the signs, an entry's kept
-	 * "size" is written as its size and a kept "version" as the version. Other fields named like the written ones
-	 * ("signs", "name", "text") and kept text that isn't JSON are left out.
+	 * @brief Writes a sign library as JSON: {"version", "signs": [{"name", "text", "size", "kit", "kit-padding", other
+	 * fields}], other fields}, with a 4-space indent and a trailing newline; "kit" only when it isn't empty and
+	 * "kit-padding" only when it isn't the default (older builds keep both as fields they don't know). The unread
+	 * entries follow the signs, an entry's kept "size" (and "kit", "kit-padding") is written as its own and a kept
+	 * "version" as the version. Other fields named like the written ones ("signs", "name", "text") and kept text that
+	 * isn't JSON are left out.
 	 */
 	std::string WriteSignLibrary(const SignLibrary &library);
 
@@ -124,8 +133,9 @@ namespace SceneryEditorX::XPlane
 	bool IsSignLibraryChanged(SignLibraryChange change);
 
 	/*
-	 * @brief Adds a sign under its trimmed name (with its other fields), or gives the entry of that name its text and
-	 * size (keeping the entry's other fields). Either way the size given is the one written: a kept "size" goes.
+	 * @brief Adds a sign under its trimmed name (with its other fields), or gives the entry of that name its text,
+	 * size and kit (keeping the entry's other fields). Either way the size and kit given are the ones written: a kept
+	 * "size", "kit" or "kit-padding" goes.
 	 */
 	SignLibraryChange PutSignLibraryEntry(SignLibrary &library, const SignLibraryEntry &entry);
 

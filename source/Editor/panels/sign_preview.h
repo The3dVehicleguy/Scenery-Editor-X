@@ -31,17 +31,21 @@
 #pragma once
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <SceneryEditorX/renderer/ui/source/imgui/imgui.h>
+#include <SceneryEditorX/xplane/xp_apt.h>
 #include <SceneryEditorX/xplane/xp_sign.h>
+#include <SceneryEditorX/xplane/xp_sign_kit.h>
 
 // -------------------------------------------------------
 
 /**
  * Flat, straight-on drawings of an airport sign's faces for the SIGN EDITOR (its views, the compact inset) and anything
  * else that shows a sign in 2D (library thumbnails). Everything drawn is passed in: the parsed text, its LayoutSign
- * layout and the sign atlas's texture id for this frame (ImTextureID_Invalid draws labelled boxes instead of art).
+ * layout and the sign atlas's texture id for this frame (ImTextureID_Invalid draws labelled boxes instead of art). A
+ * sign drawn with a sign kit is drawn from the kit's pieces instead (BuildKitSign, DrawKitSignElevation).
  */
 namespace SceneryEditorX::SignPreview
 {
@@ -94,6 +98,46 @@ namespace SceneryEditorX::SignPreview
 	/* @brief The first three errors ("Column N: message", N from 1) and how many more, centred in [min, max]. */
 	void DrawErrors(ImDrawList *draw, ImVec2 min, ImVec2 max, const std::vector<XPlane::SignError> &errors,
 		float scale);
+
+	// Signs drawn with a sign kit -------------------------------------------------------------------------------
+
+	/* @brief A sign as a sign kit draws it: laid out with the kit and seen straight on from both sides. */
+	struct KitSign
+	{
+		XPlane::SignKitLayout layout;			/* LayoutKitSign with the sign's padding */
+		XPlane::SignKitElevation elevation;		/* Its flat views (BuildKitSignElevation) */
+		std::vector<std::string> problems;		/* Why the kit can't draw it (the viewport's words); empty if it can */
+		float faceHeight = 0.0f;				/* Metres: the front face's art from bottom to top */
+	};
+
+	/**
+	 * @brief Lays a sign out with a kit and makes its flat views (the SIGN EDITOR's kit preview, and the self-test's
+	 * checks of it): the text as read with the kit's glyph names, the padding a sign's (AptSign::kitPadding), the
+	 * pieces read through the cache. Problems are worded as the scene words them (XPlane::DescribeKitLayoutError with
+	 * the kit's id).
+	 */
+	KitSign BuildKitSign(const XPlane::SignKit &kit, std::string_view kitId, const XPlane::SignText &text,
+		int sizeCode, XPlane::AptSignKitPadding padding, XPlane::SignKitPieceCache &cache);
+
+	/**
+	 * @brief Draws one face of a kit sign as DrawSignElevation draws an atlas sign: sky, ground and the pad's edge,
+	 * then the view's triangles far to near, textured with the kit's day texture (flat grey without one), standing on
+	 * the pad, then the label and the outline. Both views of a sign share the scale and placement (the extent of both
+	 * views), so they match. The geometry's glyphs are the face's glyph spans, for selection outlines and clicks.
+	 */
+	FaceGeometry DrawKitSignElevation(ImDrawList *draw, ImVec2 min, ImVec2 max, const KitSign &sign,
+		ImTextureID texture, const Options &options);
+
+	/* @brief The view for a sign its kit can't draw: sky and ground, its problems in red, the label and outline. */
+	void DrawKitProblems(ImDrawList *draw, ImVec2 min, ImVec2 max, const std::vector<std::string> &problems,
+		const Options &options);
+
+	/**
+	 * @brief A kit glyph's own piece (the front view's triangles of glyph `glyph`, front face) fitted into [min, max],
+	 * centred, keeping its shape. False when it has none to draw.
+	 */
+	bool DrawKitGlyph(ImDrawList *draw, ImVec2 min, ImVec2 max, const KitSign &sign, size_t glyph,
+		ImTextureID texture);
 
 	/* @brief Background, text and (location glyphs) frame colours of a glyph's box, sRGB. */
 	struct BoxColors

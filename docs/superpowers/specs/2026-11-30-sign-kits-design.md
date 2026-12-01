@@ -188,6 +188,20 @@ A kit is a folder holding `signkit.json` and the art. The manifest (my call, set
   export as X-Plane's own signs; signs and defaults keep naming it. "Make airport default" acts on the airport the
   airport editor shows; Reload re-reads every listed kit. An airport opened from a pack shows "Needs a project" where
   PROPERTIES has the kit controls. New `ProjectDocument::Section::SignKits` (dirty tracking; SKIT isn't cached).
+- Task 8b, the SIGN EDITOR (my calls): the toolbar's "Custom set..." became a sign kit button showing the choice
+  ("Airport default (<name>)", "X-Plane", a kit) with a popup: the choices, the padding (kit default / start / end)
+  for a kit, "Manage sign kits..." and, in a project without kits, "Import a sign kit in PROJECT..." (both open and
+  scroll to PROJECT > SIGN KITS). Choices are panel undo steps. Kits need a shown project airport: elsewhere the button
+  reads X-Plane and is off; `--sign-kit` stays a viewport preview the panel doesn't use (captures use a project). The
+  working text is read with the resolved kit's glyph names (`InsertGlyph` / `SetGlyphColor` overloads taking
+  `SignParseOptions`), so kit glyphs survive editing; `SignPlacement` reads texts with the scene's kit for the sign
+  (`GetParseOptions`). Update selected sign writes the kit and padding in a project (only they change when the glyphs
+  match: "Edit sign kit" / "Edit sign padding"); outside one it keeps the row's. The flat kit preview is std-only
+  (`BuildKitSignElevation`: each piece's nearest LOD, triangles facing each viewer by OBJ8's clockwise winding or
+  ATTR_no_cull, painted far to near, the back view's x turned); `SignKitPlacement` gained `glyph` and `width`. Clicking
+  a glyph in a view selects it (atlas views too). The Kit tab inserts a kit glyph in the current colour when the kit
+  has art for it there, else the first colour it has. Library entries keep `kit` / `kit-padding`; a kit the open
+  project doesn't list loads as "Airport default" with a hint. Cards keep X-Plane's art, with a kit badge.
 
 ## Open questions (to settle while building)
 

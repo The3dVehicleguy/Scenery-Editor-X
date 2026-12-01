@@ -1254,6 +1254,47 @@ TEST_CASE("Sign edits: only the edited face is repaired", "[xplane][sign][edit]"
 	}
 }
 
+TEST_CASE("Sign edits: a kit's own glyphs", "[xplane][sign][edit]")
+{
+	SignParseOptions options;
+	options.kitGlyphs = { { "half", false }, { "logo", true } };
+	SignText sign = ParseSignText("{@B}1", options);
+	REQUIRE(sign.IsValid());
+
+	// Without the options the edits don't know them
+	SignText plain = sign;
+	const SignEditResult unknown = InsertGlyph(plain, false, 1, "half", SignColor::Distance);
+	CHECK_FALSE(unknown.changed);
+	CHECK(unknown.message == "Unknown glyph 'half'");
+
+	// With them: a coloured one takes the colour given (any of the four), a fixed one is a symbol
+	CHECK(InsertGlyph(sign, false, 1, "half", SignColor::Distance, options).changed);
+	CHECK(InsertGlyph(sign, false, 2, "logo", SignColor::Yellow, options).changed);
+	REQUIRE(sign.front.glyphs.size() == 3);
+	CHECK((sign.front.glyphs[1].name == "half" && sign.front.glyphs[1].color == SignColor::Distance));
+	CHECK((sign.front.glyphs[2].name == "logo" && sign.front.glyphs[2].color == SignColor::Fixed));
+	const SignEditResult symbol = InsertGlyph(sign, false, 0, "half", SignColor::Fixed, options);
+	CHECK_FALSE(symbol.changed);
+	CHECK(symbol.message == "'half' needs a colour");
+
+	// Written in braces, they read back as the same glyphs with the same options (and not without them)
+	const std::string text = WriteSignText(sign);
+	CHECK(text.find("{half}") != std::string::npos);
+	CHECK(text.find("{logo}") != std::string::npos);
+	CHECK(SameSignGlyphs(ParseSignText(text, options), sign));
+	CHECK_FALSE(ParseSignText(text).IsValid());
+
+	// Recoloured: any of the four with the options, refused without them; a fixed one keeps its art
+	CHECK(SetGlyphColor(sign, false, { 1 }, SignColor::Red, options).changed);
+	CHECK(sign.front.glyphs[1].color == SignColor::Red);
+	CHECK_FALSE(SetGlyphColor(sign, false, { 1 }, SignColor::Yellow).changed);
+	CHECK(SetGlyphColor(sign, false, { 2 }, SignColor::Yellow, options).message == "Symbols keep their own colours");
+
+	// X-Plane's own glyphs keep X-Plane's rules with the options too
+	CHECK_FALSE(InsertGlyph(sign, false, 0, "^l", SignColor::Distance, options).changed);
+	CHECK(InsertGlyph(sign, false, 0, "^l", SignColor::Yellow, options).changed);
+}
+
 TEST_CASE("Sign edits: an empty sign is editable", "[xplane][sign][edit]")
 {
 	SignText empty = ParseSignText("");
@@ -1419,8 +1460,9 @@ TEST_CASE("Sign library: JSON round trip, layout and refusals", "[xplane][sign][
 		CHECK(again.signs[1].size == 3);
 		CHECK(again.signs[1].other.empty());
 
-		CHECK(PutSignLibraryEntry(library, {"New", "{@L}N", 4, R"({"size":9,"kit":"x"})"}) == SignLibraryChange::Added);
-		CHECK(library.signs.back().other == R"({"kit":"x"})");
+		CHECK(PutSignLibraryEntry(library, {"New", "{@L}N", 4, R"({"size":9,"finish":"x"})"}) ==
+			SignLibraryChange::Added);
+		CHECK(library.signs.back().other == R"({"finish":"x"})");
 		CHECK(written(library).signs.back().size == 4);
 	}
 
@@ -1502,7 +1544,7 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 	// A library a newer build wrote: a higher version, a top-level field, entry fields and an entry kind this build
 	// doesn't know. Editors of every version share the file, so an older one's save must not drop any of it.
 	const std::string newer = R"({"version":3,"signs":[)"
-		R"({"name":"Alpha","text":"{@L}A","size":2,"kit":"custom","parts":[1,2]},)"
+		R"({"name":"Alpha","text":"{@L}A","size":2,"finish":"matte","parts":[1,2]},)"
 		R"({"name":"Kit only","kit":"custom"},)"
 		R"({"name":"Bravo","text":"{@L}B","size":3}],"kits":{"custom":"art.png"}})";
 
@@ -1511,7 +1553,7 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 	REQUIRE(library.signs.size() == 2);
 	CHECK(library.version == 3);
 	CHECK(library.other == R"({"kits":{"custom":"art.png"}})");
-	CHECK(library.signs[0].other == R"({"kit":"custom","parts":[1,2]})");
+	CHECK(library.signs[0].other == R"({"finish":"matte","parts":[1,2]})");
 	CHECK(library.signs[1].other.empty());
 	CHECK(library.unreadEntries == std::vector<std::string>{R"({"name":"Kit only","kit":"custom"})"});
 
@@ -1524,7 +1566,7 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 		                                   "            \"name\": \"Alpha\",\n"
 		                                   "            \"text\": \"{@L}A\",\n"
 		                                   "            \"size\": 2,\n"
-		                                   "            \"kit\": \"custom\",\n"
+		                                   "            \"finish\": \"matte\",\n"
 		                                   "            \"parts\": [\n"
 		                                   "                1,\n"
 		                                   "                2\n"
@@ -1559,7 +1601,7 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 		CHECK(again.signs[0].name == "Alpha two");
 		CHECK(again.signs[0].text == "{@R}22");
 		CHECK(again.signs[0].size == 4);
-		CHECK(again.signs[0].other == R"({"kit":"custom","parts":[1,2]})");
+		CHECK(again.signs[0].other == R"({"finish":"matte","parts":[1,2]})");
 		CHECK(again.signs[1].name == "Charlie");
 		CHECK(again.signs[1].other.empty());
 		CHECK(again.unreadEntries == library.unreadEntries);
@@ -1569,8 +1611,9 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 
 	SECTION("A sign added with other fields keeps them")
 	{
-		CHECK(PutSignLibraryEntry(library, {"Delta", "{@L}D", 2, R"({"kit":"custom"})"}) == SignLibraryChange::Added);
-		CHECK(library.signs.back().other == R"({"kit":"custom"})");
+		CHECK(PutSignLibraryEntry(library, {"Delta", "{@L}D", 2, R"({"finish":"matte"})"}) ==
+			SignLibraryChange::Added);
+		CHECK(library.signs.back().other == R"({"finish":"matte"})");
 	}
 
 	SECTION("Kept fields named like written ones, and kept text that isn't JSON, are left out; a kept size and version "
@@ -1596,6 +1639,94 @@ TEST_CASE("Sign library: what an older build can't read survives its save", "[xp
 		CHECK(read.signs[0].other == R"({"color":"red"})");
 		CHECK(read.signs[1].other.empty());
 		CHECK(read.unreadEntries == std::vector<std::string>{R"({"kit":"x"})"});
+	}
+}
+
+TEST_CASE("Sign library: a sign's kit", "[xplane][sign][library]")
+{
+	SECTION("A kit and its padding are written after the size, and read back")
+	{
+		SignLibrary library;
+		library.signs = { { "Kit", "{@L}A{@@}{@B}1{half}", 4, "", "xcodr-aep", AptSignKitPadding::Start },
+			{ "Ours", "{@Y}B", 2, "", XPLANE_SIGN_KIT_ID, AptSignKitPadding::Default },
+			{ "Padding only", "{@Y}C", 2, "", "", AptSignKitPadding::End } };
+		const std::string json = WriteSignLibrary(library);
+		CHECK(json.find("            \"size\": 4,\n"
+		                "            \"kit\": \"xcodr-aep\",\n"
+		                "            \"kit-padding\": \"start\"\n") != std::string::npos);
+		CHECK(json.find("\"kit\": \"xplane\"\n") != std::string::npos);
+		CHECK(json.find("\"kit-padding\": \"end\"\n") != std::string::npos);
+
+		SignLibrary read;
+		REQUIRE(ParseSignLibrary(json, read));
+		REQUIRE(read.signs.size() == 3);
+		for (size_t i = 0; i < read.signs.size(); ++i)
+		{
+			CHECK(read.signs[i].kit == library.signs[i].kit);
+			CHECK(read.signs[i].kitPadding == library.signs[i].kitPadding);
+			CHECK(read.signs[i].other.empty());
+		}
+	}
+
+	SECTION("A sign without a kit is written as before kits")
+	{
+		SignLibrary library;
+		library.signs = { { "A", "{@L}A", 2 } };
+		CHECK(WriteSignLibrary(library) == "{\n"
+		                                   "    \"version\": 1,\n"
+		                                   "    \"signs\": [\n"
+		                                   "        {\n"
+		                                   "            \"name\": \"A\",\n"
+		                                   "            \"text\": \"{@L}A\",\n"
+		                                   "            \"size\": 2\n"
+		                                   "        }\n"
+		                                   "    ]\n"
+		                                   "}\n");
+		SignLibrary read;
+		REQUIRE(ParseSignLibrary(R"({"signs":[{"name":"A","text":"{@L}A","kit-padding":"default"}]})", read));
+		REQUIRE(read.signs.size() == 1);
+		CHECK((read.signs[0].kit.empty() && read.signs[0].kitPadding == AptSignKitPadding::Default));
+		CHECK(read.signs[0].other.empty());
+	}
+
+	SECTION("A kit or padding this build can't read is kept and written back as it was, until a new one is put")
+	{
+		SignLibrary library;
+		REQUIRE(ParseSignLibrary(R"({"signs":[{"name":"A","text":"{@L}A","kit":5,"kit-padding":"middle"},)"
+			R"({"name":"B","text":"{@L}B","kit":"aep","kit-padding":7}]})", library));
+		REQUIRE(library.signs.size() == 2);
+		CHECK((library.signs[0].kit.empty() && library.signs[0].kitPadding == AptSignKitPadding::Default));
+		CHECK(library.signs[0].other == R"({"kit":5,"kit-padding":"middle"})");
+		CHECK((library.signs[1].kit == "aep" && library.signs[1].other == R"({"kit-padding":7})"));
+
+		SignLibrary again;
+		REQUIRE(ParseSignLibrary(WriteSignLibrary(library), again));
+		CHECK(again.signs[0].other == library.signs[0].other);
+		CHECK((again.signs[1].kit == "aep" && again.signs[1].other == library.signs[1].other));
+
+		// Put again: the kit and padding given replace them (an empty kit too: the entry then has none)
+		CHECK(PutSignLibraryEntry(library, { "a", "{@L}A", 2, "", "aep", AptSignKitPadding::End }) ==
+			SignLibraryChange::Replaced);
+		CHECK((library.signs[0].kit == "aep" && library.signs[0].kitPadding == AptSignKitPadding::End));
+		CHECK(library.signs[0].other.empty());
+		CHECK(PutSignLibraryEntry(library, { "B", "{@L}B", 2 }) == SignLibraryChange::Replaced);
+		CHECK((library.signs[1].kit.empty() && library.signs[1].other.empty()));
+		CHECK(PutSignLibraryEntry(library, { "C", "{@L}C", 2, R"({"kit":"x","kit-padding":"end","n":1})", "y" }) ==
+			SignLibraryChange::Added);
+		CHECK((library.signs[2].kit == "y" && library.signs[2].other == R"({"n":1})"));
+		REQUIRE(ParseSignLibrary(WriteSignLibrary(library), again));
+		REQUIRE(again.signs.size() == 3);
+		CHECK((again.signs[0].kit == "aep" && again.signs[0].kitPadding == AptSignKitPadding::End));
+		CHECK(again.signs[1].kit.empty());
+		CHECK(again.signs[2].kit == "y");
+	}
+
+	SECTION("A rename keeps the kit")
+	{
+		SignLibrary library;
+		library.signs = { { "A", "{@L}A", 2, "", "aep", AptSignKitPadding::Start } };
+		CHECK(RenameSignLibraryEntry(library, "A", "Alpha") == SignLibraryChange::Renamed);
+		CHECK((library.signs[0].kit == "aep" && library.signs[0].kitPadding == AptSignKitPadding::Start));
 	}
 }
 

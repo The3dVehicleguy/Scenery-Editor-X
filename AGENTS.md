@@ -89,15 +89,19 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   rules, tag `[library-sweep]`; the sign layout tests measure each glyph cell from the sign atlas), and the SIGN
   EDITOR's sign model (`SignTests.cpp`: `xp_sign.*` `WriteSignText` writes text that reads back as the same glyphs,
   every Global Airports sign included, tag `[write]`; the edit operations (insert, remove, move, recolour, swap and
-  clear faces) on a copy, refusing with a reason and repairing only the dividers of the faces they changed, tag
-  `[edit]`; `SameSignGlyphs`, palette glyphs and atlas tiles, `ClassifySign` and `GetSignRuns`), and the saved sign
+  clear faces) on a copy, refusing with a reason and repairing only the dividers of the faces they changed, a kit's
+  own glyphs through `SignParseOptions`, tag `[edit]`; `SameSignGlyphs`, palette glyphs and atlas tiles, `ClassifySign` and `GetSignRuns`), and the saved sign
   library (`xp_sign_library.*`: the signs as JSON, written and parsed with defaults and refusals, and the one change
   each editor applies to the file as just read, by name (`PutSignLibraryEntry`, `RenameSignLibraryEntry`,
-  `RemoveSignLibraryEntry`), `SignTests.cpp` tag `[library]`), and modular sign kits (`SignKitTests.cpp`:
+  `RemoveSignLibraryEntry`), a sign's kit and padding kept beside it, `SignTests.cpp` tag `[library]`), and modular
+  sign kits (`SignKitTests.cpp`:
   `xp_sign_kit.*` the `signkit.json` manifest with every refusal, kit glyph names such as `{logo}` parsed only through
-  `SignParseOptions`, a sign laid out as kit pieces from a made-up kit the test writes; with `SEDX_AEP_SIGN_KIT` (a
-  local AEP kit folder, never committed) and `SEDX_AEP_LIVE_DIR` set, every sign X-Codr's AEP-Live generated is
-  laid out piece for piece the same, tag `[sign-kit-aep]`, skipped otherwise)
+  `SignParseOptions`, a sign laid out as kit pieces from a made-up kit the test writes, each glyph in its piece
+  (`SignKitPlacement::glyph`), `CanKitShowGlyph`, and the SIGN EDITOR's flat front / back views of a kit sign
+  (`BuildKitSignElevation`: the sides facing each viewer, far to near, the back not mirrored); with
+  `SEDX_AEP_SIGN_KIT` (a local AEP kit folder, never committed) and `SEDX_AEP_LIVE_DIR` set, every sign X-Codr's
+  AEP-Live generated is laid out piece for piece the same, its glyphs mapped and its views read in order, tag
+  `[sign-kit-aep]`, skipped otherwise)
   (`SceneryEditorX/xplane/xp_obj8.*`, `xp_library.*`, `xp_lights.*`, `xp_apt.*`, `xp_apt_geometry.*`,
   `xp_airport_index.*`, `xp_gateway_types.*`, `xp_dsf.*`, `xp_7z.*`, `xp_assets.*`, `xp_overlay.*`, `xp_terrain.*`,
   `xp_terrain_mesh.*`, `xp_sign.*`, `xp_sign_library.*`, plus `filesystem/vfs.*`,
