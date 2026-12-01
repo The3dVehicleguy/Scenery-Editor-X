@@ -584,18 +584,6 @@ namespace SceneryEditorX::XPlane
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		}
 
-		/* @brief FNV-1a: a stable name for a merged sign's private asset. */
-		uint64_t HashText(const std::string_view text)
-		{
-			uint64_t hash = 14695981039346656037ull;
-			for (const char c : text)
-			{
-				hash ^= static_cast<uint8_t>(c);
-				hash *= 1099511628211ull;
-			}
-			return hash;
-		}
-
 		/* @brief Where an object placed off a row's origin stands: `offset` metres along the row's +x. */
 		Point2 RowObjectPosition(const Point2 &origin, const double heading, const float offset)
 		{
@@ -607,7 +595,7 @@ namespace SceneryEditorX::XPlane
 
 		/* @brief Lays out, merges and writes a kit sign's object, and starts loading it as a private asset. */
 		KitSignEntry MakeKitSign(KitEntry &entry, const std::string &kitId, const SignText &text, const AptSign &sign,
-			const std::string &key)
+			const KitSignKey &key)
 		{
 			const SignKit &kit = *entry.kit;
 			KitSignEntry made;
@@ -642,8 +630,8 @@ namespace SceneryEditorX::XPlane
 
 			// At the kit's root, where the merged object's texture paths start (BuildKitSignObject); the kit's textures
 			// are decoded once: later signs take them from the first one that is ready
-			char name[40];
-			std::snprintf(name, sizeof(name), "sedx-sign-%016llx.obj", static_cast<unsigned long long>(HashText(key)));
+			// The name only labels the private asset (never cached or shared): the signs map is keyed by the whole key
+			const std::string name = "sedx-" + key.GetObjectName();
 			const bool donorReady = entry.donor && entry.donor->IsReady();
 			made.asset = ObjectAsset::RequestPrivate(kit.folder / name, std::move(obj),
 				donorReady ? entry.donor : Ref<ObjectAsset>());
@@ -701,12 +689,12 @@ namespace SceneryEditorX::XPlane
 			}
 
 			// One object for every sign showing the same glyphs at the same size and padding
-			const std::string key = kitId + '\n' + std::to_string(sign.size) + '\n' +
-				std::to_string(static_cast<int>(sign.kitPadding)) + '\n' + WriteSignText(text);
+			const KitSignKey signKey = MakeKitSignKey(*entry.kit, sign, text);
+			const std::string key = signKey.ToString(kitId);
 			auto it = s_SignKits.signs.find(key);
 			if (it == s_SignKits.signs.end())
 			{
-				it = s_SignKits.signs.emplace(key, MakeKitSign(entry, kitId, text, sign, key)).first;
+				it = s_SignKits.signs.emplace(key, MakeKitSign(entry, kitId, text, sign, signKey)).first;
 				++merged;
 			}
 			const KitSignEntry &made = it->second;

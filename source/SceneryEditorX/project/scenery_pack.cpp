@@ -44,8 +44,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
+#include <string_view>
 #include <unordered_map>
 
 // -------------------------------------------------------
@@ -221,18 +223,6 @@ namespace SceneryEditorX::ProjectFile
 
 		constexpr const char *SIGN_OBJECTS = SIGN_KIT_OBJECTS_FOLDER;	// Each kit's folder in the pack: <this>/<id>
 
-		/* @brief FNV-1a 64: the part of a generated sign object's name that tells signs apart. */
-		uint64_t Fnv1a64(const std::string_view text)
-		{
-			uint64_t hash = 14695981039346656037ull;
-			for (const char c : text)
-			{
-				hash ^= static_cast<uint8_t>(c);
-				hash *= 1099511628211ull;
-			}
-			return hash;
-		}
-
 		/* @brief True for "sign-<size digit>-<16 hex digits>.obj" (any case): a sign object an export generated. */
 		bool IsGeneratedSignObjectName(const std::string_view name)
 		{
@@ -358,16 +348,16 @@ namespace SceneryEditorX::ProjectFile
 			return entry;
 		}
 
-		/* @brief Lays out, merges and writes one distinct kit sign, named "sign-<size>-<FNV-1a 64 of hashed>.obj". */
+		/* @brief Lays out, merges and writes one distinct kit sign, named by XPlane::KitSignKey::GetObjectName(). */
 		ExportSignObject MakeSignObject(const std::string &kitId, const ExportKit &kit, const XPlane::SignText &text,
-			const int size, const XPlane::SignKitPadSide padding, const std::string &hashed, const std::string &key,
-			XPlane::SignKitPieceCache &pieces, std::map<std::string, std::string> &names)
+			const XPlane::KitSignKey &signKey, const std::string &key, XPlane::SignKitPieceCache &pieces,
+			std::map<std::string, std::string> &names)
 		{
 			ExportSignObject made;
 			made.kitId = kitId;
 			XPlane::SignKitLayoutOptions options;
-			options.shorterFace = padding;
-			const XPlane::SignKitLayout layout = XPlane::LayoutKitSign(*kit.kit, text, size, options);
+			options.shorterFace = signKey.padding;
+			const XPlane::SignKitLayout layout = XPlane::LayoutKitSign(*kit.kit, text, signKey.size, options);
 			if (!layout.errors.empty())
 			{
 				made.problem = XPlane::DescribeKitLayoutError(kitId, layout.errors.front());
@@ -388,9 +378,7 @@ namespace SceneryEditorX::ProjectFile
 			}
 			made.warnings = std::move(object.warnings);
 
-			char name[48];
-			std::snprintf(name, sizeof(name), "sign-%d-%016llx.obj", size,
-				static_cast<unsigned long long>(Fnv1a64(hashed)));
+			const std::string name = signKey.GetObjectName();
 			made.path = kit.folder + "/" + name;
 			const auto [owner, added] = names.try_emplace(ToLowerAscii(made.path), key);
 			if (!added && owner->second != key)
@@ -452,16 +440,13 @@ namespace SceneryEditorX::ProjectFile
 						else
 						{
 							// One object for every sign showing the same glyphs at the same size and padding
-							const XPlane::SignKitPadSide padding =
-								XPlane::GetSignKitLayoutOptions(sign).shorterFace.value_or(kit.kit->shorterFace);
-							const std::string hashed = std::string(padding == XPlane::SignKitPadSide::Start ? "start" :
-								"end") + '\n' + XPlane::WriteSignText(text);
-							const std::string key = kitId + '\n' + std::to_string(sign.size) + '\n' + hashed;
+							const XPlane::KitSignKey signKey = XPlane::MakeKitSignKey(*kit.kit, sign, text);
+							const std::string key = signKey.ToString(kitId);
 							auto it = plan.objects.find(key);
 							if (it == plan.objects.end())
 							{
-								it = plan.objects.emplace(key, MakeSignObject(kitId, kit, text, sign.size, padding,
-									hashed, key, pieces, names)).first;
+								it = plan.objects.emplace(key, MakeSignObject(kitId, kit, text, signKey, key, pieces,
+									names)).first;
 							}
 							if (it->second.problem.empty())
 								object = &it->second;
@@ -973,12 +958,21 @@ namespace SceneryEditorX::ProjectFile
 			if (options.dsf)
 			{
 				// A sign placed as its kit's objects isn't a row: X-Plane would draw its own sign in the same place
+				// BuildAptFile's airports are GetAptFileAirports' (the list PlanKitSigns planned), in its order
 				for (size_t a = 0; a < apt.airports.size() && a < kitPlan.placed.size(); ++a)
 				{
 					const std::set<size_t> &placed = kitPlan.placed[a];
 					std::vector<XPlane::AptSign> &signs = apt.airports[a].signs;
 					if (placed.empty())
 						continue;
+					if (a >= aptAirports.size() || apt.airports[a].id != aptAirports[a]->airport.id ||
+						signs.size() != aptAirports[a]->airport.signs.size())
+					{
+						// Never leave out rows of the wrong airport
+						report.warnings.push_back(apt.airports[a].id + ": its kit signs were placed as objects but " +
+							"also kept as apt.dat rows (the airport list changed during the export): export again");
+						continue;
+					}
 					std::vector<XPlane::AptSign> kept;
 					kept.reserve(signs.size());
 					for (size_t i = 0; i < signs.size(); ++i)

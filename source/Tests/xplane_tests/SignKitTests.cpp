@@ -901,6 +901,26 @@ TEST_CASE("Sign kit layouts", "[sign][kit]")
 		CHECK(faces(*startKit.kit, GetSignKitLayoutOptions(sign)) == faces(kit, atStart));
 		sign.kitPadding = AptSignKitPadding::End;
 		CHECK(faces(*startKit.kit, GetSignKitLayoutOptions(sign)) == faces(kit, atEnd));
+
+		// The viewport and an export key a sign's object on its resolved padding: the kit's default and the same
+		// side named by the sign share one object; the other side doesn't
+		sign.size = 1;
+		sign.kitPadding = AptSignKitPadding::Default;
+		const KitSignKey byKit = MakeKitSignKey(kit, sign, text);
+		sign.kitPadding = AptSignKitPadding::End;
+		const KitSignKey named = MakeKitSignKey(kit, sign, text);
+		sign.kitPadding = AptSignKitPadding::Start;
+		const KitSignKey other = MakeKitSignKey(kit, sign, text);
+		CHECK(byKit.padding == SignKitPadSide::End);
+		CHECK(byKit.ToString("k") == named.ToString("k"));
+		CHECK(byKit.GetObjectName() == named.GetObjectName());
+		CHECK(byKit.GetObjectName() != other.GetObjectName());
+		CHECK(byKit.ToString("k") != byKit.ToString("j"));
+		CHECK(byKit.ToString("k") == "k\n1\nend\n" + WriteSignText(text));
+		const std::string name = byKit.GetObjectName();
+		CHECK(name.starts_with("sign-1-"));
+		CHECK(name.ends_with(".obj"));
+		CHECK(name.size() == std::string("sign-1-0123456789abcdef.obj").size());
 	}
 
 	SECTION("Kit glyphs and dividers")

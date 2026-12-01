@@ -513,6 +513,58 @@ TEST_CASE("Kit signs export as generated objects placed in the DSF, not as apt.d
 	}
 }
 
+TEST_CASE("Kit signs of several airports leave out the right apt.dat rows", "[pack][export][sign-kit]")
+{
+	// The apt.dat filter pairs BuildAptFile's airports with the planned kit signs by position: a hidden airport ahead
+	// of them and an airport without kit signs between them must not shift which rows are left out
+	Scratch scratch;
+	const fs::path projectFolder = scratch.path / "KTST - Test Field";
+	WriteExportKit(projectFolder / "kits" / "test");
+	SceneryProject project = MakeSignProject(scratch.path);
+	project.signKits.push_back({ "test-kit", "Export test kit", "kits/test" });
+
+	ProjectAirport hidden = project.airports.front();
+	hidden.airport.id = "KHID";
+	hidden.airport.signs = { Sign(47.4490, -122.3090, 0.0f, 2, "{@Y}B", "test-kit") };
+	ProjectAirport plain = project.airports.front();
+	plain.airport.id = "KXPL";
+	plain.airport.signs = { Sign(47.4491, -122.3091, 0.0f, 2, "{@Y}A"), Sign(47.4492, -122.3092, 0.0f, 2, "{@R}B") };
+	project.airports.front().airport.signs = {
+		Sign(47.4493, -122.3093, 0.0f, 2, "{@Y}A"),
+		Sign(47.4494, -122.3094, 0.0f, 2, "{@Y}B", "test-kit"),
+		Sign(47.4495, -122.3095, 0.0f, 2, "{@R}A", "xplane"),
+		Sign(47.4496, -122.3096, 0.0f, 1, "{@Y}A{@L}B", "test-kit"),
+	};
+	project.airports.insert(project.airports.begin(), { hidden, plain });
+	SceneryItem hiddenItem;
+	hiddenItem.kind = ItemKind::Airport;
+	hiddenItem.id = "hidden-airport";
+	hiddenItem.name = "KHID";
+	hiddenItem.airportId = "KHID";
+	hiddenItem.hidden = true;
+	project.items.push_back(hiddenItem);
+
+	const fs::path pack = scratch.path / "Exported";
+	ExportReport report;
+	std::string error;
+	REQUIRE(ExportSceneryPack(project, projectFolder, pack, ExportOptions(), report, &error));
+	CHECK(report.kitSigns == 2);
+	CHECK(report.kitSignsAsXPlaneSigns == 0);
+
+	XPlane::AptFile expected = BuildAptFile(project);
+	REQUIRE(expected.airports.size() == 2);
+	CHECK(expected.airports[0].id == "KXPL");
+	CHECK(expected.airports[1].id == "KTST");
+	std::vector<XPlane::AptSign> &kitAirportSigns = expected.airports[1].signs;
+	kitAirportSigns.erase(kitAirportSigns.begin() + 3);
+	kitAirportSigns.erase(kitAirportSigns.begin() + 1);
+	CHECK(ReadText(pack / "Earth nav data" / "apt.dat") == XPlane::WriteAptDat(expected));
+	CHECK(expected.airports[0].signs.size() == 2);
+	REQUIRE(kitAirportSigns.size() == 2);
+	CHECK(kitAirportSigns[0].text == "{@Y}A");
+	CHECK(kitAirportSigns[1].kit == "xplane");
+}
+
 TEST_CASE("An apt.dat without DSF tiles writes kit signs as X-Plane's own signs, with a warning",
 	"[pack][export][sign-kit]")
 {

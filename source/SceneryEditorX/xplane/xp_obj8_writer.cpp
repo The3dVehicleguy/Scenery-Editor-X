@@ -58,16 +58,27 @@ namespace SceneryEditorX::XPlane
 		constexpr const char *TOO_LARGE = " is too large to read back";
 		constexpr const char *MISREAD = " doesn't read back as written";
 
-		/* @brief The shortest fixed-notation text that reads back as the same float ("0.1", "1024", "-0.00000061"). */
-		void AppendNumber(std::string &out, const float value)
+		/**
+		 * @brief The shortest fixed-notation text that reads back as the same float ("0.1", "1024", "-0.00000061").
+		 * False (nothing appended) when there is none: NaN / infinity (Check() refuses those first) or a failed
+		 * conversion, so a bad number never slips into the file as "0", "nan" or "inf".
+		 */
+		bool AppendNumber(std::string &out, const float value)
 		{
+			if (!std::isfinite(value))
+				return false;
+			if (value == 0.0f)
+			{
+				out += '0';
+				return true;
+			}
 			char buffer[128];	// A float needs at most 39 digits before the point or 45 after it
 			const auto [end, ec] = Utils::FloatChars::ToChars(buffer, buffer + sizeof(buffer), value,
 				std::chars_format::fixed);
-			if (value == 0.0f || ec != std::errc())
-				out += '0';
-			else
-				out.append(buffer, end);
+			if (ec != std::errc())
+				return false;
+			out.append(buffer, end);
+			return true;
 		}
 
 		void AppendInteger(std::string &out, const long long value)
@@ -77,10 +88,12 @@ namespace SceneryEditorX::XPlane
 			out.append(buffer, ec == std::errc() ? end : buffer);
 		}
 
+		/* @brief A number for a message ("nan" when it has no text). */
 		std::string Number(const float value)
 		{
 			std::string out;
-			AppendNumber(out, value);
+			if (!AppendNumber(out, value))
+				out = std::isnan(value) ? "nan" : value > 0.0f ? "inf" : "-inf";
 			return out;
 		}
 
@@ -170,6 +183,11 @@ namespace SceneryEditorX::XPlane
 				WriteHeader();
 				WriteTables();
 				WriteCommands();
+				if (m_BadNumber)
+				{
+					error = "A number in the object can't be written as text";
+					return false;
+				}
 				return true;
 			}
 
@@ -447,7 +465,8 @@ namespace SceneryEditorX::XPlane
 			void Value(const float value)
 			{
 				m_Out += ' ';
-				AppendNumber(m_Out, value);
+				if (!AppendNumber(m_Out, value))
+					m_BadNumber = true;
 			}
 
 			void Value(const long long value)
@@ -864,6 +883,7 @@ namespace SceneryEditorX::XPlane
 
 			const Obj8Data &m_Data;
 			std::string &m_Out;
+			bool m_BadNumber = false;			// A Value() that had no text (WriteObj8 then fails)
 		};
 	}
 

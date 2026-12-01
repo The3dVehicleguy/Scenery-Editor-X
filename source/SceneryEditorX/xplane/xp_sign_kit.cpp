@@ -39,6 +39,8 @@
 #include <climits>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <initializer_list>
 #include <iterator>
@@ -1212,6 +1214,48 @@ namespace SceneryEditorX::XPlane
 				break;
 		}
 		return options;
+	}
+
+	namespace
+	{
+		const char *PaddingName(const SignKitPadSide padding)
+		{
+			return padding == SignKitPadSide::Start ? "start" : "end";
+		}
+	}
+
+	std::string KitSignKey::ToString(const std::string_view kitId) const
+	{
+		return std::string(kitId) + '\n' + std::to_string(size) + '\n' + PaddingName(padding) + '\n' + text;
+	}
+
+	std::string KitSignKey::GetObjectName() const
+	{
+		// FNV-1a 64
+		uint64_t hash = 14695981039346656037ull;
+		const auto add = [&hash](const std::string_view part)
+		{
+			for (const char c : part)
+			{
+				hash ^= static_cast<uint8_t>(c);
+				hash *= 1099511628211ull;
+			}
+		};
+		add(PaddingName(padding));
+		add("\n");
+		add(text);
+		char name[48];
+		std::snprintf(name, sizeof(name), "sign-%d-%016llx.obj", size, static_cast<unsigned long long>(hash));
+		return name;
+	}
+
+	KitSignKey MakeKitSignKey(const SignKit &kit, const AptSign &sign, const SignText &text)
+	{
+		KitSignKey key;
+		key.size = sign.size;
+		key.padding = GetSignKitLayoutOptions(sign).shorterFace.value_or(kit.shorterFace);
+		key.text = WriteSignText(text);
+		return key;
 	}
 
 	SignKitLayout LayoutKitSign(const SignKit &kit, const SignText &text, const int sizeCode)

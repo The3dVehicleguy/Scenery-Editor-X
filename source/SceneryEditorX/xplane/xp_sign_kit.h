@@ -269,6 +269,26 @@ namespace SceneryEditorX::XPlane
 	SignKitLayoutOptions GetSignKitLayoutOptions(const AptSign &sign);
 
 	/**
+	 * @brief What tells a kit's merged sign objects apart: every sign of a kit with the same size, padding (resolved:
+	 * the sign's own choice, else the kit's) and glyphs shows one object. The viewport and an export both key on it.
+	 */
+	struct KitSignKey
+	{
+		int size = 2;
+		SignKitPadSide padding = SignKitPadSide::Start;
+		std::string text;							/* WriteSignText of the sign parsed with the kit's options */
+
+		/* @brief "<kit id>\n<size>\n<start|end>\n<text>": a map key for the signs of several kits. */
+		[[nodiscard]] std::string ToString(std::string_view kitId) const;
+
+		/* @brief "sign-<size>-<16 hex digits>.obj": FNV-1a 64 of "<start|end>\n<text>", the name an export writes. */
+		[[nodiscard]] std::string GetObjectName() const;
+	};
+
+	/* @brief The key of the object a sign shows with a kit; `text` is the sign parsed with the kit's options. */
+	KitSignKey MakeKitSignKey(const SignKit &kit, const AptSign &sign, const SignText &text);
+
+	/**
 	 * @brief Lays a sign out with a kit. Reading order is the viewer's: the front from -x to +x, the back from +x to
 	 * -x. Text with errors, a size or colour the kit lacks (or a colour it has no pieces of at that size), or a glyph
 	 * it can't show give errors and no pieces.
