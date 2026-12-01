@@ -62,21 +62,21 @@ Importing and removing a kit are steps of the scene's undo (<kbd>Ctrl+Z</kbd>). 
 | Column | Shows |
 |---|---|
 | **Kit** | A check mark when the kit can be used, or a warning sign; its name, a star when it is the default kit of the airport shown in the airport editor, and its id. A kit that can't be used says why: *Can't be read: its folder isn't there*, *Can't be read: 3 problems* (point at it for the problems), or another reason. *Listed 2 times* means the project lists the id twice; its signs use the last entry. |
-| **Sizes** | The sign sizes the kit has: Small, Medium, Large (taxiway signs, sizes 1 to 3), Large distance and Small distance (distance remaining signs, sizes 4 and 5). |
+| **Sizes** | The sign sizes the kit has: Small, Medium, Large (taxiway signs, sizes 1 to 3), Large distance and Small distance (distance remaining signs, sizes 4 and 5). Point at it for the colors each size has pieces of, for example *Large distance: Distance*. |
 | **Folder** | The kit's folder as the project keeps it (point at it for the full path). *Linked from outside the project* when the folder isn't in the project folder: a reminder that moving or sharing the project needs the kit too. |
 
 The buttons at the end of each row:
 
 | Button | What it does |
 |---|---|
-| Reload | Reads every kit again from its folder and draws their signs again. Use it after you change a kit's files. **Reload** next to **Import Sign Kit…** does the same. |
+| Reload | Reads that kit again from its folder and draws its signs again. Use it after you change the kit's files. The other kits aren't read again, and the signs they draw stay as they are. **Reload** next to **Import Sign Kit…** reads every kit again. |
 | Show in folder | Opens the kit's folder. |
 | Star | Makes the kit the default sign kit of the airport the airport editor shows (click one in the panel's **AIRPORTS** section first). |
 | Bin | Removes the kit from the project. |
 
 If signs or an airport still use the kit, **Remove** asks first and says how many signs are drawn with it and which airports have it as their default. Those signs and airports keep naming the kit: without it, the viewport shows the signs as invalid signs and the export writes them as X-Plane's own signs. Importing the kit again, or undo, brings them back.
 
-The editor reads the kits from their folders when it first needs them and keeps them: it reads them again only when the list or the project's folder changes, or when you press **Reload**. So after you change a kit's files, press **Reload**. The editor never writes into a kit's folder.
+The editor reads the kits from their folders when it first needs them and keeps them: it reads them again only when the list or the project's folder changes, or when you press a **Reload** button. So after you change a kit's files, press its **Reload**. The editor never writes into a kit's folder.
 
 ### Choosing the kit a sign is drawn with
 
@@ -94,7 +94,7 @@ On a sign, **Sign kit**:
 
 So a sign's own choice wins, then the airport's default, then X-Plane's signs. Making a kit the airport's default turns every sign that hasn't chosen otherwise into a kit sign at once, including the signs the airport already had.
 
-A sign drawn with a kit also has **Padding**. When the front and the back aren't as long as each other, the kit fills the shorter face with blank pieces at one end, in that face's reading order: **Start** puts the blank before the text, **End** after it, and **Kit default (Start)** or **Kit default (End)** follows the kit. A kit can centre the shorter face at some sizes instead; at those sizes the padding only decides where a one-unit difference goes.
+A sign drawn with a kit also has **Padding**. When the front and the back aren't as long as each other, the kit fills the shorter face with blank pieces at one end, in that face's reading order: **Start** puts the blank before the text, **End** after it, and **Kit default (Start)** or **Kit default (End)** follows the kit. A kit can centre the shorter face at some sizes instead. At those sizes **Padding** is greyed out, and its tooltip says *This size centres the shorter face*: the kit splits the blank around the face (the padding the sign already has only decides where a difference of one unit goes, which can't be split).
 
 Changing a sign's kit or padding is one undo step (*Edit sign kit*, *Edit sign padding*), and so is changing an airport's default.
 
@@ -108,11 +108,14 @@ When a kit can't draw a sign, the viewport shows the red invalid-sign marker in 
 
 - *Drawn as an invalid sign: kit 'my-taxi-signs' can't show '.' in yellow* (the kit has no piece for that glyph in that color);
 - *… kit 'my-taxi-signs' has no size 4*, *… has no red colour*, *… has no 'hazard' symbol*;
+- *… kit 'my-taxi-signs' has no red pieces at size 4*, *… has no symbols at size 4* (the kit has the color, but not at the sign's size);
 - *… kit 'my-taxi-signs' isn't loaded* (the project doesn't list the kit, or the kit can't be read: see **SIGN KITS**);
-- *… the sign text has errors: …* (the text, read with the kit's glyph names, isn't valid);
-- *… its pieces can't be merged: …* (a problem with the kit's pieces; see [Pieces](#pieces)).
+- *… kit 'my-taxi-signs': the sign text has errors: …* (the text, read with the kit's glyph names, isn't valid);
+- *… kit 'my-taxi-signs': its pieces can't be merged: …* (a problem with the kit's pieces; see [Pieces](#pieces)).
 
 The CONSOLE logs each kit problem once, with the first sign it hit. A scenery pack export writes such a sign as X-Plane's own sign with the same text, so no sign is lost; change the text or size, choose another kit, or fix the kit.
+
+Some differences between a kit's pieces don't stop a sign from being drawn, but X-Plane may draw it a little differently from each piece alone: pieces with other object settings than the glyphs (`GLOBAL_luminance` and the like) or LODs that don't fit together (see [Pieces](#pieces)). The CONSOLE logs each such difference once per kit, with how many signs it concerns, for example *Kit 'my-taxi-signs': GLOBAL_luminance 63 for the whole sign (most of its glyphs have it), not 95 as its blank pieces have (727 signs)*, and the export report lists it the same way. They aren't **VALIDATION** findings.
 
 ### Validation
 
@@ -184,14 +187,15 @@ An export with **Overlay placements** but not **Airports** places the kit signs 
 
 ### Sign objects from earlier exports
 
-When signs change, objects an earlier export generated may no longer be used. The export lists them as a warning (*objects/signs/my-taxi-signs: 3 sign objects are left from an earlier export*), or deletes them when **Remove DSF tiles the project no longer places anything in** is ticked. Only files named like generated objects (`sign-<size>-<16 hex digits>.obj`) are ever removed, never the kit's own files or anything else in the folder.
+When signs change, objects an earlier export generated may no longer be used. The export lists them as a warning (*objects/signs/my-taxi-signs: 3 sign objects are left from an earlier export*), or deletes them when **Remove DSF tiles and sign objects the project no longer uses** is ticked. Only files named like generated objects (`sign-<size>-<16 hex digits>.obj`) are ever removed, never the kit's own files or anything else in the folder.
 
 ### The Scenery Gateway and WorldEditor
 
 The Scenery Gateway takes airports that use X-Plane's own art: it can't hold the objects a kit sign becomes. Today you upload through WorldEditor (see [Importing and exporting](import-export.md#exporting-for-worldeditor)), and WorldEditor has no sign kits.
 
-- Exporting `earth.wed.xml` (**File › Export › WorldEditor Project (earth.wed.xml)…**, or the **earth.wed.xml** option of a pack export) writes every kit sign as X-Plane's own sign with the same text and size, and warns *WED has no sign kits*. The project keeps the signs' kits.
-- A project saved as `earth.wed.xml` can't keep sign kits at all: save it as `.edX` or `.sex` to use them.
+- Exporting `earth.wed.xml` (**File › Export › WorldEditor Project (earth.wed.xml)…**, or the **earth.wed.xml** option of a pack export) writes every kit sign as X-Plane's own sign with the same text and size, and warns *KTST: WED has no sign kits; signs drawn with one were written as X-Plane's own signs*. The project keeps the signs' kits.
+- When the project has sign kits, or an airport has a default kit, the export also warns that `earth.wed.xml` can't keep them, naming them: *WED has no sign kits: the project's sign kits (my-taxi-signs) and the default sign kit of KTST aren't kept in earth.wed.xml (a .edX or .sex project keeps them)*.
+- A project saved as `earth.wed.xml` can't keep sign kits at all: saving it gives the same warnings, and opening the file again finds no kits, no airport default kits and no sign kit choices. Save it as `.edX` or `.sex` to use them.
 
 ## Making a kit
 
@@ -199,7 +203,7 @@ The rest of this chapter is for kit authors: how a kit folder is laid out, how t
 
 ### The kit folder
 
-A kit is a folder holding `signkit.json` and its art. Inside it, one folder per sign size; inside each size folder, one folder per color, a folder of blank pieces, and the housing and post pieces:
+A kit is a folder holding `signkit.json` and its art. Inside it, one folder per sign size; inside each size folder, one folder per color the size has, a folder of blank pieces, and the housing and post pieces:
 
 ```text
 My taxi signs/
@@ -211,11 +215,11 @@ My taxi signs/
         Yellow/                 A.obj  B.obj  …  Arrow_L.obj  Divider.obj  Logo.obj  Space_1.obj  Space_4.obj  Space_16.obj
         Red/                    the same names, drawn in red
         Location/               the same names, plus Start.obj and End.obj
-        Distance/               1.obj  2.obj  …  Space_*.obj
         Symbols/                Hazard.obj  Crest.obj  Space_*.obj
         Blank/                  Space_1.obj  Space_4.obj  Space_16.obj
     Medium/                     size 2, the same folders
-    Large/                      size 3, the same folders
+    Large/                      size 3 and size 5, the same folders, plus:
+        Distance/               1.obj  2.obj  …  Space_*.obj
 ```
 
 The folder names are yours: the manifest names each one. The editor finds a piece by joining folders:
@@ -228,8 +232,16 @@ The folder names are yours: the manifest names each one. The editor finds a piec
 
 A folder of `""` is the folder above it. Piece names can include folders of their own (`Glyphs/A.obj`). Letter case in names doesn't matter, so a kit made on Windows works on Linux and macOS.
 
+**A size has the colors whose glyph pieces are in its folders.** A size need not have every color the manifest describes: a color none of whose glyph pieces are at a size isn't offered at that size, so distance pieces can be only in the distance sizes' folders and taxiway colors only in the taxiway sizes'. A sign in a color its size doesn't have can't be drawn with the kit (*kit 'my-taxi-signs' has no red pieces at size 4*), and the SIGN EDITOR greys out that color's glyphs at that size. Point at a kit's **Sizes** in **SIGN KITS** to see what each size has.
+
 > [!IMPORTANT]
-> Every size folder must hold every piece the manifest names, for every color it describes: the kit doesn't load while a piece file is missing (*Missing piece file: Medium/Red/A.obj*). Two sizes can share a folder when their pieces are the same.
+> The kit doesn't load while a piece it needs is missing (*Missing piece file: Medium/Red/A.obj*):
+>
+> - a color that has any of its glyph pieces at a size needs all of them there, with its fillers and caps;
+> - a size that has any color needs the pieces every sign of it is built on: the blank pieces, the housing pieces and their end cap, and the post;
+> - every size must have at least one color (*sizes.1 has none of the colours' glyph pieces (its folder is 'Smal')*: often a misspelled folder), and every color must be at some size (*colors.distance has its glyph pieces in no size's folder (its folder is 'Distance' in each)*).
+>
+> Two sizes can share a folder when their pieces are the same.
 
 ### Pieces
 
@@ -247,7 +259,7 @@ The editor merges a sign's pieces into one object, which only works for static o
 - **Textures.** Every piece that draws something must use the same textures (the day, lit and normal textures, with the same normal map settings), unless the manifest names the kit's textures with [`textures`](#textures). A piece names its textures relative to its own file, as usual, and they must be inside the kit folder.
 - **Lights.** `LIGHT_CUSTOM` and `LIGHT_SPILL_CUSTOM` lights are kept, and a spill light's aim turns with a back piece. `LIGHT_NAMED` and `LIGHT_PARAM` lights can't be turned, so a piece with one can't be used on the back face.
 - **LODs.** The pieces' `ATTR_LOD` ranges are combined by distance. Give every piece the same ranges, or none.
-- **Object settings** such as `GLOBAL_luminance`, `GLOBAL_specular`, `BLEND_GLASS` or a layer group apply to the whole merged sign: it takes the values most of its glyph pieces have. Give your pieces the same settings. `GLOBAL_no_blend`, `GLOBAL_shadow_blend` and `GLOBAL_no_shadow` stay with each piece.
+- **Object settings** such as `GLOBAL_luminance`, `GLOBAL_specular`, `BLEND_GLASS` or a layer group apply to the whole merged sign: it takes the values most of its glyph pieces have. Give your pieces the same settings. `GLOBAL_no_blend`, `GLOBAL_shadow_blend` and `GLOBAL_no_shadow` stay with each piece. A setting other pieces have otherwise is a warning naming the kind of piece (other glyphs, caps, fillers, blank pieces, frame pieces, supports), logged once per kit (see [Signs a kit can't draw](#signs-a-kit-cant-draw)).
 
 ### How a sign is laid out
 
@@ -310,7 +322,7 @@ The sign is 123 units, 1.107 m at 0.009 m a unit. Its posts stand 16 units in fr
 | `spacing` | object | The gaps between glyphs (below). Without it, glyphs touch. |
 | `frame` | object | The housing (below). |
 | `support` | object | The posts (below). |
-| `pads` | object | A ground pad per size: `{ "1": "lib/…/pad.obj" }`, library paths. Read, but not placed yet. |
+| `pads` | object | A ground pad per size: `{ "1": "lib/…/pad.obj" }`, keys `"1"` to `"5"`, library paths. Read, but not placed yet. |
 | `textures` | object | The textures every sign names (below). |
 
 #### sizes
@@ -369,7 +381,7 @@ One entry per color the kit has, at least one: `yellow` (`@Y`, directions), `red
 | `defaultGap` | units, default 0 | The gap when no rule below applies. |
 | `left` | `{ class: [glyph, …] }` | The class of each glyph's left side, used when it is the second of two glyphs. |
 | `right` | `{ class: [glyph, …] }` | The class of each glyph's right side, used when it is the first. |
-| `table` | `[[right class, left class, gap], …]` | The gap after a glyph whose right side has the first class and before one whose left side has the second. `"*"` stands for any glyph. |
+| `table` | `[[right class, left class, gap], …]` | The gap after a glyph whose right side has the first class and before one whose left side has the second. `"*"` stands for any glyph, on one side: a row `["*", "*", gap]` would never be used, so it is refused (that gap is `defaultGap`). |
 | `pairs` | `[[first, second, gap], …]` | The gap between two particular glyphs, which wins over the classes. |
 
 A glyph can be in only one class on each side. Classes keep the table short: a kit might give `A`, `T`, `V` and `Y` an "open" side, `B`, `D` and `E` a "straight" one, and list the gaps between kinds of side rather than between every pair of letters.
@@ -415,7 +427,7 @@ Which glyphs a color can show is X-Plane's rule, not the kit's: a location run t
 
 The id names the kit everywhere: projects store it with every sign and airport that uses the kit, and the export writes the kit's objects to `objects/signs/<id>`. So:
 
-- use letters, digits, `.`, `_` and `-`, and make it a folder name every system accepts (not `CON`, `NUL`, `COM1`…, and not ending in a dot);
+- use letters, digits, `.`, `_` and `-`, and make it a folder name every system accepts (not `CON`, `NUL`, `COM1`… in any case or with an extension, not `.` or `..`, not ending in a dot, at most 255 characters): the kit doesn't load otherwise (*id can't name the kit's export folder: "CON" is a reserved name on Windows*);
 - never `xplane`, in any case: that id means X-Plane's own signs;
 - keep it once projects use the kit: their signs and airports name the kit by it, so to them a kit with a new id is another kit;
 - don't give two kits ids that differ only in letter case.
@@ -488,7 +500,7 @@ A complete manifest for a made-up kit, the one the layout example above uses. A 
 
 What it gives you:
 
-- Sizes 1 to 3, and size 5 (small distance remaining signs) from the large pieces with the shorter face centred. It has no size 4.
+- Sizes 1 to 3, and size 5 (small distance remaining signs) from the large pieces with the shorter face centred. It has no size 4. Its distance pieces are only in `Large/Distance`, so sizes 3 and 5 have the distance color and sizes 1 and 2 don't.
 - Yellow, red and location signs from one table of letters, each in its own folder. Red glyphs are 3 units wider than the table says; location runs have caps and no start or end pad.
 - `{logo}`, a glyph of the kit's own in any of those three colors, and `{crest}`, a symbol of its own.
 - Gaps of 7 units from `1` to `1` (a pair), 3 from `B` to `C` (a round side meets a round side), 5 from `1` to `B` (straight meets straight), and 4 between any other two glyphs (a round side before anything, and the default).
@@ -506,14 +518,18 @@ The import dialog, **SIGN KITS** and **VALIDATION** show what keeps a kit from l
 | *signkit.json is not JSON: …* | A JSON syntax error, such as a missing comma or a comment. |
 | *format must be 1 (the manifest format this build reads)* | A manifest format this editor doesn't read. Without `format`: *format is missing*. |
 | *id must not be "xplane" in any case (it names X-Plane's own signs)* | Choose another id. |
-| *sizes.6 is not a sign size (1 to 5)* | Sizes are `apt.dat`'s codes 1 to 5. |
+| *id can't name the kit's export folder: "CON" is a reserved name on Windows* | Choose an id every system accepts as a folder name (see [Ids](#ids)). |
+| *sizes.6 is not a sign size (1 to 5)* | Sizes are `apt.dat`'s codes 1 to 5; so are the keys of `pads` (*pads.20 is not a sign size (1 to 5)*). |
 | *sizes.1.unit must be a positive number* | Every size needs its unit, more than 0. |
 | *colors.yellow.glyphs names no glyph table: 'letter'* | A name that doesn't match a table, filler series and so on. |
 | *glyphs.letters.Logo is not a glyph name (…)* | Kit glyph names are lower case; see [Glyph names](#glyph-names). |
 | *glyphs.letters.A width must be a positive number* | Widths are more than 0 units. |
 | *glyphs.letters.A piece must be a path inside the kit folder (…)* | Paths are relative, `/` separated, without `..`. |
 | *glyphs 'crest' is both a symbol (colors.fixed) and a yellow glyph* | A kit glyph is either a symbol or a colored glyph. |
-| *Missing piece file: Medium/Red/A.obj* | A piece the manifest names isn't there, in one of the size and color folders. |
+| *spacing.table.3 is ["\*", "\*", gap], which is never used: put that gap in spacing.defaultGap* | The gap between two glyphs no other rule covers is `defaultGap`. |
+| *Missing piece file: Medium/Red/A.obj* | A piece the kit needs isn't there: a color with some of its glyph pieces at a size needs them all, and a size with any color needs its blank, housing and post pieces (see [The kit folder](#the-kit-folder)). |
+| *sizes.1 has none of the colours' glyph pieces (its folder is 'Smal')* | The size has nothing to show: often a misspelled folder. |
+| *colors.red has its glyph pieces in no size's folder (its folder is 'Red' in each)* | No size has the color: often a misspelled color folder. |
 
 A kit that loads can still fail to draw a sign. Those problems name the sign's kit and appear where the sign is used (see [Signs a kit can't draw](#signs-a-kit-cant-draw)):
 
@@ -521,11 +537,12 @@ A kit that loads can still fail to draw a sign. Those problems name the sign's k
 |---|---|
 | *kit '…' can't show '.' in yellow* | No piece for that glyph in that color's table. |
 | *kit '…' has no size 4*, *… has no red colour*, *… has no 'hazard' symbol* | The kit doesn't describe that size, color or symbol. |
-| *kit '…': the kit's 'fill' fillers can't make 9 units* | The filler series can't add up to a pad, gap or blank; add a 1-unit piece. |
-| *kit '…': the kit's frame pieces can't make 123 units* | The same for the housing. |
-| *Piece '…' names other textures than '…'* | The pieces don't share textures: use the same, or add `textures`. |
-| *Piece '…' can't be part of a sign: …* | The piece isn't a static object (animation, manipulators and so on). |
-| *Piece '…' is placed on the back, and its LIGHT_NAMED … can't be turned with it* | Use `LIGHT_CUSTOM` or `LIGHT_SPILL_CUSTOM` in pieces used on the back. |
+| *kit '…' has no red pieces at size 4*, *… has no symbols at size 4* | The kit has the color, but its pieces aren't in that size's folders. |
+| *kit '…' can't make 9 units from its 'fill' fillers* | The filler series can't add up to a pad or gap; add a 1-unit piece. *… can't make the shorter face's 9 units from its 'fill' fillers* is the same for the blank. |
+| *kit '…' can't make the sign's 123 units from its frame pieces* | The same for the housing. |
+| *kit '…': its pieces can't be merged: piece '…' names other textures than '…'* | The pieces don't share textures: use the same, or add `textures`. |
+| *kit '…': its pieces can't be merged: piece '…' can't be part of a sign: …* | The piece isn't a static object (animation, manipulators and so on). |
+| *kit '…': its pieces can't be merged: piece '…' is placed on the back, and its LIGHT_NAMED … can't be turned with it* | Use `LIGHT_CUSTOM` or `LIGHT_SPILL_CUSTOM` in pieces used on the back. |
 
 ## Converting a sign set you bought
 
@@ -548,4 +565,3 @@ Some commercial sign sets are modular already: they ship their pieces and a file
 - **Ground pads:** a kit's `pads` are read but not placed, in the viewport or the export.
 - **Post positions** follow the kit's `support` rule. A sign can't move its posts.
 - **Large airports** build kit signs more slowly than X-Plane's: each distinct sign is laid out and merged once, so an airport with a thousand kit signs can take several seconds to show.
-- **Every color in every size:** a kit must have every color's pieces in every size folder, even where X-Plane's rules don't use them.

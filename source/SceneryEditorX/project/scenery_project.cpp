@@ -1005,7 +1005,7 @@ namespace SceneryEditorX::ProjectFile
 			if (!layout.errors.empty())
 				verdict = { KitSignFault::Layout, XPlane::DescribeKitLayoutError(kitId, layout.errors.front()) };
 			else if (!XPlane::BuildKitSignObject(kit, layout, pieces, object, &error))
-				verdict = { KitSignFault::Merge, "kit '" + kitId + "': its pieces can't be merged: " + error };
+				verdict = { KitSignFault::Merge, XPlane::DescribeKitMergeError(kitId, error) };
 			else if (!XPlane::WriteObj8(object, obj, &error))
 				verdict = { KitSignFault::Merge, "kit '" + kitId + "': the merged sign can't be written: " + error };
 		}
@@ -1017,18 +1017,11 @@ namespace SceneryEditorX::ProjectFile
 		return verdict;
 	}
 
-	ProjectSignKits LoadProjectSignKits(const SceneryProject &project, const std::filesystem::path &projectFolder)
+	namespace
 	{
-		ProjectSignKits loaded;
-		loaded.projectFolder = projectFolder;
-		for (const SignKitReference &reference : project.signKits)
-		{
-			ProjectSignKit &entry = loaded.kits[reference.id];
-			entry.reference = reference;	// The last entry with an id is the one its signs use
-			++entry.listed;
-		}
-
-		for (auto &[id, entry] : loaded.kits)
+		/* @brief Reads one kit of the project's list (reference and listed count set), as LoadProjectSignKits does. */
+		void ReadProjectSignKit(const std::string &id, ProjectSignKit &entry,
+			const std::filesystem::path &projectFolder)
 		{
 			try
 			{
@@ -1036,19 +1029,19 @@ namespace SceneryEditorX::ProjectFile
 				{
 					entry.issue = SignKitIssue::XPlaneId;
 					entry.problem = "kit '" + id + "' can't be used: '" + id + "' names X-Plane's own signs";
-					continue;
+					return;
 				}
 				if (const std::string why = VFS::CheckPortableName(id); !why.empty())
 				{
 					entry.issue = SignKitIssue::BadId;
 					entry.problem = "kit '" + id + "' can't name a folder in " + SIGN_KIT_OBJECTS_FOLDER + ": " + why;
-					continue;
+					return;
 				}
 				if (projectFolder.empty())
 				{
 					entry.issue = SignKitIssue::NoProjectFolder;
 					entry.problem = "kit '" + id + "' can't be read: the project has no folder yet (save it first)";
-					continue;
+					return;
 				}
 				entry.folder = (projectFolder / VFS::FromUtf8(entry.reference.folder)).lexically_normal();
 				entry.outsideProject = !VFS::IsInside(entry.folder, projectFolder);
@@ -1062,7 +1055,7 @@ namespace SceneryEditorX::ProjectFile
 					if (result.errors.size() > 1)
 						entry.problem += " (and " + std::to_string(result.errors.size() - 1) + " more problems)";
 					entry.errors = std::move(result.errors);
-					continue;
+					return;
 				}
 				entry.parse = result.kit->GetParseOptions();
 				entry.kit = std::make_shared<const XPlane::SignKit>(std::move(*result.kit));
@@ -1075,7 +1068,46 @@ namespace SceneryEditorX::ProjectFile
 				entry.kit.reset();
 			}
 		}
+	}
+
+	ProjectSignKits LoadProjectSignKits(const SceneryProject &project, const std::filesystem::path &projectFolder)
+	{
+		ProjectSignKits loaded;
+		loaded.projectFolder = projectFolder;
+		for (const SignKitReference &reference : project.signKits)
+		{
+			ProjectSignKit &entry = loaded.kits[reference.id];
+			entry.reference = reference;	// The last entry with an id is the one its signs use
+			++entry.listed;
+		}
+		for (auto &[id, entry] : loaded.kits)
+			ReadProjectSignKit(id, entry, projectFolder);
 		return loaded;
+	}
+
+	bool ReloadProjectSignKit(ProjectSignKits &kits, const std::string_view id)
+	{
+		const auto it = kits.kits.find(id);
+		if (it == kits.kits.end())
+			return false;
+		ProjectSignKit &entry = it->second;
+
+		// What was read with it goes: its pieces (by folder) and its signs' verdicts (keyed "<id>\n...")
+		if (!entry.folder.empty())
+			kits.pieces.Forget(entry.folder);
+		const std::string prefix = std::string(id) + '\n';
+		for (auto verdict = kits.checked.lower_bound(prefix);
+			verdict != kits.checked.end() && verdict->first.starts_with(prefix);)
+		{
+			verdict = kits.checked.erase(verdict);
+		}
+
+		ProjectSignKit fresh;
+		fresh.reference = std::move(entry.reference);
+		fresh.listed = entry.listed;
+		entry = std::move(fresh);
+		ReadProjectSignKit(it->first, entry, kits.projectFolder);
+		return true;
 	}
 
 	namespace

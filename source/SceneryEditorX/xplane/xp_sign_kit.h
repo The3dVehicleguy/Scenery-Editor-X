@@ -59,8 +59,8 @@ namespace SceneryEditorX::XPlane
 	 * Format 1 of signkit.json (unknown fields are ignored; every path is relative and '/' separated, and the folders
 	 * and pieces are joined as <size folder>/<colour folder>/<piece>):
 	 *
-	 *   format 1, id (letters, digits . _ -; never XPLANE_SIGN_KIT_ID in any case), name, kind "modular",
-	 *   author / notes (optional)
+	 *   format 1, id (letters, digits . _ -, a name VFS::CheckPortableName accepts, as it names the kit's export
+	 *   folder; never XPLANE_SIGN_KIT_ID in any case), name, kind "modular", author / notes (optional)
 	 *   sizes        { "1".."5": { folder, unit (m), centreShorterFace (bool) } }
 	 *   shorterFace  "start" | "end": where the shorter face's blank goes (reading order) unless its size centres it
 	 *   loneEndPad   false: a run of one glyph that follows another run and ends a face gets no end pad
@@ -72,15 +72,21 @@ namespace SceneryEditorX::XPlane
 	 *                gapBefore, gapAfter, innerPad, startCap / endCap ([piece, width]), widthExtra, gapAdjust,
 	 *                joinPrevious, spacing } }
 	 *   spacing      { defaultGap, left / right: { class: [glyph...] }, table: [[right class, left class, gap]] ("*"
-	 *                is any glyph), pairs: [[first, second, gap]] }
+	 *                is any glyph; ["*", "*", gap] is refused: that gap is defaultGap), pairs: [[first, second, gap]] }
 	 *   frame        { pieces: [[piece, width], ...], end: piece }
 	 *   support      { piece, spacing, inset, minCount, merge }: merge (default false) puts the supports in the
 	 *                sign's object; otherwise each is placed as an object of its own
-	 *   pads         { size code: library path } (placed as separate objects; not part of the kit)
+	 *   pads         { "1".."5": library path } (placed as separate objects; not part of the kit)
 	 *   textures     { day, lit, normal, normalMetalness (bool) }: what every merged sign names (TEXTURE, TEXTURE_LIT,
 	 *                TEXTURE_NORMAL, NORMAL_METALNESS), relative to the kit folder, whatever the pieces say (AEP's
 	 *                RULES BaseTexture / LitTexture / NormalTexture). Optional: without it every piece must name the
 	 *                same textures. Not looked for on disk (X-Plane reads the .dds of a .png's name).
+	 *
+	 * A size need not have every colour: a colour none of whose glyph pieces are in a size's folders isn't offered at
+	 * that size (SignKitSize::colors), so distance pieces can be only in the distance sizes' folders. A colour that has
+	 * any of its glyph pieces at a size needs all of its pieces there (glyphs, fillers, caps); a size that offers any
+	 * colour needs its structural pieces (the blank fillers, the frame series and end cap, the support). A size that
+	 * offers no colour, or a colour no size offers, keeps the kit from loading (LoadSignKit).
 	 */
 
 	/* @brief A piece of a kit and the units it advances the layout by (the art may overhang it). */
@@ -104,6 +110,10 @@ namespace SceneryEditorX::XPlane
 		std::string folder;				/* Inside the kit folder; "" is the kit folder itself */
 		float unit = 0.0f;				/* Metres per unit */
 		bool centreShorterFace = false;	/* The shorter face is centred (its odd unit after it) */
+		/* Indexed by SignColor: false where the colour's glyph pieces aren't in this size's folders (LoadSignKit);
+		   ParseSignKit, which reads no files, leaves them all true. A colour is offered only where
+		   SignKitColor::present too (SignKit::OffersColor). */
+		std::array<bool, 5> colors = { true, true, true, true, true };
 	};
 
 	/* @brief How far apart two glyphs of a run are, in units. */
@@ -192,6 +202,12 @@ namespace SceneryEditorX::XPlane
 		/* @brief The kit's own glyph names (fixed when they are in the fixed colour's table). */
 		[[nodiscard]] std::vector<SignKitGlyphName> GetGlyphNames() const;
 
+		/**
+		 * @brief Whether the kit has the size (1 to 5), describes the colour (SignColor::Fixed: symbols) and has the
+		 * colour's pieces at that size.
+		 */
+		[[nodiscard]] bool OffersColor(int sizeCode, SignColor color) const;
+
 		/* @brief Parser options that accept the kit's glyphs. */
 		[[nodiscard]] SignParseOptions GetParseOptions() const;
 	};
@@ -206,7 +222,12 @@ namespace SceneryEditorX::XPlane
 	/* @brief Reads a manifest's text; checks fields and paths but not that the files exist. Never throws. */
 	SignKitLoadResult ParseSignKit(std::string_view json);
 
-	/* @brief Reads <folder>/signkit.json and checks that every piece it names exists. Never throws. */
+	/**
+	 * @brief Reads <folder>/signkit.json and checks its piece files: which colours each size offers
+	 * (SignKitSize::colors: those with any of their glyph pieces there), that every piece of an offered colour and the
+	 * structural pieces of a size that offers any are there, that every size offers a colour and every colour is
+	 * offered at a size. Never throws.
+	 */
 	SignKitLoadResult LoadSignKit(const std::filesystem::path &folder);
 
 	/* @brief What a placed piece is for. */
@@ -249,7 +270,8 @@ namespace SceneryEditorX::XPlane
 
 	/**
 	 * @brief Lays a sign out with a kit. Reading order is the viewer's: the front from -x to +x, the back from +x to
-	 * -x. Text with errors, a size or colour the kit lacks, or a glyph it can't show give errors and no pieces.
+	 * -x. Text with errors, a size or colour the kit lacks (or a colour it has no pieces of at that size), or a glyph
+	 * it can't show give errors and no pieces.
 	 */
 	SignKitLayout LayoutKitSign(const SignKit &kit, const SignText &text, int sizeCode);
 
@@ -258,16 +280,26 @@ namespace SceneryEditorX::XPlane
 		const SignKitLayoutOptions &options);
 
 	/**
-	 * @brief A LayoutKitSign error naming the kit by the id signs use, as the viewport, the export and validation word
-	 * it: "The kit can't show '.' in yellow" -> "kit 'x' can't show '.' in yellow", anything else -> "kit 'x': ...".
+	 * @brief A LayoutKitSign error (or another message about a kit sign: a BuildKitSignObject warning, a flat view's
+	 * error) naming the kit by the id signs use, as the viewport, the export and validation word it: "The kit can't
+	 * show '.' in yellow" -> "kit 'x' can't show '.' in yellow", "The kit's ..." -> "kit 'x': its ...", anything else
+	 * -> "kit 'x': ..." with a capitalised first word in lower case ("The sign text has errors: ..." -> "kit 'x': the
+	 * sign text has errors: ..."; "GLOBAL_luminance ..." stays as it is).
 	 */
 	std::string DescribeKitLayoutError(std::string_view kitId, std::string message);
 
 	/**
+	 * @brief A BuildKitSignObject error as the viewport, the export and validation word it: "kit 'x': its pieces can't
+	 * be merged: piece 'a.obj' ..." (the error's capitalised first word in lower case).
+	 */
+	std::string DescribeKitMergeError(std::string_view kitId, std::string error);
+
+	/**
 	 * @brief Whether LayoutKitSign can place a glyph in a colour at a size: the kit has that size, that colour
-	 * (SignColor::Fixed: its symbols) and the glyph in that colour's glyph table. It says nothing about whether
-	 * X-Plane's sign text allows the glyph in that colour (CanShowGlyph) or whether a whole sign fits the kit's
-	 * fillers. False, and *why in LayoutKitSign's words ("The kit can't show '.' in yellow"), when it can't.
+	 * (SignColor::Fixed: its symbols) and its pieces at that size (SignKit::OffersColor), and the glyph in that
+	 * colour's glyph table. It says nothing about whether X-Plane's sign text allows the glyph in that colour
+	 * (CanShowGlyph) or whether a whole sign fits the kit's fillers. False, and *why in LayoutKitSign's words ("The kit
+	 * can't show '.' in yellow", "The kit has no red pieces at size 4"), when it can't.
 	 */
 	bool CanKitShowGlyph(const SignKit &kit, std::string_view name, SignColor color, int sizeCode,
 		std::string *why = nullptr);
@@ -293,6 +325,9 @@ namespace SceneryEditorX::XPlane
 
 		/* @brief Forgets every piece; pointers Get() returned become invalid. */
 		void Clear();
+
+		/* @brief Forgets the pieces of the kit in this folder (it is read again); their pointers become invalid. */
+		void Forget(const std::filesystem::path &kitFolder);
 
 		/* @brief Pieces read (or failed) so far. */
 		[[nodiscard]] size_t GetSize() const { return m_Entries.size(); }
@@ -327,7 +362,9 @@ namespace SceneryEditorX::XPlane
 	 *    ATTR_LOD_draped, BLEND_GLASS, BLEND_HASH, SUPER_ROUGHNESS, WEATHER_TRANSPARENT, SNOW_ALBEDO_LUMA): the values
 	 *    most of the sign's glyphs have (the sign's content, whose settings its author tuned; without glyphs its face
 	 *    pieces, else all its pieces; the first one's on a tie). A setting other pieces have otherwise is named in
-	 *    out.warnings, with the first piece that differs. (AEP: glyphs GLOBAL_luminance 63, blank fillers 95.)
+	 *    out.warnings with the kinds of piece that differ (other glyphs, caps, fillers, blank pieces, frame pieces,
+	 *    supports), not the pieces themselves, so the same difference reads the same on every sign of the kit (AEP:
+	 *    glyphs GLOBAL_luminance 63, blank fillers 95: "... not 95 as its blank pieces have").
 	 *  - Lights: every light with its LOD, placed like the vertices; a back piece's LIGHT_SPILL_CUSTOM aim turns with
 	 *    it (dx and dz negated). LIGHT_CUSTOM has no aim. LIGHT_NAMED and LIGHT_PARAM on a back piece are refused:
 	 *    their aim, if they have one, can't be turned.

@@ -1082,6 +1082,29 @@ namespace SceneryEditorX::ToolsSelfTest
 			Check(reloaded && reloaded->kit && reloaded->kit != first && EditorHistory::GetRevision() == steps,
 				"sign kits (project): Reload reads it again (no undo step)");
 
+			// Its row's Reload reads only it again: the project's other kits stay the same objects
+			std::map<std::string, std::shared_ptr<const XPlane::SignKit>> others;
+			if (kits)
+			{
+				for (const auto &[otherId, entry] : kits->kits)
+				{
+					if (otherId != id)
+						others.emplace(otherId, entry.kit);
+				}
+			}
+			const std::shared_ptr<const XPlane::SignKit> second = reloaded ? reloaded->kit : nullptr;
+			const bool alone = EditorProjects::ReloadSignKit(id);
+			kits = EditorProjects::GetSignKits();
+			const ProjectSignKit *rowReloaded = kits ? kits->Find(id) : nullptr;
+			const bool othersKept = kits && std::ranges::all_of(others, [kits](const auto &other)
+			{
+				const ProjectSignKit *entry = kits->Find(other.first);
+				return entry && entry->kit == other.second;
+			});
+			Check(alone && rowReloaded && rowReloaded->kit && rowReloaded->kit != second && othersKept &&
+				EditorHistory::GetRevision() == steps, std::format("sign kits (project): its row's Reload reads only "
+				"it again ({} other kit(s) kept as they were)", others.size()));
+
 			// The shown airport's default, and back
 			const ProjectAirport *shown = EditorProjects::GetShownProjectAirport();
 			if (shown)

@@ -717,7 +717,11 @@ namespace SceneryEditorX::ProjectDialogs
 				ImGui::Checkbox("library.txt", &exporter.options.library);
 			ImGui::Checkbox("earth.wed.xml  (open the pack in WorldEditor)", &exporter.options.wed);
 			ImGui::Checkbox("Include hidden items", &exporter.options.includeHidden);
-			ImGui::Checkbox("Remove DSF tiles the project no longer places anything in", &exporter.options.removeStaleTiles);
+			ImGui::Checkbox(TrL("Remove DSF tiles and sign objects the project no longer uses"),
+				&exporter.options.removeStaleTiles);
+			EditorUI::ItemTooltip("Deletes the DSF tiles in Earth nav data the project no longer places anything in, "
+				"and the sign objects an earlier export generated for kit signs (objects/signs/<kit id>/sign-*.obj) "
+				"that no sign uses now. Left unticked, the export lists them as warnings");
 			ImGui::BeginDisabled(!inCustomScenery);
 			ImGui::Checkbox("List the pack in scenery_packs.ini", &exporter.registerPack);
 			ImGui::EndDisabled();

@@ -587,6 +587,29 @@ namespace SceneryEditorX::EditorProjects
 			state.signKitsRead = false;
 		}
 
+		/* @brief Logs how a kit of the project was read: what keeps it from being used, or where it came from. */
+		void LogSignKit(const std::string &id, const ProjectSignKit &kit)
+		{
+			if (kit.listed > 1)
+			{
+				EDITOR_WARN_TAG(LOG_TAG, "The project lists sign kit '{}' {} times; the last, {}, is used", id,
+					kit.listed, kit.reference.folder);
+			}
+			if (!kit.kit)
+			{
+				EDITOR_WARN_TAG(LOG_TAG, "Sign {}; its signs are drawn as invalid signs", kit.problem);
+				for (size_t i = 1; i < kit.errors.size(); ++i)
+					EDITOR_WARN_TAG(LOG_TAG, "  {}", kit.errors[i]);
+				return;
+			}
+			if (kit.kit->id != id)
+			{
+				EDITOR_WARN_TAG(LOG_TAG, "The sign kit in {} calls itself '{}'; the project's signs name it '{}'",
+					ToUtf8(kit.folder), kit.kit->id, id);
+			}
+			EDITOR_INFO_TAG(LOG_TAG, "Sign kit '{}' ({}) read from {}", id, kit.kit->name, ToUtf8(kit.folder));
+		}
+
 		/**
 		 * @brief Reads the project's sign kits (LoadProjectSignKits, as the export reads them) when its list or its
 		 * folder changed, or they were dropped; what keeps a kit from being used is logged (validation lists it too).
@@ -601,26 +624,7 @@ namespace SceneryEditorX::EditorProjects
 				return false;
 			state.signKits = LoadProjectSignKits(project, folder);
 			for (const auto &[id, kit] : state.signKits.kits)
-			{
-				if (kit.listed > 1)
-				{
-					EDITOR_WARN_TAG(LOG_TAG, "The project lists sign kit '{}' {} times; the last, {}, is used", id,
-						kit.listed, kit.reference.folder);
-				}
-				if (!kit.kit)
-				{
-					EDITOR_WARN_TAG(LOG_TAG, "Sign {}; its signs are drawn as invalid signs", kit.problem);
-					for (size_t i = 1; i < kit.errors.size(); ++i)
-						EDITOR_WARN_TAG(LOG_TAG, "  {}", kit.errors[i]);
-					continue;
-				}
-				if (kit.kit->id != id)
-				{
-					EDITOR_WARN_TAG(LOG_TAG, "The sign kit in {} calls itself '{}'; the project's signs name it "
-						"'{}'", ToUtf8(kit.folder), kit.kit->id, id);
-				}
-				EDITOR_INFO_TAG(LOG_TAG, "Sign kit '{}' ({}) read from {}", id, kit.kit->name, ToUtf8(kit.folder));
-			}
+				LogSignKit(id, kit);
 			state.signKitList = project.signKits;
 			state.signKitFolder = folder;
 			state.signKitsRead = true;
@@ -1781,6 +1785,21 @@ namespace SceneryEditorX::EditorProjects
 		RefreshSignKits();				// The next Tick gives them to the scene (a new read: the signs are redrawn)
 		state.validationRevision = ~0ull;
 		EDITOR_INFO_TAG(LOG_TAG, "Sign kits read again from their folders ({} listed)", state.signKits.kits.size());
+	}
+
+	bool ReloadSignKit(const std::string &id)
+	{
+		State &state = GetState();
+		if (!state.document.IsOpen())
+			return false;
+		RefreshSignKits();				// As read from today's list and folder: only then can one be read alone
+		if (!ReloadProjectSignKit(state.signKits, id))
+			return false;
+		LogSignKit(id, *state.signKits.Find(id));
+		++state.signKitsGeneration;		// The next Tick gives the scene the kits: it keeps what it made with the others
+		state.validationRevision = ~0ull;
+		EDITOR_INFO_TAG(LOG_TAG, "Sign kit '{}' read again from its folder", id);
+		return true;
 	}
 
 	bool SetDefaultSignKit(const std::string &airportId, const std::string &kitId)

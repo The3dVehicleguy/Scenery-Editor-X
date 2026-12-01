@@ -132,7 +132,7 @@ The **Sign kit** button in the toolbar opens a list:
 | **Airport default (…)** | The airport's default kit, named in brackets (the airport's **Default sign kit** in **PROPERTIES**). If the airport's default is X-Plane, it reads *Airport default (X-Plane)*. A new sign starts here. |
 | **X-Plane** | X-Plane's own sign (apt.dat row 20), whatever the airport's default is. |
 | A kit's name | One of the project's sign kits. A kit the sign names that the project doesn't list is shown as *id (missing)*. |
-| **Kit default (Start / End)**, **Start**, **End** | Shown when the choice is a kit: which end of the shorter face the kit fills with blank pieces when the front and back aren't as long as each other, in that face's reading order. **Kit default** is the kit's own choice, named in brackets. |
+| **Kit default (Start / End)**, **Start**, **End** | Shown when the choice is a kit: which end of the shorter face the kit fills with blank pieces when the front and back aren't as long as each other, in that face's reading order. **Kit default** is the kit's own choice, named in brackets. Greyed out at a size where the kit centres the shorter face (see [Choosing the kit a sign is drawn with](sign-kits.md#choosing-the-kit-a-sign-is-drawn-with)). |
 | **Manage sign kits…** | Opens the **PROJECT** panel at **SIGN KITS**. A project without kits shows **Import a sign kit in PROJECT…** instead of a list of kits. |
 
 Each choice is one step of the panel's undo, like an edit of the glyphs. The choices mean what they mean in **PROPERTIES**, so a sign keeps them when you place it or write it into a sign of the scene.

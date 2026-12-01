@@ -162,18 +162,41 @@ namespace SceneryEditorX
 			return removal;
 		}
 
+		// TRANSLATORS: Short names of the five sign sizes, as a sign kit lists the ones it offers
+		constexpr Msg KIT_SIZES[] = { Ctx("sign kit size", "Small"), Ctx("sign kit size", "Medium"),
+			Ctx("sign kit size", "Large"), Ctx("sign kit size", "Large distance"),
+			Ctx("sign kit size", "Small distance") };
+
 		/* @brief The sign sizes (apt.dat codes 1-5) a kit offers, by short name, joined with middle dots. */
 		std::string KitSizes(const XPlane::SignKit &kit)
 		{
-			// TRANSLATORS: Short names of the five sign sizes, as a sign kit lists the ones it offers
-			static constexpr Msg SIZES[] = { Ctx("sign kit size", "Small"), Ctx("sign kit size", "Medium"),
-				Ctx("sign kit size", "Large"), Ctx("sign kit size", "Large distance"),
-				Ctx("sign kit size", "Small distance") };
 			std::string text;
-			for (size_t i = 0; i < kit.sizes.size() && i < std::size(SIZES); ++i)
+			for (size_t i = 0; i < kit.sizes.size() && i < std::size(KIT_SIZES); ++i)
 			{
 				if (kit.sizes[i].present)
-					text += (text.empty() ? "" : " \xC2\xB7 ") + std::string(Tr(SIZES[i]));
+					text += (text.empty() ? "" : " \xC2\xB7 ") + std::string(Tr(KIT_SIZES[i]));
+			}
+			return text;
+		}
+
+		/* @brief What each size of a kit offers, a line each: "Small: Yellow, Red, Location, Symbols". */
+		std::string KitSizeColors(const XPlane::SignKit &kit)
+		{
+			static constexpr Msg COLORS[] = { Ctx("sign colour", "Yellow"), Ctx("sign colour", "Red"),
+				Ctx("sign colour", "Location"), Ctx("sign colour", "Distance"), Ctx("sign glyphs", "Symbols") };
+			std::string text;
+			for (size_t i = 0; i < kit.sizes.size() && i < std::size(KIT_SIZES); ++i)
+			{
+				if (!kit.sizes[i].present)
+					continue;
+				std::string colors;
+				for (size_t c = 0; c < std::size(COLORS); ++c)
+				{
+					if (kit.OffersColor(static_cast<int>(i) + 1, static_cast<XPlane::SignColor>(c)))
+						colors += (colors.empty() ? "" : ", ") + std::string(Tr(COLORS[c]));
+				}
+				// TRANSLATORS: A sign kit's size and the sign colours it has pieces of at that size
+				text += (text.empty() ? "" : "\n") + TrF("{0}: {1}", Tr(KIT_SIZES[i]), colors);
 			}
 			return text;
 		}
@@ -328,6 +351,8 @@ namespace SceneryEditorX
 					EditorUI::PropertyLabel("Sizes");
 					const std::string sizes = KitSizes(*check.kit);
 					ImGui::TextWrapped("%s", sizes.empty() ? Tr("None") : sizes.c_str());
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+						EditorUI::ItemTooltip(KitSizeColors(*check.kit));
 				}
 				EditorUI::EndPropertyGrid();
 			}
@@ -983,6 +1008,8 @@ namespace SceneryEditorX
 				{
 					const std::string sizes = KitSizes(*kit->kit);
 					ImGui::TextWrapped("%s", sizes.empty() ? Tr("None") : sizes.c_str());
+					if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+						EditorUI::ItemTooltip(KitSizeColors(*kit->kit));
 				}
 				else
 					ImGui::TextDisabled("-");
@@ -1002,8 +1029,9 @@ namespace SceneryEditorX
 				// Reload, show its folder, make it the shown airport's default, remove
 				ImGui::TableNextColumn();
 				if (ImGui::SmallButton(SEDX_ICON_REFRESH))
-					EditorProjects::ReloadSignKits();
-				EditorUI::ItemTooltip("Reload: read the kit again from its folder (after its files changed)");
+					EditorProjects::ReloadSignKit(listed.id);
+				EditorUI::ItemTooltip("Reload: read this kit again from its folder (after its files changed) and draw "
+					"its signs again; the other kits aren't read again");
 				ImGui::SameLine();
 				if (ImGui::SmallButton(SEDX_ICON_FOLDER_OPEN) &&
 					(!kit || kit->folder.empty() || !IO::FileSystem::OpenDirectoryInExplorer(kit->folder)))

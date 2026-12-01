@@ -484,25 +484,55 @@ TEST_CASE("WorldEditor gets kit signs as X-Plane's own signs, with a warning", "
 	const std::string kitlessXml = WriteWed(kitless, &kitlessWarnings);
 	CHECK_FALSE(Warned(kitlessWarnings, "sign kit"));
 
-	// The same file, the same sign objects; one warning per airport that has kit signs
+	// The same file, the same sign objects; one warning for the project's kits and its airports' default kits, which
+	// earth.wed.xml can't keep (a project saved as WED loses them), and one per airport that has kit signs
 	std::vector<std::string> warnings;
 	const std::string xml = WriteWed(MakeKitProject(), &warnings);
 	CHECK(xml == kitlessXml);
+	const std::string kitsLost = "WED has no sign kits: the project's sign kits (aep-taxisigns, plain) and the default "
+		"sign kit of KTST aren't kept in earth.wed.xml (a .edX or .sex project keeps them)";
 	const std::string expected = "KTST: WED has no sign kits; signs drawn with one were written as X-Plane's own signs "
-		"(the project keeps their kits)";
-	CHECK(warnings.size() == kitlessWarnings.size() + 1);
+		"(a .edX or .sex project keeps their kits)";
+	CHECK(warnings.size() == kitlessWarnings.size() + 2);
+	CHECK(std::ranges::count(warnings, kitsLost) == 1);
 	CHECK(std::ranges::count(warnings, expected) == 1);
 	CHECK_THAT(xml, ContainsSubstring("class=\"WED_AirportSign\""));
 	CHECK_THAT(xml, ContainsSubstring("name=\"{@Y}A{@L}22{^r}\""));
 
-	// Signs that are X-Plane's own (by their kit or the airport's) aren't warned about
+	// Signs that are X-Plane's own (by their kit or the airport's) aren't warned about; the kits the project lists are
 	SceneryProject plain = MakeKitProject();
 	plain.airports.front().defaultSignKit.clear();
 	for (XPlane::AptSign &sign : plain.airports.front().airport.signs)
 		sign.kit = XPlane::XPLANE_SIGN_KIT_ID;
+	const auto first = [&kitlessWarnings](const std::string &warning)
+	{
+		std::vector<std::string> all = { warning };
+		all.insert(all.end(), kitlessWarnings.begin(), kitlessWarnings.end());
+		return all;
+	};
 	warnings.clear();
 	CHECK(WriteWed(plain, &warnings) == kitlessXml);
-	CHECK_FALSE(Warned(warnings, "sign kit"));
+	CHECK(warnings == first("WED has no sign kits: the project's sign kits (aep-taxisigns, plain) aren't kept in "
+		"earth.wed.xml (a .edX or .sex project keeps them)"));
+
+	// One kit, or only an airport's default (a kit the project no longer lists): said in the singular
+	plain.signKits.resize(1);
+	warnings.clear();
+	WriteWed(plain, &warnings);
+	CHECK(warnings == first("WED has no sign kits: the project's sign kit (aep-taxisigns) isn't kept in "
+		"earth.wed.xml (a .edX or .sex project keeps them)"));
+	plain.signKits.clear();
+	plain.airports.front().defaultSignKit = "gone";
+	warnings.clear();
+	WriteWed(plain, &warnings);
+	CHECK(warnings == first("WED has no sign kits: the default sign kit of KTST isn't kept in earth.wed.xml (a .edX "
+		"or .sex project keeps them)"));
+
+	// An airport default of "xplane" is X-Plane's own signs: nothing is lost
+	plain.airports.front().defaultSignKit = "XPlane";
+	warnings.clear();
+	WriteWed(plain, &warnings);
+	CHECK(warnings == kitlessWarnings);
 
 	// Imported, the signs have no kit: they follow their airport's default, X-Plane's
 	SceneryProject read;

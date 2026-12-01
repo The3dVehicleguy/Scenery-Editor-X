@@ -545,6 +545,7 @@ namespace SceneryEditorX::XPlane
 			std::string problem;					// Why it can't
 			std::vector<KitSignSupport> supports;	// Placed as objects of their own (unless the kit merges them)
 			float width = 0.0f;						// Metres (the faces)
+			std::vector<std::string> warnings;		// BuildKitSignObject's (what its pieces disagree on)
 		};
 
 		/* @brief A kit of the set and what is kept for it. */
@@ -563,6 +564,7 @@ namespace SceneryEditorX::XPlane
 			std::map<std::string, std::unique_ptr<KitEntry>> kits;	// By id, made when a sign first needs the kit
 			std::map<std::string, KitSignEntry> signs;				// By kit, size, padding and text (BuildKitSign)
 			std::set<std::string> logged;							// "<sign>\n<problem>" already logged
+			std::set<std::pair<std::string, std::string>> loggedWarnings;	// (kit, merge warning) already logged
 		};
 
 		SignKitState s_SignKits;
@@ -624,9 +626,10 @@ namespace SceneryEditorX::XPlane
 			s_KitTimes.merge += MillisecondsSince(start);
 			if (!merged)
 			{
-				made.problem = "kit '" + kitId + "': its pieces can't be merged: " + error;
+				made.problem = DescribeKitMergeError(kitId, error);
 				return made;
 			}
+			made.warnings = std::move(object.warnings);
 			start = std::chrono::steady_clock::now();
 			std::string obj;
 			const bool written = WriteObj8(object, obj, &error);
@@ -661,12 +664,17 @@ namespace SceneryEditorX::XPlane
 			return made;
 		}
 
+		/* @brief Signs drawn with each (kit, merge warning), in the order the build brings them, for the log. */
+		using KitWarningCounts = std::vector<std::pair<std::pair<std::string, std::string>, size_t>>;
+
 		/**
 		 * @brief Draws a sign with its kit: a placed part without geometry (selection, bounds, framing) and the objects
-		 * (merged sign, supports) into out.kitObjects. False, with the reason, when the sign can't be drawn with it.
+		 * (merged sign, supports) into out.kitObjects, counting it in warnings for each of its merge warnings. False,
+		 * with the reason, when the sign can't be drawn with it.
 		 */
 		bool BuildKitSign(const uint32_t index, const AptSign &sign, const std::string &kitId, const Point2 &origin,
-			const double heading, Part &part, Build &out, std::string &problem, bool &invalidText, uint32_t &merged)
+			const double heading, Part &part, Build &out, std::string &problem, bool &invalidText, uint32_t &merged,
+			KitWarningCounts &warnings)
 		{
 			const auto found = s_SignKits.set.kits.find(kitId);
 			if (found == s_SignKits.set.kits.end() || !found->second)
@@ -706,6 +714,17 @@ namespace SceneryEditorX::XPlane
 			{
 				problem = made.problem;
 				return false;
+			}
+			for (const std::string &warning : made.warnings)
+			{
+				const auto counted = std::find_if(warnings.begin(), warnings.end(), [&](const auto &entry)
+				{
+					return entry.first.first == kitId && entry.first.second == warning;
+				});
+				if (counted != warnings.end())
+					++counted->second;
+				else
+					warnings.push_back({ { kitId, warning }, 1 });
 			}
 
 			part.placed = true;
@@ -1350,6 +1369,7 @@ namespace SceneryEditorX::XPlane
 			uint32_t kitSigns = 0, kitMerged = 0;
 			double kitMilliseconds = 0.0;
 			std::vector<std::pair<uint32_t, std::string>> kitLog;
+			KitWarningCounts kitWarnings;
 			s_KitTimes = {};
 			for (size_t i = 0; i < airport.signs.size(); ++i)
 			{
@@ -1365,7 +1385,8 @@ namespace SceneryEditorX::XPlane
 					GetPlacement(airport, projection, AirportElementKind::Sign, index, origin, heading);
 					std::string problem;
 					bool invalidText = false;
-					if (!BuildKitSign(index, sign, kitId, origin, heading, part, out, problem, invalidText, kitMerged))
+					if (!BuildKitSign(index, sign, kitId, origin, heading, part, out, problem, invalidText, kitMerged,
+						kitWarnings))
 					{
 						part.paint = Paint::SignInvalid;
 						PlaceMarker(part, origin, heading, 1.5 + 0.5 * std::clamp(sign.size, 1, 5), markerHeight, true);
@@ -1431,6 +1452,16 @@ namespace SceneryEditorX::XPlane
 					std::string();
 				SEDX_CORE_WARN_TAG(SIGN_LOG_TAG, "Sign {} of {}{}: {}; drawn as an invalid sign", indices.front() + 1,
 					airport.id, more, problem);
+			}
+			// What the pieces of a kit's drawn signs disagree on (object settings, LODs): once per kit and warning,
+			// with the signs of this build it concerns, not once per sign
+			for (const auto &[warned, signs] : kitWarnings)
+			{
+				if (!s_SignKits.loggedWarnings.insert(warned).second)
+					continue;
+				std::string text = DescribeKitLayoutError(warned.first, warned.second);
+				text[0] = 'K';
+				SEDX_CORE_WARN_TAG(SIGN_LOG_TAG, "{} ({} sign{})", text, signs, signs == 1 ? "" : "s");
 			}
 			if (signAtlas)
 			{
@@ -2718,6 +2749,7 @@ namespace SceneryEditorX::XPlane
 		auto loaded = std::make_unique<Loaded>();
 		loaded->root = GetId(*registry, rootHandle);
 		s_SignKits.logged.clear();		// Another airport: its kit signs' problems are logged afresh
+		s_SignKits.loggedWarnings.clear();
 		AirportElementComponent &component = registry->emplace<AirportElementComponent>(rootHandle);
 		component.kind = AirportElementKind::Airport;
 		component.airportRoot = loaded->root;
@@ -3140,9 +3172,29 @@ namespace SceneryEditorX::XPlane
 	{
 		if (kits == s_SignKits.set)
 			return false;
-		// What was kept for the old kits goes (placements keep the assets they hold)
+		// What was kept for a kit that is still the same object stays (another kit read again, or another default):
+		// its pieces and merged signs. The rest goes (placements keep the assets they hold)
+		SignKitState previous = std::move(s_SignKits);
 		s_SignKits = SignKitState{};
 		s_SignKits.set = std::move(kits);
+		for (auto &[id, entry] : previous.kits)
+		{
+			const auto now = s_SignKits.set.kits.find(id);
+			if (!entry || now == s_SignKits.set.kits.end() || now->second != entry->kit)
+				continue;
+			const std::string prefix = id + '\n';		// BuildKitSign's keys start with the kit's id
+			for (auto it = previous.signs.lower_bound(prefix); it != previous.signs.end() &&
+				it->first.starts_with(prefix);)
+			{
+				s_SignKits.signs.insert(previous.signs.extract(it++));
+			}
+			for (const auto &warned : previous.loggedWarnings)
+			{
+				if (warned.first == id)
+					s_SignKits.loggedWarnings.insert(warned);	// Its merge warnings are the same: not logged again
+			}
+			s_SignKits.kits.emplace(id, std::move(entry));
+		}
 		std::string names;
 		for (const auto &[id, kit] : s_SignKits.set.kits)
 			names += (names.empty() ? "" : ", ") + id;

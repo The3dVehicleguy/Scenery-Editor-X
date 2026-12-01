@@ -560,6 +560,44 @@ TEST_CASE("An apt.dat without DSF tiles writes kit signs as X-Plane's own signs,
 	CHECK(none.empty());
 }
 
+TEST_CASE("What a kit's pieces disagree on is one export warning per kit, with its signs", "[pack][export][sign-kit]")
+{
+	Scratch scratch;
+	const fs::path projectFolder = scratch.path / "KTST - Test Field";
+	const fs::path kitFolder = projectFolder / "kits" / "test";
+	WriteExportKit(kitFolder);
+	// The fillers (the runs' gaps and the shorter face's blank) lit brighter than the glyphs
+	for (const std::string file : { "S/Y/Gap_1.obj", "S/Y/Gap_4.obj", "S/L/Gap_1.obj", "S/L/Gap_4.obj",
+		"S/Gap_1.obj", "S/Gap_4.obj", "W/Y/Gap_1.obj", "W/Y/Gap_4.obj", "W/L/Gap_1.obj", "W/L/Gap_4.obj",
+		"W/Gap_1.obj", "W/Gap_4.obj" })
+	{
+		std::string text = KitPiece(file);
+		text.insert(text.find("POINT_COUNTS"), "GLOBAL_luminance 90\n");
+		WriteText(kitFolder / file, text);
+	}
+	SceneryProject project = MakeSignProject(scratch.path);
+	AddSigns(project);
+
+	const fs::path pack = scratch.path / "Exported";
+	ExportOptions options;
+	ExportReport report;
+	std::string error;
+	REQUIRE(ExportSceneryPack(project, projectFolder, pack, options, report, &error));
+	REQUIRE(report.kitSigns == 4);
+
+	// Signs 1 and 2 share an object, 3 and 7 have their own: one warning for the four signs, as the log words it
+	const std::string expected = "kit 'test-kit': GLOBAL_luminance 0 for the whole sign (most of its glyphs have it), "
+		"not 90 as its fillers and blank pieces have (4 signs)";
+	INFO(report.warnings.size() << " warnings");
+	CHECK(std::ranges::count(report.warnings, expected) == 1);
+	CHECK(std::ranges::count_if(report.warnings,
+		[](const std::string &warning) { return warning.find("GLOBAL_") != std::string::npos; }) == 1);
+
+	// Not a validation finding: the signs are drawn and exported with the kit
+	const std::vector<std::string> findings = ValidateProject(project, projectFolder);
+	CHECK(std::ranges::none_of(findings, [](const std::string &f) { return f.find("GLOBAL_") != std::string::npos; }));
+}
+
 TEST_CASE("Kit signs whose kit can't be used stay X-Plane's signs, with the reason", "[pack][export][sign-kit]")
 {
 	Scratch scratch;
@@ -917,11 +955,11 @@ TEST_CASE("Sign kit validation names the airport, the signs and what to do", "[p
 		CHECK(findings[0].ends_with(". Its 2 signs are exported as X-Plane's own signs: fix the kit, or the folder the "
 			"project names for it (kits/nowhere)"));
 
-		// Five pieces gone: three are named
+		// Five pieces gone (size 1 keeps yellow's A, so yellow needs its other pieces there): three are named
 		const fs::path broken = kits.folder / "kits" / "broken";
 		WriteExportKit(broken);
-		for (const std::string piece : { "A", "B", "Logo", "Gap_1", "Gap_4" })
-			fs::remove(broken / "S" / "Y" / (piece + ".obj"));
+		for (const std::string piece : { "Y/B", "Y/Logo", "Y/Gap_1", "Y/Gap_4", "Rail_8" })
+			fs::remove(broken / "S" / (piece + ".obj"));
 		kits.project.signKits = { { "test-kit", "Export test kit", "kits/broken" } };
 		findings = kits.Findings();
 		REQUIRE(findings.size() == 1);
@@ -1221,6 +1259,59 @@ TEST_CASE("A project reads a kit linked by an absolute path, with no finding",
 	CHECK(fs::is_directory(pack / "objects" / "signs" / "test-kit"));
 }
 
+TEST_CASE("Reloading one sign kit reads only that kit again", "[project][sign-kit][import]")
+{
+	KitProject kits;
+	const fs::path other = kits.folder / "kits" / "other";
+	WriteKitWithId(other, "other-kit");
+	kits.project.signKits.push_back({ "other-kit", "Other test kit", "kits/other" });
+	kits.Add(1, "{@Y}A", "test-kit");
+	kits.Add(1, "{@Y}A", "other-kit");
+	ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+	REQUIRE(read.Find("test-kit"));
+	REQUIRE(read.Find("other-kit"));
+	REQUIRE(read.Find("test-kit")->kit);
+	REQUIRE(read.Find("other-kit")->kit);
+
+	// What CheckSign keeps: both kits' pieces and their signs' verdicts
+	for (const XPlane::AptSign &sign : kits.Signs())
+		CHECK(read.CheckSign(sign, sign.kit).fault == KitSignFault::None);
+	CHECK(read.checked.size() == 2);
+	const size_t pieces = read.pieces.GetSize();
+	const std::shared_ptr<const XPlane::SignKit> test = read.Find("test-kit")->kit;
+	const std::shared_ptr<const XPlane::SignKit> before = read.Find("other-kit")->kit;
+
+	// Its files change: it is read again, as the list names it; the other kit is the same object, with its verdict
+	std::string manifest = ReadText(other / "signkit.json");
+	const std::string name = "\"Other test kit\"";
+	manifest.replace(manifest.find(name), name.size(), "\"Renamed kit\"");
+	WriteText(other / "signkit.json", manifest);
+	REQUIRE(ReloadProjectSignKit(read, "other-kit"));
+	CHECK(read.Find("test-kit")->kit == test);
+	const ProjectSignKit *reloaded = read.Find("other-kit");
+	REQUIRE(reloaded->kit);
+	CHECK(reloaded->kit != before);
+	CHECK(reloaded->kit->name == "Renamed kit");
+	CHECK(reloaded->reference == SignKitReference{ "other-kit", "Other test kit", "kits/other" });
+	CHECK(reloaded->listed == 1);
+	CHECK(VFS::PathKey(reloaded->folder) == VFS::PathKey(other));
+	CHECK(read.checked.size() == 1);
+	CHECK(read.checked.begin()->first.starts_with("test-kit\n"));
+	CHECK(read.pieces.GetSize() < pieces);
+	CHECK(read.CheckSign(kits.Signs()[1], "other-kit").fault == KitSignFault::None);
+
+	// A kit that can't be read any more says why; an id the project doesn't list changes nothing
+	fs::remove(other / "S" / "Y" / "A.obj");
+	REQUIRE(ReloadProjectSignKit(read, "other-kit"));
+	reloaded = read.Find("other-kit");
+	CHECK_FALSE(reloaded->kit);
+	CHECK(reloaded->issue == SignKitIssue::Unreadable);
+	CHECK(reloaded->errors == std::vector<std::string>{ "Missing piece file: S/Y/A.obj" });
+	CHECK(read.Find("test-kit")->kit == test);
+	CHECK_FALSE(ReloadProjectSignKit(read, "nowhere"));
+	CHECK(read.kits.size() == 2);
+}
+
 TEST_CASE("Importing a sign kit links it where it is, or copies it into the project", "[project][sign-kit][import]")
 {
 	KitProject kits;		// Lists test-kit at kits/test
@@ -1291,13 +1382,17 @@ TEST_CASE("Importing a sign kit links it where it is, or copies it into the proj
 		CHECK_FALSE(none.CanImport());
 		CHECK(none.Describe() == none.kitErrors);
 
+		// A kit whose id can't name a folder doesn't load at all (XPlane::ParseSignKit refuses it), so it can't be
+		// imported, nor used with --sign-kit
 		const fs::path reserved = kits.scratch.path / "Reserved";
 		WriteKitWithId(reserved, "con");
 		const SignKitImport bad = CheckSignKitImport(kits.project, kits.folder, reserved, true);
-		REQUIRE(bad.kit);
-		CHECK(bad.issues == std::vector<SignKitImportIssue>{ SignKitImportIssue::BadId });
-		CHECK_FALSE(bad.badIdReason.empty());
+		CHECK_FALSE(bad.kit);
+		CHECK(bad.kitErrors == std::vector<std::string>{ "id can't name the kit's export folder: \"con\" is a reserved "
+			"name on Windows" });
 		CHECK(bad.copyTo.empty());
+		CHECK_FALSE(bad.CanImport());
+		CHECK(bad.Describe() == bad.kitErrors);
 	}
 
 	SECTION("Copied into the project: sign kits/<id>, every file, and the copy read in place")

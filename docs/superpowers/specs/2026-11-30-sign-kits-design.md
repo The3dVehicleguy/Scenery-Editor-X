@@ -186,8 +186,9 @@ A kit is a folder holding `signkit.json` and the art. The manifest (my call, set
   like the library browser's saved filters; the sign's through EditChanges, rebuilding only that row); Undo of a
   copied import leaves the copied files on disk. Removing a kit still in use asks first, with how many signs then
   export as X-Plane's own signs; signs and defaults keep naming it. "Make airport default" acts on the airport the
-  airport editor shows; Reload re-reads every listed kit. An airport opened from a pack shows "Needs a project" where
-  PROPERTIES has the kit controls. New `ProjectDocument::Section::SignKits` (dirty tracking; SKIT isn't cached).
+  airport editor shows; Reload re-reads every listed kit, a row's Reload only that kit (polish pass). An airport opened
+  from a pack shows "Needs a project" where PROPERTIES has the kit controls. New
+  `ProjectDocument::Section::SignKits` (dirty tracking; SKIT isn't cached).
 - Task 8b, the SIGN EDITOR (my calls): the toolbar's "Custom set..." became a sign kit button showing the choice
   ("Airport default (<name>)", "X-Plane", a kit) with a popup: the choices, the padding (kit default / start / end)
   for a kit, "Manage sign kits..." and, in a project without kits, "Import a sign kit in PROJECT..." (both open and

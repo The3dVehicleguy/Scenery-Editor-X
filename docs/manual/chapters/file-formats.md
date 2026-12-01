@@ -49,7 +49,7 @@ What doesn't cross, each with a console warning:
 - Legacy row-15 startup locations become ramp starts.
 - Curved taxi routes become straight.
 - Free-form *other properties* have no place in `earth.wed.xml`.
-- WorldEditor has no sign kits: a sign drawn with one is written as X-Plane's own sign with the same text and size.
+- WorldEditor has no sign kits: a sign drawn with one is written as X-Plane's own sign with the same text and size, and the project's sign kits and its airports' default kits aren't written at all.
 
 ## Files X-Plane reads
 

@@ -461,6 +461,32 @@ TEST_CASE("Sign kit manifest", "[sign][kit]")
 		CHECK(HasError(ParseSignKit(Edited("\"format\": 1", "\"format\": 2")).errors, "format must be 1"));
 		CHECK(HasError(ParseSignKit(Edited("\"format\": 1", "\"format\": \"1\"")).errors, "format must be 1"));
 		CHECK(HasError(ParseSignKit(Edited("\"test-kit\"", "\"test kit\"")).errors, "id must be letters, digits"));
+
+		// The id names the kit's export folder: names VFS::CheckPortableName refuses are refused here, so a kit that
+		// loads can always be imported and exported
+		const std::vector<std::pair<std::string, std::string>> unportable = {
+			{ "CON", "id can't name the kit's export folder: \"CON\" is a reserved name on Windows" },
+			{ "nul.signs", "id can't name the kit's export folder: \"nul.signs\" is a reserved name on Windows" },
+			{ "com1", "id can't name the kit's export folder: \"com1\" is a reserved name on Windows" },
+			{ "kit.", "id can't name the kit's export folder: Windows doesn't allow names ending in a dot or a "
+				"space" },
+			{ "..", "id can't name the kit's export folder: \"..\" isn't a usable name" },
+			{ std::string(256, 'k'), "id can't name the kit's export folder: the name is longer than 255 "
+				"characters" },
+		};
+		for (const auto &[id, error] : unportable)
+		{
+			INFO(id);
+			CHECK(SceneryEditorX::VFS::CheckPortableName(id) != "");
+			const SignKitLoadResult result = ParseSignKit(Edited("\"test-kit\"", "\"" + id + "\""));
+			CHECK_FALSE(result.kit);
+			CHECK(result.errors == std::vector<std::string>{ error });
+		}
+		for (const std::string_view id : { "con-signs", "com10", "kit.v2", "a", ".kit" })
+		{
+			INFO(id);
+			CHECK(ParseSignKit(Edited("\"test-kit\"", "\"" + std::string(id) + "\"")).kit);
+		}
 		CHECK(HasError(ParseSignKit(Edited("\"modular\"", "\"atlas\"")).errors, "kind must be \"modular\""));
 		CHECK(HasError(ParseSignKit(Edited("\"Test kit\"", "7")).errors, "name must be text"));
 		CHECK(HasError(ParseSignKit(Edited("\"shorterFace\": \"end\"", "\"shorterFace\": \"middle\"")).errors,
@@ -511,8 +537,37 @@ TEST_CASE("Sign kit manifest", "[sign][kit]")
 			"'logo' is both a symbol (colors.fixed) and a yellow glyph"));
 		CHECK(HasError(ParseSignKit(Edited("\"flat\": [\"B\"]", "\"flat\": [\"A\"]")).errors,
 			"spacing.right 'A' is in two classes ('flat' and 'round')"));
-		CHECK(HasError(ParseSignKit(Edited("\"pads\": { \"1\"", "\"pads\": { \"x\"")).errors,
-			"pads.x is not a sign size code"));
+		// Pads are per sign size, 1 to 5
+		for (const std::string_view key : { "x", "0", "6", "20", "01", "" })
+		{
+			INFO(key);
+			const SignKitLoadResult result = ParseSignKit(Edited("\"pads\": { \"1\"",
+				"\"pads\": { \"" + std::string(key) + "\""));
+			CHECK_FALSE(result.kit);
+			CHECK(result.errors == std::vector<std::string>{ "pads." + std::string(key) +
+				" is not a sign size (1 to 5)" });
+		}
+		const SignKitLoadResult five = ParseSignKit(Edited("\"pads\": { \"1\": \"lib/pad.obj\"",
+			"\"pads\": { \"1\": \"lib/pad.obj\", \"5\": \"lib/big pad.obj\""));
+		REQUIRE(five.kit);
+		CHECK(five.kit->pads == std::map<int, std::string>{ { 1, "lib/pad.obj" }, { 5, "lib/big pad.obj" } });
+		CHECK(HasError(ParseSignKit(Edited("\"lib/pad.obj\"", "\"\"")).errors, "pads.1 must be a library path"));
+	}
+
+	SECTION("A spacing table row for any glyph after any glyph is refused: that gap is defaultGap")
+	{
+		SignKitLoadResult result = ParseSignKit(Edited("[\"flat\", \"*\", 0]", "[\"*\", \"*\", 2]"));
+		CHECK_FALSE(result.kit);
+		CHECK(result.errors == std::vector<std::string>{ "spacing.table.1 is [\"*\", \"*\", gap], which is never "
+			"used: put that gap in spacing.defaultGap" });
+
+		// In a colour's own spacing too; "*" against a class, and "*" as a glyph of a pair, are fine
+		result = ParseSignKit(Edited("\"joinPrevious\": true", "\"joinPrevious\": true, \"spacing\": { \"table\": "
+			"[[\"*\", \"*\", 1]] }"));
+		CHECK(result.errors == std::vector<std::string>{ "colors.fixed.spacing.table.0 is [\"*\", \"*\", gap], "
+			"which is never used: put that gap in colors.fixed.spacing.defaultGap" });
+		CHECK(ParseSignKit(Edited("[\"flat\", \"*\", 0]", "[\"*\", \"flat\", 0]")).kit);
+		CHECK(ParseSignKit(Edited("[\"7\", \"7\", 5]", "[\"*\", \"*\", 5]")).kit);
 	}
 
 	SECTION("Paths never leave the kit folder")
@@ -551,6 +606,16 @@ TEST_CASE("Sign kit manifest", "[sign][kit]")
 	{
 		TempDir dir;
 		WriteTestKit(dir);
+		{
+			// Every colour the manifest describes, at both its sizes
+			const SignKitLoadResult whole = LoadSignKit(dir.path);
+			REQUIRE(whole.kit);
+			CHECK(whole.kit->sizes[0].colors == std::array<bool, 5>{ true, true, true, false, true });
+			CHECK(whole.kit->sizes[1].colors == std::array<bool, 5>{ true, true, true, false, true });
+		}
+
+		// A colour that has some of its glyph pieces at a size needs them all, and its other pieces; so does what
+		// every sign of a size is built on
 		fs::remove(dir.path / "S" / "Y" / "B.obj");
 		fs::remove(dir.path / "W" / "Post.obj");
 		SignKitLoadResult result = LoadSignKit(dir.path);
@@ -558,15 +623,104 @@ TEST_CASE("Sign kit manifest", "[sign][kit]")
 		CHECK(result.errors ==
 			std::vector<std::string>{ "Missing piece file: S/Y/B.obj", "Missing piece file: W/Post.obj" });
 
-		fs::remove_all(dir.path / "S");
+		// At most 20 named: size 2 keeps one glyph piece of each colour, so each needs the rest (37 files)
+		fs::remove_all(dir.path / "W");
+		for (const char *const keep : { "W/Y/A.obj", "W/R/A.obj", "W/L/A.obj", "W/Stop.obj" })
+			dir.Write(keep, "I\n800\nOBJ\n");
 		result = LoadSignKit(dir.path);
 		REQUIRE(result.errors.size() == 21);
-		CHECK(result.errors.back().find("more missing piece files") != std::string::npos);
+		CHECK(result.errors[0] == "Missing piece file: S/Y/B.obj");
+		CHECK(result.errors.back() == "... and 18 more missing piece files");
+
+		// A size with none of the colours' glyph pieces offers nothing: the kit doesn't load
+		fs::remove_all(dir.path / "W");
+		WriteTestKit(dir);
+		fs::remove_all(dir.path / "S");
+		result = LoadSignKit(dir.path);
+		CHECK(result.errors == std::vector<std::string>{ "sizes.1 has none of the colours' glyph pieces (its folder "
+			"is 'S')" });
 
 		fs::remove(dir.path / "signkit.json");
 		result = LoadSignKit(dir.path);
 		REQUIRE(result.errors.size() == 1);
 		CHECK(HasError(result.errors, "signkit.json could not be read"));
+	}
+
+	SECTION("A size offers the colours whose glyph pieces are in its folders")
+	{
+		// Size 1 has no red pieces, size 2 no symbols (nor the fillers only symbols use): the kit loads
+		TempDir dir;
+		WriteTestKit(dir);
+		fs::remove_all(dir.path / "S" / "R");
+		for (const char *const piece : { "Stop.obj", "Badge.obj", "Gap_1.obj", "Gap_2.obj", "Gap_4.obj" })
+			fs::remove(dir.path / "W" / piece);
+		const SignKitLoadResult result = LoadSignKit(dir.path);
+		INFO(Joined(result.errors));
+		REQUIRE(result.kit);
+		const SignKit &kit = *result.kit;
+		CHECK(kit.sizes[0].colors == std::array<bool, 5>{ true, false, true, false, true });
+		CHECK(kit.sizes[1].colors == std::array<bool, 5>{ true, true, true, false, false });
+		CHECK(kit.OffersColor(1, SignColor::Yellow));
+		CHECK_FALSE(kit.OffersColor(1, SignColor::Red));
+		CHECK(kit.OffersColor(2, SignColor::Red));
+		CHECK_FALSE(kit.OffersColor(2, SignColor::Fixed));
+		CHECK_FALSE(kit.OffersColor(1, SignColor::Distance));	// No distance colour at all
+		CHECK_FALSE(kit.OffersColor(3, SignColor::Yellow));		// No size 3
+		CHECK_FALSE(kit.OffersColor(0, SignColor::Yellow));
+
+		// Signs of those colours at those sizes can't be laid out, and the palette greys their glyphs, saying why
+		const auto layoutErrors = [&kit](const std::string_view text, const int size)
+		{
+			const SignKitLayout layout = LayoutKitSign(kit, ParseSignText(text, kit.GetParseOptions()), size);
+			CHECK(layout.pieces.empty());
+			return layout.errors;
+		};
+		CHECK(layoutErrors("{@Y}A{@@}{@R}A", 1) == std::vector<std::string>{ "The kit has no red pieces at size 1" });
+		CHECK(layoutErrors("{@Y}A{badge}", 2) == std::vector<std::string>{ "The kit has no symbols at size 2" });
+		CHECK(LayoutKitSign(kit, Parse(kit, "{@Y}A{@@}{@R}A"), 2).errors.empty());
+		CHECK(LayoutKitSign(kit, Parse(kit, "{@Y}A{badge}"), 1).errors.empty());
+		std::string why;
+		CHECK_FALSE(CanKitShowGlyph(kit, "A", SignColor::Red, 1, &why));
+		CHECK(why == "The kit has no red pieces at size 1");
+		CHECK_FALSE(CanKitShowGlyph(kit, "badge", SignColor::Fixed, 2, &why));
+		CHECK(why == "The kit has no symbols at size 2");
+		CHECK(CanKitShowGlyph(kit, "A", SignColor::Red, 2, &why));
+		CHECK(DescribeKitLayoutError("test-kit", "The kit has no red pieces at size 1") ==
+			"kit 'test-kit' has no red pieces at size 1");
+
+		// A parsed kit reads no files: every size offers every colour it describes
+		const SignKit parsed = LoadTestKit();
+		CHECK(parsed.sizes[0].colors == std::array<bool, 5>{ true, true, true, true, true });
+		CHECK(parsed.OffersColor(1, SignColor::Red));
+		CHECK_FALSE(parsed.OffersColor(1, SignColor::Distance));
+	}
+
+	SECTION("A colour no size offers keeps the kit from loading, and so do missing structural pieces")
+	{
+		TempDir dir;
+		WriteTestKit(dir);
+		fs::remove_all(dir.path / "S" / "L");
+		fs::remove_all(dir.path / "W" / "L");
+		SignKitLoadResult result = LoadSignKit(dir.path);
+		CHECK(result.errors == std::vector<std::string>{ "colors.location has its glyph pieces in no size's folder "
+			"(its folder is 'L' in each)" });
+
+		// Blank fillers, frame and support are needed at every size that offers a colour
+		WriteTestKit(dir);
+		fs::remove(dir.path / "S" / "Blank_5.obj");
+		fs::remove(dir.path / "S" / "Rail_8.obj");
+		fs::remove(dir.path / "W" / "Cap.obj");
+		result = LoadSignKit(dir.path);
+		CHECK(result.errors == std::vector<std::string>{ "Missing piece file: S/Blank_5.obj",
+			"Missing piece file: S/Rail_8.obj", "Missing piece file: W/Cap.obj" });
+
+		// A colour's fillers and caps are needed where it has glyph pieces
+		WriteTestKit(dir);
+		fs::remove(dir.path / "W" / "L" / "Close.obj");
+		fs::remove(dir.path / "S" / "Y" / "Gap_4.obj");
+		result = LoadSignKit(dir.path);
+		CHECK(result.errors == std::vector<std::string>{ "Missing piece file: S/Y/Gap_4.obj",
+			"Missing piece file: W/L/Close.obj" });
 	}
 }
 
@@ -757,7 +911,7 @@ TEST_CASE("Sign kit layouts", "[sign][kit]")
 		odd.colors[static_cast<size_t>(SignColor::Yellow)].endPad = 1;
 		const SignKitLayout broken = LayoutKitSign(odd, Parse(odd, "{@Y}A"), 1);
 		CHECK(broken.pieces.empty());
-		CHECK(broken.errors == std::vector<std::string>{ "The kit's 'gaps' fillers can't make 1 units" });
+		CHECK(broken.errors == std::vector<std::string>{ "The kit can't make 1 unit from its 'gaps' fillers" });
 	}
 
 	SECTION("What the kit can't show gives errors and no pieces")
@@ -777,6 +931,92 @@ TEST_CASE("Sign kit layouts", "[sign][kit]")
 			"The kit can't show 'Z' in red" });
 		CHECK(errors("{@B}12", 1) == std::vector<std::string>{ "The kit has no distance colour" });
 		CHECK(errors("{@Y}A{hazard}", 1) == std::vector<std::string>{ "The kit has no 'hazard' symbol" });
+	}
+}
+
+TEST_CASE("Kit sign messages read naturally after the kit's id", "[sign][kit]")
+{
+	const SignKit kit = LoadTestKit();
+	const auto described = [&kit](const std::string_view text, const int size, const SignKit *with = nullptr)
+	{
+		const SignKit &by = with ? *with : kit;
+		const SignKitLayout layout = LayoutKitSign(by, ParseSignText(text, by.GetParseOptions()), size);
+		REQUIRE(layout.errors.size() == 1);
+		return DescribeKitLayoutError("test-kit", layout.errors.front());
+	};
+
+	SECTION("Every layout error")
+	{
+		CHECK(described("{@Y}A}", 1) == "kit 'test-kit': the sign text has errors: Unexpected }");
+		CHECK(described("{@Y}A", 3) == "kit 'test-kit' has no size 3");
+		CHECK(described("{@Y}Z", 1) == "kit 'test-kit' can't show 'Z' in yellow");
+		CHECK(described("{@B}12", 1) == "kit 'test-kit' has no distance colour");
+		CHECK(described("{@Y}A{hazard}", 1) == "kit 'test-kit' has no 'hazard' symbol");
+		CHECK(DescribeKitLayoutError("test-kit", "The sign has no glyphs") == "kit 'test-kit': the sign has no glyphs");
+
+		// No symbols at all; none at a size (LoadSignKit decides that from the files: here by hand)
+		SignKit plain = kit;
+		plain.colors[static_cast<size_t>(SignColor::Fixed)].present = false;
+		CHECK(described("{@Y}A{safety}", 1, &plain) == "kit 'test-kit' has no symbols");
+		SignKit sparse = kit;
+		sparse.sizes[1].colors[static_cast<size_t>(SignColor::Fixed)] = false;
+		sparse.sizes[1].colors[static_cast<size_t>(SignColor::Location)] = false;
+		CHECK(described("{@Y}A{safety}", 2, &sparse) == "kit 'test-kit' has no symbols at size 2");
+		CHECK(described("{@L}A", 2, &sparse) == "kit 'test-kit' has no location pieces at size 2");
+
+		// Fillers, the shorter face's blank and the frame that can't make a length
+		SignKit gaps = kit;
+		gaps.colors[static_cast<size_t>(SignColor::Yellow)].endPad = 3.5f;
+		CHECK(described("{@Y}A", 1, &gaps) == "kit 'test-kit' can't make 3.5 units from its 'gaps' fillers");
+		gaps.colors[static_cast<size_t>(SignColor::Yellow)].startPad = 4.0f;
+		gaps.colors[static_cast<size_t>(SignColor::Yellow)].endPad = 1.0f;
+		gaps.fillers["gaps"] = { { "Gap_4.obj", 4.0f } };
+		CHECK(described("{@Y}A", 1, &gaps) == "kit 'test-kit' can't make 1 unit from its 'gaps' fillers");
+		SignKit blanks = kit;
+		blanks.fillers["blanks"] = { { "Blank_5.obj", 5.0f } };
+		CHECK(described("{@Y}AB", 1, &blanks) ==
+			"kit 'test-kit' can't make the shorter face's 28 units from its 'blanks' fillers");
+		SignKit frame = kit;
+		frame.frame = { { "Rail_8.obj", 8.0f } };
+		CHECK(described("{@Y}AB", 1, &frame) == "kit 'test-kit' can't make the sign's 28 units from its frame pieces");
+
+		// Any other wording: the kit's id, a colon, the message's first word in lower case unless it isn't a word
+		CHECK(DescribeKitLayoutError("k", "The kit's frame is odd") == "kit 'k': its frame is odd");
+		CHECK(DescribeKitLayoutError("k", "Its pieces draw nothing") == "kit 'k': its pieces draw nothing");
+		CHECK(DescribeKitLayoutError("k", "LOD trouble") == "kit 'k': LOD trouble");
+		CHECK(DescribeKitLayoutError("k", "X-Plane can't") == "kit 'k': X-Plane can't");
+		CHECK(DescribeKitLayoutError("k", "") == "kit 'k': ");
+	}
+
+	SECTION("Merge errors and warnings")
+	{
+		// A parsed kit has no folder to read its pieces from
+		const SignKitLayout layout = LayoutKitSign(kit, Parse(kit, "{@Y}A"), 1);
+		SignKitPieceCache cache;
+		Obj8Data object;
+		std::string error;
+		REQUIRE_FALSE(BuildKitSignObject(kit, layout, cache, object, &error));
+		CHECK(DescribeKitMergeError("test-kit", error) == "kit 'test-kit': its pieces can't be merged: the kit wasn't "
+			"loaded from a folder, so its pieces can't be read");
+		CHECK(DescribeKitMergeError("k", "Piece 'S/Y/A.obj' names other textures than 'S/Y/B.obj': TEXTURE_LIT "
+			"'a.png', not 'b.png'") == "kit 'k': its pieces can't be merged: piece 'S/Y/A.obj' names other textures "
+			"than 'S/Y/B.obj': TEXTURE_LIT 'a.png', not 'b.png'");
+		CHECK(DescribeKitMergeError("k", "Missing piece file: S/Y/A.obj") ==
+			"kit 'k': its pieces can't be merged: missing piece file: S/Y/A.obj");
+		const SignKitLayout broken = LayoutKitSign(kit, Parse(kit, "{@Y}A"), 3);
+		REQUIRE_FALSE(BuildKitSignObject(kit, broken, cache, object, &error));
+		CHECK(DescribeKitMergeError("k", error) ==
+			"kit 'k': its pieces can't be merged: the sign's layout has errors: the kit has no size 3");
+
+		// Warnings name their setting first and keep its spelling
+		CHECK(DescribeKitLayoutError("k", "GLOBAL_luminance 60 for the whole sign (most of its glyphs have it), not "
+			"90 as its fillers have") == "kit 'k': GLOBAL_luminance 60 for the whole sign (most of its glyphs have "
+			"it), not 90 as its fillers have");
+		CHECK(DescribeKitLayoutError("k", "The pieces' LODs overlap and don't all start at 0 (0-50, 10-100 m): "
+			"X-Plane may not draw them as each piece alone") == "kit 'k': the pieces' LODs overlap and don't all "
+			"start at 0 (0-50, 10-100 m): X-Plane may not draw them as each piece alone");
+		CHECK(DescribeKitLayoutError("k", "Some pieces have LODs (ATTR_LOD) and some don't") ==
+			"kit 'k': some pieces have LODs (ATTR_LOD) and some don't");
 	}
 }
 
@@ -1241,14 +1481,49 @@ TEST_CASE("Kit sign objects", "[sign][kit][object]")
 		CHECK(object.texture == "sign.png");
 
 		// The fillers' luminance and the frame's cockpit lighting aren't the glyphs': the glyphs' values (though the
-		// fillers outnumber them on the faces), two warnings
+		// fillers outnumber them on the faces), two warnings naming the kinds of piece that differ, not the pieces
 		INFO(Joined(object.warnings));
 		CHECK((object.globalLuminance == 60.0f && !object.globalCockpitLit));
-		CHECK(object.warnings.size() == 2);
-		CHECK(HasError(object.warnings, "GLOBAL_luminance 60 for the whole sign (most of its glyphs have it), not 90 "
-			"as 'S/Y/Gap_2.obj' and 4 other pieces have"));
-		CHECK(HasError(object.warnings, "GLOBAL_cockpit_lit off for the whole sign (most of its glyphs have it), not "
-			"on as 'S/Cap.obj' and 2 other pieces have"));
+		CHECK(object.warnings == std::vector<std::string>{
+			"GLOBAL_luminance 60 for the whole sign (most of its glyphs have it), not 90 as its fillers and blank "
+			"pieces have",
+			"GLOBAL_cockpit_lit off for the whole sign (most of its glyphs have it), not on as its frame pieces "
+			"have" });
+
+		// Another sign of the kit with the same differences gets the same words (the export and the log count
+		// them once per kit), whichever pieces it uses
+		Obj8Data other;
+		REQUIRE(BuildKitSignObject(merging, LayoutKitSign(kit, Parse(kit, "{@Y}7{^l}{@@}{@Y}BAB"), 1), cache, other,
+			&error));
+		CHECK(other.warnings == object.warnings);
+
+		// Other glyphs, caps and supports are named too, each other value in the order the layout brings it: B and
+		// the location caps at 70, the posts at 80
+		TempDir varied;
+		WriteTestKit(varied, kTestManifest, [](const std::string &file)
+		{
+			std::string text = TestPiece(file);
+			const bool seventy = file.ends_with("/L/Open.obj") || file.ends_with("/L/Close.obj") ||
+				file.ends_with("/B.obj");
+			const std::string_view from = "GLOBAL_luminance 60";
+			if (seventy || file.ends_with("/Post.obj"))
+				text.replace(text.find(from), from.size(), seventy ? "GLOBAL_luminance 70" : "GLOBAL_luminance 80");
+			return text;
+		});
+		const SignKitLoadResult loaded = LoadSignKit(varied.path);
+		REQUIRE(loaded.kit);
+		SignKit variedKit = *loaded.kit;
+		variedKit.support.merge = true;
+		SignKitPieceCache variedCache;
+		Obj8Data kinds;
+		REQUIRE(BuildKitSignObject(variedKit, LayoutKitSign(variedKit, Parse(variedKit, "{@L}AB{@Y}7"), 1), variedCache,
+			kinds, &error));
+		INFO(Joined(kinds.warnings));
+		CHECK(kinds.warnings == std::vector<std::string>{
+			"GLOBAL_luminance 60 for the whole sign (most of its glyphs have it), not 70 as its other glyphs and caps "
+			"have, nor 90 as its fillers and blank pieces have, nor 80 as its supports have",
+			"GLOBAL_cockpit_lit off for the whole sign (most of its glyphs have it), not on as its frame pieces "
+			"have" });
 
 		// By default the posts are objects of their own: one LOD, one batch, every batch cut out, so the object is
 		// GLOBAL_no_blend again
@@ -1341,7 +1616,7 @@ TEST_CASE("Kit sign objects", "[sign][kit][object]")
 		CHECK(refused(SignKitLayout{}) == "The sign's layout has no pieces");
 		SignKitLayout broken;
 		broken.errors.push_back("The kit has no size 3");
-		CHECK(refused(broken) == "The sign's layout has errors: The kit has no size 3");
+		CHECK(refused(broken) == "The sign's layout has errors: the kit has no size 3");
 		CHECK(refused(HandLayout({ { "S/Post.obj", 0.0f, false, SignKitPart::Support } })) ==
 			"The sign has no pieces but its supports, which the kit places as objects of their own");
 	}
@@ -1662,7 +1937,7 @@ TEST_CASE("Kit sign flat views", "[sign][kit][object]")
 		broken.errors.push_back("The kit has no size 3");
 		const SignKitElevation none = BuildKitSignElevation(kit, broken, cache);
 		CHECK(none.front.triangles.empty());
-		CHECK(none.errors == std::vector<std::string>{ "The sign's layout has errors: The kit has no size 3" });
+		CHECK(none.errors == std::vector<std::string>{ "The sign's layout has errors: the kit has no size 3" });
 
 		const SignKitElevation partly = BuildKitSignElevation(kit, HandLayout({
 			{ "S/Y/Missing.obj", 0.0f, false, SignKitPart::Face, 0, 0.1f },
@@ -2278,6 +2553,7 @@ TEST_CASE("AEP-Live's generated signs merged again with the AEP sign kit", "[sig
 	size_t written = 0;
 	size_t cutOut = 0;		/* Ours GLOBAL_no_blend, AEP-Live's blended */
 	std::map<std::string, size_t> warnings;	/* The setting a warning names -> signs with it */
+	std::set<std::string> texts;			/* Every warning's words: the log and the export say each once */
 	std::string problems;
 	const auto note = [&problems](const std::string &line)
 	{
@@ -2316,7 +2592,10 @@ TEST_CASE("AEP-Live's generated signs merged again with the AEP sign kit", "[sig
 
 		std::set<std::string> named;
 		for (const std::string &warning : ours.warnings)
+		{
 			named.insert(warning.substr(0, warning.find(' ')));
+			texts.insert(warning);
+		}
 		for (const std::string &setting : named)
 			++warnings[setting];
 		const bool theirsCutOut = match.object->hasGlobalNoBlend || std::any_of(match.object->batches.begin(),
@@ -2342,6 +2621,12 @@ TEST_CASE("AEP-Live's generated signs merged again with the AEP sign kit", "[sig
 	WARN("AEP-Live: " << same << " of " << counts.matched << " merged signs match AEP-Live's OBJ (vertices within "
 		"1e-4, bounds, lights, textures, LODs); " << cutOut << " are GLOBAL_no_blend where AEP-Live's are blended; "
 		"signs warned about:" << (tally.empty() ? std::string(" none") : tally));
+	// The warnings name kinds of piece, not pieces, so hundreds of signs share a few texts: one log line each
+	std::string distinct;
+	for (const std::string &text : texts)
+		distinct += "\n  " + text;
+	WARN("AEP-Live: the merged signs' warnings in " << texts.size() << " distinct texts:" << distinct);
+	CHECK(texts.size() <= 2 * warnings.size());
 	CHECK(counts.matched > 0);
 	CHECK(built == counts.matched);
 	CHECK(same == counts.matched);

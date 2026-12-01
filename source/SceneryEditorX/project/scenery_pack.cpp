@@ -272,6 +272,7 @@ namespace SceneryEditorX::ProjectFile
 			std::string obj;						// The merged sign as OBJ8 text
 			std::string problem;
 			std::vector<XPlane::SignKitPlacement> supports;	// Placed as objects of their own (unless merged)
+			std::vector<std::string> warnings;		// BuildKitSignObject's
 		};
 
 		/* @brief An object the DSF places for a kit sign: its merged sign or one of its supports. */
@@ -290,6 +291,14 @@ namespace SceneryEditorX::ProjectFile
 			size_t airport = 0;						// In GetAptFileAirports' order
 			std::string problem;
 			std::vector<size_t> signs;				// Their indices in the airport's signs
+		};
+
+		/* @brief A warning the merged objects of a kit's signs have (BuildKitSignObject), and how many signs. */
+		struct KitSignWarning
+		{
+			std::string kitId;
+			std::string warning;
+			size_t signs = 0;
 		};
 
 		/* @brief What an export does with the signs drawn with sign kits. */
@@ -368,7 +377,7 @@ namespace SceneryEditorX::ProjectFile
 			std::string error;
 			if (!XPlane::BuildKitSignObject(*kit.kit, layout, pieces, object, &error))
 			{
-				made.problem = "kit '" + kitId + "': its pieces can't be merged: " + error;
+				made.problem = XPlane::DescribeKitMergeError(kitId, error);
 				return made;
 			}
 			if (!XPlane::WriteObj8(object, made.obj, &error))
@@ -377,6 +386,7 @@ namespace SceneryEditorX::ProjectFile
 				made.problem = "kit '" + kitId + "': the merged sign can't be written: " + error;
 				return made;
 			}
+			made.warnings = std::move(object.warnings);
 
 			char name[48];
 			std::snprintf(name, sizeof(name), "sign-%d-%016llx.obj", size,
@@ -414,6 +424,8 @@ namespace SceneryEditorX::ProjectFile
 			std::map<std::string, std::string> folderOwners;	// Lower-case kit id -> kit id
 			std::map<std::string, std::string> names;			// Lower-case object path -> its key
 			std::vector<KitSignProblem> problems;
+			std::vector<KitSignWarning> warned;					// In the order the signs bring them
+			std::map<std::pair<std::string, std::string>, size_t> warnedAt;	// (kit id, warning) -> its index
 			XPlane::SignKitPieceCache &pieces = signKits.pieces;	// Read once for validation and the export
 
 			for (size_t a = 0; a < airports.size(); ++a)
@@ -479,6 +491,13 @@ namespace SceneryEditorX::ProjectFile
 					++plan.placedSigns;
 					plan.placements.push_back({ object->path, sign.latitude, sign.longitude,
 						NormalizeHeading(sign.heading), airport.airport.id });
+					for (const std::string &warning : object->warnings)
+					{
+						const auto [at, added] = warnedAt.try_emplace({ kitId, warning }, warned.size());
+						if (added)
+							warned.push_back({ kitId, warning, 0 });
+						++warned[at->second].signs;
+					}
 					const XPlane::GeoProjection around(sign.latitude, sign.longitude);
 					const XPlane::Point2 forward = XPlane::HeadingToDirection(sign.heading);
 					for (const XPlane::SignKitPlacement &support : object->supports)
@@ -517,6 +536,13 @@ namespace SceneryEditorX::ProjectFile
 						(aptDat ? "written as X-Plane's own signs" : "left out (apt.dat isn't written)") + ": " +
 						problem.problem);
 				}
+			}
+
+			// What the pieces of a kit's placed signs disagree on (object settings, LODs): once per kit and warning
+			for (const KitSignWarning &warning : warned)
+			{
+				plan.warnings.push_back(XPlane::DescribeKitLayoutError(warning.kitId, warning.warning) + " (" +
+					(warning.signs == 1 ? std::string("1 sign") : std::to_string(warning.signs) + " signs") + ")");
 			}
 			return plan;
 		}

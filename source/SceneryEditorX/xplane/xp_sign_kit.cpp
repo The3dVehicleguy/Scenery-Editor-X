@@ -62,6 +62,19 @@ namespace SceneryEditorX::XPlane
 			return "'" + std::string(text) + "'";
 		}
 
+		/**
+		 * @brief A message's capitalised first word in lower case, to follow a colon: "The sign ..." -> "the sign ...".
+		 * Words that aren't capitalised words stay ("GLOBAL_luminance", "LOD", "X-Plane"), and so does "Windows".
+		 */
+		std::string LowerFirst(std::string text)
+		{
+			const bool capitalised = text.size() >= 2 && text[0] >= 'A' && text[0] <= 'Z' && text[1] >= 'a' &&
+				text[1] <= 'z';
+			if (capitalised && !text.starts_with("Windows"))
+				text[0] = static_cast<char>(text[0] - 'A' + 'a');
+			return text;
+		}
+
 		/* @brief A relative '/' separated path that can't leave the folder it is joined to ("" only when allowed). */
 		bool IsInsidePath(const std::string_view path, const bool allowEmpty)
 		{
@@ -332,8 +345,12 @@ namespace SceneryEditorX::XPlane
 				if (kit.id.empty() || !std::all_of(kit.id.begin(), kit.id.end(), IsIdCharacter))
 					reader.Error("id", "must be letters, digits, '.', '_' and '-' (it names the kit's export folder)");
 				else if (IsXPlaneSignKitId(kit.id))
+				{
 					reader.Error("id", "must not be \"" + std::string(XPLANE_SIGN_KIT_ID) +
 						"\" in any case (it names X-Plane's own signs)");
+				}
+				else if (const std::string why = VFS::CheckPortableName(kit.id); !why.empty())
+					reader.Error("id", "can't name the kit's export folder: " + LowerFirst(why));
 			}
 			if (reader.String(root, "name", "name", kit.name, true) && kit.name.empty())
 				reader.Error("name", "must not be empty");
@@ -496,6 +513,13 @@ namespace SceneryEditorX::XPlane
 						reader.Error(rowField, "must be [first, second, gap]");
 						continue;
 					}
+					// SignKitSpacing::Gap never looks a gap up between two classless sides: that is defaultGap
+					if (listKey == "table" && row[0].get<std::string>() == "*" && row[1].get<std::string>() == "*")
+					{
+						reader.Error(rowField, "is [\"*\", \"*\", gap], which is never used: put that gap in " + field +
+							".defaultGap");
+						continue;
+					}
 					float gap = 0.0f;
 					if (reader.CheckNumber(row[2], rowField + " gap", Bound::NonNegative, gap))
 						map[{ row[0].get<std::string>(), row[1].get<std::string>() }] = gap;
@@ -605,15 +629,12 @@ namespace SceneryEditorX::XPlane
 				for (const auto &[key, value] : pads->items())
 				{
 					const std::string field = "pads." + key;
-					int code = 0;
-					for (const char c : key)
-						code = c >= '0' && c <= '9' && code < 100000 ? code * 10 + (c - '0') : -1;
-					if (key.empty() || code <= 0)
-						reader.Error(field, "is not a sign size code");
+					if (key.size() != 1 || key[0] < '1' || key[0] > '5')
+						reader.Error(field, "is not a sign size (1 to 5)");
 					else if (!value.is_string() || value.get<std::string>().empty())
 						reader.Error(field, "must be a library path");
 					else
-						kit.pads[code] = value.get<std::string>();
+						kit.pads[key[0] - '0'] = value.get<std::string>();
 				}
 			}
 		}
@@ -702,44 +723,106 @@ namespace SceneryEditorX::XPlane
 			return result;
 		}
 
-		/* @brief Every piece file the kit names, relative to its folder. */
-		std::set<std::string> PieceFiles(const SignKit &kit)
+		/* @brief A folder of the kit for messages: 'Small/Red', or "the kit folder" for "". */
+		std::string FolderText(const std::string &folder)
 		{
-			std::set<std::string> files;
-			for (const SignKitSize &size : kit.sizes)
+			return folder.empty() ? std::string("the kit folder") : Quote(folder);
+		}
+
+		/**
+		 * @brief Checks a parsed kit's piece files in its folder: which colours each size offers (SignKitSize::colors),
+		 * that an offered colour has all its pieces there and a size that offers any colour its structural ones, that
+		 * every size offers a colour and every colour is offered somewhere. Errors as LoadSignKit gives them.
+		 */
+		void CheckPieceFiles(SignKit &kit, const std::filesystem::path &folder, std::vector<std::string> &errors)
+		{
+			std::map<std::string, bool> exists;
+			const auto isFile = [&](const std::string &file)
 			{
+				const auto [it, added] = exists.try_emplace(file, false);
+				if (added)
+					it->second = VFS::IsFile(folder / VFS::FromUtf8(file));
+				return it->second;
+			};
+
+			std::set<std::string> required;
+			std::array<bool, 5> offered = {};		// Colours offered at any size
+			for (size_t s = 0; s < kit.sizes.size(); ++s)
+			{
+				SignKitSize &size = kit.sizes[s];
 				if (!size.present)
 					continue;
-				for (const SignKitColor &color : kit.colors)
+				bool any = false;
+				for (size_t c = 0; c < kit.colors.size(); ++c)
 				{
+					const SignKitColor &color = kit.colors[c];
+					size.colors[c] = false;
 					if (!color.present)
 						continue;
+					// A colour is at a size when any of its glyph pieces is (an empty table: wherever its other pieces
+					// are wanted); then it needs every piece there
+					std::vector<std::string> glyphs;
 					for (const auto &[glyph, piece] : kit.glyphTables.at(color.glyphs))
-						files.insert(Join({ size.folder, color.folder, piece.piece }));
+						glyphs.push_back(Join({ size.folder, color.folder, piece.piece }));
+					if (!glyphs.empty() && std::none_of(glyphs.begin(), glyphs.end(), isFile))
+						continue;
+					size.colors[c] = true;
+					offered[c] = true;
+					any = true;
+					required.insert(glyphs.begin(), glyphs.end());
 					if (!color.fillers.empty())
 					{
 						for (const SignKitPiece &piece : kit.fillers.at(color.fillers))
-							files.insert(Join({ size.folder, color.folder, piece.piece }));
+							required.insert(Join({ size.folder, color.folder, piece.piece }));
 					}
 					for (const SignKitPiece *cap : { &color.startCap, &color.endCap })
 					{
 						if (!cap->piece.empty())
-							files.insert(Join({ size.folder, color.folder, cap->piece }));
+							required.insert(Join({ size.folder, color.folder, cap->piece }));
 					}
 				}
+				if (!any)
+				{
+					errors.push_back("sizes." + std::to_string(s + 1) + " has none of the colours' glyph pieces (its "
+						"folder is " + FolderText(size.folder) + ")");
+					continue;
+				}
+
+				// What every sign of the size is built on, whatever its colours
 				if (!kit.blankFillers.empty())
 				{
 					for (const SignKitPiece &piece : kit.fillers.at(kit.blankFillers))
-						files.insert(Join({ size.folder, kit.blankFolder, piece.piece }));
+						required.insert(Join({ size.folder, kit.blankFolder, piece.piece }));
 				}
 				for (const SignKitPiece &piece : kit.frame)
-					files.insert(Join({ size.folder, piece.piece }));
+					required.insert(Join({ size.folder, piece.piece }));
 				if (!kit.frameEnd.empty())
-					files.insert(Join({ size.folder, kit.frameEnd }));
+					required.insert(Join({ size.folder, kit.frameEnd }));
 				if (kit.support.present)
-					files.insert(Join({ size.folder, kit.support.piece }));
+					required.insert(Join({ size.folder, kit.support.piece }));
 			}
-			return files;
+			for (size_t c = 0; c < kit.colors.size(); ++c)
+			{
+				if (kit.colors[c].present && !offered[c])
+				{
+					errors.push_back("colors." + std::string(kColorKeys[c]) + " has its glyph pieces in no size's "
+						"folder (its folder is " + FolderText(kit.colors[c].folder) + " in each)");
+				}
+			}
+
+			size_t missing = 0;
+			for (const std::string &file : required)
+			{
+				if (isFile(file))
+					continue;
+				if (++missing <= kMaxFileErrors)
+					errors.push_back("Missing piece file: " + file);
+			}
+			if (missing > kMaxFileErrors)
+			{
+				errors.push_back("... and " + std::to_string(missing - kMaxFileErrors) +
+					" more missing piece files");
+			}
 		}
 	}
 
@@ -792,6 +875,15 @@ namespace SceneryEditorX::XPlane
 		return names;
 	}
 
+	bool SignKit::OffersColor(const int sizeCode, const SignColor color) const
+	{
+		const size_t c = static_cast<size_t>(color);
+		if (sizeCode < 1 || sizeCode > 5 || c >= colors.size())
+			return false;
+		const SignKitSize &size = sizes[static_cast<size_t>(sizeCode - 1)];
+		return size.present && colors[c].present && size.colors[c];
+	}
+
 	SignParseOptions SignKit::GetParseOptions() const
 	{
 		SignParseOptions options;
@@ -833,20 +925,7 @@ namespace SceneryEditorX::XPlane
 			if (!result.kit)
 				return result;
 			result.kit->folder = folder;
-
-			size_t missing = 0;
-			for (const std::string &file : PieceFiles(*result.kit))
-			{
-				if (VFS::IsFile(folder / VFS::FromUtf8(file)))
-					continue;
-				if (++missing <= kMaxFileErrors)
-					result.errors.push_back("Missing piece file: " + file);
-			}
-			if (missing > kMaxFileErrors)
-			{
-				result.errors.push_back("... and " + std::to_string(missing - kMaxFileErrors) +
-					" more missing piece files");
-			}
+			CheckPieceFiles(*result.kit, folder, result.errors);
 			if (!result.errors.empty())
 				result.kit.reset();
 			return result;
@@ -929,12 +1008,34 @@ namespace SceneryEditorX::XPlane
 			return true;
 		}
 
-		/* @brief A number of units for a message: the shortest text that reads back as it. */
+		/* @brief A number of units for a message ("1 unit", "9 units", "2.5 units"), the number as it reads back. */
 		std::string Units(const double units)
 		{
 			char buffer[64];
 			const auto [end, ec] = Utils::FloatChars::ToChars(buffer, buffer + sizeof(buffer), units);
-			return ec == std::errc() ? std::string(buffer, end) : std::string("?");
+			const std::string number = ec == std::errc() ? std::string(buffer, end) : std::string("?");
+			return number + (number == "1" ? " unit" : " units");
+		}
+
+		/* @brief Why a run of a colour the kit doesn't describe can't be laid out. */
+		std::string NoColorError(const SignColor color)
+		{
+			return color == SignColor::Fixed ? std::string("The kit has no symbols") :
+				"The kit has no " + std::string(ColorWord(color)) + " colour";
+		}
+
+		/* @brief Why a run of a colour the kit has no pieces of at a size can't be laid out. */
+		std::string NoPiecesError(const SignColor color, const int sizeCode)
+		{
+			return (color == SignColor::Fixed ? std::string("The kit has no symbols") :
+				"The kit has no " + std::string(ColorWord(color)) + " pieces") + " at size " + std::to_string(sizeCode);
+		}
+
+		/* @brief Why a glyph the colour's table lacks can't be laid out. */
+		std::string NoGlyphError(const std::string_view name, const SignColor color)
+		{
+			return color == SignColor::Fixed ? "The kit has no " + Quote(name) + " symbol" :
+				"The kit can't show " + Quote(name) + " in " + std::string(ColorWord(color));
 		}
 
 		/* @brief A filler series by name; nullptr when the kit has none of that name. */
@@ -948,8 +1049,9 @@ namespace SceneryEditorX::XPlane
 		class FaceBuilder
 		{
 		public:
-			FaceBuilder(const SignKit &kit, const SignKitSize &size, std::vector<std::string> &errors)
-				: m_Kit(kit), m_Size(size), m_Errors(errors) {}
+			FaceBuilder(const SignKit &kit, const int sizeCode, std::vector<std::string> &errors)
+				: m_Kit(kit), m_SizeCode(sizeCode), m_Size(kit.sizes[static_cast<size_t>(sizeCode - 1)]),
+				m_Errors(errors) {}
 
 			void Build(const SignSide &side)
 			{
@@ -960,8 +1062,12 @@ namespace SceneryEditorX::XPlane
 					const SignKitColor &color = m_Kit.colors[static_cast<size_t>(run.color)];
 					if (!color.present)
 					{
-						Error(run.color == SignColor::Fixed ? std::string("The kit has no symbols") :
-							"The kit has no " + std::string(ColorWord(run.color)) + " colour");
+						Error(NoColorError(run.color));
+						return;
+					}
+					if (!m_Kit.OffersColor(m_SizeCode, run.color))
+					{
+						Error(NoPiecesError(run.color, m_SizeCode));
 						return;
 					}
 					const bool first = r == 0;
@@ -1026,7 +1132,7 @@ namespace SceneryEditorX::XPlane
 				const std::vector<SignKitPiece> *series = FindFillers(m_Kit, color.fillers);
 				if (!series || !Split(*series, amount, pieces))
 				{
-					Error("The kit's " + Quote(color.fillers) + " fillers can't make " + Units(amount) + " units");
+					Error("The kit can't make " + Units(amount) + " from its " + Quote(color.fillers) + " fillers");
 					return;
 				}
 				for (const SignKitPiece *piece : pieces)
@@ -1049,8 +1155,7 @@ namespace SceneryEditorX::XPlane
 				}
 				if (!piece)
 				{
-					Error(glyph.color == SignColor::Fixed ? "The kit has no " + Quote(glyph.name) + " symbol" :
-						"The kit can't show " + Quote(glyph.name) + " in " + std::string(ColorWord(glyph.color)));
+					Error(NoGlyphError(glyph.name, glyph.color));
 					return;
 				}
 				m_Items.push_back({ Join({ m_Size.folder, color.folder, piece->piece }),
@@ -1058,6 +1163,7 @@ namespace SceneryEditorX::XPlane
 			}
 
 			const SignKit &m_Kit;
+			const int m_SizeCode;
 			const SignKitSize &m_Size;
 			std::vector<std::string> &m_Errors;
 			std::vector<Item> m_Items;
@@ -1090,11 +1196,17 @@ namespace SceneryEditorX::XPlane
 	{
 		const std::string kit = "kit '" + std::string(kitId) + "'";
 		constexpr std::string_view THE_KIT = "The kit ";
+		constexpr std::string_view THE_KITS = "The kit's ";
 		if (message.starts_with(THE_KIT))
 			return kit + " " + message.substr(THE_KIT.size());
-		if (!message.empty() && message[0] >= 'A' && message[0] <= 'Z')
-			message[0] = static_cast<char>(message[0] - 'A' + 'a');
-		return kit + ": " + message;
+		if (message.starts_with(THE_KITS))
+			return kit + ": its " + message.substr(THE_KITS.size());
+		return kit + ": " + LowerFirst(std::move(message));
+	}
+
+	std::string DescribeKitMergeError(const std::string_view kitId, std::string error)
+	{
+		return "kit '" + std::string(kitId) + "': its pieces can't be merged: " + LowerFirst(std::move(error));
 	}
 
 	bool CanKitShowGlyph(const SignKit &kit, const std::string_view name, const SignColor color, const int sizeCode,
@@ -1105,18 +1217,14 @@ namespace SceneryEditorX::XPlane
 		if (sizeCode < 1 || sizeCode > 5 || !kit.sizes[static_cast<size_t>(sizeCode - 1)].present)
 			reason = "The kit has no size " + std::to_string(sizeCode);
 		else if (index >= kit.colors.size() || !kit.colors[index].present)
-		{
-			reason = color == SignColor::Fixed ? std::string("The kit has no symbols") :
-				"The kit has no " + std::string(ColorWord(color)) + " colour";
-		}
+			reason = NoColorError(color);
+		else if (!kit.OffersColor(sizeCode, color))
+			reason = NoPiecesError(color, sizeCode);
 		else
 		{
 			const auto table = kit.glyphTables.find(kit.colors[index].glyphs);
 			if (table == kit.glyphTables.end() || !table->second.contains(std::string(name)))
-			{
-				reason = color == SignColor::Fixed ? "The kit has no " + Quote(name) + " symbol" :
-					"The kit can't show " + Quote(name) + " in " + std::string(ColorWord(color));
-			}
+				reason = NoGlyphError(name, color);
 		}
 		if (why)
 			*why = reason;
@@ -1140,8 +1248,8 @@ namespace SceneryEditorX::XPlane
 		}
 		const SignKitSize &size = kit.sizes[static_cast<size_t>(sizeCode - 1)];
 
-		FaceBuilder front(kit, size, layout.errors);
-		FaceBuilder back(kit, size, layout.errors);
+		FaceBuilder front(kit, sizeCode, layout.errors);
+		FaceBuilder back(kit, sizeCode, layout.errors);
 		front.Build(text.front);
 		back.Build(text.back);
 		if (!layout.errors.empty())
@@ -1178,8 +1286,8 @@ namespace SceneryEditorX::XPlane
 					items.push_back({ {}, amount });
 				else if (!Split(*blank, amount, pieces))
 				{
-					layout.errors.push_back("The kit's " + Quote(kit.blankFillers) + " fillers can't make " +
-						Units(amount) + " units");
+					layout.errors.push_back("The kit can't make the shorter face's " + Units(amount) + " from its " +
+						Quote(kit.blankFillers) + " fillers");
 				}
 				for (const SignKitPiece *piece : pieces)
 					items.push_back({ Join({ size.folder, kit.blankFolder, piece->piece }), piece->width });
@@ -1213,7 +1321,7 @@ namespace SceneryEditorX::XPlane
 		{
 			std::vector<const SignKitPiece *> pieces;
 			if (!Split(kit.frame, total, pieces))
-				layout.errors.push_back("The kit's frame pieces can't make " + Units(total) + " units");
+				layout.errors.push_back("The kit can't make the sign's " + Units(total) + " from its frame pieces");
 			double cursor = -half;
 			for (const SignKitPiece *piece : pieces)
 			{
@@ -1301,6 +1409,13 @@ namespace SceneryEditorX::XPlane
 	void SignKitPieceCache::Clear()
 	{
 		m_Entries.clear();
+	}
+
+	void SignKitPieceCache::Forget(const std::filesystem::path &kitFolder)
+	{
+		const std::string prefix = VFS::PathKey(kitFolder) + '\n';
+		for (auto it = m_Entries.lower_bound(prefix); it != m_Entries.end() && it->first.starts_with(prefix);)
+			it = m_Entries.erase(it);
 	}
 
 	// -------------------------------------------------------
@@ -1600,7 +1715,7 @@ namespace SceneryEditorX::XPlane
 			{
 				if (!layout.errors.empty())
 				{
-					error = "The sign's layout has errors: " + layout.errors.front();
+					error = "The sign's layout has errors: " + LowerFirst(layout.errors.front());
 					return false;
 				}
 				for (const SignKitPlacement &placement : layout.pieces)
@@ -1739,7 +1854,77 @@ namespace SceneryEditorX::XPlane
 				return true;
 			}
 
-			/* @brief Each object setting from the voters' vote; a warning for each that other pieces differ in. */
+			/* @brief The kinds of piece a setting warning names (the order they are listed in). */
+			enum PieceKind : size_t
+			{
+				KindGlyph,
+				KindCap,
+				KindFiller,
+				KindBlank,
+				KindFrame,
+				KindSupport,
+				KindCount
+			};
+
+			/**
+			 * @brief What a placed piece is to the sign: a glyph, a cap, a filler of a run's pads and gaps, a blank
+			 * piece of the shorter face (a filler shared with the blank is counted as blank), the frame or a support.
+			 */
+			PieceKind KindOf(const SignKitPlacement &placement)
+			{
+				if (placement.part == SignKitPart::Frame)
+					return KindFrame;
+				if (placement.part == SignKitPart::Support)
+					return KindSupport;
+				if (placement.glyph >= 0)
+					return KindGlyph;
+				if (m_Blanks.empty() && m_Caps.empty())
+				{
+					for (const SignKitSize &size : m_Kit.sizes)
+					{
+						if (!size.present)
+							continue;
+						const auto blank = m_Kit.fillers.find(m_Kit.blankFillers);
+						if (blank != m_Kit.fillers.end())
+						{
+							for (const SignKitPiece &piece : blank->second)
+								m_Blanks.insert(Join({ size.folder, m_Kit.blankFolder, piece.piece }));
+						}
+						for (const SignKitColor &color : m_Kit.colors)
+						{
+							for (const SignKitPiece *cap : { &color.startCap, &color.endCap })
+							{
+								if (color.present && !cap->piece.empty())
+									m_Caps.insert(Join({ size.folder, color.folder, cap->piece }));
+							}
+						}
+					}
+				}
+				return m_Blanks.contains(placement.piece) ? KindBlank : m_Caps.contains(placement.piece) ? KindCap :
+					KindFiller;
+			}
+
+			/* @brief "its fillers", "its fillers and blank pieces", "its caps, fillers and frame pieces". */
+			static std::string KindList(const std::array<bool, KindCount> &kinds)
+			{
+				static constexpr std::array<std::string_view, KindCount> NAMES = { "other glyphs", "caps", "fillers",
+					"blank pieces", "frame pieces", "supports" };
+				std::vector<std::string_view> named;
+				for (size_t k = 0; k < KindCount; ++k)
+				{
+					if (kinds[k])
+						named.push_back(NAMES[k]);
+				}
+				std::string text = "its";
+				for (size_t i = 0; i < named.size(); ++i)
+					text += std::string(i == 0 ? " " : i + 1 == named.size() ? " and " : ", ") + std::string(named[i]);
+				return text;
+			}
+
+			/**
+			 * @brief Each object setting from the voters' vote; a warning for each that other pieces differ in, naming
+			 * each other value with the kinds of piece that have it (the same words on every sign of the kit).
+			 */
 			void ChooseSettings()
 			{
 				if (m_Drawing.empty())
@@ -1757,30 +1942,32 @@ namespace SceneryEditorX::XPlane
 					const PieceInfo &from = m_Pieces.at(m_Voters[chosen]->piece);
 					kObjectSettings[s].copy(*from.data, m_Out);
 
-					// The first piece (in layout order) that differs, and how many others do
-					const PieceInfo *first = nullptr;
-					std::string firstPiece;
-					size_t others = 0;
-					std::set<std::string> seen;
+					// The other values, in the order the layout brings them, and the kinds of piece with each
+					std::vector<std::pair<std::string, std::array<bool, KindCount>>> others;
 					for (const SignKitPlacement *placement : m_Drawing)
 					{
-						const PieceInfo &info = m_Pieces.at(placement->piece);
-						if (info.settings[s] == from.settings[s] || !seen.insert(placement->piece).second)
+						const std::string &value = m_Pieces.at(placement->piece).settings[s];
+						if (value == from.settings[s])
 							continue;
-						if (!first)
+						auto it = std::find_if(others.begin(), others.end(),
+							[&value](const auto &other) { return other.first == value; });
+						if (it == others.end())
 						{
-							first = &info;
-							firstPiece = placement->piece;
+							others.emplace_back(value, std::array<bool, KindCount>{});
+							it = std::prev(others.end());
 						}
-						else
-							++others;
+						it->second[KindOf(*placement)] = true;
 					}
-					if (!first)
+					if (others.empty())
 						continue;
-					m_Out.warnings.push_back(std::string(kObjectSettings[s].name) + " " + from.settings[s] +
-						" for the whole sign (most of its " + m_VoterKind + " have it), not " + first->settings[s] +
-						" as " + Quote(firstPiece) + (others ? " and " + std::to_string(others) +
-						" other pieces have" : std::string(" has")));
+					std::string warning = std::string(kObjectSettings[s].name) + " " + from.settings[s] +
+						" for the whole sign (most of its " + m_VoterKind + " have it)";
+					for (size_t i = 0; i < others.size(); ++i)
+					{
+						warning += std::string(i == 0 ? ", not " : ", nor ") + others[i].first + " as " +
+							KindList(others[i].second) + " have";
+					}
+					m_Out.warnings.push_back(std::move(warning));
 				}
 			}
 
@@ -1987,6 +2174,8 @@ namespace SceneryEditorX::XPlane
 			std::vector<const SignKitPlacement *> m_Voters;		/* Those whose settings the object takes */
 			std::string m_VoterKind;							/* What they are, for messages */
 			std::map<std::string, PieceInfo> m_Pieces;
+			std::set<std::string> m_Blanks;						/* The kit's blank pieces and caps (KindOf) */
+			std::set<std::string> m_Caps;
 			bool m_Unlodded = false;
 		};
 	}
@@ -2071,7 +2260,7 @@ namespace SceneryEditorX::XPlane
 		{
 			if (!layout.errors.empty())
 			{
-				elevation.errors.push_back("The sign's layout has errors: " + layout.errors.front());
+				elevation.errors.push_back("The sign's layout has errors: " + LowerFirst(layout.errors.front()));
 				return elevation;
 			}
 			if (kit.textures.present)

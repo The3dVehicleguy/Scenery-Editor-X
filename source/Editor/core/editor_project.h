@@ -219,6 +219,12 @@ namespace SceneryEditorX::EditorProjects
 	void ReloadSignKits();
 
 	/**
+	 * @brief Reads one of the project's sign kits again from its folder (ProjectFile::ReloadProjectSignKit) and redraws
+	 * its signs; the other kits aren't read again. False without a project or when it lists no kit with that id.
+	 */
+	bool ReloadSignKit(const std::string &id);
+
+	/**
 	 * @brief Sets an airport's default sign kit (ProjectFile::ProjectAirport::defaultSignKit: a kit id, or "" for
 	 * X-Plane's own signs) as one undo step. Its signs whose kit is the airport's default are drawn again. False
 	 * without a project, for an airport it doesn't have, or when nothing changes.

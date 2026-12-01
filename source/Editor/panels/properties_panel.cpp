@@ -388,6 +388,11 @@ namespace SceneryEditorX
 			{
 				return option.first == sign.kitPadding;
 			});
+			// A size that centres the shorter face splits the blank around it: the padding has nothing to choose
+			const bool centred = entry && entry->kit && sign.size >= 1 && sign.size <= 5 &&
+				entry->kit->sizes[static_cast<size_t>(sign.size - 1)].present &&
+				entry->kit->sizes[static_cast<size_t>(sign.size - 1)].centreShorterFace;
+			ImGui::BeginDisabled(centred);
 			if (ImGui::BeginCombo("##SignPadding", current != paddings.end() ? current->second.c_str() : ""))
 			{
 				for (const auto &[padding, label] : paddings)
@@ -397,9 +402,15 @@ namespace SceneryEditorX
 				}
 				ImGui::EndCombo();
 			}
-			EditorUI::ItemTooltip("Which end of the shorter face the kit fills with blank pieces when the two faces "
-				"aren't as long as each other, in its reading order: Start puts the blank before the text, End after "
-				"it");
+			ImGui::EndDisabled();
+			if (centred)
+				EditorUI::ItemTooltip("This size centres the shorter face: the kit splits its blank around it");
+			else
+			{
+				EditorUI::ItemTooltip("Which end of the shorter face the kit fills with blank pieces when the two "
+					"faces aren't as long as each other, in its reading order: Start puts the blank before the text, "
+					"End after it");
+			}
 		}
 
 		/* @brief The airport's default sign kit: what its signs whose kit is "Airport default" are drawn with. */

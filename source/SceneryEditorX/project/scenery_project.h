@@ -514,6 +514,14 @@ namespace SceneryEditorX::ProjectFile
 	 */
 	ProjectSignKits LoadProjectSignKits(const SceneryProject &project, const std::filesystem::path &projectFolder);
 
+	/**
+	 * @brief Reads one of the kits again from its folder (its files changed) as LoadProjectSignKits read it, for the
+	 * list it was read from: the other kits stay as they are (the same objects, with what CheckSign kept for them), and
+	 * this one's pieces and its signs' verdicts are forgotten. False, changing nothing, when no kit has the id. Never
+	 * throws.
+	 */
+	bool ReloadProjectSignKit(ProjectSignKits &kits, std::string_view id);
+
 	/* @brief Where "Copy into project" puts an imported kit: <project folder>/<this>/<kit id>. */
 	inline constexpr const char *SIGN_KIT_COPY_FOLDER = "sign kits";
 

@@ -1462,6 +1462,7 @@ namespace SceneryEditorX::ProjectFile
 
 			std::string Run(const std::string &writer)
 			{
+				WarnSignKits();
 				const int root = Add("WED_Root", 0, "root", Hierarchy::NameOnly);
 				const int selection = Add("WED_Select", root, "selection", Hierarchy::NameOnly);
 				Element(selection, "selection");
@@ -1558,6 +1559,46 @@ namespace SceneryEditorX::ProjectFile
 					return;
 				if (++m_Repeats[message] == 1 && m_Warnings->size() < MAX_WARNINGS)
 					m_Warnings->push_back(message);
+			}
+
+			/**
+			 * @brief earth.wed.xml has no place for the project's sign kits or its airports' default kits (the signs'
+			 * own kits are warned about per airport): one warning naming them, when the project has any.
+			 */
+			void WarnSignKits()
+			{
+				std::vector<std::string> kits;
+				for (const SignKitReference &kit : m_Project.signKits)
+				{
+					if (std::ranges::find(kits, kit.id) == kits.end())
+						kits.push_back(kit.id);
+				}
+				std::vector<std::string> defaults;
+				for (const ProjectAirport &airport : m_Project.airports)
+				{
+					if (!ResolveSignKit(AptSign{}, airport.defaultSignKit).empty())
+						defaults.push_back(airport.airport.id);
+				}
+				if (kits.empty() && defaults.empty())
+					return;
+				const auto list = [](const std::vector<std::string> &names)
+				{
+					std::string text;
+					for (const std::string &name : names)
+						text += (text.empty() ? "" : ", ") + name;
+					return text;
+				};
+				std::string what;
+				if (!kits.empty())
+					what = std::string(kits.size() == 1 ? "the project's sign kit" : "the project's sign kits") + " (" +
+						list(kits) + ")";
+				if (!defaults.empty())
+				{
+					what += std::string(what.empty() ? "" : " and ") + (defaults.size() == 1 ? "the default sign kit "
+						"of " : "the default sign kits of ") + list(defaults);
+				}
+				Warn("WED has no sign kits: " + what + (kits.size() + defaults.size() == 1 ? " isn't" : " aren't") +
+					" kept in earth.wed.xml (a .edX or .sex project keeps them)");
 			}
 
 			OutObject &Get(const int id) { return m_Objects[static_cast<size_t>(id - 1)]; }
@@ -2178,7 +2219,7 @@ namespace SceneryEditorX::ProjectFile
 				if (kitSigns)
 				{
 					Warn(airport.id + ": WED has no sign kits; signs drawn with one were written as X-Plane's own "
-						"signs (the project keeps their kits)");
+						"signs (a .edX or .sex project keeps their kits)");
 				}
 				for (const AptLightFixture &fixture : airport.lightFixtures)
 				{

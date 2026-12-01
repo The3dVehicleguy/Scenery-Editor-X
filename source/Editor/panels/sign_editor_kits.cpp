@@ -335,14 +335,26 @@ namespace SceneryEditorX
 				{ XPlane::AptSignKitPadding::Default, kitDefault + "###PaddingDefault" },
 				{ XPlane::AptSignKitPadding::Start, std::string(start) + "###PaddingStart" },
 				{ XPlane::AptSignKitPadding::End, std::string(end) + "###PaddingEnd" } } };
+			// A size that centres the shorter face splits the blank around it: the padding has nothing to choose
+			const int size = m_Working.size;
+			const bool centred = m_Kit.kit && size >= 1 && size <= 5 &&
+				m_Kit.kit->sizes[static_cast<size_t>(size - 1)].present &&
+				m_Kit.kit->sizes[static_cast<size_t>(size - 1)].centreShorterFace;
+			ImGui::BeginDisabled(centred);
 			for (const auto &[choice, label] : paddings)
 			{
 				if (ImGui::Selectable(label.c_str(), choice == padding) && choice != padding)
 					ChooseKit(m_Working.kit, choice);
-				EditorUI::ItemTooltip("Which end of the shorter face the kit fills with blank pieces when the two "
-					"faces aren't as long as each other, in its reading order: Start puts the blank before the text, "
-					"End after it");
+				if (centred)
+					EditorUI::ItemTooltip("This size centres the shorter face: the kit splits its blank around it");
+				else
+				{
+					EditorUI::ItemTooltip("Which end of the shorter face the kit fills with blank pieces when the two "
+						"faces aren't as long as each other, in its reading order: Start puts the blank before the "
+						"text, End after it");
+				}
 			}
+			ImGui::EndDisabled();
 		}
 
 		ImGui::Separator();
