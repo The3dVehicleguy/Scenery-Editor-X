@@ -123,7 +123,7 @@ Loading a sign is a step of this undo too. When you select a sign in the scene, 
 
 ## Sign kits
 
-A sign kit draws signs from your own modular art instead of X-Plane's sign atlas. A project's kits are listed, imported and removed in the **PROJECT** panel's **SIGN KITS**; the SIGN EDITOR only chooses one for the sign you are building. (Kits themselves, and how a kit folder is laid out, are described in the sign kits chapter.)
+A sign kit draws signs from your own modular art instead of X-Plane's sign atlas. A project's kits are listed, imported and removed in the **PROJECT** panel's **SIGN KITS**; the SIGN EDITOR only chooses one for the sign you are building. (Kits themselves, what the export makes of kit signs, and how a kit folder is laid out are described in [Sign kits](sign-kits.md).)
 
 The **Sign kit** button in the toolbar opens a list:
 

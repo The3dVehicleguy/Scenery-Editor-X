@@ -15,7 +15,7 @@ versions.
   (shared by the signs that show the same text) on supports of their own, picked, moved, turned, hidden and locked with
   the sign, and only that sign rebuilt when its text changes; a sign its kit can't show is the red invalid-sign marker,
   and the log says why. `--sign-kit <folder>` previews a kit as the default kit of the `--xp-airport` airport, in
-  memory only (no UI for kits yet). Projects keep the sign kits they use and which kit each airport and sign is
+  memory only. Projects keep the sign kits they use and which kit each airport and sign is
   drawn with (`.edX`: `SignKits`, an airport's `default-sign-kit`, a sign's `kit` and `kit-padding`; `.sex`: an `SKIT`
   chunk). A project without kits saves byte for byte as before, and apt.dat output doesn't change. WorldEditor export
   writes a kit sign as X-Plane's own sign and says so. **Export Scenery Pack** writes each kit sign as an object instead
@@ -23,7 +23,11 @@ versions.
   kit's textures and supports copied beside it, placed in the DSF tile with its supports and filtered to its airport.
   An apt.dat written without the DSF tiles (and **Airports (apt.dat)…**, and an airport's **Save** / **Save As**)
   writes kit signs as X-Plane's own signs with the same text and a warning, as does a sign whose kit is missing or
-  can't show it; **Remove DSF tiles…** also removes sign objects no sign uses any more. For developers: `xp_obj8_writer.*` writes static OBJ8 objects
+  can't show it; **Remove DSF tiles…** also removes sign objects no sign uses any more. Kits are imported (linked
+  where they are or copied into the project), reloaded and removed in **PROJECT › SIGN KITS**, chosen per airport and
+  per sign (with the padding of the shorter face) in **PROPERTIES** and the SIGN EDITOR, and checked by **VALIDATION**.
+  Manual chapter: [Sign kits](docs/manual/chapters/sign-kits.md) (using kits, what the export writes, and the
+  `signkit.json` reference for kit authors). For developers: `xp_obj8_writer.*` writes static OBJ8 objects
   that read back the same, `xp_sign_kit.*` loads a kit (`LoadSignKit`; the id `xplane` is X-Plane's own signs and no
   kit can take it), lays a sign out with it (`LayoutKitSign`) and merges its pieces into one object
   (`BuildKitSignObject`), `ResolveSignKitId` (`XPlane::ResolveSignKit`) gives the kit a sign is drawn with, and

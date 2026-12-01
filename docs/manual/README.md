@@ -26,20 +26,23 @@ website and PDF (below).
 11. [Editing shapes and paths](chapters/node-editing.md)
 12. [Drawing facades](chapters/facades.md)
 13. [Making your own facades](chapters/facade-editor.md)
-14. [Road networks](chapters/roads.md)
-15. [Time, weather and the X-Plane 12 look](chapters/environment.md)
-16. [Importing and exporting](chapters/import-export.md)
+14. [Building airport signs](chapters/sign-editor.md)
+15. [Sign kits](chapters/sign-kits.md)
+16. [Editing an object's lights](chapters/lighting-editor.md)
+17. [Road networks](chapters/roads.md)
+18. [Time, weather and the X-Plane 12 look](chapters/environment.md)
+19. [Importing and exporting](chapters/import-export.md)
 
 **Part IV · Reference**
 
-17. [Keyboard and mouse reference](chapters/shortcuts.md)
-18. [Menu reference](chapters/menus.md)
-19. [Panel reference](chapters/panels.md)
-20. [Command-line options](chapters/command-line.md)
-21. [Project file formats](chapters/file-formats.md)
-22. [Where Scenery Editor X keeps files](chapters/file-locations.md)
-23. [Troubleshooting](chapters/troubleshooting.md)
-24. [Glossary](chapters/glossary.md)
+20. [Keyboard and mouse reference](chapters/shortcuts.md)
+21. [Menu reference](chapters/menus.md)
+22. [Panel reference](chapters/panels.md)
+23. [Command-line options](chapters/command-line.md)
+24. [Project file formats](chapters/file-formats.md)
+25. [Where Scenery Editor X keeps files](chapters/file-locations.md)
+26. [Troubleshooting](chapters/troubleshooting.md)
+27. [Glossary](chapters/glossary.md)
 
 **Appendices**
 

@@ -45,6 +45,7 @@ The open project:
 | **AIRPORTS** | The project's airports; **New airport**, **From apt.dat** |
 | **HIERARCHY** | Every item the project places; right-click to hide, lock, exclude from export or remove |
 | **LIBRARIES** | The X-Plane libraries the project uses; **Find Used Libraries** |
+| **SIGN KITS** | The sign kits the project's signs can be drawn with; **Import Sign Kit…**, **Reload**; per kit: reload, show folder, make the airport's default, remove. See [Sign kits](sign-kits.md) |
 | **LIBRARY** | The project's own `library.txt` exports; **Add Files…**, **Add Export**, **Export library.txt…** |
 | **VALIDATION** | Problems X-Plane may reject |
 
