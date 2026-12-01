@@ -934,21 +934,22 @@ TEST_CASE("Sign kit validation names the airport, the signs and what to do", "[p
 		CHECK(read.Find("test-kit")->errors.size() == 5);
 	}
 
-	SECTION("A manifest id other than the project's, and a kit outside the project folder (still used)")
+	SECTION("A manifest id other than the project's; a kit linked from outside the project folder is no finding")
 	{
 		WriteExportKit(kits.scratch.path / "Shared kits" / "test");
 		kits.project.signKits = { { "other-id", "Renamed", "kits/test" },
 			{ "test-kit", "Export test kit", "../Shared kits/test" } };
 		kits.Add(1, "{@Y}A", "other-id");
 		kits.Add(1, "{@Y}B", "test-kit");
-		const std::string outside = VFS::ToUtf8((kits.folder / ".." / "Shared kits" / "test").lexically_normal());
 		const std::vector<std::string> expected = {
 			"Sign kit 'other-id' (kits/test): its signkit.json calls it 'test-kit', but the project and its signs name "
-			"it 'other-id': give the two the same id",
-			"Sign kit 'test-kit': its folder, " + outside + ", is outside the project folder, so the project isn't "
-			"self-contained: moving or sharing the project breaks the link to the kit (an export copies what the kit's "
-			"signs use into the pack); copy the kit into the project folder and point the project at the copy" };
+			"it 'other-id': give the two the same id" };
 		CHECK(kits.Findings() == expected);
+		CHECK(CountMentioning(kits.Findings(), "outside") == 0);
+		const ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+		REQUIRE(read.Find("test-kit"));
+		CHECK(read.Find("test-kit")->outsideProject);		// The PROJECT panel notes it
+		CHECK(read.Find("test-kit")->kit);
 		REQUIRE(ExportSceneryPack(kits.project, kits.folder, pack, options, report, &error));
 		CHECK(report.kitSigns == 2);
 		CHECK(fs::is_directory(pack / "objects" / "signs" / "other-id"));
@@ -1119,4 +1120,255 @@ TEST_CASE("The Scenery Gateway's copy of an airport has X-Plane's signs for kit 
 		"drawn with a sign kit is submitted as X-Plane's own sign with the same text");
 	CHECK(XPlane::DescribeGatewayKitSigns("KTST", 7) == "KTST: Gateway airports can't hold custom objects: 7 signs "
 		"drawn with sign kits are submitted as X-Plane's own signs with the same text");
+}
+
+// -------------------------------------------------------
+// Importing a kit into a project (the PROJECT panel's SIGN KITS > Import Sign Kit...)
+
+namespace
+{
+	/* @brief The made-up kit under another id (and name). */
+	void WriteKitWithId(const fs::path &folder, const std::string &id, const std::string &name = "Other test kit")
+	{
+		WriteExportKit(folder);
+		std::string manifest = ReadText(folder / "signkit.json");
+		const auto replace = [&manifest](const std::string &from, const std::string &to)
+		{
+			const size_t at = manifest.find(from);
+			REQUIRE(at != std::string::npos);
+			manifest.replace(at, from.size(), to);
+		};
+		replace("\"id\": \"test-kit\"", "\"id\": \"" + id + "\"");
+		replace("\"name\": \"Export test kit\"", "\"name\": \"" + name + "\"");
+		WriteText(folder / "signkit.json", manifest);
+	}
+
+	bool HasIssue(const SignKitImport &import, const SignKitImportIssue issue)
+	{
+		return std::ranges::find(import.issues, issue) != import.issues.end();
+	}
+
+	/* @brief Every file under a folder, relative and '/' separated, with its bytes. */
+	std::map<std::string, std::string> FilesIn(const fs::path &folder)
+	{
+		std::map<std::string, std::string> files;
+		for (const fs::directory_entry &entry : fs::recursive_directory_iterator(folder))
+		{
+			if (entry.is_regular_file())
+				files[VFS::ToGenericUtf8(entry.path().lexically_relative(folder))] = ReadText(entry.path());
+		}
+		return files;
+	}
+
+	/* @brief Names in a folder starting with '.': what a copy left behind. */
+	size_t HiddenIn(const fs::path &folder)
+	{
+		size_t count = 0;
+		std::error_code ec;
+		for (const fs::directory_entry &entry : fs::directory_iterator(folder, ec))
+			count += VFS::ToUtf8(entry.path().filename()).starts_with(".") ? 1 : 0;
+		return count;
+	}
+}
+
+TEST_CASE("A sign kit folder is kept relative to the project folder, else as an absolute path",
+	"[project][sign-kit][import]")
+{
+	Scratch scratch;
+	const fs::path project = scratch.path / "Projects" / "KTST";
+	CHECK(MakeSignKitFolderReference(project / "kits" / "test", project) == "kits/test");
+	CHECK(MakeSignKitFolderReference(project / "kits" / "test" / "", project) == "kits/test");
+	CHECK(MakeSignKitFolderReference(project / "kits" / ".." / "other", project) == "other");
+	CHECK(MakeSignKitFolderReference(scratch.path / "Shared kits" / "aep", project) == "../../Shared kits/aep");
+	CHECK(MakeSignKitFolderReference(project, project) == ".");
+	CHECK(MakeSignKitFolderReference(fs::path(), project).empty());
+	// Without a project folder: the absolute path, '/' separated
+	const std::string absolute = MakeSignKitFolderReference(scratch.path / "Shared kits" / "aep", fs::path());
+	CHECK(absolute == VFS::ToGenericUtf8((scratch.path / "Shared kits" / "aep").lexically_normal()));
+	CHECK(fs::path(absolute).is_absolute());
+#ifdef _WIN32
+	// Another drive has no relative path; a drive letter's case doesn't matter
+	CHECK(MakeSignKitFolderReference("K:\\SEDX Test Kits\\AEP Taxisigns", "G:\\Projects\\KTST") ==
+		"K:/SEDX Test Kits/AEP Taxisigns");
+	CHECK(MakeSignKitFolderReference("g:/Projects/KTST/kits/aep", "G:/Projects/KTST") == "kits/aep");
+#endif
+}
+
+TEST_CASE("A project reads a kit linked by an absolute path, with no finding",
+	"[project][validation][sign-kit][import]")
+{
+	KitProject kits;
+	const fs::path shared = kits.scratch.path / "Shared kits" / "test";
+	WriteExportKit(shared);
+	const std::string folder = VFS::ToGenericUtf8(shared);
+	REQUIRE(fs::path(folder).is_absolute());
+	kits.project.signKits = { { "test-kit", "Export test kit", folder } };
+	kits.Add(1, "{@Y}A", "test-kit");
+	const ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+	REQUIRE(read.Find("test-kit"));
+	CHECK(read.Find("test-kit")->kit);
+	CHECK(read.Find("test-kit")->outsideProject);
+	CHECK(VFS::PathKey(read.Find("test-kit")->folder) == VFS::PathKey(shared));
+	CHECK(kits.Findings().empty());
+
+	// The export reads it there too
+	const fs::path pack = kits.scratch.path / "Exported";
+	ExportOptions options;
+	ExportReport report;
+	std::string error;
+	REQUIRE(ExportSceneryPack(kits.project, kits.folder, pack, options, report, &error));
+	CHECK(report.kitSigns == 1);
+	CHECK(fs::is_directory(pack / "objects" / "signs" / "test-kit"));
+}
+
+TEST_CASE("Importing a sign kit links it where it is, or copies it into the project", "[project][sign-kit][import]")
+{
+	KitProject kits;		// Lists test-kit at kits/test
+	const fs::path shared = kits.scratch.path / "Shared kits" / "other";
+	WriteKitWithId(shared, "other-kit");
+
+	SECTION("Linked where it is: relative to the project folder")
+	{
+		const SignKitImport import = CheckSignKitImport(kits.project, kits.folder, shared, false);
+		REQUIRE(import.kit);
+		CHECK(import.CanImport());
+		CHECK(import.issues.empty());
+		CHECK(import.kitErrors.empty());
+		CHECK(import.Describe().empty());
+		CHECK(import.reference == SignKitReference{ "other-kit", "Other test kit", "../Shared kits/other" });
+		CHECK(import.copyTo.empty());
+		CHECK_FALSE(import.insideProject);
+		CHECK(VFS::PathKey(import.folder) == VFS::PathKey(shared));
+
+		// Listed, it is read with the project's kits, and the project has no finding about it
+		kits.project.signKits.push_back(import.reference);
+		kits.Add(1, "{@Y}A", "other-kit");
+		const ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+		REQUIRE(read.Find("other-kit"));
+		CHECK(read.Find("other-kit")->kit);
+		CHECK(read.Find("other-kit")->outsideProject);
+		CHECK(kits.Findings().empty());
+	}
+
+	SECTION("A kit the project lists already is refused: reload it instead")
+	{
+		const SignKitImport import =
+			CheckSignKitImport(kits.project, kits.folder, kits.folder / "kits" / "test", false);
+		REQUIRE(import.kit);
+		CHECK_FALSE(import.CanImport());
+		CHECK(import.issues == std::vector<SignKitImportIssue>{ SignKitImportIssue::Listed });
+		CHECK(import.listedId == "test-kit");
+		CHECK(import.listedFolder == "kits/test");
+		CHECK(import.insideProject);
+		CHECK(import.Describe() == std::vector<std::string>{ "the project lists sign kit 'test-kit' already "
+			"(kits/test): reload it instead" });
+
+		// The last entry with the id is the one named; an id only letter case tells apart is refused too
+		kits.project.signKits = { { "Other-Kit", "Shouting", "kits/shouting" } };
+		const SignKitImport twin = CheckSignKitImport(kits.project, kits.folder, shared, false);
+		CHECK(twin.issues == std::vector<SignKitImportIssue>{ SignKitImportIssue::ListedOtherCase });
+		CHECK(twin.listedId == "Other-Kit");
+		kits.project.signKits.push_back({ "other-kit", "Old", "kits/old" });
+		kits.project.signKits.push_back({ "other-kit", "New", "kits/new" });
+		const SignKitImport listed = CheckSignKitImport(kits.project, kits.folder, shared, false);
+		CHECK(listed.issues == std::vector<SignKitImportIssue>{ SignKitImportIssue::Listed });
+		CHECK(listed.listedFolder == "kits/new");
+	}
+
+	SECTION("A project without a folder, a folder without a kit, an id that can't name a folder")
+	{
+		const SignKitImport unsaved = CheckSignKitImport(kits.project, fs::path(), shared, true);
+		REQUIRE(unsaved.kit);		// What it is is still shown
+		CHECK(unsaved.issues == std::vector<SignKitImportIssue>{ SignKitImportIssue::NoProjectFolder });
+		CHECK(unsaved.copyTo.empty());
+		CHECK_FALSE(unsaved.CanImport());
+
+		const fs::path empty = kits.scratch.path / "Not a kit";
+		fs::create_directories(empty);
+		const SignKitImport none = CheckSignKitImport(kits.project, kits.folder, empty, false);
+		CHECK_FALSE(none.kit);
+		CHECK_FALSE(none.kitErrors.empty());
+		CHECK_FALSE(none.CanImport());
+		CHECK(none.Describe() == none.kitErrors);
+
+		const fs::path reserved = kits.scratch.path / "Reserved";
+		WriteKitWithId(reserved, "con");
+		const SignKitImport bad = CheckSignKitImport(kits.project, kits.folder, reserved, true);
+		REQUIRE(bad.kit);
+		CHECK(bad.issues == std::vector<SignKitImportIssue>{ SignKitImportIssue::BadId });
+		CHECK_FALSE(bad.badIdReason.empty());
+		CHECK(bad.copyTo.empty());
+	}
+
+	SECTION("Copied into the project: sign kits/<id>, every file, and the copy read in place")
+	{
+		const SignKitImport import = CheckSignKitImport(kits.project, kits.folder, shared, true);
+		REQUIRE(import.CanImport());
+		CHECK(import.reference == SignKitReference{ "other-kit", "Other test kit", "sign kits/other-kit" });
+		CHECK(VFS::PathKey(import.copyTo) == VFS::PathKey(kits.folder / "sign kits" / "other-kit"));
+		CHECK_FALSE(fs::exists(import.copyTo));		// Checking writes nothing
+
+		SignKitCopyProgress progress;
+		std::string error;
+		REQUIRE(CopySignKitFolder(import.folder, import.copyTo, &progress, &error));
+		CHECK(error.empty());
+		const std::map<std::string, std::string> original = FilesIn(shared);
+		CHECK(FilesIn(import.copyTo) == original);
+		CHECK(progress.files.load() == original.size());
+		CHECK(progress.totalFiles.load() == original.size());
+		CHECK(progress.bytes.load() == progress.totalBytes.load());
+		CHECK(HiddenIn(kits.folder / "sign kits") == 0);
+
+		kits.project.signKits.push_back(import.reference);
+		kits.Add(1, "{@Y}A", "other-kit");
+		const ProjectSignKits read = LoadProjectSignKits(kits.project, kits.folder);
+		REQUIRE(read.Find("other-kit"));
+		CHECK(read.Find("other-kit")->kit);
+		CHECK_FALSE(read.Find("other-kit")->outsideProject);
+		CHECK(kits.Findings().empty());
+
+		// Not twice: the project lists it, and its folder is there
+		const SignKitImport again = CheckSignKitImport(kits.project, kits.folder, shared, true);
+		CHECK(HasIssue(again, SignKitImportIssue::Listed));
+		CHECK(HasIssue(again, SignKitImportIssue::CopyExists));
+		error.clear();
+		CHECK_FALSE(CopySignKitFolder(shared, import.copyTo, nullptr, &error));
+		CHECK_THAT(error, ContainsSubstring("exists already"));
+		CHECK(FilesIn(import.copyTo) == original);
+	}
+
+	SECTION("A kit in the project folder is linked, never copied")
+	{
+		const fs::path inside = kits.folder / "my kits" / "other";
+		WriteKitWithId(inside, "other-kit");
+		const SignKitImport import = CheckSignKitImport(kits.project, kits.folder, inside, true);
+		REQUIRE(import.CanImport());
+		CHECK(import.insideProject);
+		CHECK(import.copyTo.empty());
+		CHECK(import.reference.folder == "my kits/other");
+	}
+
+	SECTION("A copy into a folder inside the kit, and a cancelled copy, leave nothing behind")
+	{
+		const fs::path outer = kits.scratch.path / "Outer kit";
+		WriteKitWithId(outer, "outer-kit");
+		const fs::path inner = outer / "Project";
+		fs::create_directories(inner);
+		const SignKitImport import = CheckSignKitImport(kits.project, inner, outer, true);
+		CHECK(HasIssue(import, SignKitImportIssue::CopyIntoItself));
+		CHECK_FALSE(import.CanImport());
+		std::string error;
+		CHECK_FALSE(CopySignKitFolder(outer, inner / "sign kits" / "outer-kit", nullptr, &error));
+		CHECK_FALSE(fs::exists(inner / "sign kits"));
+
+		SignKitCopyProgress progress;
+		progress.cancel = true;
+		const fs::path target = kits.folder / "sign kits" / "other-kit";
+		error.clear();
+		CHECK_FALSE(CopySignKitFolder(shared, target, &progress, &error));
+		CHECK(error == "cancelled");
+		CHECK_FALSE(fs::exists(target));
+		if (fs::exists(target.parent_path()))
+			CHECK(HiddenIn(target.parent_path()) == 0);
+	}
 }

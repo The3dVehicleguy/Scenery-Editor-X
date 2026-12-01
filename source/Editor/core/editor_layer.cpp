@@ -1387,6 +1387,13 @@ namespace SceneryEditorX
 				if (m_FocusPanel.empty())
 					m_FocusPanel = PANEL_SIGN_EDITOR.id;
 			}
+			else if (args[i] == "--project-float")
+			{
+				// --project-float <width>: the PROJECT panel floats this wide, the window's height, centred (captures)
+				ProjectPanel::RequestFloat(std::strtof(args[++i].c_str(), nullptr));
+				if (m_FocusPanel.empty())
+					m_FocusPanel = PANEL_PROJECT.id;
+			}
 			else if (args[i] == "--sign-editor-float")
 			{
 				// --sign-editor-float <width>: the SIGN EDITOR floats this wide, centred in the window (captures)

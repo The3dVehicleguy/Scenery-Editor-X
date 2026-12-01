@@ -192,6 +192,53 @@ namespace SceneryEditorX::EditorProjects
 	/* @brief Records an edit made through the PROJECT panel (info, libraries, library exports). */
 	void MarkEdited(ProjectFile::ProjectDocument::Section section);
 
+	// Sign kits (the PROJECT panel's SIGN KITS, PROPERTIES) -----------------------------------------------------
+
+	/**
+	 * @brief The open project's sign kits as read from their folders (ProjectFile::LoadProjectSignKits, what the
+	 * viewport, the export and validation use), read again when the list or the project folder changed. Null without
+	 * a project.
+	 */
+	const ProjectFile::ProjectSignKits *GetSignKits();
+
+	/**
+	 * @brief Adds a kit to the project's sign kits as one undo step (Import sign kit...; the kit folder as
+	 * ProjectFile::CheckSignKitImport worked it out). Its signs are drawn with it from then on. False without a project
+	 * or when the project lists its id already.
+	 */
+	bool AddSignKit(const ProjectFile::SignKitReference &kit);
+
+	/**
+	 * @brief Removes the project's sign kit with this id (every entry with it) as one undo step. Signs and airport
+	 * defaults naming it keep the name: they are drawn as invalid signs and exported as X-Plane's own signs until a
+	 * kit with that id is back. False when the project lists no such kit.
+	 */
+	bool RemoveSignKit(const std::string &id);
+
+	/* @brief Reads the project's sign kits again from their folders (their files changed) and redraws their signs. */
+	void ReloadSignKits();
+
+	/**
+	 * @brief Sets an airport's default sign kit (ProjectFile::ProjectAirport::defaultSignKit: a kit id, or "" for
+	 * X-Plane's own signs) as one undo step. Its signs whose kit is the airport's default are drawn again. False
+	 * without a project, for an airport it doesn't have, or when nothing changes.
+	 */
+	bool SetDefaultSignKit(const std::string &airportId, const std::string &kitId);
+
+	/* @brief The project airport the airport editor shows (its default sign kit), null when it shows none. */
+	const ProjectFile::ProjectAirport *GetShownProjectAirport();
+
+	/* @brief What names a sign kit in the project (SIGN KITS asks before removing a kit still in use). */
+	struct SignKitUse
+	{
+		size_t signs = 0;					// Signs drawn with it (their own kit, or their airport's default)
+		size_t named = 0;					// ... of which name it themselves
+		std::vector<std::string> defaults;	// Airports whose default kit it is
+	};
+
+	/* @brief Counts what names a kit (the shown airport as the airport editor has it, unsaved edits included). */
+	SignKitUse GetSignKitUse(const std::string &id);
+
 	/* @brief The local frame the project is drawn in (+X east, -Z north, meters): where item coordinates land in the scene. */
 	const XPlane::GeoProjection &GetProjection();
 

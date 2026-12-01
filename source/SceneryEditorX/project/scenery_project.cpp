@@ -662,7 +662,8 @@ namespace SceneryEditorX::ProjectFile
 		/**
 		 * @brief Findings about the project's list of kits, each id once in list order: listed twice, ids only letter
 		 * case tells apart, kits that can't be used (with how many signs that sends to X-Plane's own signs: @p counts),
-		 * a manifest id other than the project's, a folder outside the project folder.
+		 * a manifest id other than the project's. A kit linked from outside the project folder is no finding: linking
+		 * kits where they are is the usual way (the PROJECT panel's SIGN KITS notes it).
 		 */
 		void CheckSignKitList(const SceneryProject &project, const ProjectSignKits &signKits,
 			const std::map<std::string, size_t> &counts, std::vector<std::string> &problems)
@@ -745,14 +746,6 @@ namespace SceneryEditorX::ProjectFile
 								problems.push_back(name + " (" + kit->reference.folder + "): its signkit.json calls "
 									"it '" + kit->kit->id + "', but the project and its signs name it '" + id +
 									"': give the two the same id");
-							}
-							if (kit->outsideProject)
-							{
-								problems.push_back(name + ": its folder, " + VFS::ToUtf8(kit->folder) + ", is outside "
-									"the project folder, so the project isn't self-contained: moving or sharing the "
-									"project breaks the link to the kit (an export copies what the kit's signs use "
-									"into the pack); copy the kit into the project folder and point the project at "
-									"the copy");
 							}
 							break;
 						}
@@ -1083,6 +1076,253 @@ namespace SceneryEditorX::ProjectFile
 			}
 		}
 		return loaded;
+	}
+
+	namespace
+	{
+		/* @brief A folder made absolute and normal, no trailing separator; drive letters upper-case (Windows). */
+		std::filesystem::path NormalFolder(const std::filesystem::path &folder)
+		{
+			std::error_code ec;
+			std::filesystem::path normal = std::filesystem::absolute(folder, ec);
+			if (ec)
+				normal = folder;
+			normal = normal.lexically_normal();
+			if (!normal.has_filename() && normal.has_relative_path())
+				normal = normal.parent_path();
+#ifdef _WIN32
+			// "g:" and "G:" are one drive: lexically_relative compares root names as written
+			std::wstring root = normal.root_name().wstring();
+			if (root.size() == 2 && root[1] == L':' && root[0] >= L'a' && root[0] <= L'z')
+			{
+				root[0] = static_cast<wchar_t>(root[0] - L'a' + L'A');
+				normal = std::filesystem::path(root) / normal.root_directory() / normal.relative_path();
+			}
+#endif
+			return normal;
+		}
+	}
+
+	std::string MakeSignKitFolderReference(const std::filesystem::path &kitFolder,
+		const std::filesystem::path &projectFolder)
+	{
+		if (kitFolder.empty())
+			return {};
+		try
+		{
+			const std::filesystem::path kit = NormalFolder(kitFolder);
+			if (!projectFolder.empty())
+			{
+				// Empty between two drives (Windows) or a relative and an absolute path: the absolute path then
+				const std::filesystem::path relative = kit.lexically_relative(NormalFolder(projectFolder));
+				if (!relative.empty())
+					return VFS::ToGenericUtf8(relative);
+			}
+			return VFS::ToGenericUtf8(kit);
+		}
+		catch (const std::exception &)
+		{
+			return VFS::ToGenericUtf8(kitFolder);
+		}
+	}
+
+	std::vector<std::string> SignKitImport::Describe() const
+	{
+		std::vector<std::string> reasons = kitErrors;
+		const std::string id = kit ? kit->id : std::string();
+		for (const SignKitImportIssue issue : issues)
+		{
+			switch (issue)
+			{
+				case SignKitImportIssue::NoProjectFolder:
+					reasons.emplace_back("the project has no folder yet: save it first (kit folders are kept relative "
+						"to it)");
+					break;
+				case SignKitImportIssue::BadId:
+					reasons.push_back("its id '" + id + "' can't name a folder in " + SIGN_KIT_OBJECTS_FOLDER + ": " +
+						badIdReason);
+					break;
+				case SignKitImportIssue::Listed:
+					reasons.push_back("the project lists sign kit '" + listedId + "' already (" + listedFolder +
+						"): reload it instead");
+					break;
+				case SignKitImportIssue::ListedOtherCase:
+					reasons.push_back("the project lists sign kit '" + listedId + "' (" + listedFolder + "), an id "
+						"only letter case tells apart from '" + id + "'");
+					break;
+				case SignKitImportIssue::CopyExists:
+					reasons.push_back(VFS::ToUtf8(copyTo) + " exists already");
+					break;
+				case SignKitImportIssue::CopyIntoItself:
+					reasons.emplace_back("the project folder is inside the kit's folder: the kit can't be copied into "
+						"itself");
+					break;
+			}
+		}
+		return reasons;
+	}
+
+	SignKitImport CheckSignKitImport(const SceneryProject &project, const std::filesystem::path &projectFolder,
+		const std::filesystem::path &kitFolder, const bool copy)
+	{
+		SignKitImport import;
+		try
+		{
+			import.folder = NormalFolder(kitFolder);
+			XPlane::SignKitLoadResult loaded = XPlane::LoadSignKit(import.folder);
+			import.kitErrors = std::move(loaded.errors);
+			import.kit = std::move(loaded.kit);
+			if (projectFolder.empty())
+				import.issues.push_back(SignKitImportIssue::NoProjectFolder);
+			if (!import.kit)
+				return import;
+
+			const std::string &id = import.kit->id;
+			const std::string why = VFS::CheckPortableName(id);
+			if (!why.empty())
+			{
+				import.issues.push_back(SignKitImportIssue::BadId);
+				import.badIdReason = why;
+			}
+
+			// The entry signs use is the last with the id; a letter-case twin only when there is none
+			const std::string lower = LowerAscii(id);
+			bool exact = false;
+			for (const SignKitReference &reference : project.signKits)
+			{
+				if (reference.id == id || (!exact && LowerAscii(reference.id) == lower && import.listedId.empty()))
+				{
+					exact |= reference.id == id;
+					import.listedId = reference.id;
+					import.listedFolder = reference.folder;
+				}
+			}
+			if (!import.listedId.empty())
+				import.issues.push_back(exact ? SignKitImportIssue::Listed : SignKitImportIssue::ListedOtherCase);
+
+			import.reference.id = id;
+			import.reference.name = import.kit->name;
+			import.insideProject = !projectFolder.empty() && VFS::IsInside(import.folder, projectFolder);
+			if (copy && !import.insideProject && !projectFolder.empty() && why.empty())
+			{
+				std::error_code ec;
+				import.copyTo = NormalFolder(projectFolder) / SIGN_KIT_COPY_FOLDER / VFS::FromUtf8(id);
+				if (std::filesystem::exists(import.copyTo, ec) && !ec)
+					import.issues.push_back(SignKitImportIssue::CopyExists);
+				if (VFS::IsInside(import.copyTo, import.folder))
+					import.issues.push_back(SignKitImportIssue::CopyIntoItself);
+				import.reference.folder = std::string(SIGN_KIT_COPY_FOLDER) + "/" + id;
+			}
+			else
+				import.reference.folder = MakeSignKitFolderReference(import.folder, projectFolder);
+		}
+		catch (const std::exception &e)
+		{
+			import.kit.reset();
+			import.kitErrors.push_back(std::string("the kit could not be read: ") + e.what());
+		}
+		return import;
+	}
+
+	bool CopySignKitFolder(const std::filesystem::path &from, const std::filesystem::path &to,
+		SignKitCopyProgress *progress, std::string *error)
+	{
+		namespace fs = std::filesystem;
+		fs::path partial;		// The copy until every file is there
+		const auto fail = [error, &partial](std::string why)
+		{
+			if (!partial.empty())
+			{
+				std::error_code ec;
+				fs::remove_all(partial, ec);
+			}
+			if (error)
+				*error = std::move(why);
+			return false;
+		};
+		const auto cancelled = [progress] { return progress && progress->cancel.load(); };
+		try
+		{
+			std::error_code ec;
+			if (from.empty() || to.empty())
+				return fail("no folder to copy from or to");
+			if (!fs::is_directory(from, ec))
+				return fail(VFS::ToUtf8(from) + " isn't a folder");
+			if (fs::exists(to, ec))
+				return fail(VFS::ToUtf8(to) + " exists already");
+			if (VFS::IsInside(to, from))
+			{
+				return fail(VFS::ToUtf8(to) + " is inside " + VFS::ToUtf8(from) +
+					": a folder can't be copied into itself");
+			}
+
+			// Listed before anything is written, so nothing the copy makes is met while listing
+			struct File
+			{
+				fs::path relative;
+				uint64_t size = 0;
+			};
+			std::vector<File> files;
+			std::vector<fs::path> folders;
+			uint64_t total = 0;
+			fs::recursive_directory_iterator it(from, fs::directory_options::skip_permission_denied, ec);
+			for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
+			{
+				if (cancelled())
+					return fail("cancelled");
+				const fs::path relative = it->path().lexically_relative(from);
+				std::error_code entry;
+				if (it->is_directory(entry))
+					folders.push_back(relative);
+				else if (it->is_regular_file(entry))
+				{
+					const uint64_t size = static_cast<uint64_t>(it->file_size(entry));
+					files.push_back({ relative, entry ? 0 : size });
+					total += entry ? 0 : size;
+				}
+			}
+			if (ec)
+				return fail("could not list " + VFS::ToUtf8(from) + ": " + ec.message());
+			if (progress)
+			{
+				progress->totalFiles = files.size();
+				progress->totalBytes = total;
+			}
+
+			partial = to.parent_path() / VFS::FromUtf8("." + VFS::ToUtf8(to.filename()) + ".copying-" + MakeItemId());
+			if (!fs::create_directories(partial, ec) || ec)
+				return fail("could not create " + VFS::ToUtf8(partial) + (ec ? ": " + ec.message() : std::string()));
+			for (const fs::path &folder : folders)
+			{
+				fs::create_directories(partial / folder, ec);
+				if (ec)
+					return fail("could not create " + VFS::ToUtf8(partial / folder) + ": " + ec.message());
+			}
+			for (const File &file : files)
+			{
+				if (cancelled())
+					return fail("cancelled");
+				if (!fs::copy_file(from / file.relative, partial / file.relative, ec) || ec)
+				{
+					return fail("could not copy " + VFS::ToUtf8(from / file.relative) + ": " +
+						(ec ? ec.message() : std::string("unknown error")));
+				}
+				if (progress)
+				{
+					++progress->files;
+					progress->bytes += file.size;
+				}
+			}
+			fs::rename(partial, to, ec);
+			if (ec)
+				return fail("could not move the copy to " + VFS::ToUtf8(to) + ": " + ec.message());
+			partial.clear();
+			return true;
+		}
+		catch (const std::exception &e)
+		{
+			return fail(std::string("the kit could not be copied: ") + e.what());
+		}
 	}
 
 	// -------------------------------------------------------

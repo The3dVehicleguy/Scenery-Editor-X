@@ -87,6 +87,7 @@ namespace SceneryEditorX::EditorAirports
 			fs::path startupPackageRoot;		// --xp-package-root <folder>: where that pack goes (Custom Scenery when empty)
 			bool startupInstallDone = false;
 			fs::path startupSignKit;			// --sign-kit <folder>: the startup airport's default kit (in memory)
+			int startupSelection = -1;			// --select-sign <n>: sign n (from 1) selected once built, 0 the airport
 
 			// Unsaved-changes modal
 			Pending pending = Pending::None;
@@ -353,6 +354,8 @@ namespace SceneryEditorX::EditorAirports
 					if (state.startupSignKit.is_relative() && !platform->GetLaunchDirectory().empty())
 						state.startupSignKit = platform->GetLaunchDirectory() / state.startupSignKit;
 				}
+				else if (args[i] == "--select-sign")
+					state.startupSelection = std::max(0, std::atoi(args[++i].c_str()));	// A capture aid
 			}
 		}
 	}
@@ -411,6 +414,26 @@ namespace SceneryEditorX::EditorAirports
 
 		if (state.document)
 		{
+			// --select-sign <n>: the first airport opened, once its sign (or itself, for 0) is built
+			if (state.startupSelection >= 0 && SceneAirports::IsLoaded() && context)
+			{
+				const uint32_t sign = static_cast<uint32_t>(state.startupSelection - 1);
+				const uint64_t entity = state.startupSelection == 0 ? SceneAirports::GetRootId() :
+					SceneAirports::FindEntity(AirportElementKind::Sign, sign);
+				if (entity != 0)
+				{
+					context->selectedEntity = entity;
+					EDITOR_INFO_TAG(LOG_TAG, "--select-sign: selected {}", state.startupSelection == 0 ?
+						state.document->airport.id : "sign " + std::to_string(state.startupSelection));
+					state.startupSelection = -1;
+				}
+				else if (state.startupSelection > 0 && sign >= state.document->airport.signs.size())
+				{
+					EDITOR_WARN_TAG(LOG_TAG, "--select-sign: {} has {} signs", state.document->airport.id,
+						state.document->airport.signs.size());
+					state.startupSelection = -1;
+				}
+			}
 			if (SceneAirports::IsLoaded())
 			{
 				if (SceneAirports::GetBuiltGeometryRevision() != state.document->GetGeometryRevision())

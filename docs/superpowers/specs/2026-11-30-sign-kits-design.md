@@ -47,7 +47,8 @@ plain OBJ8 pieces plus a `RULES` text file) and ~830 OBJs it generated for signs
     with its caps (no pad); between runs the next run starts with an 8 unit gap;
   - the gap between two glyphs depends on the pair (0 to 8 units: `2 0 9` 8/8, `C 4` 5, red `A Y 3` 1/6, `L -` 0):
     FAA-style letter-pair spacing that is not in `RULES`;
-  - the shorter face is padded at its end (not centred) with `Space_*` pieces, greedy largest first; the housing body is
+  - the shorter face is padded (not centred) with `Space_*` pieces, greedy largest first: at its start on 703 of the
+    780 signs (AEP-Live's trailing `l`), at its end on 77 (`r`); size 4 centres it (Task 2); the housing body is
     the face width in `Frame_*` pieces, greedy largest first, plus a `Frame_End` at each end (2 units outside).
 
 ## Approach
@@ -149,7 +150,8 @@ A kit is a folder holding `signkit.json` and the art. The manifest (my call, set
   2 more signs: kit 'x' has no red colour, so they are exported as X-Plane's own signs ...: change their text or
   size, or choose another kit"), a default or signs naming an unlisted kit; per kit, listed twice, ids only letter
   case tells apart, `xplane` / non-portable ids, a folder that doesn't load (first 3 errors), a manifest id other than
-  the project's, a folder outside the project folder (allowed: the project isn't self-contained). Findings stay plain
+  the project's (a folder outside the project folder was a finding until Task 8a: linking is the usual way now, see
+  below). Findings stay plain
   strings (the model has no severity). `ValidateProject(project)` (no folder) reports listed kits as unreadable; a
   project listing no kits gets the same findings as before. The editor keeps its `ProjectSignKits` (and
   `CheckSign`'s verdicts per distinct sign) until the list or folder changes, so a big kit is read once, not per
@@ -173,6 +175,19 @@ A kit is a folder holding `signkit.json` and the art. The manifest (my call, set
   / a kit), its padding (kit default / start / end) and, on the airport, its default kit.
 - **Import links the kit where it is** (folder stored relative to the project), with an optional "Copy into project"
   that copies it into `<project>/sign kits/<id>/` first. Export copies the files a pack uses either way.
+- Task 8a (my calls): a kit linked from outside the project folder is no validation finding any more; its SIGN KITS
+  row says "Linked from outside the project" instead. `ProjectFile::CheckSignKitImport` / `MakeSignKitFolderReference`
+  / `CopySignKitFolder` (std-only, ProjectFormatTests `[import]`) do the import: the folder relative to the project
+  folder with `/`, or absolute (`/` separated) when there is no relative path (another drive); a saved project only;
+  refused for an id the project lists (exactly: the dialog offers Reload; or only by letter case), a non-portable id,
+  a copy whose folder exists or would land inside the kit; a kit already in the project folder is linked, never
+  copied. The copy runs on a worker thread into a hidden sibling folder renamed once complete (Cancel leaves nothing).
+  Kit list edits (import, remove), an airport's default kit and a sign's kit / padding are undo steps (EditorHistory,
+  like the library browser's saved filters; the sign's through EditChanges, rebuilding only that row); Undo of a
+  copied import leaves the copied files on disk. Removing a kit still in use asks first, with how many signs then
+  export as X-Plane's own signs; signs and defaults keep naming it. "Make airport default" acts on the airport the
+  airport editor shows; Reload re-reads every listed kit. An airport opened from a pack shows "Needs a project" where
+  PROPERTIES has the kit controls. New `ProjectDocument::Section::SignKits` (dirty tracking; SKIT isn't cached).
 
 ## Open questions (to settle while building)
 

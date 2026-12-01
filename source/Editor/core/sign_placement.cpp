@@ -380,6 +380,42 @@ namespace SceneryEditorX::SignPlacement
 		return true;
 	}
 
+	bool SetSignKit(const uint32_t index, const std::string &kit, const XPlane::AptSignKitPadding padding)
+	{
+		XPlane::AirportDocument *document = EditorAirports::GetDocument();
+		if (!document || index >= document->airport.signs.size())
+			return false;
+		XPlane::AptSign &sign = document->airport.signs[index];
+		if (sign.kit == kit && sign.kitPadding == padding)
+			return false;
+		std::string why;
+		if (IsSignReadOnly(index, &why))
+		{
+			EDITOR_WARN_TAG(LOG_TAG, "Not changing the sign kit of sign {} of {}: {}", index + 1, document->airport.id,
+				why);
+			return false;
+		}
+		const bool kitChanged = sign.kit != kit;
+
+		EditChanges::ChangeSet changes = EditChanges::Begin();
+		EditChanges::RowChange row;
+		row.kind = AirportElementKind::Sign;
+		row.index = index;
+		row.rebuild = true;		// The kit is how it looks: the row is rebuilt, not just moved
+		row.before = AirportEdit::Capture(document->airport, AirportElementKind::Sign, index);
+		sign.kit = kit;
+		sign.kitPadding = padding;
+		row.after = AirportEdit::Capture(document->airport, AirportElementKind::Sign, index);
+		changes.rows.push_back(std::move(row));
+		EditChanges::Publish(changes);
+		EditChanges::Record(kitChanged ? "Edit sign kit" : "Edit sign padding", std::move(changes));
+		EDITOR_INFO_TAG(LOG_TAG, "Sign {} of {}: kit {}, padding {}", index + 1, document->airport.id,
+			kit.empty() ? std::string("the airport's default") : "'" + kit + "'",
+			padding == XPlane::AptSignKitPadding::Start ? "start" :
+			padding == XPlane::AptSignKitPadding::End ? "end" : "the kit's");
+		return true;
+	}
+
 	std::optional<PlacedSign> TakePlaced()
 	{
 		State &s = S();

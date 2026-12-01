@@ -38,6 +38,7 @@
 #include "lighting_editor.h"
 #include "project_dialogs.h"
 #include "project_hub.h"
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <ctime>
@@ -1695,6 +1696,155 @@ namespace SceneryEditorX::EditorProjects
 		State &state = GetState();
 		if (state.document.IsOpen())
 			state.document.Mark(section);
+	}
+
+	// Sign kits ------------------------------------------------------
+
+	namespace
+	{
+		/**
+		 * @brief Replaces the project's sign kit list as one undo step. The scene and validation pick the new list up
+		 * on the next Tick (RefreshSignKits, ApplySignKits).
+		 */
+		bool SetSignKitList(std::vector<SignKitReference> kits, const std::string &label)
+		{
+			ProjectDocument *document = GetDocument();
+			if (!document || document->GetProject().signKits == kits)
+				return false;
+			const std::string uuid = document->GetProject().info.uuid;
+			const auto apply = [uuid](const std::vector<SignKitReference> &value)
+			{
+				ProjectDocument *open = GetDocument();
+				if (!open || open->GetProject().info.uuid != uuid)
+					return false;		// Another project is open now
+				open->GetProject().signKits = value;
+				open->Mark(Section::SignKits);
+				return true;
+			};
+			std::vector<SignKitReference> before = document->GetProject().signKits;
+			apply(kits);
+			size_t bytes = 64;
+			for (const std::vector<SignKitReference> *list : { &before, &kits })
+			{
+				for (const SignKitReference &kit : *list)
+					bytes += sizeof(SignKitReference) + kit.id.size() + kit.name.size() + kit.folder.size();
+			}
+			EditorHistory::Push({ label, [apply, before] { return apply(before); },
+				[apply, kits] { return apply(kits); }, bytes });
+			return true;
+		}
+	}
+
+	const ProjectSignKits *GetSignKits()
+	{
+		State &state = GetState();
+		if (!state.document.IsOpen())
+			return nullptr;
+		RefreshSignKits();		// Nothing is read unless the list or the folder changed
+		return &state.signKits;
+	}
+
+	bool AddSignKit(const SignKitReference &kit)
+	{
+		const ProjectDocument *document = GetDocument();
+		if (!document || kit.id.empty())
+			return false;
+		std::vector<SignKitReference> kits = document->GetProject().signKits;
+		if (std::ranges::any_of(kits, [&kit](const SignKitReference &listed) { return listed.id == kit.id; }))
+			return false;
+		kits.push_back(kit);
+		if (!SetSignKitList(std::move(kits), "Import sign kit '" + kit.id + "'"))
+			return false;
+		EDITOR_INFO_TAG(LOG_TAG, "Sign kit '{}' ({}) added to the project from {}", kit.id, kit.name, kit.folder);
+		return true;
+	}
+
+	bool RemoveSignKit(const std::string &id)
+	{
+		const ProjectDocument *document = GetDocument();
+		if (!document)
+			return false;
+		std::vector<SignKitReference> kits = document->GetProject().signKits;
+		const size_t removed = std::erase_if(kits, [&id](const SignKitReference &listed) { return listed.id == id; });
+		if (removed == 0 || !SetSignKitList(std::move(kits), "Remove sign kit '" + id + "'"))
+			return false;
+		EDITOR_INFO_TAG(LOG_TAG, "Sign kit '{}' removed from the project", id);
+		return true;
+	}
+
+	void ReloadSignKits()
+	{
+		State &state = GetState();
+		if (!state.document.IsOpen())
+			return;
+		state.signKitsRead = false;		// Read again even though the list didn't change
+		RefreshSignKits();				// The next Tick gives them to the scene (a new read: the signs are redrawn)
+		state.validationRevision = ~0ull;
+		EDITOR_INFO_TAG(LOG_TAG, "Sign kits read again from their folders ({} listed)", state.signKits.kits.size());
+	}
+
+	bool SetDefaultSignKit(const std::string &airportId, const std::string &kitId)
+	{
+		ProjectDocument *document = GetDocument();
+		if (!document)
+			return false;
+		const size_t index = document->FindAirportIndex(airportId);
+		if (index == ProjectDocument::NO_INDEX || document->GetProject().airports[index].defaultSignKit == kitId)
+			return false;
+		const std::string uuid = document->GetProject().info.uuid;
+		const auto apply = [uuid, airportId](const std::string &value)
+		{
+			ProjectDocument *open = GetDocument();
+			if (!open || open->GetProject().info.uuid != uuid)
+				return false;
+			const size_t at = open->FindAirportIndex(airportId);
+			if (at == ProjectDocument::NO_INDEX)
+				return false;
+			open->GetProject().airports[at].defaultSignKit = value;
+			open->Mark(Section::Airport, at);
+			return true;		// The Tick sees the shown airport's default change and redraws its signs
+		};
+		const std::string before = document->GetProject().airports[index].defaultSignKit;
+		apply(kitId);
+		EditorHistory::Push({ "Set the default sign kit of " + airportId, [apply, before] { return apply(before); },
+			[apply, kitId] { return apply(kitId); }, 128 + before.size() + kitId.size() });
+		const bool xplane = XPlane::ResolveSignKit(XPlane::AptSign{}, kitId).empty();
+		EDITOR_INFO_TAG(LOG_TAG, "{}: default sign kit {}", airportId,
+			xplane ? std::string("X-Plane's signs") : "'" + kitId + "'");
+		return true;
+	}
+
+	const ProjectAirport *GetShownProjectAirport()
+	{
+		State &state = GetState();
+		if (!state.document.IsOpen() || state.airportId.empty() || !EditorAirports::IsProjectAirport())
+			return nullptr;
+		return state.document.GetProject().FindAirport(state.airportId);
+	}
+
+	SignKitUse GetSignKitUse(const std::string &id)
+	{
+		SignKitUse use;
+		State &state = GetState();
+		if (!state.document.IsOpen() || id.empty())
+			return use;
+		const XPlane::AirportDocument *shown =
+			EditorAirports::IsProjectAirport() ? EditorAirports::GetDocument() : nullptr;
+		for (const ProjectAirport &airport : state.document.GetProject().airports)
+		{
+			if (airport.defaultSignKit == id)
+				use.defaults.push_back(airport.airport.id);
+			// The shown airport's signs as the airport editor has them (not yet synced into the project)
+			const bool isShown = shown && airport.airport.id == state.airportId;
+			for (const XPlane::AptSign &sign : isShown ? shown->airport.signs : airport.airport.signs)
+			{
+				if (XPlane::ResolveSignKit(sign, airport.defaultSignKit) != id)
+					continue;
+				++use.signs;
+				use.named += sign.kit == id ? 1 : 0;
+			}
+		}
+		return use;
 	}
 
 	bool FindItemLocation(const std::string &itemId, std::string &parentId, size_t &index)

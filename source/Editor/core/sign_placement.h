@@ -141,6 +141,14 @@ namespace SceneryEditorX::SignPlacement
 	 */
 	bool UpdateSign(uint32_t index, const std::string &text, int size);
 
+	/**
+	 * @brief Sets which sign kit draws a sign of the open airport and where it pads its shorter face (PROPERTIES), as
+	 * one undo step ("Edit sign kit", or "Edit sign padding" when only that changed); only that sign is rebuilt.
+	 * @param kit "" for its airport's default kit, XPlane::XPLANE_SIGN_KIT_ID for X-Plane's own sign, else a kit id.
+	 * @return False when it changed nothing: no such sign, a read-only (locked) one, or the same kit and padding.
+	 */
+	bool SetSignKit(uint32_t index, const std::string &kit, XPlane::AptSignKitPadding padding);
+
 	/* @brief The sign the last armed placement added, once. */
 	[[nodiscard]] std::optional<PlacedSign> TakePlaced();
 
