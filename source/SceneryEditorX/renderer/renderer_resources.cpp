@@ -44,6 +44,7 @@
 #include "vulkan/image_resource.h"
 #include "vulkan/rasterizer.h"
 #include "vulkan/sampler.h"
+#include <cmath>
 #include <SceneryEditorX/asset/import/texture_importer.h>
 #include <SceneryEditorX/core/resource/resource_cache.h>
 #include <SceneryEditorX/scene/material.h>
@@ -561,14 +562,17 @@ namespace SceneryEditorX
 		const float deviceMaximum = GetMaxSamplerAnisotropy();
 		const float anisotropy = GetSamplerAnisotropy(factor, deviceMaximum);
 
+		// Made again for another anisotropy, or a mip bias 1/16 of a mip level or more from the one it has. Smaller moves
+		// (the render / output ratio during a window resize) aren't worth a GPU wait: 1/16 is the coarsest LOD step
+		// Vulkan allows (mipLodPrecisionBits is at least 4)
 		Ref<Sampler> &sampler = s_Samplers[static_cast<uint8_t>(Renderer_Sampler::Anisotropic_wrap)];
-		static float s_MipBias = 0.0f;
-		static float s_Anisotropy = 0.0f;
-		if (sampler && mipBias == s_MipBias && anisotropy == s_Anisotropy)
-			return false;
+		if (sampler)
+		{
+			const SamplerSpec &current = sampler->GetSpec();
+			if (current.anisotropy == anisotropy && std::abs(current.mipLodBias - mipBias) < 1.0f / 16.0f)
+				return false;
+		}
 
-		s_MipBias = mipBias;
-		s_Anisotropy = anisotropy;
 		// The one it replaces goes to the deletion queue, which frees it once no frame in flight can use it
 		sampler = CreateRef<Sampler>(SamplerSpec{
 			.min         = VK_FILTER_LINEAR,

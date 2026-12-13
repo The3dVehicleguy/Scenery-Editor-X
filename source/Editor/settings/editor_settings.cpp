@@ -50,7 +50,7 @@ namespace SceneryEditorX
 			return manager;
 		}
 
-		/* @brief True once ApplyRendererQuality handed the saved levels to the renderer: the renderer's are the user's. */
+		/** @brief True once ApplyRendererQuality handed the saved levels to the renderer: the renderer's are the user's. */
 		bool &RendererQualityApplied()
 		{
 			static bool applied = false;

@@ -132,7 +132,7 @@ namespace SceneryEditorX
 	 */
 	int GetAnisotropyLevel(int factor);
 
-	/* @brief The settings screen's name for a factor: "1x" .. "16x". */
+	/** @brief The settings screen's name for a factor: "1x" .. "16x". */
 	const char *GetAnisotropyName(int factor);
 
 	/**

@@ -4292,6 +4292,10 @@ msgstr "Die Standardwerte von X-Plane 12 für Desktop-Vulkan (vkmtl_async): was 
 msgid "X-Plane 12: its display transform and grade (the parity look); the others are ungraded, for comparison"
 msgstr "X-Plane 12: dessen Anzeigetransformation und Grading (der Vergleichslook); die anderen sind ohne Grading, zum Vergleich"
 
+#: source/Editor/panels/settings_panels.cpp
+msgid "X-Plane's Anisotropic Filtering: textures stay sharp on surfaces seen at a low angle, such as pavement and markings into the distance. 1x is plain trilinear filtering."
+msgstr ""
+
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/settings_panels.cpp
 msgid "XP12 EMULATION"

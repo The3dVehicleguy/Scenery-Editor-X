@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Anisotropic filtering in RENDERER › QUALITY** (0.2.200.701, #141 part 1). X-Plane 12's Anisotropic Filtering
+- **Anisotropic filtering in RENDERER › QUALITY** (0.2.200.701 and 0.2.201.702, #141 part 1). X-Plane 12's Anisotropic Filtering
   setting, 1x to 16x (16x by default, as in X-Plane): pavement and markings stay sharp into the distance at higher
   levels, and 1x is plain trilinear filtering. A change shows at once, with no reload. A GPU that can't filter at the
   chosen level gets its own highest, and the **Texture filtering** read-out says so. The level is kept in
