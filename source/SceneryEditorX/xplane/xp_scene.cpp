@@ -291,7 +291,9 @@ namespace SceneryEditorX::XPlane
 		 * the lights of that LOD stay on. X-Plane does the same ("special processing on lights to both increase the distance
 		 * at which they are visible and improve framerate", OBJ8 specification, LODs), so runway and taxiway fixtures (one LOD
 		 * to 500 m), apron floods and street lights still show from the air. A far light's spill still has to reach far enough
-		 * to be seen (SPILL_MIN_REACH_RATIO).
+		 * to be seen (SPILL_MIN_REACH_RATIO). Only the farthest LOD's lights stay on: each LOD carries its own copy of the
+		 * object's fixtures (the Lighting Editor edits them as one), so one LOD's set shows each fixture once, and a light
+		 * only a nearer LOD has is already off in the farther LOD's band.
 		 * @param data The object.
 		 * @param lod The light's LOD, -1 for none.
 		 * @param distance Camera distance to the placement, meters.
@@ -392,6 +394,7 @@ namespace SceneryEditorX::XPlane
 			std::vector<Renderer_LightBillboardBatch> customBatches; // LIGHT_CUSTOM, one per object texture
 			std::unordered_map<ImageResource *, size_t> customBatchIndex;
 			std::vector<SpillCandidate> spills;
+			size_t spillsTooSmall = 0;			// Left out by SPILL_MIN_REACH_RATIO (the perf log's "spills too small")
 		};
 
 		/* @brief Spreads sequenced lights (strobes, rabbits) by where they sit in the object; wig-wags ignore it. */
@@ -631,6 +634,7 @@ namespace SceneryEditorX::XPlane
 				{
 					if (stored->GetActive())
 						stored->SetActive(false);
+					++frame.spillsTooSmall;
 					continue;
 				}
 				frame.spills.push_back({ stored, component, lumens, distanceSquared, coverage, &object });
@@ -1490,6 +1494,11 @@ namespace SceneryEditorX::XPlane
 		}
 		Perf::SetCounter("spill candidates", static_cast<double>(lights.spills.size()));
 		Perf::SetCounter("spill lights lit", static_cast<double>(std::min(lights.spills.size(), spillLimit)));
+		Perf::SetCounter("spills too small", static_cast<double>(lights.spillsTooSmall));
+		// Over the budget, 1 / (reach / distance) of the first spill left out: above 1 / SPILL_MIN_REACH_RATIO, the budget
+		// and not the ratio decides which spills light the scene
+		if (lights.spills.size() > spillLimit)
+			Perf::SetCounter("spill budget cut 1/ratio", 1.0 / std::sqrt(std::max(static_cast<double>(lights.spills[spillLimit].coverage), 1e-12)));
 		for (size_t i = 0; i < lights.spills.size(); ++i)
 		{
 			SpillCandidate &candidate = lights.spills[i];

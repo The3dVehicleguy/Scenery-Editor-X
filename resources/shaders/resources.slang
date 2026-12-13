@@ -84,7 +84,7 @@ public struct FrameBufferData
     public float cloud_coverage;
     public float cloud_shadows;
     public uint light_base; // the first entry of this frame's light table in light_parameters
-    public float padding4;
+    public uint light_count; // the lights in that table; entries past it hold an older table's lights
 
     // pads the struct to 1024 bytes (dynamic uniform offset alignment); mirrors ConstantBuffer_Frame
     public float4 padding_alignment[5];
@@ -487,7 +487,7 @@ public bool is_light_index_valid(uint index)
 {
     uint count, stride;
     light_parameters.GetDimensions(count, stride);
-    return buffer_frame.light_base + index < count;
+    return index < buffer_frame.light_count && buffer_frame.light_base + index < count;
 }
 public float get_delta_time_seconds() { return buffer_frame.delta_time; }
 public matrix get_view_matrix() { return buffer_frame.view; }

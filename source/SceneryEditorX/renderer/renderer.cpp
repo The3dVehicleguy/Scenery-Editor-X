@@ -3048,6 +3048,7 @@ namespace SceneryEditorX
 		frame.cloud_coverage        = 0.0f;
 		frame.cloud_shadows         = 0.0f;
 		frame.light_base            = s_LightTableRegion * MAX_ARRAY_SIZE;
+		frame.light_count           = m_Count_ActiveLights;
 
 		frameBuffer->Update(cmdList, &frame);
 
@@ -3614,9 +3615,15 @@ namespace SceneryEditorX
 		s_LightOrderCamera = cameraPos;
 		s_LightOrderValid = GetFrameNumber() > 0;
 	
-		// Only the slots written below are uploaded; clearing all MAX_ARRAY_SIZE entries was 8 MB per update.
-		const uint32_t previousLightCount = m_Count_ActiveLights;
-		m_Count_ActiveLights = 0;  
+		// The scratch lists below are function statics, so UpdateLights is not reentrant: it runs on the render thread only
+		// (Renderer::Tick), after Scene::UpdateSceneChanges(ComponentType::Light) on the same thread.
+		static const std::thread::id s_UpdateLightsThread = std::this_thread::get_id();
+		SEDX_CORE_ASSERT(std::this_thread::get_id() == s_UpdateLightsThread, "UpdateLights runs on the render thread only");
+
+		// Only the slots filled below (fill_light resets each) are uploaded; clearing all MAX_ARRAY_SIZE entries was 8 MB
+		// per update. The region's entries past the count keep an older table's lights: the shaders read only the
+		// frame's light_count (is_light_index_valid, and loops bounded by the counts the passes push).
+		m_Count_ActiveLights = 0;
 		Light* firstDirectional = nullptr;
 	
 		static bool reportedFullLights = false;
@@ -3713,9 +3720,6 @@ namespace SceneryEditorX
 			}
 		}
 	
-		// The scratch lists below are function statics, so UpdateLights is not reentrant: it runs on the render thread only
-		// (Renderer::Tick), after Scene::UpdateSceneChanges(ComponentType::Light) on the same thread.
-
 		// Remaining lights: the global ones first (the light pass loops over them for every pixel: shadowed, volumetric,
 		// area and other directional lights), then the ones the tiles take (light_tiles.h IsTiledLight), nearest the camera
 		// first, so a tile that reaches LIGHT_TILE_MAX_LIGHTS keeps its nearest. Frustum culling is skipped here until the
@@ -3806,10 +3810,6 @@ namespace SceneryEditorX
 		Perf::SetCounter("lights tiled", static_cast<double>(m_Count_ActiveLights - m_Count_GlobalLights));
 
 		m_Has_DirectionalLight = firstDirectional != nullptr;
-
-		// slots that held lights last time and are unused now
-		for (uint32_t i = m_Count_ActiveLights; i < previousLightCount && i < static_cast<uint32_t>(m_Bindless_Lights.size()); ++i)
-			m_Bindless_Lights[i] = ShaderBuffer_Light();
 
 	
 		// gpu upload, to the next region of the buffer: the light pass of a frame still on the GPU may be reading the last
