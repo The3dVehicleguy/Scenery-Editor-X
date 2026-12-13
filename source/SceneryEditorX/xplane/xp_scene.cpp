@@ -1489,7 +1489,8 @@ namespace SceneryEditorX::XPlane
 		const size_t spillLimit = Renderer::GetFeatures().tiledLights ? MAX_TILED_SPILL_LIGHTS : MAX_SPILL_LIGHTS;
 		if (lights.spills.size() > spillLimit)
 		{
-			std::ranges::nth_element(lights.spills, lights.spills.begin() + static_cast<std::ptrdiff_t>(spillLimit),
+			// std::nth_element rather than std::ranges::nth_element, which libc++ only has from release 15
+			std::nth_element(lights.spills.begin(), lights.spills.begin() + static_cast<std::ptrdiff_t>(spillLimit), lights.spills.end(),
 				[](const SpillCandidate &a, const SpillCandidate &b) { return a.coverage > b.coverage; });
 		}
 		Perf::SetCounter("spill candidates", static_cast<double>(lights.spills.size()));

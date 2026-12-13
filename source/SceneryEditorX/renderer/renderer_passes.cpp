@@ -340,11 +340,8 @@ namespace SceneryEditorX
 				return;
 			// (8) Light tiling (XP12: light_transform, light_tile): the tiled lights in view, then each 16 x 16 tile's list of
 			//     up to 512 for the light pass (light_tile.slang). Spill volumes for the lights past 512 (light_spill_compact):
-			//     not yet
-			{
-				GpuTimer::Scope scope(cmd, "light tiles");
-				Pass_LightTiles(cmd);
-			}
+			//     not yet. Timed per dispatch, "light cull" and "light tiles", in Pass_LightTiles
+			Pass_LightTiles(cmd);
 			if (!valid())
 				return;
 			// (9) Screen-space reflections (XP12: ssr_deferred; renderer_ssr.cpp): the glossy g-buffer surfaces' mirrors
@@ -2192,6 +2189,7 @@ namespace SceneryEditorX
 		// The tiled lights in view (one group)
 		LightTileBarrier(cmdList);
 		{
+			GpuTimer::Scope scope(cmdList, "light cull");
 			PipelineState pso;
 			pso.name = "light_cull";
 			pso.shaders[static_cast<uint32_t>(StageType::Compute)] = cullShader;
@@ -2206,6 +2204,7 @@ namespace SceneryEditorX
 		// Each tile's list (one group per tile)
 		LightTileBarrier(cmdList);
 		{
+			GpuTimer::Scope scope(cmdList, "light tiles");
 			PipelineState pso;
 			pso.name = "light_tile";
 			pso.shaders[static_cast<uint32_t>(StageType::Compute)] = tileShader;

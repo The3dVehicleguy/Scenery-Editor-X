@@ -2254,11 +2254,15 @@ TEST_CASE("Tiled lights: the shaders match light_tiles.h", "[environment][lights
 	using namespace SceneryEditorX;
 
 	// The GPU half can't run here: its constants and the formulas light_tiles.h mirrors are checked as written, so a
-	// change to one side fails until the other follows. Shaders found from the working folder or the source tree.
+	// change to one side fails until the other follows. Shaders found from the working folder, else from this source
+	// file's place in the tree (source/Tests/environment_tests); not finding them fails, so the check can't go quiet.
 	const auto readShader = [](const char *name, std::string &text) {
-		std::filesystem::path path = std::filesystem::path("resources/shaders") / name;
+		const std::filesystem::path relative = std::filesystem::path("resources/shaders") / name;
+		std::filesystem::path path = relative;
 		for (int up = 0; up < 4 && !std::filesystem::exists(path); ++up)
 			path = std::filesystem::path("..") / path;
+		if (!std::filesystem::exists(path))
+			path = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / relative;
 		std::ifstream file(path, std::ios::binary);
 		if (!file)
 			return false;
@@ -2267,11 +2271,9 @@ TEST_CASE("Tiled lights: the shaders match light_tiles.h", "[environment][lights
 	};
 	std::string text;
 	std::string tileText;
-	if (!readShader("light_tile_common.slang", text) || !readShader("light_tile.slang", tileText))
-	{
-		WARN("light_tile_common.slang / light_tile.slang not found from the working folder: skipped");
-		return;
-	}
+	INFO("resources/shaders/light_tile_common.slang and light_tile.slang, from the working folder or the source tree");
+	REQUIRE(readShader("light_tile_common.slang", text));
+	REQUIRE(readShader("light_tile.slang", tileText));
 
 	// Each `public static const uint NAME = value;` by name, the value as written
 	std::map<std::string, std::string> constants;

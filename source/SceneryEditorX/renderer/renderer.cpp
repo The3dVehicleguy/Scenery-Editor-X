@@ -3617,8 +3617,9 @@ namespace SceneryEditorX
 	
 		// The scratch lists below are function statics, so UpdateLights is not reentrant: it runs on the render thread only
 		// (Renderer::Tick), after Scene::UpdateSceneChanges(ComponentType::Light) on the same thread.
-		static const std::thread::id s_UpdateLightsThread = std::this_thread::get_id();
-		SEDX_CORE_ASSERT(std::this_thread::get_id() == s_UpdateLightsThread, "UpdateLights runs on the render thread only");
+		const std::thread::id renderThread = RenderThread::GetRenderThreadID();
+		SEDX_CORE_ASSERT(renderThread == std::thread::id() || renderThread == std::this_thread::get_id(),
+			"UpdateLights runs on the render thread only");
 
 		// Only the slots filled below (fill_light resets each) are uploaded; clearing all MAX_ARRAY_SIZE entries was 8 MB
 		// per update. The region's entries past the count keep an older table's lights: the shaders read only the
