@@ -49,7 +49,11 @@
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
+#include <map>
 #include <numbers>
 #include <numeric>
 #include <set>
@@ -2243,6 +2247,58 @@ TEST_CASE("Tiled lights: the tile grid and the buffer layout", "[environment][li
 	CHECK(hd.BufferWords() == LIGHT_TILE_RECORDS_OFFSET + 8160ull * LIGHT_TILE_WORDS);
 	CHECK(hd.BufferWords() * 4 < 9ull * 1024 * 1024);							// about 8.5 MB at 1080p
 	CHECK(GetLightTileGrid(3840, 2160).BufferWords() * 4 < 34ull * 1024 * 1024);	// about 33 MB at 4K
+}
+
+TEST_CASE("Tiled lights: the shader's layout matches light_tiles.h", "[environment][lights]")
+{
+	using namespace SceneryEditorX;
+
+	// resources/shaders/light_tile_common.slang, found from the working folder or the source tree
+	std::filesystem::path path = "resources/shaders/light_tile_common.slang";
+	for (int up = 0; up < 4 && !std::filesystem::exists(path); ++up)
+		path = std::filesystem::path("..") / path;
+	if (!std::filesystem::exists(path))
+	{
+		WARN("light_tile_common.slang not found from the working folder: skipped");
+		return;
+	}
+
+	std::ifstream file(path, std::ios::binary);
+	REQUIRE(file);
+	const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+
+	// Each `public static const uint NAME = value;` by name, the value as written
+	std::map<std::string, std::string> constants;
+	const std::string prefix = "public static const uint ";
+	for (size_t at = text.find(prefix); at != std::string::npos; at = text.find(prefix, at + 1))
+	{
+		const size_t nameBegin = at + prefix.size();
+		const size_t equals = text.find('=', nameBegin);
+		const size_t semicolon = text.find(';', nameBegin);
+		REQUIRE(equals < semicolon);
+		const auto trim = [](std::string value) {
+			value.erase(0, value.find_first_not_of(" \t"));
+			value.erase(value.find_last_not_of(" \t\r\n") + 1);
+			return value;
+		};
+		constants[trim(text.substr(nameBegin, equals - nameBegin))] = trim(text.substr(equals + 1, semicolon - equals - 1));
+	}
+
+	CHECK(constants["LIGHT_TILE_SIZE"] == std::to_string(LIGHT_TILE_SIZE));
+	CHECK(constants["LIGHT_TILE_MAX_LIGHTS"] == std::to_string(LIGHT_TILE_MAX_LIGHTS));
+	CHECK(constants["LIGHT_TILE_MAX_TILED"] == std::to_string(LIGHT_TILE_MAX_TILED));
+	CHECK(constants["LIGHT_TILE_HEADER_WORDS"] == std::to_string(LIGHT_TILE_HEADER_WORDS));
+	CHECK(constants["LIGHT_TILE_CULL_WORDS"] == std::to_string(LIGHT_TILE_CULL_WORDS));
+	CHECK(constants["LIGHT_TILE_RECORD_HEADER"] == std::to_string(LIGHT_TILE_RECORD_HEADER));
+	// The derived sizes: the same formulas as light_tiles.h (whose values the layout test above checks)
+	CHECK(constants["LIGHT_TILE_WORDS"] == "LIGHT_TILE_RECORD_HEADER + LIGHT_TILE_MAX_LIGHTS / 2");
+	CHECK(constants["LIGHT_TILE_RECORDS_OFFSET"] == "LIGHT_TILE_HEADER_WORDS + LIGHT_TILE_MAX_TILED * LIGHT_TILE_CULL_WORDS");
+	CHECK(constants.size() == 8);
+
+	// light_tile_record: LightTileGrid's tile columns and TileOf, row by row
+	CHECK(text.find("const uint tiles_x = (width + LIGHT_TILE_SIZE - 1) / LIGHT_TILE_SIZE;") != std::string::npos);
+	CHECK(text.find("const uint tile = (pixel.y / LIGHT_TILE_SIZE) * tiles_x + pixel.x / LIGHT_TILE_SIZE;") != std::string::npos);
+	CHECK(text.find("return LIGHT_TILE_RECORDS_OFFSET + tile * LIGHT_TILE_WORDS;") != std::string::npos);
 }
 
 TEST_CASE("Tiled lights: which lights the tiles take", "[environment][lights]")

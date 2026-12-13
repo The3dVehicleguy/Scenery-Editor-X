@@ -542,12 +542,13 @@ namespace SceneryEditorX
 		return s_LightEntities;
 	}
 
-	const xMath::Matrix *Scene::GetLightWorldMatrix(const size_t index)
+	std::optional<xMath::Matrix> Scene::GetLightWorldMatrix(const size_t index)
 	{
 		std::scoped_lock lock(s_EntityAccess_Mutex);
+		// The list version ties index to the list the matrices were read for: a rebuilt list gives nothing
 		if (s_LightWorldsListVersion != s_EntityListsVersion || index >= s_LightWorldValid.size() || !s_LightWorldValid[index])
-			return nullptr;
-		return &s_LightWorlds[index];
+			return std::nullopt;
+		return s_LightWorlds[index];
 	}
 
 	const std::vector<MaterialAsset*> &Scene::GetRenderableMaterials()

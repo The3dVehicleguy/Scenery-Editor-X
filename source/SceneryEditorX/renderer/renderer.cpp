@@ -131,6 +131,11 @@ namespace SceneryEditorX
 	// The region of the light buffer the last light table went to (UpdateLights): each new table goes to the next of
 	// LIGHT_TABLE_REGIONS, which no frame still on the GPU reads, and the frame constants point the shaders at it
 	static uint32_t s_LightTableRegion = 0;
+	// The camera the tiled lights were last put in order from (UpdateLights), and how far it may move before they are put
+	// in order again with no light changing: a tile keeps its LIGHT_TILE_MAX_LIGHTS nearest, so the order goes stale.
+	static Vec3 s_LightOrderCamera = Vec3(0.0f, 0.0f, 0.0f);
+	static bool s_LightOrderValid = false;
+	static constexpr float LIGHT_ORDER_CAMERA_MOVE = 10.0f; // meters; ASSUMPTION
 	static uint32_t s_DrapeDrawCount = 0;	// Visible drapes this frame (UpdateDrawCalls), a --perf-log counter
 
 	// per-frame rotated buffers
@@ -1096,7 +1101,16 @@ namespace SceneryEditorX
 
 				{
 					SEDX_PERF_SCOPE("Render: Lights");
-					if (initialize || Scene::UpdateSceneChanges(ComponentType::Light).IsDirty())
+					// The change check runs every frame (it keeps the hashes current); the tiled lights are also put in order
+					// again once the camera has moved from where they last were, though no light changed
+					const bool lightsChanged = Scene::UpdateSceneChanges(ComponentType::Light).IsDirty();
+					const Vec3 camera = m_Cb_Frame_Cpu.camera_position;
+					const float moveX = camera.x - s_LightOrderCamera.x;
+					const float moveY = camera.y - s_LightOrderCamera.y;
+					const float moveZ = camera.z - s_LightOrderCamera.z;
+					const bool orderStale = m_Count_ActiveLights > m_Count_GlobalLights &&
+						(!s_LightOrderValid || moveX * moveX + moveY * moveY + moveZ * moveZ > LIGHT_ORDER_CAMERA_MOVE * LIGHT_ORDER_CAMERA_MOVE);
+					if (initialize || lightsChanged || orderStale)
 					{
 						SEDX_PERF_SCOPE("Render: Lights changed (upload)");
 						{
@@ -2629,7 +2643,8 @@ namespace SceneryEditorX
 		for (Entity* entity : Scene::GetLightEntities())
 		{
 			// Switched-off lights aren't uploaded (UpdateLights), and only shadowed lights read the atlas (light.slang) and
-			// are given rectangles: clearing those of thousands of X-Plane spill lights every frame was most of this pass
+			// are given rectangles: clearing those of thousands of X-Plane spill lights every frame was most of this pass.
+			// A light that loses its shadows keeps its old rectangles, but UpdateLights uploads none for it.
 			if (!entity || !entity->GetActive())
 				continue;
 
@@ -3586,8 +3601,11 @@ namespace SceneryEditorX
 	void Renderer::UpdateLights(CommandList *cmdList)
 	{
 		// The camera the last frame drew with (UpdateFrameConstantBuffer runs after this): close enough to order the lights.
-		// Scene::GetCamera() has no camera entity in the editor's viewport.
+		// Scene::GetCamera() has no camera entity in the editor's viewport. Before the first frame it is the origin; the
+		// order is made again once it has moved (s_LightOrderCamera).
 		const Vec3 cameraPos = m_Cb_Frame_Cpu.camera_position;
+		s_LightOrderCamera = cameraPos;
+		s_LightOrderValid = GetFrameNumber() > 0;
 	
 		// Only the slots written below are uploaded; clearing all MAX_ARRAY_SIZE entries was 8 MB per update.
 		const uint32_t previousLightCount = m_Count_ActiveLights;
@@ -3643,9 +3661,12 @@ namespace SceneryEditorX
 			lightBufferEntry.flags                            |= lightComponent->GetFlag(LightFlags::Volumetric)          ? (1 << 5) : 0;
 			lightBufferEntry.flags                            |= lightComponent->GetLightType() == LightType::Area        ? (1 << 6) : 0;
 	
+			// Only shadowed lights hold atlas rectangles (UpdateShadowAtlas leaves the others' alone, so a light that lost
+			// its shadows may keep old ones): the others get none, and light.slang reads none for them
+			const bool shadowed = lightComponent->GetFlag(LightFlags::Shadows);
 			for (uint32_t i = 0; i < 6; i++)
 			{
-				if (i < lightComponent->GetSliceCount())
+				if (shadowed && i < lightComponent->GetSliceCount())
 				{
 					lightBufferEntry.atlas_offsets[i]     = lightComponent->GetAtlasOffset(i);
 					lightBufferEntry.atlas_scales[i]      = lightComponent->GetAtlasScale(i);
@@ -3732,7 +3753,7 @@ namespace SceneryEditorX
 				if (IsTiledLight(candidate))
 				{
 					// The matrix the change check just read (Scene::UpdateSceneChanges), else the parent chain again
-					const xMath::Matrix *cached = Scene::GetLightWorldMatrix(entityIndex);
+					const std::optional<xMath::Matrix> cached = Scene::GetLightWorldMatrix(entityIndex);
 					const xMath::Matrix world = cached ? *cached : entity->GetMatrix();
 					const float dx = world.m30 - cameraPos.x;
 					const float dy = world.m31 - cameraPos.y;
@@ -3776,6 +3797,14 @@ namespace SceneryEditorX
 			return;
 		}
 		const uint32_t regions = static_cast<uint32_t>(std::max<uint64_t>(buffer->GetElementCount() / MAX_ARRAY_SIZE, 1));
+		static bool reportedFewRegions = false;
+		if (regions < LIGHT_TABLE_REGIONS && !reportedFewRegions)
+		{
+			// Fewer regions than frames in flight + 1: a new table can overwrite one a frame on the GPU still reads
+			SEDX_CORE_ERROR_TAG("Renderer", "UpdateLights: the light buffer holds {} light tables, not {}; lights can flicker while the GPU reads a table being rewritten",
+				regions, LIGHT_TABLE_REGIONS);
+			reportedFewRegions = true;
+		}
 		s_LightTableRegion = (s_LightTableRegion + 1) % regions;
 
 		if (m_Count_ActiveLights > 0)

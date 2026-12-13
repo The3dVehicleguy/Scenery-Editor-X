@@ -106,6 +106,8 @@ namespace SceneryEditorX
 	static constexpr uint32_t MAX_RESOURCE_LIFETIME		= 100;	 // Maximum number of frames a resource can live; used to manage resource lifetimes and avoid GPU timeouts
 	static constexpr uint32_t DRAW_DATA_BUFFER_COUNT	= 4;	 // Matches the command list pool size to avoid cpu-gpu memcpy races
 	static constexpr uint32_t LIGHT_TABLE_REGIONS		= DRAW_DATA_BUFFER_COUNT; // Light tables of MAX_ARRAY_SIZE lights the CPU writes in turn (Renderer::UpdateLights)
+	// The table being written must not be one a frame still on the GPU reads: one region per frame in flight, plus the new one
+	static_assert(LIGHT_TABLE_REGIONS >= MAX_FRAMES_IN_FLIGHT + 1, "the light buffer needs a region per frame in flight plus one");
 
 #pragma endregion
 
