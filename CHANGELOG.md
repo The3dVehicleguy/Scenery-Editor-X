@@ -120,7 +120,6 @@ versions.
   clone was written, the Project Hub checked its folder again, found the one the clone had just made and showed "already
   exists there" until the project opened. The folder a clone made is now its own while its project opens, and the
   Clone button stays off meanwhile.
-
 - Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128; 0.2.194.695: merged with
   dev after the SIGN EDITOR). They were turned to `AptRunway::GetHeading()`, the great-circle heading between the
   runway's ends on a spherical earth, while the runway is drawn between its ends as projected with WGS84's arc

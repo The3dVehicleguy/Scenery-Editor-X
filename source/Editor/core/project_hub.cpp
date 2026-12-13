@@ -449,13 +449,15 @@ namespace SceneryEditorX::ProjectHub
 			if (report.warnings.size() > MAX_LOGGED_WARNINGS)
 				EDITOR_WARN_TAG(LOG_TAG, "Clone: {} more warnings", report.warnings.size() - MAX_LOGGED_WARNINGS);
 
-			s.clonedFolder = report.folder;
 			VFS::Get().Write(CLONE_LOCATION_FILE, VFS::ToUtf8(clone.spec.location));
 			s.cloneName.clear();
 			if (clone.fromCommandLine || !s.isOpen)		// The hub was closed while the clone was written
 				EditorProjects::RequestOpen(report.projectFile, context);
 			else
+			{
+				s.clonedFolder = report.folder;			// Only the open hub's form checks the folder again
 				OpenProject(report.projectFile, context);
+			}
 		}
 
 		void DrawAirportList()
