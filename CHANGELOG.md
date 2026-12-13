@@ -9,12 +9,13 @@ versions.
 
 ### Added
 
-- **Anisotropic filtering in RENDERER › QUALITY** (0.2.200.701 and 0.2.201.702, #141 part 1). X-Plane 12's Anisotropic Filtering
+- **Anisotropic filtering in RENDERER › QUALITY** (0.2.200.701 to 0.2.202.703, #141 part 1). X-Plane 12's Anisotropic Filtering
   setting, 1x to 16x (16x by default, as in X-Plane): pavement and markings stay sharp into the distance at higher
   levels, and 1x is plain trilinear filtering. A change shows at once, with no reload. A GPU that can't filter at the
   chosen level gets its own highest, and the **Texture filtering** read-out says so. The level is kept in
   `editor_settings.cfg` for the next launch. `--aniso <1|2|4|8|16>` and a scenario's `reno/aniso_filter` art control
-  set it for a run without changing the saved level. A scenario run starts from X-Plane's 16x. Changing the FSR level
+  set it for one run. A run with a scenario, `--aniso` or `--ao-quality` neither uses nor changes the saved level: it
+  starts from X-Plane's 16x and what it asks for. Changing the FSR level
   now also updates the textures' LOD bias at once. Before, the bias was only set at startup.
 - **Sign kits: your own modular sign art** (0.2.197.698, #116). A project's airport signs can be drawn with a *sign
   kit*, a folder of OBJ pieces and a `signkit.json` manifest, instead of X-Plane's sign atlas (checked against X-Codr's

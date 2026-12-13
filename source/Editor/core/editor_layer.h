@@ -143,7 +143,7 @@ namespace SceneryEditorX
 		std::vector<std::string> m_StartupAssets;
 		float m_LoggedUtcOffset = 0.0f;				// The world's UTC offset last frame, from ReadStartupObjects on (UpdateEnvironment logs the startup clock's moves)
 		bool m_HasStartupPosition = false;			// --xp-position x,y,z: where the startup objects go (default: origin)
-		bool m_StartupQualityGiven = false;			// --aniso: the command line chose the quality, the saved levels stay out
+		bool m_StartupQualityGiven = false;			// --aniso, --ao-quality: the command line chose the quality, the saved levels stay out
 		float m_StartupPosition[3] = { 0.0f, 0.0f, 0.0f };
 
 		// --entity-bench: Entity handle lookup / copy timing and allocation count once the scene has settled

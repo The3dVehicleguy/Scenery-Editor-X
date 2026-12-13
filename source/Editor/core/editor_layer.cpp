@@ -1375,6 +1375,7 @@ namespace SceneryEditorX
 				RendererQualityPreset preset = Renderer::GetQualityPreset();
 				preset.ao = std::clamp(std::atoi(args[++i].c_str()), 0, AO_LEVELS - 1);
 				Renderer::SetQualityPreset(preset);
+				m_StartupQualityGiven = true;
 			}
 			else if (args[i] == "--aniso")
 			{
