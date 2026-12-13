@@ -562,9 +562,10 @@ namespace SceneryEditorX
 		const float deviceMaximum = GetMaxSamplerAnisotropy();
 		const float anisotropy = GetSamplerAnisotropy(factor, deviceMaximum);
 
-		// Made again for another anisotropy, or a mip bias 1/16 of a mip level or more from the one it has. Smaller moves
-		// (the render / output ratio during a window resize) aren't worth a GPU wait: 1/16 is the coarsest LOD step
-		// Vulkan allows (mipLodPrecisionBits is at least 4)
+		// Made again for another anisotropy, or a mip bias 1/16 of a mip level or more from the one it has (the coarsest
+		// LOD step Vulkan allows: mipLodPrecisionBits is at least 4). A window resize doesn't move the bias: the viewport
+		// sets the render and output resolution to the same size, and with FSR at a lower render resolution both would
+		// scale together, the ratio drifting only by rounding, well under 1/16
 		Ref<Sampler> &sampler = s_Samplers[static_cast<uint8_t>(Renderer_Sampler::Anisotropic_wrap)];
 		if (sampler)
 		{

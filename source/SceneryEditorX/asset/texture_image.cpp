@@ -233,7 +233,9 @@ namespace SceneryEditorX
 		samplerCI.magFilter = VK_FILTER_LINEAR;
 		samplerCI.minFilter = VK_FILTER_LINEAR;
 		samplerCI.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-		// The QUALITY anisotropic filtering level when the texture loads, at most what the GPU can do (1x is off)
+		// The QUALITY anisotropic filtering level when the texture loads, at most what the GPU can do (1x is off). Unlike
+		// the renderer's shared Anisotropic_wrap sampler this one keeps that level until the texture is loaded again: it
+		// sits in the texture's own combined image sampler (Model::Load), which nothing in the editor uses today
 		const float anisotropy = GetSamplerAnisotropy(Renderer::GetQualityPreset().anisotropy,
 			device->GetDeviceProperties().limits.maxSamplerAnisotropy);
 		samplerCI.anisotropyEnable = anisotropy > 0.0f ? VK_TRUE : VK_FALSE;

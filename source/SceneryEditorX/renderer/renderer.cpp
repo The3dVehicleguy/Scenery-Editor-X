@@ -1119,8 +1119,10 @@ namespace SceneryEditorX
 #pragma region Samplers
 
 				// The textures' sampler follows the QUALITY anisotropic filtering level and the mip biases as they change.
-				// One bindless sampler set serves every frame in flight and its bindings aren't update-after-bind, so the
-				// frames that use it finish before it is written again (a moment's stall when a setting changes)
+				// One bindless sampler set serves every frame in flight and a descriptor a pending frame uses can't be
+				// written (update-after-bind or not), so the frames finish before it is: a moment's stall, only when the
+				// level or the FSR setting changes (UpdateAnisotropicSampler ignores resolution drift; a resize already
+				// waits in SetRendererResolution). Writing another slot instead would need the shaders to pick the slot
 				if (UpdateAnisotropicSampler())
 				{
 					queueManager->WaitIdleAll();
