@@ -140,6 +140,34 @@ namespace SceneryEditorX
 		return std::clamp(level, 0, TEXTURE_RESOLUTION_LEVELS - 1) + 1;
 	}
 
+	int NormalizeAnisotropy(const int factor)
+	{
+		return ANISOTROPY_FACTORS[GetAnisotropyLevel(factor)];
+	}
+
+	int GetAnisotropyLevel(const int factor)
+	{
+		int level = 0;
+		while (level + 1 < ANISOTROPY_LEVELS && ANISOTROPY_FACTORS[level + 1] <= factor)
+			++level;
+		return level;
+	}
+
+	const char *GetAnisotropyName(const int factor)
+	{
+		static constexpr const char *names[ANISOTROPY_LEVELS] = { "1x", "2x", "4x", "8x", "16x" };
+		return names[GetAnisotropyLevel(factor)];
+	}
+
+	float GetSamplerAnisotropy(const int factor, const float deviceMaximum)
+	{
+		// Vulkan requires maxAnisotropy in [1, maxSamplerAnisotropy] when anisotropyEnable is set: 1x is off, and so is
+		// a GPU that can't filter at 2x or more
+		const float wanted = static_cast<float>(NormalizeAnisotropy(factor));
+		const float allowed = std::min(wanted, deviceMaximum);
+		return allowed >= 2.0f ? allowed : 0.0f;
+	}
+
 	RendererQualityPreset GetDefaultQualityPreset()
 	{
 		// vkmtl_async defaults: shadows 2, SSAO 2, clouds 2, FXAA on, FSR off, anisotropy 16, texture resolution 4,

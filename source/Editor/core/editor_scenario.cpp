@@ -258,6 +258,12 @@ namespace SceneryEditorX::EditorScenario
 				preset.ao = value > 0.5f ? std::max(preset.ao, 1) : 0;
 				Renderer::SetQualityPreset(preset);
 			}
+			else if (name == "reno/aniso_filter")
+			{
+				RendererQualityPreset preset = Renderer::GetQualityPreset();
+				preset.anisotropy = NormalizeAnisotropy(static_cast<int>(std::lround(value)));	// X-Plane's factor itself
+				Renderer::SetQualityPreset(preset);
+			}
 			else if (name == "debug/kill_ssr")
 			{
 				RendererFeatures features = Renderer::GetFeatures();

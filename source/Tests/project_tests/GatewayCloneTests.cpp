@@ -326,6 +326,53 @@ TEST_CASE("Gateway clone: the folder holds the submission's files and the projec
 	CHECK(fs::is_regular_file(scratch.path / "KTST second copy" / "KTST second copy.edX"));
 }
 
+TEST_CASE("Gateway clone: the folder a clone just made isn't \"already exists\" while its project opens", "[project][gateway][clone]")
+{
+	Scratch scratch;
+	const GatewaySubmission submission = TestSubmission();
+	GatewayCloneSpec spec;
+	spec.location = scratch.path;
+	std::string error;
+	GatewayCloneReport report;
+
+	// Before the clone the folder isn't there: nothing to report
+	REQUIRE(ValidateGatewayClone(spec, submission.icao, submission.airportName).empty());
+	REQUIRE(CreateGatewayCloneProject(submission, spec, report, &error));
+	REQUIRE(fs::is_directory(report.folder));
+	CHECK(IsSameCloneFolder(report.folder, GetGatewayCloneFolder(spec, submission.icao, submission.airportName)));
+
+	// The form checks again once the clone is written: its own folder is no problem, any other one is
+	CHECK(ValidateGatewayClone(spec, submission.icao, submission.airportName, report.folder).empty());
+	CHECK(ValidateGatewayClone(spec, submission.icao, submission.airportName, report.folder / ".").empty());
+	std::vector<FieldProblem> problems = ValidateGatewayClone(spec, submission.icao, submission.airportName);
+	REQUIRE(problems.size() == 1);
+	CHECK(problems[0].field == "projectName");
+	CHECK_THAT(problems[0].message, ContainsSubstring("already exists"));
+	problems = ValidateGatewayClone(spec, submission.icao, submission.airportName, scratch.path / "Another clone");
+	REQUIRE(problems.size() == 1);
+	CHECK_THAT(problems[0].message, ContainsSubstring("already exists"));
+
+	// Its own folder doesn't hide anything else: a name that isn't a folder name, a missing location
+	GatewayCloneSpec bad = spec;
+	bad.projectName = "bad/name";
+	problems = ValidateGatewayClone(bad, submission.icao, submission.airportName, report.folder);
+	REQUIRE(problems.size() == 1);
+	CHECK(problems[0].field == "projectName");
+	CHECK_THAT(problems[0].message, !ContainsSubstring("already exists"));
+	bad = spec;
+	bad.location = scratch.path / "missing";
+	problems = ValidateGatewayClone(bad, submission.icao, submission.airportName, report.folder);
+	REQUIRE(problems.size() == 1);
+	CHECK(problems[0].field == "location");
+
+	// The same-folder test
+	CHECK_FALSE(IsSameCloneFolder({}, report.folder));
+	CHECK_FALSE(IsSameCloneFolder(report.folder, {}));
+	CHECK_FALSE(IsSameCloneFolder(scratch.path, report.folder));
+	CHECK_FALSE(IsSameCloneFolder(report.folder, scratch.path));
+	CHECK(IsSameCloneFolder(scratch.path / "not made yet", scratch.path / "sub" / ".." / "not made yet"));
+}
+
 TEST_CASE("Gateway clone: names, folders and hostile archives are checked before anything is written", "[project][gateway][clone]")
 {
 	Scratch scratch;

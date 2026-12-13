@@ -122,7 +122,14 @@ namespace SceneryEditorX::ProjectFile
 		return spec.location / VFS::FromUtf8(GetGatewayCloneName(spec, icao, airportName));
 	}
 
-	std::vector<FieldProblem> ValidateGatewayClone(const GatewayCloneSpec &spec, const std::string_view icao, const std::string_view airportName)
+	bool IsSameCloneFolder(const fs::path &a, const fs::path &b)
+	{
+		// Both ways inside each other: the same folder, without fs::equivalent (which needs both to exist)
+		return !a.empty() && !b.empty() && VFS::IsInside(a, b) && VFS::IsInside(b, a);
+	}
+
+	std::vector<FieldProblem> ValidateGatewayClone(const GatewayCloneSpec &spec, const std::string_view icao, const std::string_view airportName,
+		const fs::path &ownFolder)
 	{
 		std::vector<FieldProblem> problems;
 		const auto problem = [&problems](const char *field, std::string message) { problems.push_back({ field, std::move(message) }); };
@@ -144,7 +151,7 @@ namespace SceneryEditorX::ProjectFile
 		else if (nameValid)
 		{
 			const fs::path folder = GetGatewayCloneFolder(spec, icao, airportName);
-			if (fs::exists(folder, ec) && (!fs::is_directory(folder, ec) || !fs::is_empty(folder, ec)))
+			if (!IsSameCloneFolder(folder, ownFolder) && fs::exists(folder, ec) && (!fs::is_directory(folder, ec) || !fs::is_empty(folder, ec)))
 				problem("projectName", VFS::ToUtf8(folder.filename()) + " already exists there: choose another name or location");
 		}
 		return problems;

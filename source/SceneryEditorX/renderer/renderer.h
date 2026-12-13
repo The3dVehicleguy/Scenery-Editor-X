@@ -522,6 +522,12 @@ namespace SceneryEditorX
 		static const RendererQualityPreset &GetQualityPreset();
 		static void SetQualityPreset(const RendererQualityPreset &preset);
 
+		/**
+		 * @brief The GPU's most anisotropic filtering (VkPhysicalDeviceLimits::maxSamplerAnisotropy).
+		 * @return The factor, or 0 before a device exists
+		 */
+		static float GetMaxSamplerAnisotropy();
+
 		/* @brief The curve Tone mapping uses: 1 AgX (X-Plane 12.2+, default), 2 ACES fit, 3 Reinhard (A/B only). */
 		static int GetToneCurve();
 		static void SetToneCurve(int curve);
@@ -792,10 +798,17 @@ namespace SceneryEditorX
 		 * @brief Creates all Vulkan samplers used by the renderer.
 		 *
 		 * Non-anisotropic samplers are created once on first call and guarded by Ref validity.
-		 * The anisotropic sampler is recreated whenever the output/render resolution ratio
-		 * changes so that the negative mip LOD bias can be updated accordingly.
+		 * The anisotropic sampler comes from UpdateAnisotropicSampler.
 		 */
 		static void CreateSamplers();
+
+		/**
+		 * @brief Makes the textures' sampler (Anisotropic_wrap) again when what it filters with changed: the QUALITY
+		 * anisotropic filtering level (clamped to the GPU's limit), the render / output resolution ratio's negative mip
+		 * bias or the FSR level's texture LOD bias.
+		 * @return true when it was made again: the bindless samplers must be written again
+		 */
+		static bool UpdateAnisotropicSampler();
 
 		/**
 		 * @brief Creates standard meshes used by the renderer.

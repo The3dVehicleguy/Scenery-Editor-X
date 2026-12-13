@@ -33,6 +33,14 @@ versions.
   linear light from an sRGB copy, so far sprites no longer darken. For developers: `xp_lights.*`
   `PHOTOMETRIC_BILLBOARD_LAYERS`, `EvaluatePhotometricBillboard`, `GetPhotometricBillboardGain`,
   `BuildLinearLightMips` (`XPlaneFormatTests` `[lights]`).
+- **Anisotropic filtering in RENDERER › QUALITY** (0.2.200.701 to 0.2.202.703, #141 part 1). X-Plane 12's Anisotropic Filtering
+  setting, 1x to 16x (16x by default, as in X-Plane): pavement and markings stay sharp into the distance at higher
+  levels, and 1x is plain trilinear filtering. A change shows at once, with no reload. A GPU that can't filter at the
+  chosen level gets its own highest, and the **Texture filtering** read-out says so. The level is kept in
+  `editor_settings.cfg` for the next launch. `--aniso <1|2|4|8|16>` and a scenario's `reno/aniso_filter` art control
+  set it for one run. A run with a scenario, `--aniso` or `--ao-quality` neither uses nor changes the saved level: it
+  starts from X-Plane's 16x and what it asks for. Changing the FSR level
+  now also updates the textures' LOD bias at once. Before, the bias was only set at startup.
 - **Sign kits: your own modular sign art** (0.2.197.698, #116). A project's airport signs can be drawn with a *sign
   kit*, a folder of OBJ pieces and a `signkit.json` manifest, instead of X-Plane's sign atlas (checked against X-Codr's
   AEP taxi signs: the 752 signs AEP-Live generated are laid out and merged piece for piece the same). **PROJECT › SIGN
@@ -143,7 +151,10 @@ versions.
 - **Runway guard lights alternate in pairs** (0.2.203.704, #140). In-pavement hold-short lights and elevated wig-wags
   (`hold_short_y1` / `y2`, `wigwag_y1` / `y2`) flashed all at once; the `wigwag2` lights are now on while the `wigwag`
   ones are off, so neighboring lamps along a hold line take turns, as in X-Plane 12 and at real airports.
-
+- Cloning an airport from the Scenery Gateway no longer warns that the project already exists (0.2.198.699). Once the
+  clone was written, the Project Hub checked its folder again, found the one the clone had just made and showed "already
+  exists there" until the project opened. The folder a clone made is now its own while its project opens, and the
+  Clone button stays off meanwhile.
 - Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128; 0.2.194.695: merged with
   dev after the SIGN EDITOR). They were turned to `AptRunway::GetHeading()`, the great-circle heading between the
   runway's ends on a spherical earth, while the runway is drawn between its ends as projected with WGS84's arc

@@ -876,6 +876,44 @@ TEST_CASE("Renderer quality levels match X-Plane's settings.txt", "[environment]
 	CHECK(preset.textureResolution == 4);
 }
 
+TEST_CASE("Anisotropic filtering levels match X-Plane's settings screen", "[environment][quality]")
+{
+	using namespace SceneryEditorX;
+
+	// renopt_ANISO: the screen's five factors, in order, with their names
+	static constexpr const char *names[] = { "1x", "2x", "4x", "8x", "16x" };
+	for (int level = 0; level < ANISOTROPY_LEVELS; ++level)
+	{
+		const int factor = ANISOTROPY_FACTORS[level];
+		CHECK(factor == 1 << level);
+		CHECK(GetAnisotropyLevel(factor) == level);
+		CHECK(NormalizeAnisotropy(factor) == factor);
+		CHECK(std::string(GetAnisotropyName(factor)) == names[level]);
+	}
+	CHECK(NormalizeAnisotropy(GetDefaultQualityPreset().anisotropy) == 16);
+
+	// Any other value (a hand-edited setting, the command line, settings.txt's 32x) rounds down to an offered factor
+	CHECK(NormalizeAnisotropy(32) == 16);
+	CHECK(NormalizeAnisotropy(1000) == 16);
+	CHECK(NormalizeAnisotropy(12) == 8);
+	CHECK(NormalizeAnisotropy(3) == 2);
+	CHECK(NormalizeAnisotropy(0) == 1);
+	CHECK(NormalizeAnisotropy(-4) == 1);
+	CHECK(GetAnisotropyLevel(32) == 4);
+	CHECK(std::string(GetAnisotropyName(0)) == "1x");
+
+	// The sampler's maxAnisotropy: 0 (off) at 1x, otherwise the factor, at most the GPU's limit
+	CHECK(GetSamplerAnisotropy(16, 16.0f) == 16.0f);
+	CHECK(GetSamplerAnisotropy(4, 16.0f) == 4.0f);
+	CHECK(GetSamplerAnisotropy(2, 16.0f) == 2.0f);
+	CHECK(GetSamplerAnisotropy(1, 16.0f) == 0.0f);
+	CHECK(GetSamplerAnisotropy(16, 8.0f) == 8.0f);
+	CHECK(GetSamplerAnisotropy(8, 8.0f) == 8.0f);
+	CHECK(GetSamplerAnisotropy(32, 16.0f) == 16.0f);
+	CHECK(GetSamplerAnisotropy(16, 1.0f) == 0.0f);	// A GPU that can't filter at 2x
+	CHECK(GetSamplerAnisotropy(16, 0.0f) == 0.0f);	// No device yet
+}
+
 TEST_CASE("Renderer feature switches", "[environment][quality]")
 {
 	using namespace SceneryEditorX;

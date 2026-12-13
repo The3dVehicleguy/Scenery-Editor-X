@@ -111,7 +111,9 @@ The **RENDERER** panel shows frame timings and GPU memory, and controls what the
 
 ### QUALITY
 
-The same quality levels as X-Plane 12's graphics settings: **Shadows**, **Ambient occlusion**, **Clouds**, **FSR** and **Draw distance**, plus **FXAA**. **X-Plane defaults** sets X-Plane 12's own defaults. Read-outs show what the levels mean (shadow cascades, distance and resolution; the ambient occlusion quality).
+The same quality levels as X-Plane 12's graphics settings: **Shadows**, **Ambient occlusion**, **Clouds**, **FSR**, **Draw distance** and **Anisotropic filtering**, plus **FXAA**. **X-Plane defaults** sets X-Plane 12's own defaults. Read-outs show what the levels mean (shadow cascades, distance and resolution; the ambient occlusion quality; the texture filtering).
+
+**Anisotropic filtering** (1x to 16x, 16x by default) keeps textures sharp on surfaces seen at a low angle, such as pavement and markings into the distance. 1x is plain trilinear filtering. A GPU that can't filter at the chosen level gets its own highest, and **Texture filtering** says so. A change shows at once. The editor keeps the level for the next launch.
 
 On a slower GPU, lower **Shadows** and **Ambient occlusion** first.
 
