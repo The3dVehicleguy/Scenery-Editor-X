@@ -1113,6 +1113,9 @@ namespace SceneryEditorX
 					if (initialize || lightsChanged || orderStale)
 					{
 						SEDX_PERF_SCOPE("Render: Lights changed (upload)");
+						// Only the tiled lights' order is stale: the shadowed lights are global ones (light_tiles.h
+						// IsTiledLight), which keep their slots, so their atlas rectangles stand
+						if (initialize || lightsChanged)
 						{
 							SEDX_PERF_SCOPE("Lights: shadow atlas");
 							UpdateShadowAtlas();
@@ -3719,8 +3722,12 @@ namespace SceneryEditorX
 		};
 		static std::vector<Light*> s_GlobalLights;
 		static std::vector<TiledLight> s_TiledLights;
+		static std::vector<size_t> s_TiledEntityIndices;	// GetLightEntities() index of each of s_TiledLights
+		static std::vector<xMath::Matrix> s_TiledWorlds;
+		static std::vector<uint8_t> s_TiledWorldFound;
 		s_GlobalLights.clear();
 		s_TiledLights.clear();
+		s_TiledEntityIndices.clear();
 		{
 			SEDX_PERF_SCOPE("Lights: sort out");
 			for (size_t entityIndex = 0; entityIndex < lightEntities.size(); ++entityIndex)
@@ -3752,18 +3759,28 @@ namespace SceneryEditorX
 				candidate.range = lightComponent->GetRange();
 				if (IsTiledLight(candidate))
 				{
-					// The matrix the change check just read (Scene::UpdateSceneChanges), else the parent chain again
-					const std::optional<xMath::Matrix> cached = Scene::GetLightWorldMatrix(entityIndex);
-					const xMath::Matrix world = cached ? *cached : entity->GetMatrix();
-					const float dx = world.m30 - cameraPos.x;
-					const float dy = world.m31 - cameraPos.y;
-					const float dz = world.m32 - cameraPos.z;
-					s_TiledLights.push_back({ dx * dx + dy * dy + dz * dz, lightComponent, world });
+					s_TiledLights.push_back({ 0.0f, lightComponent, xMath::Matrix::IDENTITY });
+					s_TiledEntityIndices.push_back(entityIndex);
 				}
 				else
 				{
 					s_GlobalLights.push_back(lightComponent);
 				}
+			}
+
+			// The tiled lights' matrices as the change check just read them (Scene::UpdateSceneChanges), under one lock;
+			// the parent chain again for any it didn't have. Then their distance to the camera, for the order.
+			s_TiledWorlds.resize(s_TiledLights.size());
+			s_TiledWorldFound.resize(s_TiledLights.size());
+			Scene::GetLightWorldMatrices(s_TiledEntityIndices, s_TiledWorlds, s_TiledWorldFound);
+			for (size_t i = 0; i < s_TiledLights.size(); ++i)
+			{
+				TiledLight &tiled = s_TiledLights[i];
+				tiled.world = s_TiledWorldFound[i] ? s_TiledWorlds[i] : tiled.light->GetEntity()->GetMatrix();
+				const float dx = tiled.world.m30 - cameraPos.x;
+				const float dy = tiled.world.m31 - cameraPos.y;
+				const float dz = tiled.world.m32 - cameraPos.z;
+				tiled.distanceSquared = dx * dx + dy * dy + dz * dz;
 			}
 		}
 

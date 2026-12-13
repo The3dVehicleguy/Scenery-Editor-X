@@ -139,7 +139,9 @@ namespace SceneryEditorX
 
 		// Light tiles (Renderer::Pass_LightTiles, light_tiles.h): one buffer every view rebuilds before its light pass,
 		// grown for the largest light pass seen. A view records all its passes in turn (ProduceFrame), and each tile pass
-		// starts with a barrier that waits for the previous view's reads. Built: this view's tiles are in it, for a light
+		// starts with a barrier that waits for the previous view's reads. Every view and frame goes to the one graphics
+		// queue (extra views record into the main frame's list, RenderExtraViews), and a barrier waits for all work
+		// submitted before it on its queue, so that includes another frame still on the GPU. Built: this view's tiles are in it, for a light
 		// pass of that size (cleared at the start of every view, so no view reads another's).
 		Ref<Buffer> s_LightTileBuffer;
 		uint64_t s_LightTileCapacityWords = 0;
@@ -2257,8 +2259,11 @@ namespace SceneryEditorX
 			cmdList->SetTexture(Renderer_BindingsUav::tex3, GetRenderTarget(Renderer_RenderTarget::light_volumetric));
 
 			// light.slang loops over the global lights for every pixel, then each pixel's tile list when Pass_LightTiles built
-			// this view's tiles; otherwise over every light for every pixel
-			const bool tiled = AreLightTilesBuilt(texDiffuse->GetWidth(), texDiffuse->GetHeight());
+			// this view's tiles; otherwise over every light for every pixel. The tiles hold the lights reaching the opaque
+			// surfaces' depth range (gbuffer_depth), so a transparent light pass doesn't use them: a surface in front of that
+			// range or over the sky would miss lights. It takes the global lights and the nearest tiled ones instead. (The
+			// frame graph doesn't run it today: blended surfaces are lit by the environment in Pass_Forward_Transparent.)
+			const bool tiled = !isTransparentPass && AreLightTilesBuilt(texDiffuse->GetWidth(), texDiffuse->GetHeight());
 			if (tiled)
 				cmdList->SetBuffer(Renderer_BindingsUav::light_tiles, s_LightTileBuffer.Get());
 			uint32_t perPixel = m_Count_ActiveLights;

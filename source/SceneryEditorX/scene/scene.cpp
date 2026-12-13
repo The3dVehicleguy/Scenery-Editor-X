@@ -542,13 +542,21 @@ namespace SceneryEditorX
 		return s_LightEntities;
 	}
 
-	std::optional<xMath::Matrix> Scene::GetLightWorldMatrix(const size_t index)
+	void Scene::GetLightWorldMatrices(const std::span<const size_t> indices, const std::span<xMath::Matrix> worlds, const std::span<uint8_t> found)
 	{
+		SEDX_CORE_ASSERT(worlds.size() >= indices.size() && found.size() >= indices.size(), "GetLightWorldMatrices: output spans too short");
+		const size_t count = std::min({ indices.size(), worlds.size(), found.size() });
 		std::scoped_lock lock(s_EntityAccess_Mutex);
-		// The list version ties index to the list the matrices were read for: a rebuilt list gives nothing
-		if (s_LightWorldsListVersion != s_EntityListsVersion || index >= s_LightWorldValid.size() || !s_LightWorldValid[index])
-			return std::nullopt;
-		return s_LightWorlds[index];
+		// The list version ties the indices to the list the matrices were read for: a rebuilt list gives none
+		const bool current = s_LightWorldsListVersion == s_EntityListsVersion;
+		for (size_t i = 0; i < count; ++i)
+		{
+			const size_t index = indices[i];
+			const bool valid = current && index < s_LightWorldValid.size() && s_LightWorldValid[index];
+			found[i] = valid ? 1 : 0;
+			if (valid)
+				worlds[i] = s_LightWorlds[index];
+		}
 	}
 
 	const std::vector<MaterialAsset*> &Scene::GetRenderableMaterials()
