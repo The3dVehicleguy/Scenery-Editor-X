@@ -667,16 +667,14 @@ namespace SceneryEditorX::ProjectHub
 			spec.projectName = s.cloneName;
 			const std::string defaultName = ProjectFile::GetGatewayCloneName({}, details.airport.code, details.airport.name);
 			const fs::path defaultFolder = DefaultCloneFolder();
-			std::vector<ProjectFile::FieldProblem> problems = ProjectFile::ValidateGatewayClone(spec, details.airport.code, details.airport.name);
+			// The folder a clone just made (its project is opening) is the clone's own, not one that was there before
+			std::vector<ProjectFile::FieldProblem> problems = ProjectFile::ValidateGatewayClone(spec, details.airport.code, details.airport.name, s.clonedFolder);
 			std::error_code ec;
 			const bool createDefault = !defaultFolder.empty() && VFS::IsInside(spec.location, defaultFolder) && VFS::IsInside(defaultFolder, spec.location) &&
 				!fs::exists(spec.location, ec);
 			if (createDefault)	// Made when the clone starts
 				std::erase_if(problems, [](const ProjectFile::FieldProblem &problem) { return problem.field == "location"; });
-			// The folder the clone just made (its project is opening): it's the clone's own, not one that was there before
 			const fs::path cloneFolder = ProjectFile::GetGatewayCloneFolder(spec, details.airport.code, details.airport.name);
-			if (!s.clonedFolder.empty() && VFS::IsInside(cloneFolder, s.clonedFolder) && VFS::IsInside(s.clonedFolder, cloneFolder))
-				std::erase_if(problems, [](const ProjectFile::FieldProblem &problem) { return problem.field == "projectName"; });
 
 			const auto problemOf = [&problems](const char *field) -> const ProjectFile::FieldProblem *
 			{

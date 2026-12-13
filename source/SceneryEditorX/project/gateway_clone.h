@@ -98,8 +98,16 @@ namespace SceneryEditorX::ProjectFile
 	 * @brief Everything wrong with a clone's spec, field by field ("projectName", "location"): a name that isn't a portable
 	 * folder name, a location that doesn't exist, a project folder that exists already and isn't empty. Empty: it can be
 	 * cloned.
+	 *
+	 * @param ownFolder The folder a clone just made (GatewayCloneReport::folder), or empty. When the spec names that same
+	 * folder it isn't "already exists": it exists because of that clone. A name that isn't a portable folder name is still
+	 * reported.
 	 */
-	std::vector<FieldProblem> ValidateGatewayClone(const GatewayCloneSpec &spec, std::string_view icao, std::string_view airportName);
+	std::vector<FieldProblem> ValidateGatewayClone(const GatewayCloneSpec &spec, std::string_view icao, std::string_view airportName,
+		const std::filesystem::path &ownFolder = {});
+
+	/* @brief True when `a` and `b` name the same folder (either may not exist yet); false when either is empty. */
+	bool IsSameCloneFolder(const std::filesystem::path &a, const std::filesystem::path &b);
 
 	/**
 	 * @brief The project a submission becomes, without touching the disk: info (name, author, a description naming the
