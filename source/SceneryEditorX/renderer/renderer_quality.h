@@ -110,6 +110,39 @@ namespace SceneryEditorX
 	/* @brief reno/tex_res for a renopt_tex_res_04 level (0-4 -> 1-5). */
 	int GetTextureResolution(int level);
 
+	/**
+	 * renopt_ANISO: reno/aniso_filter is the filtering factor itself. X-Plane's settings screen offers these five;
+	 * settings.txt also lists 32x, which the screen doesn't show and Vulkan GPUs don't support.
+	 */
+	inline constexpr int ANISOTROPY_LEVELS = 5;
+	inline constexpr int ANISOTROPY_FACTORS[ANISOTROPY_LEVELS] = { 1, 2, 4, 8, 16 };
+
+	/**
+	 * @brief The anisotropic filtering factor X-Plane's screen offers for any factor: the largest offered one not
+	 * above it (32x and above -> 16x, 3x -> 2x, 0 and below -> 1x).
+	 * @param factor A reno/aniso_filter value, a saved setting or a command-line value
+	 * @return 1, 2, 4, 8 or 16
+	 */
+	int NormalizeAnisotropy(int factor);
+
+	/**
+	 * @brief A factor's place in ANISOTROPY_FACTORS (after NormalizeAnisotropy).
+	 * @param factor Any filtering factor
+	 * @return 0 (1x) .. 4 (16x)
+	 */
+	int GetAnisotropyLevel(int factor);
+
+	/* @brief The settings screen's name for a factor: "1x" .. "16x". */
+	const char *GetAnisotropyName(int factor);
+
+	/**
+	 * @brief The maxAnisotropy a sampler gets for a factor on a GPU.
+	 * @param factor The filtering factor asked for
+	 * @param deviceMaximum The GPU's VkPhysicalDeviceLimits::maxSamplerAnisotropy
+	 * @return 0 when anisotropic filtering is off (1x, or a GPU that can't do 2x), otherwise the factor, at most the GPU's
+	 */
+	float GetSamplerAnisotropy(int factor, float deviceMaximum);
+
 	/* @brief The whole set of levels, X-Plane's settings screen in one struct. */
 	struct RendererQualityPreset
 	{
@@ -118,7 +151,7 @@ namespace SceneryEditorX
 		int clouds = 2;
 		int fsr = 0;
 		bool fxaa = true;
-		int anisotropy = 16;		// 1, 2, 4, 8, 16, 32
+		int anisotropy = 16;		// renopt_ANISO: 1, 2, 4, 8 or 16 (NormalizeAnisotropy), the textures' sampler
 		int textureResolution = 4;
 		int drawDistance = 3;
 		int msaa = 0;				// X-Plane's hdr/msaa_hw (0 none .. 3 8x); SEDX's deferred path has none

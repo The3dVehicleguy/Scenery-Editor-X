@@ -1118,6 +1118,15 @@ namespace SceneryEditorX
 #pragma endregion
 #pragma region Samplers
 
+				// The textures' sampler follows the QUALITY anisotropic filtering level and the mip biases as they change.
+				// One bindless sampler set serves every frame in flight and its bindings aren't update-after-bind, so the
+				// frames that use it finish before it is written again (a moment's stall when a setting changes)
+				if (UpdateAnisotropicSampler())
+				{
+					queueManager->WaitIdleAll();
+					m_BindlessSamplers_Dirty.SetDirty();
+				}
+
 				if (m_BindlessSamplers_Dirty.IsDirty())
 				{
 					// resources.slang: samplers_comparison (set 6) holds Compare_depth, samplers (set 7) the

@@ -33,6 +33,8 @@
 #include <filesystem>
 #include <Editor/core/transform_tool.h>
 #include <SceneryEditorX/filesystem/vfs.h>
+#include <SceneryEditorX/renderer/renderer.h>
+#include <SceneryEditorX/renderer/renderer_quality.h>
 
 // -------------------------------------------------------
 
@@ -46,6 +48,13 @@ namespace SceneryEditorX
 		{
 			static Ref<EditorSettingsManager> manager;
 			return manager;
+		}
+
+		/* @brief True once ApplyRendererQuality handed the saved levels to the renderer: the renderer's are the user's. */
+		bool &RendererQualityApplied()
+		{
+			static bool applied = false;
+			return applied;
 		}
 
 		/* @brief The transform tool's snapping and gizmo options from the settings. */
@@ -106,6 +115,8 @@ namespace SceneryEditorX
 		Manager()->ReadSettings();
 		EditorSettings::Get() = Manager()->GetSettings();
 		ApplyToTools(EditorSettings::Get());
+		if (RendererQualityApplied())
+			ApplyRendererQuality();
 	}
 
 	void EditorSettingsSerializer::SaveSettings()
@@ -113,6 +124,8 @@ namespace SceneryEditorX
 		if (!Manager())
 			return;
 		ReadFromTools(EditorSettings::Get());
+		if (RendererQualityApplied())
+			EditorSettings::Get().anisotropy = NormalizeAnisotropy(Renderer::GetQualityPreset().anisotropy);
 		Manager()->SetSettings(EditorSettings::Get());
 		Manager()->WriteSettings();
 	}
@@ -121,6 +134,18 @@ namespace SceneryEditorX
 	{
 		SaveSettings();
 		Manager() = nullptr;
+		RendererQualityApplied() = false;
+	}
+
+	void EditorSettingsSerializer::ApplyRendererQuality()
+	{
+		if (!Manager())
+			return;
+		RendererQualityPreset preset = Renderer::GetQualityPreset();
+		preset.anisotropy = EditorSettings::Get().anisotropy;
+		Renderer::SetQualityPreset(preset);
+		RendererQualityApplied() = true;
+		EDITOR_TRACE_TAG(LOG_TAG, "Renderer quality from the editor settings: anisotropic filtering {}", GetAnisotropyName(preset.anisotropy));
 	}
 
 	// -------------------------------------------------------
@@ -185,6 +210,7 @@ namespace SceneryEditorX
 		s.showGrid = m_File.GetBoolOption("editor.viewport.show_grid", defaults.showGrid);
 		s.enableVSync = m_File.GetBoolOption("editor.display.vsync", defaults.enableVSync);
 		s.maxFps = std::clamp(m_File.GetIntOption("editor.display.max_fps", defaults.maxFps), 10, 1000);
+		s.anisotropy = NormalizeAnisotropy(m_File.GetIntOption("editor.quality.anisotropy", defaults.anisotropy));
 		return result == ConfigFile::LoadResult::Loaded;
 	}
 
@@ -208,6 +234,7 @@ namespace SceneryEditorX
 		m_File.AddBoolOption("editor.viewport.show_grid", s.showGrid);
 		m_File.AddBoolOption("editor.display.vsync", s.enableVSync);
 		m_File.AddIntOption("editor.display.max_fps", s.maxFps);
+		m_File.AddIntOption("editor.quality.anisotropy", s.anisotropy);
 
 		// Nothing changed and the file is there: nothing to write
 		if (!m_File.IsDirty() && m_File.FileExists())

@@ -312,7 +312,13 @@ namespace SceneryEditorX
 		// The user's snapping and gizmo options (user:/editor_settings.cfg); scripted self-tests start from the defaults
 		// and leave the file alone
 		if (!ToolsSelfTest::IsEnabled())
+		{
 			EditorSettingsSerializer::Init();
+			// The saved renderer quality, unless the command line or a scenario chose it: parity captures start from
+			// X-Plane's defaults and what they ask for
+			if (!m_StartupQualityGiven && !EditorScenario::GetActive())
+				EditorSettingsSerializer::ApplyRendererQuality();
+		}
 		RegisterPanels();
 		// Commands the menus offer (menu bar, right-click quad menu, Space hotbox), and the menus themselves
 		ViewportMenus::RegisterCommands();
@@ -1369,6 +1375,14 @@ namespace SceneryEditorX
 				RendererQualityPreset preset = Renderer::GetQualityPreset();
 				preset.ao = std::clamp(std::atoi(args[++i].c_str()), 0, AO_LEVELS - 1);
 				Renderer::SetQualityPreset(preset);
+			}
+			else if (args[i] == "--aniso")
+			{
+				// --aniso <1|2|4|8|16>: the QUALITY anisotropic filtering (X-Plane's renopt_ANISO; other values round down)
+				RendererQualityPreset preset = Renderer::GetQualityPreset();
+				preset.anisotropy = NormalizeAnisotropy(std::atoi(args[++i].c_str()));
+				Renderer::SetQualityPreset(preset);
+				m_StartupQualityGiven = true;
 			}
 			else if (args[i] == "--debug-view")
 			{

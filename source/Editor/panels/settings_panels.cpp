@@ -725,6 +725,13 @@ namespace SceneryEditorX
 				level("Clouds", "##Clouds", preset.clouds, CLOUD_LEVELS, GetCloudLevelName);
 				level("FSR", "##Fsr", preset.fsr, FSR_LEVELS, GetFsrLevelName);
 				level("Draw distance", "##DrawDistance", preset.drawDistance, DRAW_DISTANCE_LEVELS, GetDrawDistanceLevelName);
+				// renopt_ANISO stores the factor itself (1x .. 16x), not a level
+				int anisotropyLevel = GetAnisotropyLevel(preset.anisotropy);
+				level("Anisotropic filtering", "##Anisotropy", anisotropyLevel, ANISOTROPY_LEVELS,
+					[](const int i) { return GetAnisotropyName(ANISOTROPY_FACTORS[i]); });
+				EditorUI::ItemTooltip("X-Plane's Anisotropic Filtering: textures stay sharp on surfaces seen at a low angle, "
+					"such as pavement and markings into the distance. 1x is plain trilinear filtering.");
+				preset.anisotropy = ANISOTROPY_FACTORS[anisotropyLevel];
 				EditorUI::PropertyLabel("FXAA");
 				changed |= ImGui::Checkbox("##Fxaa", &preset.fxaa);
 				EditorUI::PropertyLabel("Preset");
@@ -745,6 +752,15 @@ namespace SceneryEditorX
 						aoQuality.halfResolution ? "half" : "full");
 				else
 					ValueText("Ambient occlusion", "%s", "none");
+				// What the textures' sampler gets: the level, at most the GPU's limit
+				const float deviceAnisotropy = Renderer::GetMaxSamplerAnisotropy();
+				const float anisotropy = GetSamplerAnisotropy(preset.anisotropy, deviceAnisotropy);
+				if (anisotropy <= 0.0f)
+					ValueText("Texture filtering", "%s", "trilinear");
+				else if (anisotropy < static_cast<float>(NormalizeAnisotropy(preset.anisotropy)))
+					ValueText("Texture filtering", "%.0fx anisotropic (the GPU's most)", anisotropy);
+				else
+					ValueText("Texture filtering", "%.0fx anisotropic", anisotropy);
 				EditorUI::EndPropertyGrid();
 			}
 

@@ -532,40 +532,61 @@ namespace SceneryEditorX
 		}
 #pragma endregion
 
-#pragma region Anisotropic sampler
-		// Recreated when upscaling resolution changes to apply negative mip bias
-		{
-			float mipBiasNew = 0.0f;
-			if (GetOutputResolution().x > GetRendererResolution().x)
-			{
-				mipBiasNew = log2f(GetRendererResolution().x / GetOutputResolution().x) - 1.0f;
-			}
-			// FSR 1 asks for its preset's texture LOD bias (plan TASK-044; applied when the samplers are made)
-			const FsrQuality fsr = GetFsrQuality(GetQualityPreset().fsr);
-			if (GetFeatures().fsr1 && fsr.enabled)
-				mipBiasNew += fsr.textureLodBias;
-
-			static float mipBias = std::numeric_limits<float>::max();
-			if (mipBiasNew != mipBias)
-			{
-				mipBias = mipBiasNew;
-				s_Samplers[static_cast<uint8_t>(Renderer_Sampler::Anisotropic_wrap)] = CreateRef<Sampler>(SamplerSpec{
-					.min         = VK_FILTER_LINEAR,
-					.mag         = VK_FILTER_LINEAR,
-					.mipMap      = VK_SAMPLER_MIPMAP_MODE_LINEAR,
-					.addressMode = VK_SAMPLER_ADDRESS_MODE_REPEAT,
-					.compareFunc = VK_COMPARE_OP_ALWAYS,
-					.anisotropy  = 16.0f,
-					.mipLodBias  = mipBias
-				});
-				SEDX_CORE_ASSERT(s_Samplers[static_cast<uint8_t>(Renderer_Sampler::Anisotropic_wrap)] != nullptr, "Failed to create sampler: Anisotropic_wrap");
-				SEDX_CORE_TRACE_TAG("Renderer", "Anisotropic sampler created (mip bias: {:.4f}, anisotropy: {:.1f})", mipBias, 16.0f);
-			}
-		}
-#pragma endregion
-
+		UpdateAnisotropicSampler();
 		m_BindlessSamplers_Dirty.SetDirty();
 		SEDX_CORE_TRACE_TAG("Renderer", "Sampler setup complete");
+	}
+
+	float Renderer::GetMaxSamplerAnisotropy()
+	{
+		const Ref<RenderContext> context = RenderContext::Get();
+		if (!context)
+			return 0.0f;
+		const Ref<Device> device = context->GetDevice();
+		return device ? device->GetDeviceProperties().limits.maxSamplerAnisotropy : 0.0f;
+	}
+
+	bool Renderer::UpdateAnisotropicSampler()
+	{
+		// The negative mip bias of a render resolution below the output's
+		float mipBias = 0.0f;
+		if (GetOutputResolution().x > GetRendererResolution().x)
+			mipBias = log2f(GetRendererResolution().x / GetOutputResolution().x) - 1.0f;
+		// FSR 1 asks for its preset's texture LOD bias (plan TASK-044)
+		const FsrQuality fsr = GetFsrQuality(GetQualityPreset().fsr);
+		if (GetFeatures().fsr1 && fsr.enabled)
+			mipBias += fsr.textureLodBias;
+		// renopt_ANISO, at most what the GPU can do: 1x (or a GPU without 2x) is plain trilinear filtering
+		const int factor = NormalizeAnisotropy(GetQualityPreset().anisotropy);
+		const float deviceMaximum = GetMaxSamplerAnisotropy();
+		const float anisotropy = GetSamplerAnisotropy(factor, deviceMaximum);
+
+		Ref<Sampler> &sampler = s_Samplers[static_cast<uint8_t>(Renderer_Sampler::Anisotropic_wrap)];
+		static float s_MipBias = 0.0f;
+		static float s_Anisotropy = 0.0f;
+		if (sampler && mipBias == s_MipBias && anisotropy == s_Anisotropy)
+			return false;
+
+		s_MipBias = mipBias;
+		s_Anisotropy = anisotropy;
+		// The one it replaces goes to the deletion queue, which frees it once no frame in flight can use it
+		sampler = CreateRef<Sampler>(SamplerSpec{
+			.min         = VK_FILTER_LINEAR,
+			.mag         = VK_FILTER_LINEAR,
+			.mipMap      = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+			.addressMode = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+			.compareFunc = VK_COMPARE_OP_ALWAYS,
+			.anisotropy  = anisotropy,
+			.mipLodBias  = mipBias
+		});
+		SEDX_CORE_ASSERT(sampler != nullptr, "Failed to create sampler: Anisotropic_wrap");
+		if (anisotropy > 0.0f)
+			SEDX_CORE_INFO_TAG("Renderer", "Texture sampler: {:.0f}x anisotropic filtering ({}x asked, the GPU's most {:.0f}x), mip bias {:.4f}",
+				anisotropy, factor, deviceMaximum, mipBias);
+		else
+			SEDX_CORE_INFO_TAG("Renderer", "Texture sampler: trilinear, no anisotropic filtering ({}x asked, the GPU's most {:.0f}x), mip bias {:.4f}",
+				factor, deviceMaximum, mipBias);
+		return true;
 	}
 
 	void Renderer::CreateStandardMeshes()

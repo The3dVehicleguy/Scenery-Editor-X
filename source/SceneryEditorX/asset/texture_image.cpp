@@ -31,6 +31,7 @@
 #include "texture_image.h"
 #include <ktx.h>
 #include <ktxvulkan.h>
+#include <SceneryEditorX/renderer/renderer.h>
 #include <SceneryEditorX/renderer/vulkan/render_context.h>
 #include <volk/volk.h>
 
@@ -232,8 +233,11 @@ namespace SceneryEditorX
 		samplerCI.magFilter = VK_FILTER_LINEAR;
 		samplerCI.minFilter = VK_FILTER_LINEAR;
 		samplerCI.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-		samplerCI.anisotropyEnable = VK_TRUE;
-		samplerCI.maxAnisotropy = 8.0f;
+		// The QUALITY anisotropic filtering level when the texture loads, at most what the GPU can do (1x is off)
+		const float anisotropy = GetSamplerAnisotropy(Renderer::GetQualityPreset().anisotropy,
+			device->GetDeviceProperties().limits.maxSamplerAnisotropy);
+		samplerCI.anisotropyEnable = anisotropy > 0.0f ? VK_TRUE : VK_FALSE;
+		samplerCI.maxAnisotropy = anisotropy > 0.0f ? anisotropy : 1.0f;
 		samplerCI.maxLod = (float)texImgCI.mipLevels;
 		if (vkCreateSampler(device->GetLogicalDevice(), &samplerCI, nullptr, &out.sampler) != VK_SUCCESS)
 		{

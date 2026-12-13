@@ -43,8 +43,9 @@ namespace SceneryEditorX
 	 * @brief Struct representing the editor settings, kept in user:/editor_settings.cfg (the roaming settings folder).
 	 *
 	 * The snapping and gizmo values are the transform tool's (TransformTool::Settings): EditorSettingsSerializer
-	 * applies them when the editor starts and reads them back when it closes. The display and frame-rate values are
-	 * stored for the viewport overlays and the frame limiter, which don't read them yet.
+	 * applies them when the editor starts and reads them back when it closes. The quality values are the renderer's
+	 * (RendererQualityPreset), handled the same way unless the command line or a scenario chose them. The display and
+	 * frame-rate values are stored for the viewport overlays and the frame limiter, which don't read them yet.
 	 */
 	struct EditorSettings
 	{
@@ -59,6 +60,7 @@ namespace SceneryEditorX
 		bool showGrid				= true;
 		bool enableVSync			= true;
 		int maxFps					= 144;
+		int anisotropy				= 16;		// RENDERER > QUALITY Anisotropic filtering: 1, 2, 4, 8 or 16 (renopt_ANISO)
 
 		static EditorSettings &Get();
 		// Add more editor settings as needed (EditorSettingsManager::ReadSettings / WriteSettings list every field)
@@ -85,6 +87,13 @@ namespace SceneryEditorX
 
 		/* @brief Saves what's unsaved and lets the file go (the editor's shutdown). */
 		static void Shutdown();
+		/**
+		 * @brief Hands the saved quality levels to the renderer; from then on SaveSettings reads them back from it.
+		 *
+		 * The editor skips it when the command line or a scenario chose the levels, so parity captures start from
+		 * X-Plane's defaults and what they ask for never becomes the user's setting.
+		 */
+		static void ApplyRendererQuality();
 	};
 
 	// -------------------------------------------------------

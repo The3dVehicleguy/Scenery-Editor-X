@@ -93,8 +93,8 @@ For each scenario the probe
    `photometric/ev100_min` / `_max` to the locked value (`photometric/ev100`, auto exposure's output, is only read);
    a scenario's `art_controls` (`{ "ssao/enable": 0 }`, names under `sim/private/controls/`) are set for that shot and
    put back after it (the `_noao` twins: X-Plane's ambient occlusion is the shot minus its twin; the `_nossr` twins,
-   `debug/kill_ssr` 1, do the same for its screen-space reflections; SEDX's `--env-scenario` applies `ssao/enable` and
-   `debug/kill_ssr` too),
+   `debug/kill_ssr` 1, do the same for its screen-space reflections; SEDX's `--env-scenario` applies `ssao/enable`,
+   `debug/kill_ssr` and `reno/aniso_filter` too),
 4. when the scenario's snow cover changes from the one X-Plane last had time to build (the first snowy shot of a run),
    lets X-Plane build it for 150 s, setting the cover and the sea-level temperature again every frame: X-Plane turns the
    terrain white in steps over about two minutes, and `sim/weather/region/snow_cover` is no guide (it read back 0 for

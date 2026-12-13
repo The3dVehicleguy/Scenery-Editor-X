@@ -91,6 +91,7 @@ Without these options the editor starts at 10:00 local time on July 15, in clear
 | `--no-<feature>` / `--with-<feature>` | Turns one X-Plane 12 emulation pass off or on: `atmosphere`, `aerial-perspective`, `env-probes`, `cloud-shadows`, `csm`, `ao`, `auto-exposure`, `exposure-fusion`, `bloom`, `tonemap`, `fxaa`, `sss`. |
 | `--all-features-off` | Every switchable pass off. |
 | `--ao-quality <0–4>` | The ambient occlusion quality level (0 off … 4 highest). |
+| `--aniso <1, 2, 4, 8 or 16>` | The anisotropic filtering level (1 off … 16 highest). The saved level isn't used or changed. |
 | `--ao-gtao` | The older GTAO ambient occlusion instead of CACAO, for comparison. |
 | `--debug-view <n or name>` | Starts with a RENDERER debug view (albedo, normals…). |
 | `--no-gpu-scene` | Draws without the GPU-driven scene (one draw call per object), for comparison. |
