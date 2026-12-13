@@ -136,7 +136,9 @@ namespace SceneryEditorX
 	// LIGHT_TILE_MAX_LIGHTS keeps (its nearest), so it matters only with more tiled lights than that. A move of d changes
 	// each light's distance by at most d, so only lights within 2d of each other can swap places: 10 m is about the reach
 	// of an apron spill's pool, so a light the order drops is one a kept light about as near outshines. At night the
-	// flashing lights rebuild the table most frames anyway. Render thread only, like UpdateLights.
+	// flashing lights rebuild the table most frames anyway. Measured at KORD night (overview and apron, 8,192 tiled
+	// lights): no tile reaches LIGHT_TILE_MAX_LIGHTS (the Lights per tile debug view shows no white tile), so there the
+	// order drops nothing and the threshold changes nothing. Render thread only, like UpdateLights.
 	static Vec3 s_LightOrderCamera = Vec3(0.0f, 0.0f, 0.0f);
 	static bool s_LightOrderValid = false;
 	static constexpr float LIGHT_ORDER_CAMERA_MOVE = 10.0f; // meters; ASSUMPTION
