@@ -117,7 +117,8 @@ groupshared uint gs_in_view;
 
 static const float PI_HALF_TILE = 1.57079632679f;
 
-// What a light can reach as a sphere (renderer/light_tiles.h GetLightTileBounds)
+// What a light can reach as a sphere (renderer/light_tiles.h GetLightTileBounds; EnvironmentTests [lights] checks these
+// lines against it as written)
 float4 light_tile_bounds(uint index)
 {
     const LightParameters light = get_light_parameters(index);
@@ -355,7 +356,7 @@ void main_comp(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID, u
     }
     GroupMemoryBarrierWithGroupSync();
 
-    // (5) The record (renderer/light_tiles.h GetLightTileRanges)
+    // (5) The record (renderer/light_tiles.h GetLightTileRanges; EnvironmentTests [lights] checks these lines against it)
     const uint reached = total.x + total.y + total.z;
     const uint stored = min(reached, LIGHT_TILE_MAX_LIGHTS);
     const uint near_end = min(total.x + total.y, LIGHT_TILE_MAX_LIGHTS);

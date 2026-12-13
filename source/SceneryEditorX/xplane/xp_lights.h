@@ -294,9 +294,12 @@ namespace SceneryEditorX::XPlane
 
 	/**
 	 * @brief Brightness (0..1) of a processed light at a time; Vasi returns 1 (its color changes instead).
+	 * @param processor The light's processor (GetLightProcessor).
+	 * @param timeSeconds Simulation time in seconds.
 	 * @param phaseSeed Spreads sequenced lights (strobes, rabbits) apart, e.g. from the light's position. Wig-wags
-	 * ignore it: X-Plane drives every one from the same two datarefs, so all of an airport's guard lights flash in step,
-	 * WigWag and WigWag2 taking turns.
+	 * ignore it: X-Plane drives every one from the same two sim-wide datarefs, so all guard lights in the scene flash in
+	 * step, WigWag and WigWag2 taking turns, two hold lines included.
+	 * @return The brightness factor.
 	 */
 	float EvaluateProcessor(LightProcessor processor, double timeSeconds, float phaseSeed);
 

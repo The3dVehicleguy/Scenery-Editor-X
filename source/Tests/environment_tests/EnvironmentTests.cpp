@@ -2249,23 +2249,29 @@ TEST_CASE("Tiled lights: the tile grid and the buffer layout", "[environment][li
 	CHECK(GetLightTileGrid(3840, 2160).BufferWords() * 4 < 34ull * 1024 * 1024);	// about 33 MB at 4K
 }
 
-TEST_CASE("Tiled lights: the shader's layout matches light_tiles.h", "[environment][lights]")
+TEST_CASE("Tiled lights: the shaders match light_tiles.h", "[environment][lights]")
 {
 	using namespace SceneryEditorX;
 
-	// resources/shaders/light_tile_common.slang, found from the working folder or the source tree
-	std::filesystem::path path = "resources/shaders/light_tile_common.slang";
-	for (int up = 0; up < 4 && !std::filesystem::exists(path); ++up)
-		path = std::filesystem::path("..") / path;
-	if (!std::filesystem::exists(path))
+	// The GPU half can't run here: its constants and the formulas light_tiles.h mirrors are checked as written, so a
+	// change to one side fails until the other follows. Shaders found from the working folder or the source tree.
+	const auto readShader = [](const char *name, std::string &text) {
+		std::filesystem::path path = std::filesystem::path("resources/shaders") / name;
+		for (int up = 0; up < 4 && !std::filesystem::exists(path); ++up)
+			path = std::filesystem::path("..") / path;
+		std::ifstream file(path, std::ios::binary);
+		if (!file)
+			return false;
+		text.assign((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		return true;
+	};
+	std::string text;
+	std::string tileText;
+	if (!readShader("light_tile_common.slang", text) || !readShader("light_tile.slang", tileText))
 	{
-		WARN("light_tile_common.slang not found from the working folder: skipped");
+		WARN("light_tile_common.slang / light_tile.slang not found from the working folder: skipped");
 		return;
 	}
-
-	std::ifstream file(path, std::ios::binary);
-	REQUIRE(file);
-	const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
 
 	// Each `public static const uint NAME = value;` by name, the value as written
 	std::map<std::string, std::string> constants;
@@ -2299,6 +2305,34 @@ TEST_CASE("Tiled lights: the shader's layout matches light_tiles.h", "[environme
 	CHECK(text.find("const uint tiles_x = (width + LIGHT_TILE_SIZE - 1) / LIGHT_TILE_SIZE;") != std::string::npos);
 	CHECK(text.find("const uint tile = (pixel.y / LIGHT_TILE_SIZE) * tiles_x + pixel.x / LIGHT_TILE_SIZE;") != std::string::npos);
 	CHECK(text.find("return LIGHT_TILE_RECORDS_OFFSET + tile * LIGHT_TILE_WORDS;") != std::string::npos);
+
+	// light_tile_range / light_tile_light: the record GetLightTileRanges describes (split, near end | far begin << 16,
+	// stored, reached, then two 16-bit indices a word)
+	CHECK(text.find("return uint2(0, ranges & 0xffffu);") != std::string::npos);
+	CHECK(text.find("return uint2(ranges >> 16, light_tiles[record + 2]);") != std::string::npos);
+	CHECK(text.find("return (k & 1u) != 0 ? (packed >> 16) : (packed & 0xffffu);") != std::string::npos);
+
+	// light_tile.slang writes it with GetLightTileRanges' formulas
+	const auto has = [&tileText](const char *line) { return tileText.find(line) != std::string::npos; };
+	CHECK(has("const uint reached = total.x + total.y + total.z;"));
+	CHECK(has("const uint stored = min(reached, LIGHT_TILE_MAX_LIGHTS);"));
+	CHECK(has("const uint near_end = min(total.x + total.y, LIGHT_TILE_MAX_LIGHTS);"));
+	CHECK(has("const uint far_begin = min(total.x, LIGHT_TILE_MAX_LIGHTS);"));
+	CHECK(has("light_tiles[record + 0] = asuint(split);"));
+	CHECK(has("light_tiles[record + 1] = near_end | (far_begin << 16);"));
+	CHECK(has("light_tiles[record + 2] = stored;"));
+	CHECK(has("light_tiles[record + 3] = reached;"));
+	CHECK(has("light_tiles[record + LIGHT_TILE_RECORD_HEADER + p] = low | (high << 16);"));
+
+	// light_tile_bounds: GetLightTileBounds' spheres (a ball of the range; a spot light's cone and cap below 90 degrees,
+	// through its apex below 45)
+	CHECK(has("static const float PI_HALF_TILE = 1.57079632679f;"));
+	CHECK(has("if (angle < PI_HALF_TILE)"));
+	CHECK(has("if (angle >= PI_HALF_TILE * 0.5f)"));
+	CHECK(has("return float4(position + direction * (range * cos(angle)), range * sin(angle));"));
+	CHECK(has("const float offset = range / (2.0f * cos(angle));"));
+	CHECK(has("return float4(position + direction * offset, offset);"));
+	CHECK(has("return float4(position, range);"));
 }
 
 TEST_CASE("Tiled lights: which lights the tiles take", "[environment][lights]")

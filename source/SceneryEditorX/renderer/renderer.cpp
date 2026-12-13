@@ -132,7 +132,11 @@ namespace SceneryEditorX
 	// LIGHT_TABLE_REGIONS, which no frame still on the GPU reads, and the frame constants point the shaders at it
 	static uint32_t s_LightTableRegion = 0;
 	// The camera the tiled lights were last put in order from (UpdateLights), and how far it may move before they are put
-	// in order again with no light changing: a tile keeps its LIGHT_TILE_MAX_LIGHTS nearest, so the order goes stale.
+	// in order again with no light changing. The order only decides which lights a tile reached by more than
+	// LIGHT_TILE_MAX_LIGHTS keeps (its nearest), so it matters only with more tiled lights than that. A move of d changes
+	// each light's distance by at most d, so only lights within 2d of each other can swap places: 10 m is about the reach
+	// of an apron spill's pool, so a light the order drops is one a kept light about as near outshines. At night the
+	// flashing lights rebuild the table most frames anyway. Render thread only, like UpdateLights.
 	static Vec3 s_LightOrderCamera = Vec3(0.0f, 0.0f, 0.0f);
 	static bool s_LightOrderValid = false;
 	static constexpr float LIGHT_ORDER_CAMERA_MOVE = 10.0f; // meters; ASSUMPTION
@@ -1108,7 +1112,7 @@ namespace SceneryEditorX
 					const float moveX = camera.x - s_LightOrderCamera.x;
 					const float moveY = camera.y - s_LightOrderCamera.y;
 					const float moveZ = camera.z - s_LightOrderCamera.z;
-					const bool orderStale = m_Count_ActiveLights > m_Count_GlobalLights &&
+					const bool orderStale = m_Count_ActiveLights - m_Count_GlobalLights > LIGHT_TILE_MAX_LIGHTS &&
 						(!s_LightOrderValid || moveX * moveX + moveY * moveY + moveZ * moveZ > LIGHT_ORDER_CAMERA_MOVE * LIGHT_ORDER_CAMERA_MOVE);
 					if (initialize || lightsChanged || orderStale)
 					{
@@ -3709,6 +3713,9 @@ namespace SceneryEditorX
 			}
 		}
 	
+		// The scratch lists below are function statics, so UpdateLights is not reentrant: it runs on the render thread only
+		// (Renderer::Tick), after Scene::UpdateSceneChanges(ComponentType::Light) on the same thread.
+
 		// Remaining lights: the global ones first (the light pass loops over them for every pixel: shadowed, volumetric,
 		// area and other directional lights), then the ones the tiles take (light_tiles.h IsTiledLight), nearest the camera
 		// first, so a tile that reaches LIGHT_TILE_MAX_LIGHTS keeps its nearest. Frustum culling is skipped here until the
@@ -3814,15 +3821,19 @@ namespace SceneryEditorX
 			return;
 		}
 		const uint32_t regions = static_cast<uint32_t>(std::max<uint64_t>(buffer->GetElementCount() / MAX_ARRAY_SIZE, 1));
-		static bool reportedFewRegions = false;
-		if (regions < LIGHT_TABLE_REGIONS && !reportedFewRegions)
-		{
-			// Fewer regions than frames in flight + 1: a new table can overwrite one a frame on the GPU still reads
-			SEDX_CORE_ERROR_TAG("Renderer", "UpdateLights: the light buffer holds {} light tables, not {}; lights can flicker while the GPU reads a table being rewritten",
-				regions, LIGHT_TABLE_REGIONS);
-			reportedFewRegions = true;
-		}
 		s_LightTableRegion = (s_LightTableRegion + 1) % regions;
+		if (regions < LIGHT_TABLE_REGIONS)
+		{
+			// Fewer regions than frames in flight + 1 (LIGHT_TABLE_REGIONS is checked at compile time; a buffer made
+			// smaller would get here): the region written next may be one a frame still on the GPU reads, and the table
+			// is written from the CPU into mapped memory, so the frames finish first. Slow, but never a torn table.
+			static bool reportedFewRegions = false;
+			if (!reportedFewRegions)
+				SEDX_CORE_ERROR_TAG("Renderer", "UpdateLights: the light buffer holds {} light tables, not {}; waiting for the GPU before each light update",
+					regions, LIGHT_TABLE_REGIONS);
+			reportedFewRegions = true;
+			RenderContext::Get()->GetDevice()->GetQueueManager()->WaitIdleAll();
+		}
 
 		if (m_Count_ActiveLights > 0)
 		{
