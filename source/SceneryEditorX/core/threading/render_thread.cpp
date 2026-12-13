@@ -176,6 +176,11 @@ namespace SceneryEditorX
 		return s_RenderThreadID == std::this_thread::get_id();
 	}
 
+	std::thread::id RenderThread::GetRenderThreadID()
+	{
+		return s_RenderThreadID;
+	}
+
 } // namespace SceneryEditorX
 
 // -------------------------------------------------------

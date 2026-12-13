@@ -31,6 +31,7 @@
 #include "xp_lights.h"
 #include "xp_text.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 // -------------------------------------------------------
@@ -502,11 +503,11 @@ namespace SceneryEditorX::XPlane
 		const float d = directionWorld[0] * toCamera[0] + directionWorld[1] * toCamera[1] + directionWorld[2] * toCamera[2];
 		if (spec.IsPhotometric() && length < 1.01f)
 		{
-			// Beam: full inside the cone's inner half, fading out at its edge (cos = width).
-			if (spec.width <= -1.0f)
+			// X-Plane 12's beam: full only along the axis, fading out to the cone's edge (cos = width); a width of
+			// 0.9999 or more is omnidirectional
+			if (spec.width >= 0.9999f)
 				return 1.0f;
-			const float cosine = d / length;
-			return SmoothStep(spec.width, spec.width + (1.0f - spec.width) * 0.5f, cosine);
+			return SmoothStep(spec.width, 1.0f, d / length);
 		}
 
 		return std::clamp(d + spec.width, 0.0f, 1.0f);
@@ -518,6 +519,112 @@ namespace SceneryEditorX::XPlane
 		return sizeConstant * BILLBOARD_SCALE * std::pow(std::max(distanceMeters, 1.0f), BILLBOARD_DECAY);
 	}
 
+	float GetPhotometricBillboardGain(const float ev100)
+	{
+		constexpr float EV_LOW = 6.0f, EV_HIGH = 15.0f;						// lights/photobb/hack_ev_lo, hack_ev_hi
+		constexpr float GAIN_LOW = 25000.0f, GAIN_HIGH = 1000000.0f;		// lights/photobb/hack_value_lo, hack_value_hi
+		const float t = std::clamp((ev100 - EV_LOW) / (EV_HIGH - EV_LOW), 0.0f, 1.0f);
+		return GAIN_LOW * std::pow(GAIN_HIGH / GAIN_LOW, t);
+	}
+
+	PhotometricBillboardSprite EvaluatePhotometricBillboard(const PhotometricBillboardLayer &layer, const float intensityCandela, const float distanceMeters,
+															const float gain, const float referenceNits)
+	{
+		constexpr float CUTOFF_BEGIN = 0.2f;	// lights/low_light_cutoff_begin: full size from here
+		constexpr float CUTOFF_END = 0.01f;	// lights/low_light_cutoff_end: nothing below
+
+		PhotometricBillboardSprite sprite;
+		if (!(intensityCandela > 0.0f) || !(gain > 0.0f) || !(referenceNits > 0.0f))
+			return sprite;
+
+		const float falloff = std::pow(std::max(distanceMeters, 1.0f), layer.distanceExponent);
+		sprite.luminance = std::min(gain * intensityCandela * falloff * layer.attenuation, referenceNits * std::exp2(layer.exposureLimit));
+		const float size = std::clamp((sprite.luminance / referenceNits - CUTOFF_END) / (CUTOFF_BEGIN - CUTOFF_END), 0.0f, 1.0f);
+		sprite.sizePixels = layer.sizePixels * size;
+		if (sprite.sizePixels <= 0.0f)
+			sprite.luminance = 0.0f;
+		return sprite;
+	}
+
+	void GetPhotometricBillboardUv(const PhotometricBillboardLayer &layer, const int divisionsX, const int divisionsY, float uv[4])
+	{
+		const float du = 1.0f / static_cast<float>(std::max(divisionsX, 1));
+		const float dv = 1.0f / static_cast<float>(std::max(divisionsY, 1));
+		uv[0] = static_cast<float>(layer.cell[0]) * du;
+		uv[1] = static_cast<float>(layer.cell[1]) * dv;
+		uv[2] = uv[0] + static_cast<float>(layer.cells) * du;
+		uv[3] = uv[1] + static_cast<float>(layer.cells) * dv;
+	}
+
+	namespace
+	{
+		/* @brief sRGB-encoded byte to linear light, for every byte value. */
+		const std::array<float, 256> &SrgbToLinearTable()
+		{
+			static const std::array<float, 256> table = [] {
+				std::array<float, 256> values{};
+				for (size_t i = 0; i < values.size(); ++i)
+				{
+					const double c = static_cast<double>(i) / 255.0;
+					values[i] = static_cast<float>(c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4));
+				}
+				return values;
+			}();
+			return table;
+		}
+
+		/* @brief Linear light to the nearest sRGB-encoded byte. */
+		uint8_t LinearToSrgbByte(const float linear)
+		{
+			const double c = std::clamp(static_cast<double>(linear), 0.0, 1.0);
+			const double encoded = c <= 0.0031308 ? c * 12.92 : 1.055 * std::pow(c, 1.0 / 2.4) - 0.055;
+			return static_cast<uint8_t>(std::lround(encoded * 255.0));
+		}
+	}
+
+	std::vector<std::vector<uint8_t>> BuildLinearLightMips(const uint8_t *rgba, const uint32_t width, const uint32_t height)
+	{
+		std::vector<std::vector<uint8_t>> mips;
+		if (!rgba || width == 0 || height == 0)
+			return mips;
+
+		mips.emplace_back(rgba, rgba + static_cast<size_t>(width) * height * 4);
+		const std::array<float, 256> &linear = SrgbToLinearTable();
+		uint32_t w = width, h = height;
+		while (w > 1 || h > 1)
+		{
+			const uint32_t nw = std::max(1u, w / 2), nh = std::max(1u, h / 2);
+			const std::vector<uint8_t> &source = mips.back();
+			std::vector<uint8_t> next(static_cast<size_t>(nw) * nh * 4);
+			for (uint32_t y = 0; y < nh; ++y)
+			{
+				const uint32_t ya = std::min(y * 2, h - 1), yb = std::min(y * 2 + 1, h - 1);
+				for (uint32_t x = 0; x < nw; ++x)
+				{
+					const uint32_t xa = std::min(x * 2, w - 1), xb = std::min(x * 2 + 1, w - 1);
+					const size_t texels[4] = { (static_cast<size_t>(ya) * w + xa) * 4, (static_cast<size_t>(ya) * w + xb) * 4,
+						(static_cast<size_t>(yb) * w + xa) * 4, (static_cast<size_t>(yb) * w + xb) * 4 };
+					uint8_t *out = next.data() + (static_cast<size_t>(y) * nw + x) * 4;
+					for (int c = 0; c < 3; ++c)
+					{
+						float sum = 0.0f;
+						for (const size_t texel : texels)
+							sum += linear[source[texel + c]];
+						out[c] = LinearToSrgbByte(sum * 0.25f);
+					}
+					uint32_t alpha = 0;
+					for (const size_t texel : texels)
+						alpha += source[texel + 3];
+					out[3] = static_cast<uint8_t>((alpha + 2) / 4); // alpha is linear already
+				}
+			}
+			mips.push_back(std::move(next));
+			w = nw;
+			h = nh;
+		}
+		return mips;
+	}
+
 	LightProcessor GetLightProcessor(const std::string_view dataref)
 	{
 		if (dataref.empty() || dataref == "NULL" || dataref == "none" || dataref == "no_ref")
@@ -527,6 +634,9 @@ namespace SceneryEditorX::XPlane
 		const std::string_view leaf = slash == std::string_view::npos ? dataref : dataref.substr(slash + 1);
 		if (leaf.find("rabbit") != std::string_view::npos)
 			return LightProcessor::Rabbit;
+		// wigwag2 / wigwag2_sp light the other lamp of each pair (hold_short_y2, wigwag_y2)
+		if (leaf.find("wigwag2") != std::string_view::npos)
+			return LightProcessor::WigWag2;
 		if (leaf.find("wigwag") != std::string_view::npos)
 			return LightProcessor::WigWag;
 		if (leaf.find("vasi") != std::string_view::npos || leaf.find("papi") != std::string_view::npos)
@@ -545,7 +655,9 @@ namespace SceneryEditorX::XPlane
 			case LightProcessor::Rabbit:
 				return Fraction(timeSeconds * 2.0 + phaseSeed) < 0.08f ? 1.0f : 0.0f;
 			case LightProcessor::WigWag:
-				return Fraction(timeSeconds + phaseSeed) < 0.5f ? 1.0f : 0.0f;
+				return Fraction(timeSeconds) < 0.5f ? 1.0f : 0.0f;
+			case LightProcessor::WigWag2:
+				return Fraction(timeSeconds) < 0.5f ? 0.0f : 1.0f;
 			case LightProcessor::Vasi:
 			case LightProcessor::None:
 				break;

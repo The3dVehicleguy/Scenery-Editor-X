@@ -9,6 +9,30 @@ versions.
 
 ### Added
 
+- **Night lighting reaches across the whole airport** (0.2.203.704, #140). At night every spill light of the airport's art now
+  lights the pavement and buildings around it, up to 8,192 at a time (those whose pools cover the most of the view
+  first), as in X-Plane 12; before, only the 48 nearest the camera did, so a pool of light followed the camera while
+  the rest of the apron stayed black under its glowing fixtures. Lights outlive their object's farthest LOD, as the
+  OBJ8 specification says X-Plane's do, so runway, taxiway and apron fixtures still shine from the air; a far spill
+  whose pool would cover two pixels or less is left out. Each spill light's diffuse light no longer loses the
+  Fresnel share of every light drawn before it on the same pixel, which darkened pixels by how many lights they
+  looped over. The light pass now works in 16 x 16 pixel tiles: two compute passes find the lights in view and list,
+  per tile and per depth slice, the lights that reach it (up to 512 a tile, nearest kept), and each pixel adds only
+  its own tile's lights. The RENDERER panel's **Tiled lights** switch (`--no-tiled-lights`) goes back to the 48
+  nearest; the **Lights per tile** debug view shows the count per tile. Lights without shadows no longer take shadow
+  atlas space, and each new light table goes to the next of four regions of the light buffer
+  (`get_light_parameters()`, `light_base` in the frame constants), so a frame still on the GPU never reads a
+  table the CPU is rewriting. For developers: `renderer/light_tiles.h` (std-only, `EnvironmentTests` tag `[lights]`),
+  `light_tile.slang`, `light_tile_common.slang`; perf counters `spill candidates`, `spill lights lit`,
+  `lights global`, `lights tiled`; GPU timing `light tiles`.
+- **Light billboards drawn as X-Plane 12 draws them** (0.2.203.704, #140). A photometric light's glow is now three
+  sprites of a fixed size on screen (a 3.4 px core, a 96 px glow and a 144 px halo, each fading with its own distance
+  exponent and capped against the exposure, measured from X-Plane 12.4.4's `lights/photobb/*` settings), instead of
+  one sprite sized in meters that grew into a large blob up close and vanished far away. Lights too faint for the
+  exposure shrink and drop out as X-Plane's do (`low_light_cutoff_begin` / `end`). The light atlas is mip-mapped in
+  linear light from an sRGB copy, so far sprites no longer darken. For developers: `xp_lights.*`
+  `PHOTOMETRIC_BILLBOARD_LAYERS`, `EvaluatePhotometricBillboard`, `GetPhotometricBillboardGain`,
+  `BuildLinearLightMips` (`XPlaneFormatTests` `[lights]`).
 - **Anisotropic filtering in RENDERER › QUALITY** (0.2.200.701 to 0.2.202.703, #141 part 1). X-Plane 12's Anisotropic Filtering
   setting, 1x to 16x (16x by default, as in X-Plane): pavement and markings stay sharp into the distance at higher
   levels, and 1x is plain trilinear filtering. A change shows at once, with no reload. A GPU that can't filter at the
@@ -124,6 +148,9 @@ versions.
 
 ### Fixed
 
+- **Runway guard lights alternate in pairs** (0.2.203.704, #140). In-pavement hold-short lights and elevated wig-wags
+  (`hold_short_y1` / `y2`, `wigwag_y1` / `y2`) flashed all at once; the `wigwag2` lights are now on while the `wigwag`
+  ones are off, so neighboring lamps along a hold line take turns, as in X-Plane 12 and at real airports.
 - Cloning an airport from the Scenery Gateway no longer warns that the project already exists (0.2.198.699). Once the
   clone was written, the Project Hub checked its folder again, found the one the clone had just made and showed "already
   exists there" until the project opened. The folder a clone made is now its own while its project opens, and the

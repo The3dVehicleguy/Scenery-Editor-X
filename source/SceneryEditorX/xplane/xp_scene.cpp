@@ -72,8 +72,23 @@ namespace SceneryEditorX::XPlane
 		// some 500 radii: a car goes at about 1 km, a 10 m hangar at 5 km.
 		constexpr float DEFAULT_LOD_RADII = 500.0f;
 
-		/* @brief Spill lights that light the scene at once, nearest first (the light pass loops over every light per pixel). */
+		/**
+		 * @brief Spill lights that light the scene at once, those covering the most of the view first, with the tiled-lights
+		 * switch off: the light pass then loops over every light for every pixel.
+		 */
 		constexpr uint32_t MAX_SPILL_LIGHTS = 48;
+		/**
+		 * @brief The same with tiled lights (Renderer::Pass_LightTiles): each pixel reads only the lights reaching its tile,
+		 * so every spill light in the airport's art can light the scene. Half the light table (LIGHT_TILE_MAX_TILED), the
+		 * rest left to the scene's own lights.
+		 */
+		constexpr uint32_t MAX_TILED_SPILL_LIGHTS = 8192;
+		/**
+		 * @brief A spill light whose reach is less than this share of its distance is left out: its pool would cover about
+		 * two pixels or less (1080 lines, 60 degrees). Lights outlive their LOD (IsLightLodVisible), so far fixtures still
+		 * send spill candidates; this keeps the in-pavement lights of a whole airfield from taking the budget. ASSUMPTION.
+		 */
+		constexpr float SPILL_MIN_REACH_RATIO = 1.0f / 400.0f;
 		/* @brief Luminous efficacy the renderer's radiometric light units assume (Light::GetIntensityWatt): lm per W. */
 		constexpr float LUMENS_PER_WATT = 683.0f;
 		constexpr float LUMENS_PER_WATT_STERADIAN = 683.0f * 4.0f * 3.14159265358979323846f; // inverse of Light::GetIntensityWatt()
@@ -271,6 +286,36 @@ namespace SceneryEditorX::XPlane
 			return distance >= range.nearDistance && distance < range.farDistance;
 		}
 
+		/**
+		 * @brief Whether a light in LOD lod is on at this distance. Lights outlive their LOD: past an object's farthest LOD
+		 * the lights of that LOD stay on. X-Plane does the same ("special processing on lights to both increase the distance
+		 * at which they are visible and improve framerate", OBJ8 specification, LODs), so runway and taxiway fixtures (one LOD
+		 * to 500 m), apron floods and street lights still show from the air. A far light's spill still has to reach far enough
+		 * to be seen (SPILL_MIN_REACH_RATIO). Only the farthest LOD's lights stay on: each LOD carries its own copy of the
+		 * object's fixtures (the Lighting Editor edits them as one), so one LOD's set shows each fixture once, and a light
+		 * only a nearer LOD has is already off in the farther LOD's band.
+		 * @param data The object.
+		 * @param lod The light's LOD, -1 for none.
+		 * @param distance Camera distance to the placement, meters.
+		 * @param lodOverride XPlaneObjectComponent::lodOverride.
+		 * @return True when the light is drawn.
+		 */
+		bool IsLightLodVisible(const Obj8Data &data, const int lod, const float distance, const int lodOverride)
+		{
+			if (IsLodVisible(data, lod, distance, lodOverride))
+				return true;
+			if (lodOverride != -1 || lod < 0 || static_cast<size_t>(lod) >= data.lods.size())
+				return false;
+
+			size_t farthest = 0;
+			for (size_t i = 1; i < data.lods.size(); ++i)
+			{
+				if (data.lods[i].farDistance > data.lods[farthest].farDistance)
+					farthest = i;
+			}
+			return static_cast<size_t>(lod) == farthest && distance >= data.lods[farthest].farDistance;
+		}
+
 		/* @brief p * M for a row-vector world matrix (rows hold the scaled axes, the last row the translation). */
 		void TransformPoint(const xMath::Matrix &m, const float p[3], float out[3])
 		{
@@ -327,6 +372,7 @@ namespace SceneryEditorX::XPlane
 			Light *light = nullptr;
 			float lumens = 0.0f;
 			float distanceSquared = 0.0f;
+			float coverage = 0.0f;				// (reach / distance)^2: how much of the view the light's pool can cover
 			XPlaneObjectComponent *object = nullptr;
 		};
 
@@ -339,14 +385,19 @@ namespace SceneryEditorX::XPlane
 			double time = 0.0;					// Sim clock (flashing)
 			bool steady = false;				// DatarefEnvironment::steadyLights: flashing held at full
 			Ref<ImageResource> atlas;			// lights.txt texture
+			bool atlasLinear = false;			// It is the sRGB copy: its samples are linear light
 			float atlasInset[2] = { 0.0f, 0.0f };	// Half a texel: cells sit edge to edge
+			float photometricUv[3][4] = {};		// PHOTOMETRIC_BILLBOARD_LAYERS' sprites in the atlas, inset
+			float photometricGain = 0.0f;		// GetPhotometricBillboardGain() at the frame's exposure
+			float referenceNits = 0.0f;			// The luminance the frame's exposure maps to 1 (1 / pre-exposure)
 			Renderer_LightBillboardBatch atlasBatch;
 			std::vector<Renderer_LightBillboardBatch> customBatches; // LIGHT_CUSTOM, one per object texture
 			std::unordered_map<ImageResource *, size_t> customBatchIndex;
 			std::vector<SpillCandidate> spills;
+			size_t spillsTooSmall = 0;			// Left out by SPILL_MIN_REACH_RATIO (the perf log's "spills too small")
 		};
 
-		/* @brief Spreads sequenced lights (rabbits, wig-wags) by where they sit in the object. */
+		/* @brief Spreads sequenced lights (strobes, rabbits) by where they sit in the object; wig-wags ignore it. */
 		float LightPhaseSeed(const ObjectLight &light)
 		{
 			return light.position[0] * 0.013f - light.position[2] * 0.004f;
@@ -387,7 +438,7 @@ namespace SceneryEditorX::XPlane
 
 		/**
 		 * @brief Evaluates one placed object's lights: billboards go into the frame's batches, spill becomes candidates
-		 * for the nearest-first budget. Lights follow their animation group's world transform, LOD and hide / show rules.
+		 * for the spill budget. Lights follow their animation group's world transform, LOD and hide / show rules.
 		 */
 		void CollectObjectLights(entt::registry &registry, const entt::entity rootHandle, XPlaneObjectComponent &object, LightFrame &frame,
 			ParentWorldCache &parentCache)
@@ -450,7 +501,7 @@ namespace SceneryEditorX::XPlane
 				const xMath::Matrix &world = light.node >= 0 && static_cast<size_t>(light.node) < nodeWorld.size() ? nodeWorld[static_cast<size_t>(light.node)] : rootWorld;
 				TransformPoint(world, light.position, lightWorld[i].data());
 
-				lightVisible[i] = lightsOn && IsLodVisible(data, light.lod, object.cameraDistance, object.lodOverride) &&
+				lightVisible[i] = lightsOn && IsLightLodVisible(data, light.lod, object.cameraDistance, object.lodOverride) &&
 								  EvaluateVisibilityAt(data, light.visibility, object.datarefValues);
 				if (!lightVisible[i])
 					continue;
@@ -485,6 +536,36 @@ namespace SceneryEditorX::XPlane
 						tint[2] = 0.03f;
 					}
 
+					// X-Plane 12's photometric billboard: three sprites a fixed number of pixels wide, a core, a glow and a halo,
+					// whose luminance follows the candela and the distance (whatever cell the lights.txt line names)
+					if (spec.IsPhotometric() && !spec.customTexture)
+					{
+						if (!frame.atlas || !(frame.referenceNits > 0.0f))
+							continue;
+						const float candela = spec.intensity * brightness;
+						bool drawn = false;
+						for (size_t layer = 0; layer < std::size(PHOTOMETRIC_BILLBOARD_LAYERS); ++layer)
+						{
+							const PhotometricBillboardSprite sprite = EvaluatePhotometricBillboard(PHOTOMETRIC_BILLBOARD_LAYERS[layer], candela, distance,
+								frame.photometricGain, frame.referenceNits);
+							if (sprite.sizePixels <= 0.0f)
+								continue;
+
+							Renderer_LightBillboard billboard;
+							std::copy_n(position, 3, billboard.position);
+							billboard.radius = 0.5f * sprite.sizePixels;
+							for (int c = 0; c < 3; ++c)
+								billboard.color[c] = tint[c] * sprite.luminance;
+							std::copy_n(frame.photometricUv[layer], 4, billboard.uv);
+							billboard.linearTexture = frame.atlasLinear;
+							billboard.photometric = true;
+							frame.atlasBatch.billboards.push_back(billboard);
+							drawn = true;
+						}
+						object.visibleBillboards += drawn ? 1 : 0;
+						continue;
+					}
+
 					Renderer_LightBillboard billboard;
 					std::copy_n(position, 3, billboard.position);
 					billboard.radius = GetBillboardRadius(spec, distance);
@@ -510,14 +591,14 @@ namespace SceneryEditorX::XPlane
 						billboard.uv[1] = spec.uv[1] + frame.atlasInset[1];
 						billboard.uv[2] = spec.uv[2] - frame.atlasInset[0];
 						billboard.uv[3] = spec.uv[3] - frame.atlasInset[1];
-						billboard.tintLuminance = spec.IsPhotometric(); // X-Plane 12 tints one white sprite with the light's color
+						billboard.linearTexture = frame.atlasLinear;
 						frame.atlasBatch.billboards.push_back(billboard);
 					}
 					++object.visibleBillboards;
 				}
 			}
 
-			// Spill entities: dimmed here, switched on by the nearest-first budget in Tick()
+			// Spill entities: dimmed here, switched on by the spill budget in Tick()
 			for (size_t k = 0; k < object.spillStored.size() && k < object.spillSources.size(); ++k)
 			{
 				Entity *stored = object.spillStored[k];
@@ -546,7 +627,17 @@ namespace SceneryEditorX::XPlane
 
 				const float *position = lightWorld[source.light].data();
 				const float dx = position[0] - frame.camera.x, dy = position[1] - frame.camera.y, dz = position[2] - frame.camera.z;
-				frame.spills.push_back({ stored, component, lumens, dx * dx + dy * dy + dz * dz, &object });
+				const float distanceSquared = dx * dx + dy * dy + dz * dz;
+				const float range = component->GetRange();
+				const float coverage = range * range / std::max(distanceSquared, 1e-4f);
+				if (coverage < SPILL_MIN_REACH_RATIO * SPILL_MIN_REACH_RATIO)
+				{
+					if (stored->GetActive())
+						stored->SetActive(false);
+					++frame.spillsTooSmall;
+					continue;
+				}
+				frame.spills.push_back({ stored, component, lumens, distanceSquared, coverage, &object });
 			}
 		}
 
@@ -629,7 +720,7 @@ namespace SceneryEditorX::XPlane
 			}
 
 			// Spill lights: a Light component per spill, under the light's animation group so it moves with it. Tick()
-			// switches them on at night and dims them (flashing, nearest-first budget).
+			// switches them on at night and dims them (flashing, spill budget).
 			const std::vector<ObjectLight> &lights = asset->GetLights();
 			for (uint32_t i = 0; i < static_cast<uint32_t>(lights.size()); ++i)
 			{
@@ -1298,10 +1389,30 @@ namespace SceneryEditorX::XPlane
 		if (lights.night > 0.0f)
 		{
 			TextureInfo atlasInfo;
-			lights.atlas = ObjectAsset::GetLightTexture(&atlasInfo);
+			lights.atlas = ObjectAsset::GetLightBillboardTexture(&atlasInfo, &lights.atlasLinear);
 			lights.atlasBatch.texture = lights.atlas;
 			lights.atlasInset[0] = atlasInfo.width > 0 ? 0.5f / static_cast<float>(atlasInfo.width) : 0.0f;
 			lights.atlasInset[1] = atlasInfo.height > 0 ? 0.5f / static_cast<float>(atlasInfo.height) : 0.0f;
+
+			const std::shared_ptr<const LightCatalog> catalog = ObjectAsset::GetLightCatalog();
+			for (size_t layer = 0; layer < std::size(PHOTOMETRIC_BILLBOARD_LAYERS); ++layer)
+			{
+				float *uv = lights.photometricUv[layer];
+				GetPhotometricBillboardUv(PHOTOMETRIC_BILLBOARD_LAYERS[layer], catalog->GetDivisionsX(), catalog->GetDivisionsY(), uv);
+				uv[0] += lights.atlasInset[0];
+				uv[1] += lights.atlasInset[1];
+				uv[2] -= lights.atlasInset[0];
+				uv[3] -= lights.atlasInset[1];
+			}
+
+			// The exposure this frame's lighting is written with; its EV100 from the pre-exposure, 18 / (K x 2^EV), with
+			// X-Plane's meter constant (photometric/K 12.5)
+			const float preExposure = Renderer::GetExposureReadout().preExposure;
+			if (preExposure > 0.0f)
+			{
+				lights.referenceNits = 1.0f / preExposure;
+				lights.photometricGain = GetPhotometricBillboardGain(std::log2(18.0f / (12.5f * preExposure)));
+			}
 		}
 
 		SEDX_PERF_SCOPE("Objects: animation, LOD, lights");
@@ -1373,12 +1484,26 @@ namespace SceneryEditorX::XPlane
 			s_DrapeBurst = {};
 		}
 
-		// Spill: only the nearest lights light the scene
-		std::ranges::sort(lights.spills, [](const SpillCandidate &a, const SpillCandidate &b) { return a.distanceSquared < b.distanceSquared; });
+		// Spill: the lights whose pools can cover the most of the view light the scene (a flood 3 km off before a taxiway
+		// light 100 m off), all of an airport's with tiled lights (X-Plane 12 lights every spill in view), only a few without
+		const size_t spillLimit = Renderer::GetFeatures().tiledLights ? MAX_TILED_SPILL_LIGHTS : MAX_SPILL_LIGHTS;
+		if (lights.spills.size() > spillLimit)
+		{
+			// std::nth_element rather than std::ranges::nth_element, which libc++ only has from release 15
+			std::nth_element(lights.spills.begin(), lights.spills.begin() + static_cast<std::ptrdiff_t>(spillLimit), lights.spills.end(),
+				[](const SpillCandidate &a, const SpillCandidate &b) { return a.coverage > b.coverage; });
+		}
+		Perf::SetCounter("spill candidates", static_cast<double>(lights.spills.size()));
+		Perf::SetCounter("spill lights lit", static_cast<double>(std::min(lights.spills.size(), spillLimit)));
+		Perf::SetCounter("spills too small", static_cast<double>(lights.spillsTooSmall));
+		// Over the budget, 1 / (reach / distance) of the first spill left out: above 1 / SPILL_MIN_REACH_RATIO, the budget
+		// and not the ratio decides which spills light the scene
+		if (lights.spills.size() > spillLimit)
+			Perf::SetCounter("spill budget cut 1/ratio", 1.0 / std::sqrt(std::max(static_cast<double>(lights.spills[spillLimit].coverage), 1e-12)));
 		for (size_t i = 0; i < lights.spills.size(); ++i)
 		{
 			SpillCandidate &candidate = lights.spills[i];
-			const bool lit = i < MAX_SPILL_LIGHTS;
+			const bool lit = i < spillLimit;
 			if (lit)
 			{
 				candidate.light->SetIntensity(candidate.lumens);

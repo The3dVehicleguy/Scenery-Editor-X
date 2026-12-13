@@ -40,6 +40,7 @@
 #include <SceneryEditorX/renderer/csm.h>
 #include <SceneryEditorX/renderer/env_probes.h>
 #include <SceneryEditorX/renderer/exposure.h>
+#include <SceneryEditorX/renderer/light_tiles.h>
 #include <SceneryEditorX/renderer/ocean.h>
 #include <SceneryEditorX/renderer/renderer_features.h>
 #include <SceneryEditorX/renderer/renderer_quality.h>
@@ -48,6 +49,11 @@
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <limits>
+#include <map>
 #include <numbers>
 #include <numeric>
 #include <set>
@@ -2214,4 +2220,259 @@ TEST_CASE("Water: optics, wave scale and tessellation", "[environment][ocean]")
 	CHECK(WaterTessellationFactor(settings.tessellationPixels * 0.1f * 10.0f, 100.0f, pixelAngle, settings) == Approx(10.0f));
 	CHECK(WaterTessellationFactor(64.0f, 0.5f, pixelAngle, settings) == settings.maxTessellation);
 	CHECK(WaterTessellationFactor(1.0f, 10000.0f, pixelAngle, settings) == 1.0f);
+}
+
+TEST_CASE("Tiled lights: the tile grid and the buffer layout", "[environment][lights]")
+{
+	using namespace SceneryEditorX;
+
+	// 16 x 16 pixel tiles; partial tiles at the right and bottom edges count
+	const LightTileGrid hd = GetLightTileGrid(1920, 1080);
+	CHECK(hd.tilesX == 120);
+	CHECK(hd.tilesY == 68);
+	CHECK(hd.TileCount() == 8160);
+	CHECK(hd.TileOf(0, 0) == 0);
+	CHECK(hd.TileOf(15, 15) == 0);
+	CHECK(hd.TileOf(16, 0) == 1);
+	CHECK(hd.TileOf(0, 16) == 120);
+	CHECK(hd.TileOf(1919, 1079) == hd.TileCount() - 1);
+	CHECK(GetLightTileGrid(1, 1).TileCount() == 1);
+	CHECK(GetLightTileGrid(17, 33).tilesX == 2);
+	CHECK(GetLightTileGrid(17, 33).tilesY == 3);
+	CHECK(GetLightTileGrid(0, 1080).TileCount() == 0);
+
+	// Header, then the cull list, then one record per tile: the header and 512 16-bit indices
+	CHECK(LIGHT_TILE_WORDS == LIGHT_TILE_RECORD_HEADER + 256);
+	CHECK(LIGHT_TILE_RECORDS_OFFSET == LIGHT_TILE_HEADER_WORDS + LIGHT_TILE_MAX_TILED * LIGHT_TILE_CULL_WORDS);
+	CHECK(hd.BufferWords() == LIGHT_TILE_RECORDS_OFFSET + 8160ull * LIGHT_TILE_WORDS);
+	CHECK(hd.BufferWords() * 4 < 9ull * 1024 * 1024);							// about 8.5 MB at 1080p
+	CHECK(GetLightTileGrid(3840, 2160).BufferWords() * 4 < 34ull * 1024 * 1024);	// about 33 MB at 4K
+}
+
+TEST_CASE("Tiled lights: the shaders match light_tiles.h", "[environment][lights]")
+{
+	using namespace SceneryEditorX;
+
+	// The GPU half can't run here: its constants and the formulas light_tiles.h mirrors are checked as written, so a
+	// change to one side fails until the other follows. Shaders found from the working folder, else from this source
+	// file's place in the tree (source/Tests/environment_tests); not finding them fails, so the check can't go quiet.
+	const auto readShader = [](const char *name, std::string &text) {
+		const std::filesystem::path relative = std::filesystem::path("resources/shaders") / name;
+		std::filesystem::path path = relative;
+		for (int up = 0; up < 4 && !std::filesystem::exists(path); ++up)
+			path = std::filesystem::path("..") / path;
+		if (!std::filesystem::exists(path))
+			path = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path() / relative;
+		std::ifstream file(path, std::ios::binary);
+		if (!file)
+			return false;
+		text.assign((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+		return true;
+	};
+	std::string text;
+	std::string tileText;
+	INFO("resources/shaders/light_tile_common.slang and light_tile.slang, from the working folder or the source tree");
+	REQUIRE(readShader("light_tile_common.slang", text));
+	REQUIRE(readShader("light_tile.slang", tileText));
+
+	// Each `public static const uint NAME = value;` by name, the value as written
+	std::map<std::string, std::string> constants;
+	const std::string prefix = "public static const uint ";
+	for (size_t at = text.find(prefix); at != std::string::npos; at = text.find(prefix, at + 1))
+	{
+		const size_t nameBegin = at + prefix.size();
+		const size_t equals = text.find('=', nameBegin);
+		const size_t semicolon = text.find(';', nameBegin);
+		REQUIRE(equals < semicolon);
+		const auto trim = [](std::string value) {
+			value.erase(0, value.find_first_not_of(" \t"));
+			value.erase(value.find_last_not_of(" \t\r\n") + 1);
+			return value;
+		};
+		constants[trim(text.substr(nameBegin, equals - nameBegin))] = trim(text.substr(equals + 1, semicolon - equals - 1));
+	}
+
+	CHECK(constants["LIGHT_TILE_SIZE"] == std::to_string(LIGHT_TILE_SIZE));
+	CHECK(constants["LIGHT_TILE_MAX_LIGHTS"] == std::to_string(LIGHT_TILE_MAX_LIGHTS));
+	CHECK(constants["LIGHT_TILE_MAX_TILED"] == std::to_string(LIGHT_TILE_MAX_TILED));
+	CHECK(constants["LIGHT_TILE_HEADER_WORDS"] == std::to_string(LIGHT_TILE_HEADER_WORDS));
+	CHECK(constants["LIGHT_TILE_CULL_WORDS"] == std::to_string(LIGHT_TILE_CULL_WORDS));
+	CHECK(constants["LIGHT_TILE_RECORD_HEADER"] == std::to_string(LIGHT_TILE_RECORD_HEADER));
+	// The derived sizes: the same formulas as light_tiles.h (whose values the layout test above checks)
+	CHECK(constants["LIGHT_TILE_WORDS"] == "LIGHT_TILE_RECORD_HEADER + LIGHT_TILE_MAX_LIGHTS / 2");
+	CHECK(constants["LIGHT_TILE_RECORDS_OFFSET"] == "LIGHT_TILE_HEADER_WORDS + LIGHT_TILE_MAX_TILED * LIGHT_TILE_CULL_WORDS");
+	CHECK(constants.size() == 8);
+
+	// light_tile_record: LightTileGrid's tile columns and TileOf, row by row
+	CHECK(text.find("const uint tiles_x = (width + LIGHT_TILE_SIZE - 1) / LIGHT_TILE_SIZE;") != std::string::npos);
+	CHECK(text.find("const uint tile = (pixel.y / LIGHT_TILE_SIZE) * tiles_x + pixel.x / LIGHT_TILE_SIZE;") != std::string::npos);
+	CHECK(text.find("return LIGHT_TILE_RECORDS_OFFSET + tile * LIGHT_TILE_WORDS;") != std::string::npos);
+
+	// light_tile_range / light_tile_light: the record GetLightTileRanges describes (split, near end | far begin << 16,
+	// stored, reached, then two 16-bit indices a word)
+	CHECK(text.find("return uint2(0, ranges & 0xffffu);") != std::string::npos);
+	CHECK(text.find("return uint2(ranges >> 16, light_tiles[record + 2]);") != std::string::npos);
+	CHECK(text.find("return (k & 1u) != 0 ? (packed >> 16) : (packed & 0xffffu);") != std::string::npos);
+
+	// light_tile.slang writes it with GetLightTileRanges' formulas
+	const auto has = [&tileText](const char *line) { return tileText.find(line) != std::string::npos; };
+	CHECK(has("const uint reached = total.x + total.y + total.z;"));
+	CHECK(has("const uint stored = min(reached, LIGHT_TILE_MAX_LIGHTS);"));
+	CHECK(has("const uint near_end = min(total.x + total.y, LIGHT_TILE_MAX_LIGHTS);"));
+	CHECK(has("const uint far_begin = min(total.x, LIGHT_TILE_MAX_LIGHTS);"));
+	CHECK(has("light_tiles[record + 0] = asuint(split);"));
+	CHECK(has("light_tiles[record + 1] = near_end | (far_begin << 16);"));
+	CHECK(has("light_tiles[record + 2] = stored;"));
+	CHECK(has("light_tiles[record + 3] = reached;"));
+	CHECK(has("light_tiles[record + LIGHT_TILE_RECORD_HEADER + p] = low | (high << 16);"));
+
+	// light_tile_bounds: GetLightTileBounds' spheres (a ball of the range; a spot light's cone and cap below 90 degrees,
+	// through its apex below 45)
+	CHECK(has("static const float PI_HALF_TILE = 1.57079632679f;"));
+	CHECK(has("if (angle < PI_HALF_TILE)"));
+	CHECK(has("if (angle >= PI_HALF_TILE * 0.5f)"));
+	CHECK(has("return float4(position + direction * (range * cos(angle)), range * sin(angle));"));
+	CHECK(has("const float offset = range / (2.0f * cos(angle));"));
+	CHECK(has("return float4(position + direction * offset, offset);"));
+	CHECK(has("return float4(position, range);"));
+}
+
+TEST_CASE("Tiled lights: which lights the tiles take", "[environment][lights]")
+{
+	using namespace SceneryEditorX;
+
+	LightTileCandidate spill;
+	spill.point = true;
+	spill.range = 30.0f;
+	CHECK(IsTiledLight(spill));
+
+	LightTileCandidate spot = spill;
+	spot.point = false;
+	spot.spot = true;
+	CHECK(IsTiledLight(spot));
+
+	// Shadowed, volumetric, area and directional lights are looped over for every pixel
+	LightTileCandidate light = spill;
+	light.shadows = true;
+	CHECK_FALSE(IsTiledLight(light));
+	light = spill;
+	light.screenSpaceShadows = true;
+	CHECK_FALSE(IsTiledLight(light));
+	light = spill;
+	light.volumetric = true;
+	CHECK_FALSE(IsTiledLight(light));
+	light = spill;
+	light.point = false;	// an area or directional light
+	CHECK_FALSE(IsTiledLight(light));
+
+	// A light without a finite range reaches every tile
+	light = spill;
+	light.range = 0.0f;
+	CHECK_FALSE(IsTiledLight(light));
+	light.range = std::numeric_limits<float>::infinity();
+	CHECK_FALSE(IsTiledLight(light));
+	light.range = std::numeric_limits<float>::quiet_NaN();
+	CHECK_FALSE(IsTiledLight(light));
+}
+
+TEST_CASE("Tiled lights: a light's bounding sphere holds all it reaches", "[environment][lights]")
+{
+	using namespace SceneryEditorX;
+	constexpr float range = 40.0f;
+	const float position[3] = { 120.0f, 8.0f, -35.0f };
+
+	// A point light: a ball of its range
+	const float down[3] = { 0.0f, -1.0f, 0.0f };
+	const LightTileSphere ball = GetLightTileBounds(position, down, range, 0.5f, false);
+	CHECK(ball.center[0] == position[0]);
+	CHECK(ball.center[1] == position[1]);
+	CHECK(ball.center[2] == position[2]);
+	CHECK(ball.radius == range);
+
+	// A spot light reaches the spherical sector of its range and outer half angle; its sphere holds the apex, the cap and
+	// the space between, and is never bigger than the ball
+	const float length = std::sqrt(0.36f + 0.64f + 0.25f);
+	const float direction[3] = { 0.6f / length, -0.8f / length, 0.5f / length };
+	float side[3] = { direction[1], -direction[0], 0.0f };	// perpendicular to the direction
+	const float sideLength = std::sqrt(side[0] * side[0] + side[1] * side[1]);
+	side[0] /= sideLength;
+	side[1] /= sideLength;
+	const float up[3] = { direction[1] * side[2] - direction[2] * side[1], direction[2] * side[0] - direction[0] * side[2],
+						  direction[0] * side[1] - direction[1] * side[0] };
+
+	for (const float degrees : { 5.0f, 20.0f, 44.9f, 45.0f, 45.1f, 60.0f, 85.0f })
+	{
+		CAPTURE(degrees);
+		const float angle = degrees * std::numbers::pi_v<float> / 180.0f;
+		const LightTileSphere sphere = GetLightTileBounds(position, direction, range, angle, true);
+		CHECK(sphere.radius <= range * 1.0001f);
+
+		float farthest = 0.0f;
+		for (int ring = 0; ring <= 8; ++ring)
+		{
+			const float theta = angle * static_cast<float>(ring) / 8.0f;
+			for (int step = 0; step < 16; ++step)
+			{
+				const float phi = 2.0f * std::numbers::pi_v<float> * static_cast<float>(step) / 16.0f;
+				for (const float distance : { 0.0f, 0.5f * range, range })
+				{
+					float point[3];
+					for (int i = 0; i < 3; ++i)
+					{
+						const float across = std::cos(phi) * side[i] + std::sin(phi) * up[i];
+						point[i] = position[i] + distance * (std::cos(theta) * direction[i] + std::sin(theta) * across);
+					}
+					const float dx = point[0] - sphere.center[0];
+					const float dy = point[1] - sphere.center[1];
+					const float dz = point[2] - sphere.center[2];
+					farthest = std::max(farthest, std::sqrt(dx * dx + dy * dy + dz * dz));
+				}
+			}
+		}
+		CHECK(farthest <= sphere.radius + range * 1e-4f);
+		CHECK(farthest >= sphere.radius - range * 1e-3f);	// the smallest such sphere: something touches its surface
+	}
+
+	// Narrow cones: the sphere through the apex and the cap's rim (R / 2cos); wide ones: the rim's circle (R sin)
+	const float narrow = 30.0f * std::numbers::pi_v<float> / 180.0f;
+	CHECK(GetLightTileBounds(position, direction, range, narrow, true).radius == Approx(range / (2.0f * std::cos(narrow))));
+	const float wide = 60.0f * std::numbers::pi_v<float> / 180.0f;
+	CHECK(GetLightTileBounds(position, direction, range, wide, true).radius == Approx(range * std::sin(wide)));
+
+	// 90 degrees and more: the ball
+	const LightTileSphere flood = GetLightTileBounds(position, direction, range, 1.6f, true);
+	CHECK(flood.radius == range);
+	CHECK(flood.center[0] == position[0]);
+}
+
+TEST_CASE("Tiled lights: a tile's two depth slices in its list", "[environment][lights]")
+{
+	using namespace SceneryEditorX;
+
+	// near-only, then both, then far-only: the near slice reads the first two groups, the far slice the last two
+	LightTileRanges ranges = GetLightTileRanges(10, 20, 30);
+	CHECK(ranges.nearEnd == 30);
+	CHECK(ranges.farBegin == 10);
+	CHECK(ranges.stored == 60);
+
+	ranges = GetLightTileRanges(0, 0, 0);
+	CHECK(ranges.nearEnd == 0);
+	CHECK(ranges.farBegin == 0);
+	CHECK(ranges.stored == 0);
+
+	// Past LIGHT_TILE_MAX_LIGHTS the far-only lights are left out first, then those in both slices
+	ranges = GetLightTileRanges(100, 50, 900);
+	CHECK(ranges.stored == LIGHT_TILE_MAX_LIGHTS);
+	CHECK(ranges.nearEnd == 150);
+	CHECK(ranges.farBegin == 100);
+
+	ranges = GetLightTileRanges(600, 10, 10);
+	CHECK(ranges.stored == LIGHT_TILE_MAX_LIGHTS);
+	CHECK(ranges.nearEnd == LIGHT_TILE_MAX_LIGHTS);
+	CHECK(ranges.farBegin == LIGHT_TILE_MAX_LIGHTS);	// the far slice keeps nothing
+
+	ranges = GetLightTileRanges(0, 0, 700);
+	CHECK(ranges.nearEnd == 0);
+	CHECK(ranges.farBegin == 0);
+	CHECK(ranges.stored == LIGHT_TILE_MAX_LIGHTS);
 }

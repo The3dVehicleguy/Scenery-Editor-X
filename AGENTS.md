@@ -36,7 +36,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   `RefCounted` part, expired by the last owner of any type, multiple and virtual inheritance). Fully green,
   a few seconds for every case.
 - **`XPlaneFormatTests`** (`source/Tests/xplane_tests`) — OBJ8 parsing/animation evaluation, the
-  `library.txt` / `scenery_packs.ini` parsers + library index, the `lights.txt` light catalog, and the
+  `library.txt` / `scenery_packs.ini` parsers + library index, the `lights.txt` light catalog (with X-Plane 12's
+  three-layer photometric billboards, the light atlas' linear-light mips and runway guard lights alternating in pairs,
+  tag `[lights]`), and the
   apt.dat 12.00 parser/writer, airport geometry, airport index, Scenery Gateway JSON records and airport search, the DSF
   reader and writer (`DsfWriterTests.cpp`: 16-bit pool quantization, MD5 footer, airport filters, per-tile
   split, road networks as 32-bit pools of junction-to-junction segments), the .pol/.lin/.str/.for/.fac/.agp
@@ -171,8 +173,10 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   ground-and-wall scene), and the CPU half of the water (`renderer/ocean.*`, tag `[ocean]`: the FFT ocean's cascades covering
   every wave number once, the sea state X-Plane's `water/spectrum/*` controls make of a wave amplitude, JONSWAP / TMA /
   dispersion, directional spreading that integrates to 1, cascades normalized to the requested significant height, the
-  GPU's 256-point inverse FFT against a direct sum, the water's clarity, wave scale and tessellation factors). Standard
-  library plus `dependency/json`, fully green.
+  GPU's 256-point inverse FFT against a direct sum, the water's clarity, wave scale and tessellation factors), and the CPU
+  half of the tiled lights (`renderer/light_tiles.h`, header only, tag `[lights]`: the 16 x 16 tile grid and the buffer
+  layout `light_tile.slang` writes, which lights go through the tiles, spot cones' bounding spheres holding all they
+  reach, a tile's two depth slices in its list of up to 512). Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
   settings files read and written through the VFS: value types and conversions, groups never replaced by values,

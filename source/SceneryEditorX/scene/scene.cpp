@@ -88,6 +88,11 @@ namespace SceneryEditorX
 	static std::vector<const Entity*> s_LightHashKeys;
 	static uint64_t s_MaterialHashesListVersion = 0;
 	static uint64_t s_LightHashesListVersion = 0;
+	// The world matrices the light hashes were made from, one per entry of s_LightEntities (valid only where the light
+	// was active), so Renderer::UpdateLights doesn't walk each light's parent chain a second time
+	static std::vector<xMath::Matrix> s_LightWorlds;
+	static std::vector<uint8_t> s_LightWorldValid;
+	static uint64_t s_LightWorldsListVersion = 0;
 
 	// Render-state changes (Scene::MarkRenderStateChanged), queued per reader
 	namespace
@@ -241,9 +246,10 @@ namespace SceneryEditorX
 	 * @param entity The entity associated with the light component.
 	 * @return The computed hash value.
 	 */
-	static size_t ComputeLightHash(Light* light, Entity* entity)
+	static size_t ComputeLightHash(Light* light, Entity* entity, xMath::Matrix *worldOut, bool *worldRead)
 	{
 		size_t hash = 17;
+		*worldRead = false;
 
 		// An inactive light other than the sun isn't uploaded (Renderer::UpdateLights skips it), so only switching
 		// it on matters: thousands of X-Plane spill lights sit switched off in daylight.
@@ -267,6 +273,8 @@ namespace SceneryEditorX
 		// world position and forward axis (row-vector world matrix: row 3 translation, row 2 local +Z), so lights
 		// that move with an animated parent are noticed too
 		const xMath::Matrix world = entity->GetMatrix();
+		*worldOut = world;
+		*worldRead = true;
 		hash = (hash * 31) ^ std::hash<float>{}(world.m30);
 		hash = (hash * 31) ^ std::hash<float>{}(world.m31);
 		hash = (hash * 31) ^ std::hash<float>{}(world.m32);
@@ -408,6 +416,9 @@ namespace SceneryEditorX
 		s_MaterialHashKeys.clear();
 		s_LightHashesListVersion = 0;
 		s_MaterialHashesListVersion = 0;
+		s_LightWorlds.clear();
+		s_LightWorldValid.clear();
+		s_LightWorldsListVersion = 0;
 		{
 			// queued handles name the old registry's entities; a later scene's can reuse them
 			std::scoped_lock lock(s_RenderStateMutex);
@@ -529,6 +540,23 @@ namespace SceneryEditorX
 	{
 		RefreshEntityLists();
 		return s_LightEntities;
+	}
+
+	void Scene::GetLightWorldMatrices(const std::span<const size_t> indices, const std::span<xMath::Matrix> worlds, const std::span<uint8_t> found)
+	{
+		SEDX_CORE_ASSERT(worlds.size() >= indices.size() && found.size() >= indices.size(), "GetLightWorldMatrices: output spans too short");
+		const size_t count = std::min({ indices.size(), worlds.size(), found.size() });
+		std::scoped_lock lock(s_EntityAccess_Mutex);
+		// The list version ties the indices to the list the matrices were read for: a rebuilt list gives none
+		const bool current = s_LightWorldsListVersion == s_EntityListsVersion;
+		for (size_t i = 0; i < count; ++i)
+		{
+			const size_t index = indices[i];
+			const bool valid = current && index < s_LightWorldValid.size() && s_LightWorldValid[index];
+			found[i] = valid ? 1 : 0;
+			if (valid)
+				worlds[i] = s_LightWorlds[index];
+		}
 	}
 
 	const std::vector<MaterialAsset*> &Scene::GetRenderableMaterials()
@@ -912,10 +940,15 @@ namespace SceneryEditorX
 					changed |= RemapHashes(s_LightEntities, s_LightHashKeys, s_LightStateHashes);
 					s_LightHashesListVersion = s_EntityListsVersion;
 				}
+				s_LightWorlds.resize(s_LightEntities.size());
+				s_LightWorldValid.assign(s_LightEntities.size(), 0);
+				s_LightWorldsListVersion = s_EntityListsVersion;
 				for (size_t i = 0; i < s_LightEntities.size(); ++i)
 				{
 					Entity* ent = s_LightEntities[i];
-					const size_t currentHash = ComputeLightHash(ent->GetComponent<Light>(), ent);
+					bool worldRead = false;
+					const size_t currentHash = ComputeLightHash(ent->GetComponent<Light>(), ent, &s_LightWorlds[i], &worldRead);
+					s_LightWorldValid[i] = worldRead ? 1 : 0;
 					if (s_LightStateHashes[i] != currentHash)
 					{
 						s_LightStateHashes[i] = currentHash;

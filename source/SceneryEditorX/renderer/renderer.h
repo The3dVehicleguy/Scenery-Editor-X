@@ -90,11 +90,14 @@ namespace SceneryEditorX
 	struct Renderer_LightBillboard
 	{
 		float position[3] = { 0.0f, 0.0f, 0.0f };	// World-space center
-		float radius = 0.0f;						// World-space half size
+		float radius = 0.0f;						// Half size: meters, pixels for photometric sprites
 		float color[3] = { 1.0f, 1.0f, 1.0f };		// Linear HDR tint, brightness included
 		float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };	// s0 t0 s1 t1 (t = 0 is the texture's first row)
-		bool tintLuminance = false;					// Tint the texel's brightness instead of its color
 		bool useAlpha = false;						// Weight by the texel's alpha (sprites cut from a color texture)
+		bool linearTexture = false;					// The texture is in an sRGB format: its samples are linear already
+		// X-Plane 12's photometric sprites: color is in cd/m^2 rather than in units of the shader's BILLBOARD_NITS, and
+		// radius in pixels rather than meters (they keep their size on screen)
+		bool photometric = false;
 	};
 
 	/* @brief Light billboards sharing one texture. The batch keeps the texture alive while it is drawn. */
@@ -1010,6 +1013,13 @@ namespace SceneryEditorX
 #pragma endregion
 #pragma region Lighting passes
 
+		/**
+		 * @brief Builds the light tiles of this view (plan Phase 14; XP12: light_transform, light_tile): the tiled lights in
+		 * view (light_tile.slang LIGHT_CULL), then each 16 x 16 pixel tile's list of the lights reaching its two depth
+		 * slices, which Pass_Light reads. Does nothing with the tiled-lights switch off or no tiled lights in the table.
+		 * @param cmdList The command list to record into.
+		 */
+		static void Pass_LightTiles(CommandList *cmdList);
 		static void Pass_Light(CommandList *cmdList, const bool isTransparentPass);
 		static void Pass_Light_Composition(CommandList *cmdList, const bool isTransparentPass);
 
@@ -1395,6 +1405,7 @@ namespace SceneryEditorX
 		static std::array<void*, MAX_FRAMES_IN_FLIGHT> m_CameraUboMapped;
 
 		static uint32_t m_Count_ActiveLights;
+		static uint32_t m_Count_GlobalLights; // the first lights of the table, which the light pass loops over for every pixel; the rest go through the tiles
 		static bool m_Has_DirectionalLight; // false: light composition supplies a placeholder sun and sky
 
 		/* 

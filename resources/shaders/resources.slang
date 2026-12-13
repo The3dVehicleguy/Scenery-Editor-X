@@ -83,8 +83,8 @@ public struct FrameBufferData
     // clouds
     public float cloud_coverage;
     public float cloud_shadows;
-    public float padding3;
-    public float padding4;
+    public uint light_base; // the first entry of this frame's light table in light_parameters
+    public uint light_count; // the lights in that table; entries past it hold an older table's lights
 
     // pads the struct to 1024 bytes (dynamic uniform offset alignment); mirrors ConstantBuffer_Frame
     public float4 padding_alignment[5];
@@ -478,6 +478,17 @@ public float get_cloud_shadows_strength() { return buffer_frame.cloud_shadows; }
 public float get_hdr_max_nits() { return buffer_frame.hdr_max_nits; }
 public float get_camera_exposure() { return buffer_frame.camera_exposure; }
 public double get_time_seconds() { return buffer_frame.time; }
+
+// The frame's light table. Renderer::UpdateLights writes each new table to the next of several regions of
+// light_parameters (LIGHT_TABLE_REGIONS), so the CPU never rewrites the table a frame still on the GPU reads: a frame's
+// passes all see the same lights at the same indices (the tiled lights depend on it).
+public LightParameters get_light_parameters(uint index) { return light_parameters[buffer_frame.light_base + index]; }
+public bool is_light_index_valid(uint index)
+{
+    uint count, stride;
+    light_parameters.GetDimensions(count, stride);
+    return index < buffer_frame.light_count && buffer_frame.light_base + index < count;
+}
 public float get_delta_time_seconds() { return buffer_frame.delta_time; }
 public matrix get_view_matrix() { return buffer_frame.view; }
 public matrix get_view_inverted_matrix() { return buffer_frame.view_inverted; }

@@ -40,9 +40,7 @@ gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint instance_id : SV_InstanceI
     uint index_array  = (uint)f3_value_2.y;
 
     // validate light index to prevent out-of-bounds buffer access
-    uint light_count, light_stride;
-    light_parameters.GetDimensions(light_count, light_stride);
-    if (index_light >= light_count || index_array >= 6)
+    if (!is_light_index_valid(index_light) || index_array >= 6)
         return (gbuffer_vertex)0;
 
     Light light;

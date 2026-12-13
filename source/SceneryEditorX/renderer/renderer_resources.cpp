@@ -785,7 +785,9 @@ namespace SceneryEditorX
 			At(s_Buffers, Renderer_Buffer::ExposureState) = CreateRef<Buffer>(sizeof(float), EXPOSURE_STATE_FLOATS, state.data(), true, "exposure_state");
 		}
 		At(s_Buffers, Renderer_Buffer::MaterialParameters) = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Material)), MAX_MATERIAL_TEXTURES, nullptr, true, "materials");
-		At(s_Buffers, Renderer_Buffer::LightParameters)    = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Light)), MAX_ARRAY_SIZE, nullptr, true, "lights");
+		// one light table per region (LIGHT_TABLE_REGIONS): UpdateLights writes each new table to the next, so a frame
+		// still on the GPU keeps reading its own; the frame constants say which (light_base)
+		At(s_Buffers, Renderer_Buffer::LightParameters)    = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Light)), MAX_ARRAY_SIZE * LIGHT_TABLE_REGIONS, nullptr, true, "lights");
 		At(s_Buffers, Renderer_Buffer::DummyInstance)      = CreateRef<Buffer>(sizeof(Instance), static_cast<uint32_t>(identity.size()), &identity, true, "dummy_instance_buffer");
 		At(s_Buffers, Renderer_Buffer::GeometryInfo)       = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_GeometryInfo)), MAX_ARRAY_SIZE, nullptr, true, "geometry_info");
 

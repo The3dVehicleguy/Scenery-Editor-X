@@ -52,7 +52,7 @@ namespace SceneryEditorX
 			{ "autogen", "Autogen", "The base tile's autogen (houses, blocks, their trees) with the terrain scenery", 10, &F::autogen },
 			{ "weather", "Weather surfaces", "Wetness, puddles, snow and ice applied to the g-buffer", 12, &F::weatherApply },
 			{ "ao", "Ambient occlusion", "FidelityFX CACAO", 8, &F::ao },
-			{ "tiled-lights", "Tiled lights", "Photometric night lighting: tiles of up to 512 lights, spill volumes", 14, &F::tiledLights },
+			{ "tiled-lights", "Tiled lights", "Photometric night lighting: every spill light, read per screen tile (up to 512 lights a tile)", 14, &F::tiledLights },
 			{ "ssr", "Screen-space reflections", "Hierarchical-Z reflections over the probes", 9, &F::ssr },
 			{ "clouds", "Volumetric clouds", "Ray-marched cloud layers", 15, &F::clouds },
 			{ "volumetric-fog", "Volumetric fog", "Froxel ground fog", 15, &F::volumetricFog },

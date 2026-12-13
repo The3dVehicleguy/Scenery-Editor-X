@@ -290,6 +290,8 @@ namespace SceneryEditorX
 		ocean_bake,				// displacement, foam and slopes from the transformed fields
 		ocean_mip,				// one mip of the baked cascades
 		water,					// the water surface (vertex, tessellation, fragment)
+		light_cull,				// the tiled lights in view (light_tile.slang LIGHT_CULL)
+		light_tile,				// each 16 x 16 tile's list of tiled lights (light_tile.slang)
 		MaxEnum
 	};
 
@@ -400,6 +402,8 @@ namespace SceneryEditorX
 		case Renderer_Shader::ocean_bake: return "ocean_bake";
 		case Renderer_Shader::ocean_mip: return "ocean_mip";
 		case Renderer_Shader::water: return "water";
+		case Renderer_Shader::light_cull: return "light_cull";
+		case Renderer_Shader::light_tile: return "light_tile";
 		case Renderer_Shader::MaxEnum: return "MaxEnum";
 		default: return "unknown";
 		}
@@ -660,6 +664,9 @@ namespace SceneryEditorX
 		// exposure (Renderer_Buffer::ExposureHistogram / ExposureState)
 		exposure_histogram     = 46,
 		exposure_state         = 47,
+
+		// tiled lights (light_tile_common.slang): the cull list and each tile's lights
+		light_tiles            = 48,
 	};
 
 	// -------------------------------------------------------

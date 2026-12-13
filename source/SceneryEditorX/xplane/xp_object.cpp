@@ -34,6 +34,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <deque>
 #include <future>
 #include <mutex>
@@ -181,7 +182,41 @@ namespace SceneryEditorX::XPlane
 		constexpr uint64_t NO_LIGHT_TEXTURE = ~0ull;
 		Ref<ImageResource> s_LightTexture;
 		TextureInfo s_LightTextureInfo;
-		uint64_t s_LightTextureGeneration = NO_LIGHT_TEXTURE;	// Catalog generation the texture was loaded for
+		uint64_t s_LightTextureGeneration = NO_LIGHT_TEXTURE;	// Catalog generation the textures were loaded for
+		Ref<ImageResource> s_LightBillboardTexture;				// The same in an sRGB format with linear mips (billboards)
+		TextureInfo s_LightBillboardTextureInfo;
+
+		/**
+		 * @brief Loads lights.txt's texture for billboards: in an sRGB format with its mips averaged in linear light, so a
+		 * sprite filtered down to a few pixels keeps its light.
+		 * @return nullptr for files the CPU can't decode (block-compressed DDS): billboards then use the texture as
+		 * other textures load (GetLightTexture()).
+		 */
+		Ref<ImageResource> LoadLightBillboardTexture(const std::filesystem::path &file, TextureInfo &info)
+		{
+			CpuImage image;
+			if (!TextureLoader::DecodeRGBA(file, image) || !image.IsValid())
+				return nullptr;
+
+			DecodedTexture decoded;
+			for (std::vector<uint8_t> &level : BuildLinearLightMips(image.pixels.data(), image.width, image.height))
+			{
+				MipBytes mip;
+				mip.bytes.resize(level.size());
+				std::memcpy(mip.bytes.data(), level.data(), level.size());
+				decoded.mips.push_back(std::move(mip));
+			}
+			decoded.info.path = file;
+			decoded.info.width = image.width;
+			decoded.info.height = image.height;
+			decoded.info.mipCount = static_cast<uint32_t>(decoded.mips.size());
+			decoded.info.format = VK_FORMAT_R8G8B8A8_SRGB;
+			decoded.cacheKey = "lights-srgb:" + file.lexically_normal().generic_string();
+			decoded.name = "lights.txt " + file.filename().string();
+			decoded.filePath = file;
+			decoded.valid = true;
+			return TextureLoader::Upload(decoded, &info);
+		}
 
 		float MillisecondsSince(const std::chrono::steady_clock::time_point start)
 		{
@@ -862,6 +897,8 @@ namespace SceneryEditorX::XPlane
 		s_LightTexture.Reset();
 		s_LightTextureInfo = TextureInfo{};
 		s_LightTextureGeneration = NO_LIGHT_TEXTURE;
+		s_LightBillboardTexture.Reset();
+		s_LightBillboardTextureInfo = TextureInfo{};
 	}
 
 	std::shared_ptr<const LightCatalog> ObjectAsset::GetLightCatalog(const std::filesystem::path &objectPath)
@@ -923,9 +960,14 @@ namespace SceneryEditorX::XPlane
 			s_LightTextureGeneration = generation;
 			s_LightTexture.Reset();
 			s_LightTextureInfo = TextureInfo{};
+			s_LightBillboardTexture.Reset();
+			s_LightBillboardTextureInfo = TextureInfo{};
 			const std::filesystem::path file = TextureLoader::ResolveTexturePath(catalog->GetPath().parent_path(), catalog->GetTexture());
 			if (!file.empty())
+			{
 				s_LightTexture = TextureLoader::Load(file, TextureUsage::Lit, &s_LightTextureInfo);
+				s_LightBillboardTexture = LoadLightBillboardTexture(file, s_LightBillboardTextureInfo);
+			}
 			if (!s_LightTexture)
 				SEDX_CORE_WARN_TAG(LOG_TAG, "Light texture '{}' not found next to '{}'", catalog->GetTexture(), catalog->GetPath().string());
 		}
@@ -933,6 +975,18 @@ namespace SceneryEditorX::XPlane
 		if (info)
 			*info = s_LightTextureInfo;
 		return s_LightTexture;
+	}
+
+	Ref<ImageResource> ObjectAsset::GetLightBillboardTexture(TextureInfo *info, bool *linear)
+	{
+		const Ref<ImageResource> texture = GetLightTexture(info); // loads both
+		if (linear)
+			*linear = s_LightBillboardTexture != nullptr;
+		if (!s_LightBillboardTexture)
+			return texture;
+		if (info)
+			*info = s_LightBillboardTextureInfo;
+		return s_LightBillboardTexture;
 	}
 
 	uint32_t ObjectAsset::GetBillboardCount() const
