@@ -293,6 +293,7 @@ namespace SceneryEditorX::ProjectHub
 			if (!EditorProjects::RequestOpen(path, context))
 			{
 				s.openError = TrF("{} couldn't be opened: the CONSOLE panel says why", VFS::ToUtf8(path.filename()));
+				s.clonedFolder.clear();		// The folder is no longer the clone's own to hide
 				return;
 			}
 			if (!EditorProjects::GetWaitingProject().empty())
@@ -1202,6 +1203,7 @@ namespace SceneryEditorX::ProjectHub
 			else
 				s.openError = TrF("{} couldn't be opened: the CONSOLE panel says why", s.opening);
 			s.opening.clear();
+			s.clonedFolder.clear();		// Opened or failed: the folder is an ordinary one again
 		}
 
 		// Footer: show at startup, and the way out
