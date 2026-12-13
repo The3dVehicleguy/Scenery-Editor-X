@@ -57,8 +57,11 @@ import light_tile_common;
 static const uint TILE_THREADS = LIGHT_TILE_SIZE * LIGHT_TILE_SIZE;
 static const float LIGHT_TILE_FLT_MAX = 3.402823466e+38f;
 
-// Depths at which the corners of a tile are unprojected: the near plane, and some 100 m out with a 0.1 m near plane.
-// Planes go through the near point and two far points, so they carry the precision of the far points.
+// Reverse-Z depths at which the corners of a tile are unprojected. Each side plane holds the two rays through a pair of
+// corner pixels (through the eye, or parallel to the view axis in an orthographic view), and any two depths inside the
+// view volume put two points on the same ray, so the planes don't depend on these values or on the camera's near and
+// far planes: DEPTH_FAR only sets how far apart the points are, for precision. With an infinite reverse-Z projection
+// it is the near plane x 1000 (100 m out for a 0.1 m near plane); with a finite far plane, a point just in front of it.
 static const float DEPTH_NEAR = 1.0f;
 static const float DEPTH_FAR = 0.001f;
 
@@ -82,24 +85,20 @@ float4 plane_through(float3 a, float3 b, float3 c, float3 inside)
     return float4(n, d);
 }
 
-// The four side planes of the view volume through the pixel rectangle [lo, hi]
-void side_planes(float2 lo, float2 hi, float2 resolution, out float4 planes[4])
+// Side plane i (0..3) of the view volume through the pixel rectangle [lo, hi]: the one through corners i and i + 1
+float4 side_plane(float2 lo, float2 hi, float2 resolution, uint i)
 {
     const float2 corners[4] = { lo, float2(hi.x, lo.y), hi, float2(lo.x, hi.y) };
-    float3 near_points[4];
-    float3 far_points[4];
-    for (uint i = 0; i < 4; ++i)
-    {
-        near_points[i] = world_at(corners[i], DEPTH_NEAR, resolution);
-        far_points[i] = world_at(corners[i], DEPTH_FAR, resolution);
-    }
+    const uint j = (i + 1) % 4;
+    const float3 near_point = world_at(corners[i], DEPTH_NEAR, resolution);
+    const float3 far_i = world_at(corners[i], DEPTH_FAR, resolution);
+    const float3 far_j = world_at(corners[j], DEPTH_FAR, resolution);
     const float3 inside = world_at(0.5f * (lo + hi), DEPTH_FAR, resolution);
-    for (uint i = 0; i < 4; ++i)
-    {
-        const uint j = (i + 1) % 4;
-        planes[i] = plane_through(near_points[i], far_points[i], far_points[j], inside);
-    }
+    return plane_through(near_point, far_i, far_j, inside);
 }
+
+// The group's side planes, made once by its first four threads (each unprojects four points) rather than by every thread
+groupshared float4 gs_planes[4];
 
 bool sphere_inside(float4 sphere, float4 planes[4])
 {
@@ -152,10 +151,14 @@ void main_comp(uint local_index : SV_GroupIndex)
 
     if (local_index == 0)
         gs_in_view = 0;
+    if (local_index < 4)
+        gs_planes[local_index] = side_plane(float2(0.0f, 0.0f), resolution, resolution, local_index);
     GroupMemoryBarrierWithGroupSync();
 
     float4 planes[4];
-    side_planes(float2(0.0f, 0.0f), resolution, resolution, planes);
+    [unroll]
+    for (uint i = 0; i < 4; ++i)
+        planes[i] = gs_planes[i];
 
     for (uint index = first + local_index; index < end; index += 256)
     {
@@ -267,7 +270,8 @@ void main_comp(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID, u
     const float depth_min = asfloat(gs_depth_min);
     const float depth_max = asfloat(gs_depth_max);
 
-    // (2) Two slices split halfway, each shrunk to the surfaces in it
+    // (2) Two slices split halfway, each shrunk to the surfaces in it; meanwhile the first four threads make the tile's
+    //     side planes (one pixel wider all round) for (3)
     const float split = 0.5f * (depth_min + depth_max);
     if (view_depth >= 0.0f)
     {
@@ -276,15 +280,19 @@ void main_comp(uint3 group_id : SV_GroupID, uint3 local_id : SV_GroupThreadID, u
         else
             InterlockedMin(gs_far_min, asuint(view_depth));
     }
+    const float2 lo = float2(group_id.xy * LIGHT_TILE_SIZE) - 1.0f;
+    if (local_index < 4)
+        gs_planes[local_index] = side_plane(lo, lo + float(LIGHT_TILE_SIZE + 2), resolution, local_index);
     GroupMemoryBarrierWithGroupSync();
     const float near_max = asfloat(gs_near_max);
     const bool far_used = gs_far_min != asuint(LIGHT_TILE_FLT_MAX);
     const float far_min = asfloat(gs_far_min);
 
-    // (3) The lights in view that reach each slice, marked by table index (one pixel wider all round)
+    // (3) The lights in view that reach each slice, marked by table index
     float4 planes[4];
-    const float2 lo = float2(group_id.xy * LIGHT_TILE_SIZE) - 1.0f;
-    side_planes(lo, lo + float(LIGHT_TILE_SIZE + 2), resolution, planes);
+    [unroll]
+    for (uint i = 0; i < 4; ++i)
+        planes[i] = gs_planes[i];
 
     const uint in_view = min(light_tiles[0], LIGHT_TILE_MAX_TILED);
     for (uint k = local_index; k < in_view; k += TILE_THREADS)

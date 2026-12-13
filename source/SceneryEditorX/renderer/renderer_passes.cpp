@@ -138,10 +138,13 @@ namespace SceneryEditorX
 		uint32_t s_BillboardBufferIndex = 0;
 
 		// Light tiles (Renderer::Pass_LightTiles, light_tiles.h): one buffer every view rebuilds before its light pass,
-		// grown for the largest light pass seen. Built: this view's tiles are in it, for a light pass of that size.
+		// grown for the largest light pass seen. A view records all its passes in turn (ProduceFrame), and each tile pass
+		// starts with a barrier that waits for the previous view's reads. Built: this view's tiles are in it, for a light
+		// pass of that size (cleared at the start of every view, so no view reads another's).
 		Ref<Buffer> s_LightTileBuffer;
 		uint64_t s_LightTileCapacityWords = 0;
 		bool s_LightTilesBuilt = false;
+		bool s_LightTileBufferFailureLogged = false;
 		uint32_t s_LightTileWidth = 0;
 		uint32_t s_LightTileHeight = 0;
 
@@ -222,6 +225,8 @@ namespace SceneryEditorX
 			GpuTimer::BeginFrame(cmd);
 		const auto valid = [cmd] { return !cmd->IsStickyInvalid(); };
 		BeginReflectionsFrame();
+		// This view's light tiles aren't built yet: until its own tile pass runs, its light pass and debug view see none
+		s_LightTilesBuilt = false;
 
 		// (0) Environment constants are uploaded with the frame constants (UpdateEnvironmentConstantBuffer);
 		//     environment probes: Phase 6
@@ -523,8 +528,9 @@ namespace SceneryEditorX
 			BindShadows(cmdList);	// the cascade and cloud-shadow views
 			BindAmbientOcclusion(cmdList);
 			BindReflections(cmdList);
-			// The lights-per-tile view reads the tiles of the light pass this view just ran
-			const bool tiles = AreLightTilesBuilt(s_LightTileWidth, s_LightTileHeight);
+			// The lights-per-tile view reads the tiles of the light pass this view just ran, when they fit its light targets
+			const ImageResource *lightTarget = GetRenderTarget(Renderer_RenderTarget::light_diffuse);
+			const bool tiles = lightTarget && AreLightTilesBuilt(lightTarget->GetWidth(), lightTarget->GetHeight());
 			if (tiles)
 				cmdList->SetBuffer(Renderer_BindingsUav::light_tiles, s_LightTileBuffer.Get());
 			m_Pcb_Pass_Cpu.SetF3Value(static_cast<float>(s_LightTileWidth), static_cast<float>(s_LightTileHeight), tiles ? 1.0f : 0.0f);
@@ -2150,14 +2156,26 @@ namespace SceneryEditorX
 			s_LightTileCapacityWords = 0;
 			const uint64_t capacity = words + words / 4;
 			if (capacity > std::numeric_limits<uint32_t>::max())
+			{
+				// The light pass then loops over the nearest tiled lights for every pixel (UNTILED_FALLBACK_LIGHTS)
+				if (!s_LightTileBufferFailureLogged)
+					SEDX_CORE_ERROR_TAG("Renderer", "Light tiles: a {} x {} light pass needs {} words, more than one buffer holds; lighting without tiles",
+						width, height, capacity);
+				s_LightTileBufferFailureLogged = true;
 				return;
+			}
 			s_LightTileBuffer = CreateRef<Buffer>(sizeof(uint32_t), static_cast<uint32_t>(capacity), nullptr, false, "light_tiles");
 			if (!s_LightTileBuffer || s_LightTileBuffer->Get() == VK_NULL_HANDLE)
 			{
+				if (!s_LightTileBufferFailureLogged)
+					SEDX_CORE_ERROR_TAG("Renderer", "Light tiles: couldn't make the {} MB tile buffer for a {} x {} light pass; lighting without tiles",
+						capacity * sizeof(uint32_t) / (1024 * 1024), width, height);
+				s_LightTileBufferFailureLogged = true;
 				s_LightTileBuffer.Reset();
 				return;
 			}
 			s_LightTileCapacityWords = capacity;
+			s_LightTileBufferFailureLogged = false;
 		}
 		Buffer *buffer = s_LightTileBuffer.Get();
 
