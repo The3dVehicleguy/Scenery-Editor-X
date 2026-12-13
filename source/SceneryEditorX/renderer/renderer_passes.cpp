@@ -33,6 +33,7 @@
 #include "gpu_timer.h"
 #include "gbuffer.h"
 #include "gpu_scene.h"
+#include "light_tiles.h"
 #include "renderer.h"
 #include "renderer_declarations.h"
 #include "scene_picking.h"
@@ -47,6 +48,7 @@
 #include <atomic>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <mutex>
 #include <nlohmann/json.hpp>
 #include <SceneryEditorX/scene/camera.h>
@@ -134,6 +136,59 @@ namespace SceneryEditorX
 		std::array<Ref<Buffer>, BILLBOARD_BUFFER_COUNT> s_BillboardBuffers;
 		std::array<uint32_t, BILLBOARD_BUFFER_COUNT> s_BillboardBufferCapacity = {};
 		uint32_t s_BillboardBufferIndex = 0;
+
+		// Light tiles (Renderer::Pass_LightTiles, light_tiles.h): one buffer every view rebuilds before its light pass,
+		// grown for the largest light pass seen. Built: this view's tiles are in it, for a light pass of that size.
+		Ref<Buffer> s_LightTileBuffer;
+		uint64_t s_LightTileCapacityWords = 0;
+		bool s_LightTilesBuilt = false;
+		uint32_t s_LightTileWidth = 0;
+		uint32_t s_LightTileHeight = 0;
+
+		/**
+		 * @brief Tiled lights the light pass loops over for every pixel, nearest first, while the tiled-lights switch is on
+		 * but the tiles couldn't be built (their shaders still compiling): the airport's thousands of spill lights would
+		 * otherwise all go through every pixel.
+		 */
+		constexpr uint32_t UNTILED_FALLBACK_LIGHTS = 64;
+
+		/** @brief A compute shader that is registered and compiled, or nullptr (no warning while it compiles). */
+		Shader *GetCompiledComputeShader(const Renderer_Shader id)
+		{
+			if (!ShaderManager::IsShaderAvailable(id))
+				return nullptr;
+			Shader *shader = ShaderManager::GetShader(id);
+			return shader && shader->IsCompiled() && shader->HasStage(StageType::Compute) ? shader : nullptr;
+		}
+
+		/**
+		 * @brief Orders compute shader work on the light tile buffer: what came before (another view's reads, the cull
+		 * pass's writes) finishes before the compute dispatches after it read or write.
+		 * @param cmdList The command list to record into.
+		 */
+		void LightTileBarrier(CommandList *cmdList)
+		{
+			cmdList->EndRenderPass();
+			VkMemoryBarrier2 barrier{};
+			barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+			barrier.srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+			barrier.srcAccessMask = VK_ACCESS_2_SHADER_WRITE_BIT;
+			barrier.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+			barrier.dstAccessMask = VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_WRITE_BIT;
+
+			VkDependencyInfo dependency{};
+			dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+			dependency.memoryBarrierCount = 1;
+			dependency.pMemoryBarriers = &barrier;
+			vkCmdPipelineBarrier2(cmdList->GetCommandBuffer(), &dependency);
+		}
+
+		/** @brief Whether this view's tiles are built for a light pass of width x height pixels. */
+		bool AreLightTilesBuilt(const uint32_t width, const uint32_t height)
+		{
+			return s_LightTilesBuilt && s_LightTileBuffer && s_LightTileBuffer->Get() != VK_NULL_HANDLE &&
+				s_LightTileWidth == width && s_LightTileHeight == height;
+		}
 	}
 
 	// NOTE: Static member definitions are centralized in renderer_resources.cpp
@@ -276,7 +331,15 @@ namespace SceneryEditorX
 			}
 			if (!valid())
 				return;
-			// (8) Light tiling (XP12: light_tile, light_spill_compact): Phase 14
+			// (8) Light tiling (XP12: light_transform, light_tile): the tiled lights in view, then each 16 x 16 tile's list of
+			//     up to 512 for the light pass (light_tile.slang). Spill volumes for the lights past 512 (light_spill_compact):
+			//     not yet
+			{
+				GpuTimer::Scope scope(cmd, "light tiles");
+				Pass_LightTiles(cmd);
+			}
+			if (!valid())
+				return;
 			// (9) Screen-space reflections (XP12: ssr_deferred; renderer_ssr.cpp): the glossy g-buffer surfaces' mirrors
 			//     into the reflections target, from the previous frame (blended surfaces trace their own in the forward pass)
 			if (AreReflectionsAvailable())
@@ -460,6 +523,11 @@ namespace SceneryEditorX
 			BindShadows(cmdList);	// the cascade and cloud-shadow views
 			BindAmbientOcclusion(cmdList);
 			BindReflections(cmdList);
+			// The lights-per-tile view reads the tiles of the light pass this view just ran
+			const bool tiles = AreLightTilesBuilt(s_LightTileWidth, s_LightTileHeight);
+			if (tiles)
+				cmdList->SetBuffer(Renderer_BindingsUav::light_tiles, s_LightTileBuffer.Get());
+			m_Pcb_Pass_Cpu.SetF3Value(static_cast<float>(s_LightTileWidth), static_cast<float>(s_LightTileHeight), tiles ? 1.0f : 0.0f);
 			m_Pcb_Pass_Cpu.SetF4Value(static_cast<float>(GetDebugView()), 0.0f, 0.0f, 0.0f);
 			cmdList->PushConstants(m_Pcb_Pass_Cpu);
 		});
@@ -1522,6 +1590,12 @@ namespace SceneryEditorX
 			buffer.Reset();
 		}
 		s_BillboardBufferCapacity.fill(0);
+
+		if (s_LightTileBuffer)
+			s_LightTileBuffer->DestroyDeferred();
+		s_LightTileBuffer.Reset();
+		s_LightTileCapacityWords = 0;
+		s_LightTilesBuilt = false;
 	}
 
 	void Renderer::Pass_Forward_Transparent(CommandList *cmdList, ImageResource *out)
@@ -1677,7 +1751,9 @@ namespace SceneryEditorX
 				const uint32_t first = static_cast<uint32_t>(vertices.size());
 				for (const Renderer_LightBillboard &billboard : batch.billboards)
 				{
-					const float mode = billboard.tintLuminance ? 1.0f : (billboard.useAlpha ? 2.0f : 0.0f);
+					// mode + 2 x flags (light_billboard.slang): mode 1 weights by alpha; flag 1 linear texture, 2 photometric
+					const float mode = (billboard.useAlpha ? 1.0f : 0.0f) +
+									   2.0f * ((billboard.linearTexture ? 1.0f : 0.0f) + (billboard.photometric ? 2.0f : 0.0f));
 					const float cornerX[4] = { -1.0f, 1.0f, 1.0f, -1.0f };
 					const float cornerY[4] = { -1.0f, -1.0f, 1.0f, 1.0f };
 					const float s[4] = { billboard.uv[0], billboard.uv[2], billboard.uv[2], billboard.uv[0] };
@@ -2044,6 +2120,90 @@ namespace SceneryEditorX
 	// Produces separate diffuse and specular accumulation buffers.
 	// -------------------------------------------------------
 
+	void Renderer::Pass_LightTiles(CommandList *cmdList)
+	{
+		s_LightTilesBuilt = false;
+		const uint32_t tiledCount = m_Count_ActiveLights > m_Count_GlobalLights ? m_Count_ActiveLights - m_Count_GlobalLights : 0;
+		if (!cmdList || cmdList->IsStickyInvalid() || !GetFeatures().tiledLights || tiledCount == 0)
+			return;
+
+		ImageResource *texDiffuse = GetRenderTarget(Renderer_RenderTarget::light_diffuse);
+		ImageResource *depth = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth);
+		Shader *cullShader = GetCompiledComputeShader(Renderer_Shader::light_cull);
+		Shader *tileShader = GetCompiledComputeShader(Renderer_Shader::light_tile);
+		if (!texDiffuse || !depth || !cullShader || !tileShader)
+			return;
+		const uint32_t width = texDiffuse->GetWidth();
+		const uint32_t height = texDiffuse->GetHeight();
+		const LightTileGrid grid = GetLightTileGrid(width, height);
+		if (grid.TileCount() == 0)
+			return;
+
+		// One uint buffer for the cull list and the tile records, grown with a margin so resizing the viewport rarely
+		// replaces it (a frame in flight may still read the old one)
+		const uint64_t words = grid.BufferWords();
+		if (!s_LightTileBuffer || s_LightTileCapacityWords < words)
+		{
+			if (s_LightTileBuffer)
+				s_LightTileBuffer->DestroyDeferred();
+			s_LightTileBuffer.Reset();
+			s_LightTileCapacityWords = 0;
+			const uint64_t capacity = words + words / 4;
+			if (capacity > std::numeric_limits<uint32_t>::max())
+				return;
+			s_LightTileBuffer = CreateRef<Buffer>(sizeof(uint32_t), static_cast<uint32_t>(capacity), nullptr, false, "light_tiles");
+			if (!s_LightTileBuffer || s_LightTileBuffer->Get() == VK_NULL_HANDLE)
+			{
+				s_LightTileBuffer.Reset();
+				return;
+			}
+			s_LightTileCapacityWords = capacity;
+		}
+		Buffer *buffer = s_LightTileBuffer.Get();
+
+		// light_tile.slang: x, y the light pass's size, z the first tiled light, w the lights in the table
+		const auto pushSizes = [&]
+		{
+			m_Pcb_Pass_Cpu.SetF4Value(static_cast<float>(width), static_cast<float>(height), static_cast<float>(m_Count_GlobalLights),
+				static_cast<float>(m_Count_ActiveLights));
+			cmdList->PushConstants(m_Pcb_Pass_Cpu);
+		};
+
+		// The tiled lights in view (one group)
+		LightTileBarrier(cmdList);
+		{
+			PipelineState pso;
+			pso.name = "light_cull";
+			pso.shaders[static_cast<uint32_t>(StageType::Compute)] = cullShader;
+			cmdList->SetPipelineState(pso);
+			if (cmdList->IsStickyInvalid())
+				return;
+			cmdList->SetBuffer(Renderer_BindingsUav::light_tiles, buffer);
+			pushSizes();
+			cmdList->Dispatch(1, 1, 1);
+		}
+
+		// Each tile's list (one group per tile)
+		LightTileBarrier(cmdList);
+		{
+			PipelineState pso;
+			pso.name = "light_tile";
+			pso.shaders[static_cast<uint32_t>(StageType::Compute)] = tileShader;
+			cmdList->SetPipelineState(pso);
+			if (cmdList->IsStickyInvalid())
+				return;
+			cmdList->SetTexture(Renderer_BindingsSrv::gbuffer_depth, depth);
+			cmdList->SetBuffer(Renderer_BindingsUav::light_tiles, buffer);
+			pushSizes();
+			cmdList->Dispatch(grid.tilesX, grid.tilesY, 1);
+		}
+		LightTileBarrier(cmdList);
+
+		s_LightTilesBuilt = !cmdList->IsStickyInvalid();
+		s_LightTileWidth = width;
+		s_LightTileHeight = height;
+	}
+
 	void Renderer::Pass_Light(CommandList* cmdList, const bool isTransparentPass)
 	{
 		ImageResource* texDiffuse  = GetRenderTarget(Renderer_RenderTarget::light_diffuse);
@@ -2078,9 +2238,18 @@ namespace SceneryEditorX
 			cmdList->SetTexture(Renderer_BindingsUav::tex2, texSpecular);
 			cmdList->SetTexture(Renderer_BindingsUav::tex3, GetRenderTarget(Renderer_RenderTarget::light_volumetric));
 
-			// light.slang loops over pass_get_f3_value().x lights
+			// light.slang loops over the global lights for every pixel, then each pixel's tile list when Pass_LightTiles built
+			// this view's tiles; otherwise over every light for every pixel
+			const bool tiled = AreLightTilesBuilt(texDiffuse->GetWidth(), texDiffuse->GetHeight());
+			if (tiled)
+				cmdList->SetBuffer(Renderer_BindingsUav::light_tiles, s_LightTileBuffer.Get());
+			uint32_t perPixel = m_Count_ActiveLights;
+			if (tiled)
+				perPixel = std::min(m_Count_GlobalLights, m_Count_ActiveLights);
+			else if (GetFeatures().tiledLights)
+				perPixel = std::min(m_Count_ActiveLights, m_Count_GlobalLights + UNTILED_FALLBACK_LIGHTS);
 			m_Pcb_Pass_Cpu.isTransparent = isTransparentPass ? 1u : 0u;
-			m_Pcb_Pass_Cpu.SetF3Value(static_cast<float>(m_Count_ActiveLights), 0.0f, 0.0f);
+			m_Pcb_Pass_Cpu.SetF3Value(static_cast<float>(m_Count_ActiveLights), static_cast<float>(perPixel), tiled ? 1.0f : 0.0f);
 			cmdList->PushConstants(m_Pcb_Pass_Cpu);
 
 			cmdList->Dispatch(texDiffuse);

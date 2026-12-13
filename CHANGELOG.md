@@ -9,6 +9,30 @@ versions.
 
 ### Added
 
+- **Night lighting reaches across the whole airport** (0.2.203.704, #140). At night every spill light of the airport's art now
+  lights the pavement and buildings around it, up to 8,192 at a time (those whose pools cover the most of the view
+  first), as in X-Plane 12; before, only the 48 nearest the camera did, so a pool of light followed the camera while
+  the rest of the apron stayed black under its glowing fixtures. Lights outlive their object's farthest LOD, as the
+  OBJ8 specification says X-Plane's do, so runway, taxiway and apron fixtures still shine from the air; a far spill
+  whose pool would cover two pixels or less is left out. Each spill light's diffuse light no longer loses the
+  Fresnel share of every light drawn before it on the same pixel, which darkened pixels by how many lights they
+  looped over. The light pass now works in 16 x 16 pixel tiles: two compute passes find the lights in view and list,
+  per tile and per depth slice, the lights that reach it (up to 512 a tile, nearest kept), and each pixel adds only
+  its own tile's lights. The RENDERER panel's **Tiled lights** switch (`--no-tiled-lights`) goes back to the 48
+  nearest; the **Lights per tile** debug view shows the count per tile. Lights without shadows no longer take shadow
+  atlas space, and each new light table goes to the next of four regions of the light buffer
+  (`get_light_parameters()`, `light_base` in the frame constants), so a frame still on the GPU never reads a
+  table the CPU is rewriting. For developers: `renderer/light_tiles.h` (std-only, `EnvironmentTests` tag `[lights]`),
+  `light_tile.slang`, `light_tile_common.slang`; perf counters `spill candidates`, `spill lights lit`,
+  `lights global`, `lights tiled`; GPU timing `light tiles`.
+- **Light billboards drawn as X-Plane 12 draws them** (0.2.203.704, #140). A photometric light's glow is now three
+  sprites of a fixed size on screen (a 3.4 px core, a 96 px glow and a 144 px halo, each fading with its own distance
+  exponent and capped against the exposure, measured from X-Plane 12.4.4's `lights/photobb/*` settings), instead of
+  one sprite sized in meters that grew into a large blob up close and vanished far away. Lights too faint for the
+  exposure shrink and drop out as X-Plane's do (`low_light_cutoff_begin` / `end`). The light atlas is mip-mapped in
+  linear light from an sRGB copy, so far sprites no longer darken. For developers: `xp_lights.*`
+  `PHOTOMETRIC_BILLBOARD_LAYERS`, `EvaluatePhotometricBillboard`, `GetPhotometricBillboardGain`,
+  `BuildLinearLightMips` (`XPlaneFormatTests` `[lights]`).
 - **Sign kits: your own modular sign art** (0.2.197.698, #116). A project's airport signs can be drawn with a *sign
   kit*, a folder of OBJ pieces and a `signkit.json` manifest, instead of X-Plane's sign atlas (checked against X-Codr's
   AEP taxi signs: the 752 signs AEP-Live generated are laid out and merged piece for piece the same). **PROJECT › SIGN
@@ -115,6 +139,10 @@ versions.
   `SceneAirports::FindLightObjects` / `FindLightSource` are now `FindRowObjects` / `FindRowSource`.
 
 ### Fixed
+
+- **Runway guard lights alternate in pairs** (0.2.203.704, #140). In-pavement hold-short lights and elevated wig-wags
+  (`hold_short_y1` / `y2`, `wigwag_y1` / `y2`) flashed all at once; the `wigwag2` lights are now on while the `wigwag`
+  ones are off, so neighboring lamps along a hold line take turns, as in X-Plane 12 and at real airports.
 
 - Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128; 0.2.194.695: merged with
   dev after the SIGN EDITOR). They were turned to `AptRunway::GetHeading()`, the great-circle heading between the

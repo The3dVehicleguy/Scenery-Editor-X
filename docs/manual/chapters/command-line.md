@@ -88,7 +88,7 @@ Without these options the editor starts at 10:00 local time on July 15, in clear
 
 | Option | Effect |
 |---|---|
-| `--no-<feature>` / `--with-<feature>` | Turns one X-Plane 12 emulation pass off or on: `atmosphere`, `aerial-perspective`, `env-probes`, `cloud-shadows`, `csm`, `ao`, `auto-exposure`, `exposure-fusion`, `bloom`, `tonemap`, `fxaa`, `sss`. |
+| `--no-<feature>` / `--with-<feature>` | Turns one X-Plane 12 emulation pass off or on: `atmosphere`, `aerial-perspective`, `env-probes`, `cloud-shadows`, `csm`, `ao`, `tiled-lights`, `auto-exposure`, `exposure-fusion`, `bloom`, `tonemap`, `fxaa`, `sss`. |
 | `--all-features-off` | Every switchable pass off. |
 | `--ao-quality <0–4>` | The ambient occlusion quality level (0 off … 4 highest). |
 | `--ao-gtao` | The older GTAO ambient occlusion instead of CACAO, for comparison. |

@@ -18,7 +18,7 @@ The renderer follows X-Plane 12's frame step by step and is calibrated against X
 - **Exposure fusion**, **bloom** and the **AgX** tone curve X-Plane 12.2 and later use, and **FXAA**.
 
 > [!NOTE]
-> The X-Plane 12 emulation is being built in stages. In this build, weather changes the light (sky condition, visibility, haze and cloud shadows), but **wet surfaces, puddles, snow on the ground, volumetric clouds, water, screen-space reflections, terrain and photometric night-light tiles** aren't drawn yet. They're listed, greyed out, in the RENDERER panel until they arrive.
+> The X-Plane 12 emulation is being built in stages. In this build, weather changes the light (sky condition, visibility, haze and cloud shadows), but **wet surfaces, puddles, snow on the ground and volumetric clouds** aren't drawn yet. They're listed, greyed out, in the RENDERER panel until they arrive.
 
 ## Date, time and place
 
@@ -90,7 +90,9 @@ X-Plane 12 changes vegetation and some textures with the seasons. The **SEASON**
 
 Lit textures (`_LIT`) and lights switch on at dusk, as they do in X-Plane. To check night lighting in daylight, tick **Force lights on** in the X-PLANE LIBRARY's **Simulation** tab (see [The X-Plane library](library.md#simulation)).
 
-X-Plane 12's photometric light *spill* (lights brightening the pavement and walls around them) belongs to the tiled-lights step of the emulation, which isn't in this build yet.
+Light *spill* (lights brightening the pavement and walls around them) reaches as far across the airport as it does in X-Plane 12: every spill light of the airport's art lights the scene, up to 8,192 at a time, those whose pools cover the most of the view first. As in X-Plane, lights stay on past their object's farthest level of detail, so the airport's fixtures still shine from the air. To keep that fast, the frame is cut into 16 x 16 pixel tiles and each pixel adds only the lights that reach its tile, up to 512 a tile. The **Lights per tile** debug view shows how many reach each tile (white where a tile has more than 512). Turning off **Tiled lights** in the RENDERER panel (or `--no-tiled-lights`) goes back to the 48 spill lights that cover the most of the view.
+
+The glow of a light seen from a distance is drawn as X-Plane 12 draws it: a small bright core, a wider glow and a faint halo, each a fixed size on screen, dimming with distance and fading out when the light is too faint for the exposure. Runway guard lights (the yellow in-pavement lights across a hold line and the elevated wig-wags) flash in alternating pairs.
 
 ## Exposure
 
@@ -140,7 +142,7 @@ Every switch also has a command-line option, `--no-<name>` or `--with-<name>`, l
 
 - **GPU SCENE:** scenery is culled, given its level of detail and drawn on the GPU (**GPU-driven**), with **Cull below** (objects smaller than this many pixels aren't drawn), **LOD scale**, and frustum and occlusion culling.
 - **ATMOSPHERE, SHADOWS, AMBIENT OCCLUSION:** fine controls, named after the X-Plane settings they match.
-- **DEBUG VIEW:** shows one ingredient of the frame instead of the result, for tracking down why something looks wrong: **Albedo**, **Roughness**, **Metalness**, **Normals**, **Emissive**, **Ambient occlusion**, **Shadow cascades**, **Cloud shadow**, **Exposure** (EV in false colour), **Luminance** and **Depth**, plus views for passes still to come.
+- **DEBUG VIEW:** shows one ingredient of the frame instead of the result, for tracking down why something looks wrong: **Albedo**, **Roughness**, **Metalness**, **Normals**, **Emissive**, **Ambient occlusion**, **Shadow cascades**, **Cloud shadow**, **Lights per tile**, **Exposure** (EV in false colour), **Luminance** and **Depth**, plus views for passes still to come.
 - **GPU TIMINGS** and **GPU MEMORY:** where the frame's time and the GPU's memory go.
 
 ## Comparing with an X-Plane screenshot

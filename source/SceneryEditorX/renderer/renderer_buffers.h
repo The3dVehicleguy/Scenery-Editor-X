@@ -94,7 +94,7 @@ namespace SceneryEditorX
 		// clouds
 		float cloud_coverage;
 		float cloud_shadows;
-		float padding3;
+		uint32_t light_base = 0;	// the first entry of this frame's light table in light_parameters (Renderer::UpdateLights)
 		float padding4;
 
 		// pads the struct to 1024 bytes so every element of the per-frame ring buffer starts on a

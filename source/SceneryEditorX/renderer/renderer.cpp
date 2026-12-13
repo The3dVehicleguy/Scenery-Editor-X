@@ -64,6 +64,7 @@
 #include <SceneryEditorX/renderer/gpu_timer.h>
 #include <SceneryEditorX/renderer/gbuffer.h>
 #include <SceneryEditorX/renderer/gpu_scene.h>
+#include <SceneryEditorX/renderer/light_tiles.h>
 #include <SceneryEditorX/renderer/scene_picking.h>
 #include <SceneryEditorX/renderer/ui/ui_impl.h>
 #include <SceneryEditorX/scene/camera.h>
@@ -127,6 +128,9 @@ namespace SceneryEditorX
 	// First draw-data slot of the region this frame's draws were written to (WriteDrawData), so the bulk upload
 	// lands on the same entries the shaders index instead of a region another frame in flight is reading.
 	static uint32_t s_DrawDataRegionStart = 0;
+	// The region of the light buffer the last light table went to (UpdateLights): each new table goes to the next of
+	// LIGHT_TABLE_REGIONS, which no frame still on the GPU reads, and the frame constants point the shaders at it
+	static uint32_t s_LightTableRegion = 0;
 	static uint32_t s_DrapeDrawCount = 0;	// Visible drapes this frame (UpdateDrawCalls), a --perf-log counter
 
 	// per-frame rotated buffers
@@ -174,6 +178,7 @@ namespace SceneryEditorX
 #pragma region Light Resources
 
 	uint32_t Renderer::m_Count_ActiveLights = 0;
+	uint32_t Renderer::m_Count_GlobalLights = 0;
 	bool Renderer::m_Has_DirectionalLight = false;
 	std::vector<ShadowSlice> Renderer::m_ShadowSlices;
 
@@ -1094,7 +1099,10 @@ namespace SceneryEditorX
 					if (initialize || Scene::UpdateSceneChanges(ComponentType::Light).IsDirty())
 					{
 						SEDX_PERF_SCOPE("Render: Lights changed (upload)");
-						UpdateShadowAtlas();
+						{
+							SEDX_PERF_SCOPE("Lights: shadow atlas");
+							UpdateShadowAtlas();
+						}
 						UpdateLights(m_CmdList_Present);
 						BindlessManager::UpdateBuffer(BindlessResource::LightParameters, GetBuffer(Renderer_Buffer::LightParameters));
 					}
@@ -2609,11 +2617,13 @@ namespace SceneryEditorX
 		m_ShadowSlices.clear();
 		for (Entity* entity : Scene::GetLightEntities())
 		{
-			if (!entity)
+			// Switched-off lights aren't uploaded (UpdateLights), and only shadowed lights read the atlas (light.slang) and
+			// are given rectangles: clearing those of thousands of X-Plane spill lights every frame was most of this pass
+			if (!entity || !entity->GetActive())
 				continue;
 
 			Light* light = entity->GetComponent<Light>();
-			if (!light)
+			if (!light || !light->GetFlag(LightFlags::Shadows))
 				continue;
 
 			light->ClearAtlasRectangles();
@@ -3004,6 +3014,7 @@ namespace SceneryEditorX
 		frame.wind                  = Scene::GetWind();
 		frame.cloud_coverage        = 0.0f;
 		frame.cloud_shadows         = 0.0f;
+		frame.light_base            = s_LightTableRegion * MAX_ARRAY_SIZE;
 
 		frameBuffer->Update(cmdList, &frame);
 
@@ -3563,8 +3574,9 @@ namespace SceneryEditorX
 
 	void Renderer::UpdateLights(CommandList *cmdList)
 	{
-		const Entity* cameraEntity = Scene::GetCamera() ? Scene::GetCamera()->GetEntity() : nullptr;
-		const Vec3 cameraPos    = cameraEntity ? cameraEntity->GetPosition() : Vec3(0.0f, 0.0f, 0.0f);
+		// The camera the last frame drew with (UpdateFrameConstantBuffer runs after this): close enough to order the lights.
+		// Scene::GetCamera() has no camera entity in the editor's viewport.
+		const Vec3 cameraPos = m_Cb_Frame_Cpu.camera_position;
 	
 		// Only the slots written below are uploaded; clearing all MAX_ARRAY_SIZE entries was 8 MB per update.
 		const uint32_t previousLightCount = m_Count_ActiveLights;
@@ -3572,7 +3584,7 @@ namespace SceneryEditorX
 		Light* firstDirectional = nullptr;
 	
 		static bool reportedFullLights = false;
-		auto fill_light = [&](Light* lightComponent)
+		auto fill_light = [&](Light* lightComponent, const xMath::Matrix *knownWorld = nullptr)
 		{
 			if (m_Count_ActiveLights >= MAX_ARRAY_SIZE)
 			{
@@ -3605,7 +3617,7 @@ namespace SceneryEditorX
 			// World space from the entity's world matrix (row-vector: row 2 is local +Z, row 3 the translation);
 			// Entity::GetPosition / GetForward don't apply parent rotations, which lights in animated groups have.
 			{
-				const xMath::Matrix world = lightComponent->GetEntity()->GetMatrix();
+				const xMath::Matrix world = knownWorld ? *knownWorld : lightComponent->GetEntity()->GetMatrix();
 				lightBufferEntry.position  = Vec3(world.m30, world.m31, world.m32);
 				lightBufferEntry.direction = xMath::Normalize(Vec3(world.m20, world.m21, world.m22));
 			}
@@ -3662,30 +3674,80 @@ namespace SceneryEditorX
 			}
 		}
 	
-		// remaining lights
-		for (Entity* entity : lightEntities)
+		// Remaining lights: the global ones first (the light pass loops over them for every pixel: shadowed, volumetric,
+		// area and other directional lights), then the ones the tiles take (light_tiles.h IsTiledLight), nearest the camera
+		// first, so a tile that reaches LIGHT_TILE_MAX_LIGHTS keeps its nearest. Frustum culling is skipped here until the
+		// CPU camera (Camera) and the GPU camera agree on conventions (same as UpdateDrawCalls); light_tile.slang culls the
+		// tiled lights on the GPU.
+		struct TiledLight
 		{
-			if (Light* lightComponent = entity->GetComponent<Light>())
+			float distanceSquared = 0.0f;
+			Light *light = nullptr;
+			xMath::Matrix world;
+		};
+		static std::vector<Light*> s_GlobalLights;
+		static std::vector<TiledLight> s_TiledLights;
+		s_GlobalLights.clear();
+		s_TiledLights.clear();
+		{
+			SEDX_PERF_SCOPE("Lights: sort out");
+			for (size_t entityIndex = 0; entityIndex < lightEntities.size(); ++entityIndex)
 			{
-				if (lightComponent == firstDirectional)
+				// Most X-Plane spill lights sit switched off (outside the spill budget, or by day): skip them before any
+				// lookup. They keep their old index; only UpdateShadowAtlas reads it, and it skips them too.
+				Entity *entity = lightEntities[entityIndex];
+				if (!entity || !entity->GetActive())
 					continue;
-	
+
+				Light* lightComponent = entity->GetComponent<Light>();
+				if (!lightComponent || lightComponent == firstDirectional)
+					continue;
+
 				lightComponent->SetIndex(std::numeric_limits<uint32_t>::max());
-	
-				if (!lightComponent->GetEntity()->IsDrawn())
+
+				if (!entity->IsDrawn())
 					continue;
-	
+
 				if (lightComponent->GetIntensityWatt() <= 0.0f)
 					continue;
 
-				// Frustum culling is skipped until the CPU camera (Camera) and the GPU camera agree on conventions
-				// (same as UpdateDrawCalls); the light's bounding box also ignores parent rotations.
-				if (m_Count_ActiveLights >= static_cast<uint32_t>(m_Bindless_Lights.size()))
-					break;
-
-				fill_light(lightComponent);
+				LightTileCandidate candidate;
+				candidate.point = lightComponent->GetLightType() == LightType::Point;
+				candidate.spot = lightComponent->GetLightType() == LightType::Spot;
+				candidate.shadows = lightComponent->GetFlag(LightFlags::Shadows);
+				candidate.screenSpaceShadows = lightComponent->GetFlag(LightFlags::ShadowsScreenSpace);
+				candidate.volumetric = lightComponent->GetFlag(LightFlags::Volumetric);
+				candidate.range = lightComponent->GetRange();
+				if (IsTiledLight(candidate))
+				{
+					// The matrix the change check just read (Scene::UpdateSceneChanges), else the parent chain again
+					const xMath::Matrix *cached = Scene::GetLightWorldMatrix(entityIndex);
+					const xMath::Matrix world = cached ? *cached : entity->GetMatrix();
+					const float dx = world.m30 - cameraPos.x;
+					const float dy = world.m31 - cameraPos.y;
+					const float dz = world.m32 - cameraPos.z;
+					s_TiledLights.push_back({ dx * dx + dy * dy + dz * dz, lightComponent, world });
+				}
+				else
+				{
+					s_GlobalLights.push_back(lightComponent);
+				}
 			}
 		}
+
+		{
+			SEDX_PERF_SCOPE("Lights: fill");
+			for (Light* light : s_GlobalLights)
+				fill_light(light);
+			m_Count_GlobalLights = m_Count_ActiveLights;
+
+			std::ranges::sort(s_TiledLights, {}, &TiledLight::distanceSquared);
+			for (const TiledLight &tiled : s_TiledLights)
+				fill_light(tiled.light, &tiled.world);
+		}
+
+		Perf::SetCounter("lights global", static_cast<double>(m_Count_GlobalLights));
+		Perf::SetCounter("lights tiled", static_cast<double>(m_Count_ActiveLights - m_Count_GlobalLights));
 
 		m_Has_DirectionalLight = firstDirectional != nullptr;
 
@@ -3694,17 +3756,24 @@ namespace SceneryEditorX
 			m_Bindless_Lights[i] = ShaderBuffer_Light();
 
 	
-		// gpu upload
+		// gpu upload, to the next region of the buffer: the light pass of a frame still on the GPU may be reading the last
+		// one, and a table rewritten under it would hand the tiles' light indices (light_tile.slang) other lights
 		Buffer* buffer = GetBuffer(Renderer_Buffer::LightParameters);
 		if (!buffer)
 		{
 			SEDX_CORE_ERROR_TAG("Renderer", "UpdateLights: LightParameters buffer is null — skipping GPU upload");
 			return;
 		}
-		buffer->ResetOffset();
+		const uint32_t regions = static_cast<uint32_t>(std::max<uint64_t>(buffer->GetElementCount() / MAX_ARRAY_SIZE, 1));
+		s_LightTableRegion = (s_LightTableRegion + 1) % regions;
 
 		if (m_Count_ActiveLights > 0)
-			buffer->Update(cmdList, m_Bindless_Lights.data(), buffer->GetStride() * m_Count_ActiveLights);
+		{
+			SEDX_PERF_SCOPE("Lights: upload");
+			const uint64_t stride = buffer->GetStride();
+			CommandList::UpdateBuffer(buffer, static_cast<uint64_t>(s_LightTableRegion) * MAX_ARRAY_SIZE * stride,
+				stride * m_Count_ActiveLights, m_Bindless_Lights.data());
+		}
 	}
 
 	void Renderer::UpdateBoundingBoxes(CommandList *cmdList)

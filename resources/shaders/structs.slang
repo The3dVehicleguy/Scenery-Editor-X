@@ -417,7 +417,7 @@ struct Light
     [mutating]
     void Build(uint index, Surface surface)
     {
-        LightParameters light = light_parameters[index];
+        LightParameters light = get_light_parameters(index);
         flags = light.flags;
         color = light.color.rgb;
         position = light.position.xyz;

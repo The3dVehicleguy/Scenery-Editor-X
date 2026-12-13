@@ -101,6 +101,9 @@ namespace SceneryEditorX
 				// lighting
 				{ Renderer_Shader::light,                                "light",                                "light.slang",             {CS}, {}, VertexType::MaxEnum, true },
 				{ Renderer_Shader::light_composition,                    "light_composition",                    "light_composition.slang", {CS}, {}, VertexType::MaxEnum, true },
+				// tiled lights (plan Phase 14; XP12: light_transform, light_tile): the tiled lights in view, then each tile's list
+				{ Renderer_Shader::light_cull,                           "light_cull",                           "light_tile.slang",        {CS}, {{"LIGHT_CULL"}}, VertexType::MaxEnum, true },
+				{ Renderer_Shader::light_tile,                           "light_tile",                           "light_tile.slang",        {CS}, {}, VertexType::MaxEnum, true },
 				{ Renderer_Shader::light_integration_brdf_specular_lut,  "light_integration_brdf_specular_lut",  "light_integration.slang", {CS}, {}, VertexType::MaxEnum, true },
 				{ Renderer_Shader::light_integration_environment_filter, "light_integration_environment_filter", "light_integration.slang", {CS}, {}, VertexType::MaxEnum, true },
 				{ Renderer_Shader::ssao,                                 "ssao",                                 "ssao.slang",              {CS}, {}, VertexType::MaxEnum, true }, // GTAO, the AO fallback

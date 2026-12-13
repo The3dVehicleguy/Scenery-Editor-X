@@ -88,7 +88,8 @@ namespace SceneryEditorX::XPlane
 		None,		// Steady (no dataref, or one the editor can't emulate)
 		Strobe,		// Short flash once a second
 		Rabbit,		// Sequenced flashes, twice a second
-		WigWag,		// Alternates once a second
+		WigWag,		// On for the first half of each second (sim/graphics/animation/lights/wigwag)
+		WigWag2,	// On for the second half, while WigWag is off (.../wigwag2): runway guard lights alternate in pairs
 		Vasi		// White above the glide slope, red below
 	};
 
@@ -220,12 +221,82 @@ namespace SceneryEditorX::XPlane
 	 */
 	float GetBillboardRadius(const LightBillboardSpec &spec, float distanceMeters);
 
+	/**
+	 * @struct PhotometricBillboardLayer
+	 * @brief One of the three sprites X-Plane 12 draws a photometric (candela) billboard with, whatever cell its lights.txt
+	 * line names: a small hard core, a wide glow and a large halo, each a fixed number of pixels wide on screen and each
+	 * with its own fall-off with distance. The values are X-Plane 12.4.4's lights/photobb/ art controls.
+	 */
+	struct PhotometricBillboardLayer
+	{
+		int cell[2] = { 0, 0 };			// First atlas cell: column, row from the bottom (photobb/cellx, celly)
+		int cells = 1;					// Width and height in cells (photobb/mult)
+		float sizePixels = 1.0f;		// Width on screen (4 x photobb/size)
+		float attenuation = 1.0f;		// photobb/attenuation
+		float distanceExponent = -2.0f;	// photobb/dist_exp: luminance follows distance^exponent
+		float exposureLimit = 0.0f;		// photobb/exp_lim: at most 2^limit times the exposure's reference luminance
+	};
+
+	/* @brief X-Plane 12.4.4's photometric billboard: core, glow, halo (drawn in this order). */
+	inline constexpr PhotometricBillboardLayer PHOTOMETRIC_BILLBOARD_LAYERS[3] = {
+		{ { 8, 4 }, 2, 4.0f * 0.85f, 4.25f, -1.75f, 10.75f },
+		{ { 8, 6 }, 2, 4.0f * 24.0f, 0.00015f, -1.55f, 7.0f },
+		{ { 8, 0 }, 4, 4.0f * 36.0f, 0.0009f, -2.8f, 2.0f },
+	};
+
+	/**
+	 * @struct PhotometricBillboardSprite
+	 * @brief One layer of a photometric billboard as it is drawn this frame.
+	 */
+	struct PhotometricBillboardSprite
+	{
+		float luminance = 0.0f;		// cd/m^2 for a tint of luminance 1 (lights.txt photometric tints are)
+		float sizePixels = 0.0f;	// Width on screen; 0 = too dim to draw
+	};
+
+	/**
+	 * @brief Nits per candela X-Plane 12's photometric billboards start from at an exposure (its lights/photobb/hack_*
+	 * controls: 25,000 at EV100 6 and below, 1,000,000 at EV100 15 and above). Between the two the gain is interpolated
+	 * in log2, as EV is (ASSUMPTION: the in-between curve isn't known).
+	 */
+	float GetPhotometricBillboardGain(float ev100);
+
+	/**
+	 * @brief How bright and how big one layer of a photometric billboard is drawn.
+	 * The luminance is gain x candela x attenuation x distance^exponent, at most 2^exposureLimit reference luminances.
+	 * A layer dimmer than 20 % of the reference luminance shrinks, to nothing at 1 % (lights/low_light_cutoff_begin, end),
+	 * so faint layers of far lights cost nothing.
+	 * @param layer The layer (PHOTOMETRIC_BILLBOARD_LAYERS).
+	 * @param intensityCandela The light's intensity toward the camera: candela times its beam, flash and dimmers.
+	 * @param distanceMeters Camera to light.
+	 * @param gain GetPhotometricBillboardGain() for the frame's exposure.
+	 * @param referenceNits The luminance the frame's exposure maps to 1 (1 / pre-exposure).
+	 */
+	PhotometricBillboardSprite EvaluatePhotometricBillboard(const PhotometricBillboardLayer &layer, float intensityCandela, float distanceMeters,
+															float gain, float referenceNits);
+
+	/* @brief A layer's texture rectangle (s0 t0 s1 t1, lower-left origin) in an atlas of divisionsX x divisionsY cells. */
+	void GetPhotometricBillboardUv(const PhotometricBillboardLayer &layer, int divisionsX, int divisionsY, float uv[4]);
+
+	/**
+	 * @brief The mip chain of an sRGB-encoded RGBA8 image, averaged in linear light and encoded again, for an image
+	 * uploaded in an sRGB format. Averaging the encoded values instead darkens small bright spots in each mip (a light
+	 * sprite's core most of all), so distant sprites would lose most of their light.
+	 * @param rgba width * height * 4 bytes.
+	 * @param width Image width in texels.
+	 * @param height Image height in texels.
+	 * @return Every level from the image itself down to 1 x 1 (odd sizes clamp at the edge), RGBA8 each.
+	 */
+	std::vector<std::vector<uint8_t>> BuildLinearLightMips(const uint8_t *rgba, uint32_t width, uint32_t height);
+
 	/* @brief The emulated processor for a software light's dataref (sim/graphics/animation/lights/...). */
 	LightProcessor GetLightProcessor(std::string_view dataref);
 
 	/**
 	 * @brief Brightness (0..1) of a processed light at a time; Vasi returns 1 (its color changes instead).
-	 * @param phaseSeed Spreads sequenced lights (rabbit, wig-wag) apart, e.g. from the light's position.
+	 * @param phaseSeed Spreads sequenced lights (strobes, rabbits) apart, e.g. from the light's position. Wig-wags
+	 * ignore it: X-Plane drives every one from the same two datarefs, so all of an airport's guard lights flash in step,
+	 * WigWag and WigWag2 taking turns.
 	 */
 	float EvaluateProcessor(LightProcessor processor, double timeSeconds, float phaseSeed);
 

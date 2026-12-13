@@ -105,6 +105,7 @@ namespace SceneryEditorX
 	static constexpr uint32_t MAX_INSTANCE_COUNT		= 1024;  // Maximum number of instances per draw call; used to size instance data buffers and limit draw calls to avoid GPU timeouts
 	static constexpr uint32_t MAX_RESOURCE_LIFETIME		= 100;	 // Maximum number of frames a resource can live; used to manage resource lifetimes and avoid GPU timeouts
 	static constexpr uint32_t DRAW_DATA_BUFFER_COUNT	= 4;	 // Matches the command list pool size to avoid cpu-gpu memcpy races
+	static constexpr uint32_t LIGHT_TABLE_REGIONS		= DRAW_DATA_BUFFER_COUNT; // Light tables of MAX_ARRAY_SIZE lights the CPU writes in turn (Renderer::UpdateLights)
 
 #pragma endregion
 

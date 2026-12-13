@@ -95,12 +95,10 @@ depth_vertex main_vs(Vertex_PosUvNorTan input, uint instance_id : SV_InstanceID)
     uint index_array  = (uint)f3_value_2.y;
 
     // validate light index to prevent out-of-bounds buffer access
-    uint light_count, light_stride;
-    light_parameters.GetDimensions(light_count, light_stride);
-    if (index_light >= light_count || index_array >= 6)
+    if (!is_light_index_valid(index_light) || index_array >= 6)
         return (depth_vertex)0;
 
-    LightParameters light = light_parameters[index_light];
+    LightParameters light = get_light_parameters(index_light);
 
     float3 position_world          = 0.0f;
     float3 position_world_previous = 0.0f;

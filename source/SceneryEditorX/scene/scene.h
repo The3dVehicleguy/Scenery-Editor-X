@@ -96,6 +96,13 @@ namespace SceneryEditorX
 		static const std::vector<Entity*> &GetRenderableEntities();
 		static const std::vector<Entity*> &GetLightEntities();
 
+		/**
+		 * @brief The world matrix of GetLightEntities()[index] as UpdateSceneChanges(ComponentType::Light) last read it,
+		 * so a pass right after doesn't walk the light's parent chain again.
+		 * @return nullptr when the light wasn't active then, or the list has changed since.
+		 */
+		static const xMath::Matrix *GetLightWorldMatrix(size_t index);
+
 		/* @brief The distinct materials of GetRenderableEntities() (cached the same way). */
 		static const std::vector<MaterialAsset*> &GetRenderableMaterials();
 

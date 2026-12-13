@@ -56,7 +56,8 @@ namespace SceneryEditorX::XPlane
 
 		bool IsFlashing(const float frequency, const LightProcessor processor)
 		{
-			return frequency > 0.0f || processor == LightProcessor::Strobe || processor == LightProcessor::Rabbit || processor == LightProcessor::WigWag;
+			return frequency > 0.0f || processor == LightProcessor::Strobe || processor == LightProcessor::Rabbit ||
+				   processor == LightProcessor::WigWag || processor == LightProcessor::WigWag2;
 		}
 	}
 

@@ -29,13 +29,14 @@
  * -------------------------------------------------------
  *
  * The RENDERER panel's DEBUG VIEW (plan TASK-026): one g-buffer channel or a measurement of the frame instead of the
- * image. Writes display-referred linear values into frame_output (tex_uav). Views whose data a later phase adds
- * (tile lights) show black until then.
+ * image. Writes display-referred linear values into frame_output (tex_uav).
  *   tex           frame_render (radiance x pre-exposure) for the luminance views
  *   tex_ssao      the ambient occlusion (Renderer::BindAmbientOcclusion; white when none ran)
  *   the shadow maps (csm_sample.slang, Renderer::BindShadows) for the cascade and cloud-shadow views
  *   tex_ssr       the deferred surfaces' screen-space reflections (Renderer::BindReflections; black when none ran)
+ *   light_tiles   the light tiles (light_tile_common.slang) for the lights-per-tile view
  *   pass_get_f4_value(): x view (Renderer_DebugView)
+ *   pass_get_f3_value(): x, y the light pass's width and height, z 1 when its tiles were built this frame
  */
 
 import common;
@@ -44,6 +45,7 @@ import constants;
 import position;
 import csm_sample;
 import ssr_common;
+import light_tile_common;
 
 static const uint VIEW_ALBEDO = 1;
 static const uint VIEW_ROUGHNESS = 2;
@@ -55,6 +57,7 @@ static const uint VIEW_AO = 7;
 static const uint VIEW_CASCADES = 8;
 static const uint VIEW_CLOUD_SHADOW = 9;
 static const uint VIEW_REFLECTIONS = 10;
+static const uint VIEW_TILE_LIGHTS = 11;
 static const uint VIEW_EV = 12;
 static const uint VIEW_NITS = 13;
 static const uint VIEW_DEPTH = 14;
@@ -120,6 +123,25 @@ void main_comp(uint3 thread_id: SV_DispatchThreadID)
             const float4 ssr = tex_ssr.SampleLevel(samplers[sampler_point_clamp], (float2(thread_id.xy) + 0.5) / resolution, 0.0);
             const float3 exposed = ssr.rgb * get_exposure_scale() / max(get_pre_exposure(), 1e-20);
             color = lerp(float3(0.0, 0.0, 0.02), exposed / (1.0 + exposed), saturate(ssr.a));
+        }
+    }
+    else if (view == VIEW_TILE_LIGHTS)
+    {
+        // The tiled lights that reached each 16 x 16 tile, before the cap: none dark grey over the surfaces, then blue (1)
+        // to magenta (LIGHT_TILE_MAX_LIGHTS) on a log scale, white where a tile left lights out; tile edges darkened
+        const float3 tiles = pass_get_f3_value();
+        const float shade = 0.15 + 0.85 * saturate(dot(tex_albedo.Load(pixel).rgb, float3(0.2126, 0.7152, 0.0722)));
+        color = (tex_depth.Load(pixel).r > 0.0 ? 0.03 * shade : 0.0).xxx;
+        if (tiles.z > 0.5)
+        {
+            const uint2 light_pixel = min(uint2((float2(thread_id.xy) + 0.5) / resolution * tiles.xy), uint2(max(tiles.xy, 1.0)) - 1);
+            const uint reached = light_tile_reached(light_tile_record(light_pixel, uint(tiles.x)));
+            if (reached > LIGHT_TILE_MAX_LIGHTS)
+                color = float3(1.0, 1.0, 1.0);
+            else if (reached > 0)
+                color = to_linear(false_color(log2(float(reached)) / log2(float(LIGHT_TILE_MAX_LIGHTS)))) * (0.35 + 0.65 * shade);
+            if (any(light_pixel % LIGHT_TILE_SIZE == 0))
+                color *= 0.5;
         }
     }
     else if (view == VIEW_CASCADES || view == VIEW_CLOUD_SHADOW)
