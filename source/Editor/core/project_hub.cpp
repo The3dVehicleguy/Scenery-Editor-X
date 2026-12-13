@@ -141,6 +141,7 @@ namespace SceneryEditorX::ProjectHub
 			std::string cloneName;								// Empty: "<ICAO> - <Name>"
 			std::optional<PendingClone> clone;
 			std::string cloneError;
+			fs::path clonedFolder;								// The folder a clone just made: it exists because of the clone, so it's no "already exists" while its project opens
 			int cliSceneryId = 0;								// --gateway-clone
 			std::string cliFolder;
 		};
@@ -256,6 +257,7 @@ namespace SceneryEditorX::ProjectHub
 				s.cloneLocation = CloneLocation();
 			s.opening.clear();
 			s.openError.clear();
+			s.clonedFolder.clear();
 			ProjectDialogs::PrepareNewProjectForm(true);
 		}
 
@@ -353,6 +355,7 @@ namespace SceneryEditorX::ProjectHub
 		{
 			State &s = S();
 			s.cloneError.clear();
+			s.clonedFolder.clear();
 			PendingClone clone;
 			clone.spec = std::move(spec);
 			clone.label = std::move(label);
@@ -445,6 +448,7 @@ namespace SceneryEditorX::ProjectHub
 			if (report.warnings.size() > MAX_LOGGED_WARNINGS)
 				EDITOR_WARN_TAG(LOG_TAG, "Clone: {} more warnings", report.warnings.size() - MAX_LOGGED_WARNINGS);
 
+			s.clonedFolder = report.folder;
 			VFS::Get().Write(CLONE_LOCATION_FILE, VFS::ToUtf8(clone.spec.location));
 			s.cloneName.clear();
 			if (clone.fromCommandLine || !s.isOpen)		// The hub was closed while the clone was written
@@ -668,6 +672,10 @@ namespace SceneryEditorX::ProjectHub
 				!fs::exists(spec.location, ec);
 			if (createDefault)	// Made when the clone starts
 				std::erase_if(problems, [](const ProjectFile::FieldProblem &problem) { return problem.field == "location"; });
+			// The folder the clone just made (its project is opening): it's the clone's own, not one that was there before
+			const fs::path cloneFolder = ProjectFile::GetGatewayCloneFolder(spec, details.airport.code, details.airport.name);
+			if (!s.clonedFolder.empty() && VFS::IsInside(cloneFolder, s.clonedFolder) && VFS::IsInside(s.clonedFolder, cloneFolder))
+				std::erase_if(problems, [](const ProjectFile::FieldProblem &problem) { return problem.field == "projectName"; });
 
 			const auto problemOf = [&problems](const char *field) -> const ProjectFile::FieldProblem *
 			{
@@ -707,7 +715,7 @@ namespace SceneryEditorX::ProjectHub
 				EditorUI::EndPropertyGrid();
 			}
 
-			const fs::path folder = ProjectFile::GetGatewayCloneFolder(spec, details.airport.code, details.airport.name);
+			const fs::path &folder = cloneFolder;
 			ImGui::TextColored(Color(EditorTheme::Palette::TextLabel), "%s  %s", SEDX_ICON_FOLDER_O, VFS::ToUtf8(folder).c_str());
 			const fs::path customScenery = CustomSceneryFolder();
 			const bool inCustomScenery = !customScenery.empty() && !spec.location.empty() && VFS::IsInside(spec.location, customScenery);
@@ -738,7 +746,7 @@ namespace SceneryEditorX::ProjectHub
 			}
 			// The name the folder above shows, whatever name the downloaded submission gives its airport
 			spec.projectName = ProjectFile::GetGatewayCloneName(spec, details.airport.code, details.airport.name);
-			ImGui::BeginDisabled(submission == details.scenery.end() || !problems.empty());
+			ImGui::BeginDisabled(submission == details.scenery.end() || !problems.empty() || !s.opening.empty());
 			const std::string cloneLabel = submission == details.scenery.end() ? std::string(Tr("Clone and Open")) : TrF("Clone {} and Open", submission->sceneryId);
 			if (ImGui::Button(EditorUI::IconLabel(SEDX_ICON_CLOUD_DOWNLOAD, cloneLabel).c_str(), ImVec2(0.0f, 0.0f)))
 			{
