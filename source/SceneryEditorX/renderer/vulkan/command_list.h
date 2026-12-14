@@ -104,8 +104,8 @@ namespace SceneryEditorX
 		 * CommandList abstraction.
 		 *
 		 * @note Inside the caller's render pass record draws only, with pipelines that have no render targets of their
-		 * own: copies, image barriers, dispatches and pipelines for other targets end the active pass, and ending the
-		 * caller's pass is asserted against (EndRenderPass()).
+		 * own: copies, image barriers, dispatches and pipelines for other targets end the active pass, and
+		 * EndRenderPass() leaves the caller's pass open instead (asserted in Debug, logged once).
 		 *
 		 * @param externalCb       An already-recording VkCommandBuffer to redirect draws into.
 		 * @param renderPassActive Whether a render pass is currently active on @p externalCb.
@@ -602,9 +602,9 @@ namespace SceneryEditorX
 		 * the layout is DepthStencilAttachment for every pipeline, and the stencil ops are the depth ones. A continued
 		 * pipeline clears nothing (a DEPTH_DONT_CARE load, which no pipeline sets, would carry on as a load) and writes
 		 * depth only into a pass that stores it. The renderer's depth targets are D32_SFLOAT and its depth-stencil states
-		 * never test stencil (asserted for the pipelines a pass continues into); a pipeline that needs another depth
-		 * layout (read-only, or sampling the depth it tests) or writes stencil must be compared here too. A layout change
-		 * a continued pipeline's resources need still ends the pass (InsertBarrier).
+		 * never test stencil, and a pipeline that does begins its own pass. A pipeline that needs another depth layout
+		 * (read-only, or sampling the depth it tests) must be compared here too. A layout change a continued pipeline's
+		 * resources need still ends the pass (InsertBarrier).
 		 * @param next The pipeline state about to be bound, after Prepare().
 		 */
 		[[nodiscard]] bool CanContinueRenderPass(const PipelineState& next) const;

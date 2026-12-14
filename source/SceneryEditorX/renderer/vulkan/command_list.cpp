@@ -1128,9 +1128,21 @@ namespace SceneryEditorX
 		if (!m_RenderPassActive)
 			return;
 
-		// The caller of SetExternalRecordingBuffer owns its pass and ends it; a copy, image barrier or dispatch recorded
-		// meanwhile could go neither inside that pass nor after it
-		SEDX_CORE_ASSERT(!m_RenderPassFromCaller, "EndRenderPass would end the render pass SetExternalRecordingBuffer's caller owns");
+		// The caller of SetExternalRecordingBuffer owns its pass and ends it. A copy, image barrier or dispatch recorded
+		// meanwhile can go neither inside that pass nor after it; leaving the pass to its owner keeps its begin and end
+		// paired, so the caller's vkCmdEndRendering still ends a pass.
+		if (m_RenderPassFromCaller)
+		{
+			SEDX_CORE_ASSERT(false, "EndRenderPass would end the render pass SetExternalRecordingBuffer's caller owns");
+			static bool warnedCallersPass = false;
+			if (!warnedCallersPass)
+			{
+				SEDX_CORE_ERROR_TAG("CommandList", "'{}': a copy, barrier or dispatch was recorded inside the render pass of SetExternalRecordingBuffer's caller; the pass was left open",
+					m_ObjectName.c_str());
+				warnedCallersPass = true;
+			}
+			return;
+		}
 
 		vkCmdEndRendering(m_CmdBuffer);
 		m_RenderPassActive = false;
@@ -2387,10 +2399,10 @@ namespace SceneryEditorX
 			next.GetHeight() != m_pso.GetHeight())
 			return false;
 
-		// The stencil ops are the depth ones, chosen by the pass's first pipeline: a pipeline that tests (and may write)
-		// stencil needs its own comparison here first (see the header's note)
-		SEDX_CORE_ASSERT(!next.depthStencil_State || !next.depthStencil_State->IsStencilTestEnabled(),
-			"CanContinueRenderPass doesn't compare stencil state");
+		// The stencil ops are the depth ones, chosen by the pass's first pipeline, and stencil state isn't compared here:
+		// a pipeline that tests (and may write) stencil begins its own pass
+		if (next.depthStencil_State && next.depthStencil_State->IsStencilTestEnabled())
+			return false;
 
 		// BeginRenderPass stores the depth only when the pass's first pipeline wrote it
 		const bool writesDepth = next.renderTarget_DepthTexture && next.depthStencil_State && next.depthStencil_State->IsDepthWriteEnabled();
