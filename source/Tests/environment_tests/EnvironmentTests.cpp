@@ -2351,15 +2351,12 @@ TEST_CASE("Tiled lights: which lights the tiles take", "[environment][lights]")
 	spot.spot = true;
 	CHECK(IsTiledLight(spot));
 
-	// Shadowed, volumetric, area and directional lights are looped over for every pixel
+	// Shadowed, area and directional lights are looped over for every pixel
 	LightTileCandidate light = spill;
 	light.shadows = true;
 	CHECK_FALSE(IsTiledLight(light));
-	light = spill;
-	light.screenSpaceShadows = true;
-	CHECK_FALSE(IsTiledLight(light));
-	light = spill;
-	light.volumetric = true;
+	light = spot;
+	light.shadows = true;
 	CHECK_FALSE(IsTiledLight(light));
 	light = spill;
 	light.point = false;	// an area or directional light

@@ -43,9 +43,10 @@ namespace SceneryEditorX
 	 * only and unit tested.
 	 *
 	 * The light table (Renderer::UpdateLights) holds the sun in slot 0, then every light the light pass must loop over for
-	 * every pixel (shadowed, volumetric, area and directional lights: "global" lights), then the lights the tiles take
-	 * (point and spot lights with a range and no shadows: airport spill lights), nearest the camera first. Two compute
-	 * passes (light_tile.slang) then build one storage buffer of uints:
+	 * every pixel (shadowed, area and directional lights: "global" lights), then the lights the tiles take
+	 * (point and spot lights with a range and no shadows: airport spill lights), nearest the camera first. UpdateLights
+	 * passes IsTiledLight only what the light pass draws: until Renderer::SCENE_LIGHT_SHADOWS_DRAWN, no light counts as
+	 * shadowed. Two compute passes (light_tile.slang) then build one storage buffer of uints:
 	 *
 	 *   [0, LIGHT_TILE_HEADER_WORDS)         header: [0] tiled lights in view after the cull pass
 	 *   then LIGHT_TILE_MAX_TILED entries     the cull pass's list: LIGHT_TILE_CULL_WORDS uints each, the light's bounding
@@ -133,21 +134,18 @@ namespace SceneryEditorX
 		bool point = false;					// LightType::Point
 		bool spot = false;					// LightType::Spot
 		bool shadows = false;				// LightFlags::Shadows
-		bool screenSpaceShadows = false;	// LightFlags::ShadowsScreenSpace
-		bool volumetric = false;			// LightFlags::Volumetric
 		float range = 0.0f;					// meters; the light reaches no farther (light.slang's attenuation window)
 	};
 
 	/**
-	 * @brief Whether a light can go through the tiles: a point or spot light with a range, no shadows and no volumetrics.
-	 * The others (the sun, area lights, shadowed or volumetric lights) are looped over for every pixel.
+	 * @brief Whether a light can go through the tiles: a point or spot light with a range and no shadows.
+	 * The others (the sun, area lights, shadowed lights) are looped over for every pixel.
 	 * @param light The light.
 	 * @return True for a tiled light.
 	 */
 	[[nodiscard]] inline bool IsTiledLight(const LightTileCandidate &light)
 	{
-		return (light.point || light.spot) && !light.shadows && !light.screenSpaceShadows && !light.volumetric &&
-			std::isfinite(light.range) && light.range > 0.0f;
+		return (light.point || light.spot) && !light.shadows && std::isfinite(light.range) && light.range > 0.0f;
 	}
 
 	/** @brief A light's bounding sphere in world space. */

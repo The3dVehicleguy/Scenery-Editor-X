@@ -299,7 +299,7 @@ namespace SceneryEditorX
 			if (!cmdList->IsStickyInvalid())
 			{
 				target->SetLayout(Layout::ImageLayout::General, cmdList, 0, 0);
-				cmdList->SetTexture(Renderer_BindingsUav::tex_sss, target);	// the RWTexture2DArray (binding 105)
+				cmdList->SetTexture(Renderer_BindingsUav::tex_cloud_shadows, target);	// the RWTexture2DArray (binding 105)
 				cmdList->Dispatch((target->GetWidth() + 7) / 8, (target->GetHeight() + 7) / 8, 1);
 				s_CloudShadowHash = hash;
 			}

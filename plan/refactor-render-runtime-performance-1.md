@@ -98,11 +98,53 @@ tree (`resources/shaders/`). The findings below are the ones that survived, with
 - **FND-029 (bug)**: `light.slang`'s `main_comp` stores without checking `thread_id < resolution`, so the edge threads
   of a frame whose size is not a multiple of the group size write out of bounds.
 - **FND-030 (bug)**: `fog.slang` reads its density from `pass_get_f3_value().y`, which now carries the light count.
+- **FND-031 (confirmed)**: the scene lights' 8192 x 8192 D32 shadow atlas (256 MB of VRAM) is never drawn into: no pass
+  renders scene-light shadow maps (the sun's are the cascades), yet `UpdateShadowAtlas` packed rectangles for every
+  shadowed light (0.36 ms at KORD at night) and a shadowed light would compare against depths nothing wrote. Only X-Plane
+  spill lights exist today, created unshadowed.
+- **FND-032 (confirmed)**: the screen-space shadow pass (`Pass_ScreenSpaceShadows`, `sss_bend`) has no caller, so its
+  array is never written, yet `light.slang` read it for lights flagged for screen-space shadows (in that slot: whatever
+  was bound last, the cloud shadow cascades).
+- **FND-033 (confirmed)**: the bounding-box buffer (512 KB) was cleared and uploaded every frame for the per-draw
+  indirect cull, which no longer exists; no shader reads it.
+- **FND-034**: the frame constants' `cloud_coverage` / `cloud_shadows` are always 0; the dead `lighting` / `skysphere`
+  chain read them, and so did `light.slang`'s `sample_cloud_shadow` (removed in TASK-017), which returned 1 because both
+  were 0 (`cloud_shadows.slang` has its own constants).
+- **FND-035**: `fast_sqrt` (an integer bit trick, -2.2% to +4.5% off) computed the g-buffer's camera distance (the
+  terrain's lit / far fades, the water normal fade, the specular anti-aliasing weight), the tangent normal's z, the
+  specular anti-aliasing roughness, SSAO's `fast_acos` and the instance rotation quaternion. Upright instances never
+  take the quaternion's identity branch (the octahedral up decodes to y = 0.999992), so the non-unit quaternion drew
+  every CPU-instanced 3D tree up to 4.5% narrower, depending on its yaw (height unchanged). A GPU `sqrt` is one
+  instruction.
+- **FND-036 (not changed)**: the scene-light GGX (`brdf.slang` `D_GGX`, `+ FLT_MIN` in the denominator) caps the peak
+  of a highlight on smooth surfaces: at a highlight's center it is 1 + 1e-8 / (pi alpha^4) times dimmer than GGX, so
+  the epsilon dominates below alpha 0.0075 (roughness 0.087): about 3 times for a puddle at the default water film gloss
+  0.95 (roughness 0.08), about 80 times at roughness 0.05, up to about 3500 times for X-Plane art at gloss 1 (roughness
+  0.03125). The sun's GGX (`environment_lighting.slang`) has no such floor. Not unified (TASK-023): either way changes the night image; it
+  needs comparing with X-Plane 12 at a wet test airport first.
+- **FND-037**: the per-pass GPU timer counters keep the last value of a scope that no longer runs: "brdf lut" (made
+  once) reads 0.33 ms in every report. The total is measured from the frame's first to last stamp and is right.
+- **FND-038**: `Pass_Lut_BrdfSpecular` pushes no constants, yet `light_integration.slang` chose between the BRDF table
+  and its environment-filter mode by `pass_get_f3_value().y > 1`: whatever the command buffer last pushed, or nothing
+  defined if no pass had pushed yet. The table came out right because that value was never above 1. TASK-022 removed
+  the filter mode and the read with it.
+- **FND-039 (confirmed)**: the cascade shadow casters (`depth_light.slang`, pipeline `csm_casters`) export the whole
+  g-buffer vertex, 8 interpolants per vertex of every cascade, to a fragment shader that reads 3 (the validation layer's
+  `OutputNotConsumed`). The pass had its own varyings until the forest LOD switch needed the world position.
+- **FND-040 (confirmed)**: a second review of what TASK-017 - TASK-023 removed found more left without a user: the
+  4096 x 4096 RGBA16F `blur` target (128 MiB) and the `outline` target, made for deleted shaders; 12 `Renderer_Shader`
+  cases without a registration; `LightFlags::ShadowsScreenSpace` / `Volumetric`, which nothing reads; the light record's
+  screen-space shadow slice, the draw record's AABB index and the AABB's occluder flag, written or read by nothing;
+  `DrawIndexedIndirectCount`, `SetF2Value` / `SetF3Value2` and their shader getters; declared bindings no shader reads
+  (`tex_uav3`, the texture-compression UAVs, the bindless `aabbs`, the cloud noise SRVs); helpers in `resources`,
+  `depth`, `transforms`, `common` and `terrain` whose callers were the deleted files; `math.slang` down to SSAO's
+  `fast_acos`; water's own copy of `sample_material_texture`; bloom's fallback entry point, which no registration
+  compiles; and the line and icon buffers, which nothing draws.
 
 ### Requirements
 
 - **REQ-001**: No visible change from a performance task: captures of the same scenarios before and after match,
-  except where a bug fix means to change the image (FND-028 - FND-030).
+  except where a bug fix means to change the image (FND-028 - FND-030, FND-035).
 - **REQ-002**: Every change builds and behaves the same on Windows, Linux and macOS.
 - **REQ-003**: Each phase is measured with `--perf-log` at KORD by day and at night, with the per-pass CPU timers
   ("Record: ...") added in TASK-006, and the numbers are recorded here.
@@ -141,20 +183,24 @@ tree (`resources/shaders/`). The findings below are the ones that survived, with
 | TASK-015 | `CollectObjectLights` evaluates a lit placement again only when its datarefs or placement change | | |
 | TASK-016 | `ReadDatarefs` resolves dataref names to handles once per object | | |
 
-### Phase 3 - Shaders: fixes, dead code, consolidation (FND-019 - FND-030)
+### Phase 3 - Shaders: fixes, dead code, consolidation (FND-019 - FND-037)
 
 | Task | Description | Completed | Date |
 | -------- | --------------------- | --------- | ---------- |
-| TASK-017 | Shadowed and directional lights read the shadow atlas from the slot `Pass_Light` binds it to; cloud shadows bound or their read removed (FND-028) | | |
-| TASK-018 | `light.slang` returns for threads past the frame's size (FND-029) | | |
-| TASK-019 | `fog.slang` takes its density from its own constant, not the light count (FND-030) | | |
-| TASK-020 | The g-buffer stores the material's ordinal (index / stride) and the shaders multiply it back; exact to 2048 materials (FND-019) | | |
-| TASK-021 | `light_volumetric` write, target and fog import removed (FND-022) | | |
-| TASK-022 | Unrequested registrations, the duplicate `light_integration`, the `INDIRECT_DRAW` variants and the dead shader files removed (FND-025) | | |
-| TASK-023 | One GGX D, Smith visibility, Schlick, `sample_material_texture`, flag accessors and phase function; `luminance.slang` on Rec. 709 or removed; `fast_*` removed (FND-021, FND-027) | | |
-| TASK-024 | `light_tile.slang` scans with wave operations (FND-026) | | |
-| TASK-025 | Startup compiles independent programs in parallel (FND-024) | | |
+| TASK-017 | Shadowed and directional lights read the shadow atlas from the slot `Pass_Light` binds it to (`tex`); the cloud shadow read removed from `light.slang` (the sun's cloud shadows are `environment_lighting.slang`'s) (FND-028) | ✅ | 2026-12-13 |
+| TASK-018 | `light.slang` returns for threads past the frame's size (FND-029) | ✅ | 2026-12-13 |
+| TASK-019 | `fog.slang` deleted with the rest of the dead chain: its only live importer was `light.slang`'s volumetric fog (TASK-021) (FND-030) | ✅ | 2026-12-13 |
+| TASK-020 | The material table holds one entry per material at its ordinal (index / `MATERIAL_SLOT_STRIDE`, 36); the g-buffer stores the ordinal, exact in FP16 up to 2048 (`MAX_MATERIALS` 1820); `GetMaterial()` divides; the table is 1820 entries, not 65536, and an upload writes one entry per material, not 36 (FND-019) | ✅ | 2026-12-13 |
+| TASK-021 | `light_volumetric` write, target and fog import removed (FND-022) | ✅ | 2026-12-13 |
+| TASK-022 | Unrequested registrations (12), the duplicate `light_integration` and its environment-filter mode, bloom's `BLEND_FRAME`, the `INDIRECT_DRAW` variants with their buffers and bindings, the non-CSM `depth_light`, the uncalled screen-space shadow pass, its target and the Bend dispatch-list header it alone used (with its Apache-2.0 notice), and 37 dead shader files (about 10,800 lines) removed (FND-025, FND-032, FND-033) | ✅ | 2026-12-13 |
+| TASK-023 | One `sample_material_texture` (`xp_material.slang`) and one Cornette-Shanks phase; `luminance.slang` removed (no caller); `fast_sqrt` / `fast_length` / `fast_sin` / `fast_cos` removed, `fast_acos` on `sqrt`; helpers of removed features gone (micro-shadowing, multi-scatter energy, volumetric attenuation, `rotation_from_to`). GGX D / Smith / Schlick stay two (FND-036); the material flag accessors stay on both structs (the material and the surface built from it) (FND-021, FND-027, FND-035) | ✅ | 2026-12-13 |
+| TASK-024 | `light_tile.slang` scans with wave operations (FND-026). Deferred to Phase 2: the light tiles take 0.17 - 0.46 ms, most of it each tile testing every light in view, not the scan; and a wave prefix sum needs subgroups made of consecutive invocations, which Vulkan doesn't promise | | |
+| TASK-025 | Startup compiles independent programs in parallel (FND-024). Deferred: with a warm cache the 73 startup programs (71 after TASK-022) load within the same second; only a cold cache compiles | | |
 | TASK-026 | A slimmer light record for the tiled lights (FND-023) | | |
+| TASK-029 | `SCENE_LIGHT_SHADOWS_DRAWN` (off until a pass draws scene-light shadow maps): the atlas is 1 x 1 (256 MB of VRAM back), `UpdateShadowAtlas` doesn't run, no light uploads the shadowed flag, and shadow / screen-space / volumetric flags no longer keep a light off the tiles (FND-031, FND-032) | ✅ | 2026-12-13 |
+| TASK-030 | The frame constants' cloud fields become padding (same layout); their accessors and the unused `cvar_cloud_coverage` removed (FND-034) | ✅ | 2026-12-13 |
+| TASK-031 | The GPU timer zeroes the counter of a scope that didn't run in the frame it reports (FND-037) | ✅ | 2026-12-13 |
+| TASK-032 | The cascade casters get their own varyings: clip position, UV, world position, material (FND-039); what FND-040 lists is removed, the unused GPU fields become padding at the same offsets, `tex_uav_sss` is named for the cloud shadows it holds, `fast_acos` moves into `ssao.slang`, and water uses `xp_material`'s `sample_material_texture` with its sampler as a parameter | ✅ | 2026-12-13 |
 
 ### Phase 4 - Later
 
@@ -228,6 +274,43 @@ What Phase 1 leaves, by the new timers: `UpdateDrawCalls` still takes 14 ms at K
 25,697 active CPU draw-list entries to draw 385), the forward transparent pass records in 2.3 ms at KDEN, and at night
 the main thread spends about 14 ms in `Objects: animation, LOD, lights` and the render thread 6 - 8 ms on lights
 (Phase 2).
+
+**Phase 3** (TASK-017 - TASK-023, TASK-029 - TASK-032), Phase 1 -> Phase 3, the final build on an idle machine:
+
+| View | fps | Render thread | Main thread | VRAM (MiB) |
+|---|---|---|---|---|
+| KORD `aerial_sunp40` | 59.9 -> 59.9 | 9.3 -> 8.6 | 3.4 -> 3.3 | 2383 -> 1928 |
+| KORD `aerial_night` | 31.4 -> 29.9 | 16.5 -> 17.2 | 15.0 -> 16.1 | 2411 -> 1963 |
+| KORD `rwy_night` | 29.1 -> 26.3 | 18.7 -> 20.3 | 15.3 -> 17.2 | 2415 -> 1966 |
+| KDEN `rwy_sunp40` | 36.6 -> 36.0 | 21.0 -> 21.8 | 6.0 -> 5.8 | 7460 -> 7017 |
+| KDEN `aerial_sunp40` | 43.1 -> 43.9 | 17.1 -> 16.8 | 5.9 -> 5.8 | 7452 -> 7014 |
+| KDEN `aerial_night` | 27.3 -> 27.4 | 21.1 -> 21.1 | 15.2 -> 15.2 | 7561 -> 7025 |
+| LEBL `aerial_night` | 47.1 -> 49.3 | 13.9 -> 13.2 | 7.0 -> 6.9 | 2441 -> 1992 |
+| EGLL `rwy_night` | 54.5 -> 58.7 | 10.2 -> 9.4 | 8.0 -> 7.4 | 5213 -> 4761 |
+| OMDB `rwy_night` | 50.9 -> 55.3 | 11.5 -> 10.5 | 8.0 -> 7.3 | 2545 -> 2094 |
+
+Phase 3 fixes and removes; it was not meant to change the frame time, and it doesn't beyond the noise between runs.
+Three more captures of the same build at KORD at night put its main thread at 14.8 - 16.1 ms (`aerial_night`) and 15.1 -
+17.2 ms (`rwy_night`), around Phase 1's single 15.0 and 15.3 ms; code Phase 3 didn't touch (`Objects: animation, LOD,
+lights`) varies as much. The GPU allocations shrink by 440 - 535 MiB in every view: the 256 MiB shadow atlas, the
+128 MiB `blur` target, the screen-space shadow array, the `outline` and volumetric targets and the indirect buffers.
+Without `UpdateShadowAtlas` (0.36 ms at KORD at night), `Lights: sort out` takes about 0.2 ms more: the atlas's walk over
+every light entity had brought the light components into the cache just before it.
+
+The GPU times of these views can't be compared from run to run. At the 60 fps cap the GPU is about 30 % busy and the
+driver moves its clock between 285 and 1770 MHz within one capture, so KORD `aerial_sunp40`'s shadow pass measured
+1.46, 2.56, 3.76 and 3.82 ms with the same shaders. What the GPU runs was compared instead: every registered program
+was compiled before and after and its SPIR-V optimized and compared (TEST-004). Before TASK-032, 68 programs were
+identical; every program that reads material parameters gained one integer division (the ordinal, TASK-020); the
+CPU-instanced vertex shaders gained one `sqrt`, the g-buffer's fragment shaders two and SSAO three (FND-035); the light
+pass lost about 1,100 instructions (TASK-017, TASK-021) and the BRDF table its mode branch (FND-038). TASK-032 changes
+the code of the four cascade programs only (3 interpolants instead of 8); five others differ in ID numbering alone.
+
+The captures match Phase 1 (TEST-002): KORD `aerial_night` and `rwy_night` differ in at most 449 pixels by more than
+6 % (their flashing lights; 433 in Phase 1), every other view in 117 or fewer, and KDEN `rwy_sunp40` in none. Once KDEN
+`aerial_sunp40` differed in 1,953: two captures of the same build differ there by 1,942, the parked aircraft and
+service vehicles caught in another pose. The Debug build's validation layer (core, synchronization and best practices)
+reports no errors at KORD by day or at night.
 
 ## 7. Risks & Assumptions
 

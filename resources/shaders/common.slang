@@ -30,7 +30,6 @@
  */
 import resources;
 import color;
-import math;
 import constants;
 
 /*------------------------------------------------------------------------------
@@ -82,14 +81,11 @@ public float4 validate_output(float4 value)
 }
 
 /*------------------------------------------------------------------------------
-    PACK/UNPACK
+    UNPACK
 ------------------------------------------------------------------------------*/
 public float3 unpack(float3 value) { return value * 2.0f - 1.0f; }
-public float3 pack(float3 value) { return value * 0.5f + 0.5f; }
 public float2 unpack(float2 value) { return value * 2.0f - 1.0f; }
-public float2 pack(float2 value) { return value * 0.5f + 0.5f; }
 public float unpack(float value) { return value * 2.0f - 1.0f; }
-public float pack(float value) { return value * 0.5f + 0.5f; }
 
 
 /*------------------------------------------------------------------------------
@@ -169,34 +165,8 @@ public float2 direction_sphere_uv(float3 direction)
 }
 
 /*------------------------------------------------------------------------------
-    OCCLUSION/SHADOWING
-------------------------------------------------------------------------------*/
-// The Technical Art of Uncharted 4 - http://advances.realtimerendering.com/other/2016/naughty_dog/index.html
-public float microw_shadowing_nt(float n_dot_l, float ao)
-{
-    float aperture = 2.0f * ao * ao;
-    return saturate(abs(n_dot_l) + aperture - 1.0f);
-}
-
-// Chan 2018, "Material Advances in Call of Duty: WWII"
-public float microw_shadowing_cod(float n_dot_l, float visibility)
-{
-    float aperture = rsqrt(1.0 - visibility);
-    float microShadow = saturate(n_dot_l * aperture);
-    return microShadow * microShadow;
-}
-
-/*------------------------------------------------------------------------------
     MISC
 ------------------------------------------------------------------------------*/
-public bool is_valid_uv(float2 value) { return (value.x >= 0.0f && value.x <= 1.0f) && (value.y >= 0.0f && value.y <= 1.0f); }
-
-public float screen_fade(float2 uv)
-{
-    float2 fade = max(0.0f, 12.0f * abs(uv - 0.5f) - 5.0f);
-    return saturate(1.0f - dot(fade, fade));
-}
-
 // find good arbitrary axis vectors to represent U and V axes of a plane, given just the normal. ported from UnMath.h
 public void find_best_axis_vectors(float3 In, out float3 Axis1, out float3 Axis2)
 {

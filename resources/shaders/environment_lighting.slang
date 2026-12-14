@@ -59,14 +59,6 @@ static const float MOON_ANGULAR_RADIUS = 0.00452f;	// rad (mean distance)
 static const float NIGHT_SKY_NITS = 2e-4f;			// Airglow and starlight of a moonless sky (ASSUMPTION: 22 mag/arcsec^2)
 static const float SUN_MIN_ALPHA = 0.005f;			// GGX alpha floor: about the sun disc's angular radius, so mirrors stay in range
 
-/* @brief Cornette-Shanks phase function (per steradian), as the CPU sky model uses for the Mie lobe. */
-public float xp_mie_phase(float cos_theta, float g)
-{
-    const float g2 = g * g;
-    const float denominator = (2.0f + g2) * pow(max(1.0f + g2 - 2.0f * g * cos_theta, 1e-4f), 1.5f);
-    return 3.0f / (8.0f * PI) * (1.0f - g2) * (1.0f + cos_theta * cos_theta) / denominator;
-}
-
 // Sky sample i (0 zenith, 1-3 horizon toward / beside / away from the sun, 4-6 the same 30 degrees up)
 static float3 sky_sample(uint i, bool mie)
 {
@@ -114,7 +106,7 @@ public float3 xp_sky_radiance(float3 direction)
 
     const float up = max(elevation, 0.0f);
     float3 sky = sky_interpolate(up, azimuth, false);
-    sky += sky_interpolate(up, azimuth, true) * xp_mie_phase(dot(direction, sun), buffer_environment.mie.w);
+    sky += sky_interpolate(up, azimuth, true) * cornette_shanks_phase(dot(direction, sun), buffer_environment.mie.w);
     sky += NIGHT_SKY_NITS;
 
     // Below the horizon the ground, blended in over the first few degrees

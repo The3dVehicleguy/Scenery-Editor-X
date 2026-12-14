@@ -46,6 +46,7 @@
 #include <array>
 #include <cstddef>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <thread>
 #include <unordered_set>
@@ -143,10 +144,6 @@ namespace SceneryEditorX
 	static bool s_LightOrderValid = false;
 	static constexpr float LIGHT_ORDER_CAMERA_MOVE = 10.0f; // meters; ASSUMPTION
 	static uint32_t s_DrapeDrawCount = 0;	// Visible drapes this frame (UpdateDrawCalls), a --perf-log counter
-
-	// per-frame rotated buffers
-	std::array<Renderer::IndirectFrameResource, DRAW_DATA_BUFFER_COUNT> Renderer::m_FrameResources;
-	uint32_t Renderer::m_FrameResource_Index = 0;
 
 	Scope<FrameSync> Renderer::m_FrameSync = nullptr;
 	Scope<CommandPool> Renderer::m_CommandPool = nullptr;
@@ -792,7 +789,7 @@ namespace SceneryEditorX
 		*/
 
 		// Allocates every GetStructuredBuffers() slot read each frame (UpdateMaterials, UpdateLights,
-		// UpdateBoundingBoxes, WriteDrawData, ...) plus the per-frame indirect buffers, exactly once.
+		// WriteDrawData, ...) exactly once.
 		CreateBuffers();
 		CreateDepthStencilStates();
 		CreateRasterizerStates();
@@ -890,21 +887,6 @@ namespace SceneryEditorX
 				}
 			}
 			SEDX_CORE_TRACE_TAG("Renderer", "Structured buffers destroyed");
-		}
-
-		// Per-frame indirect-draw buffers live in a static array; release them while the allocator is
-		// alive instead of in the CRT static-destructor phase.
-		for (IndirectFrameResource& frameResource : m_FrameResources)
-		{
-			for (Ref<Buffer>* buffer : { &frameResource.m_DrawArgs, &frameResource.m_DrawData, &frameResource.m_DrawArgs_Out,
-										 &frameResource.m_DrawData_Out, &frameResource.m_DrawCount })
-			{
-				if (*buffer)
-				{
-					(*buffer)->Destroy();
-					buffer->Reset();
-				}
-			}
 		}
 
 		// Destroy frame resources
@@ -1052,10 +1034,6 @@ namespace SceneryEditorX
 				GeometryBuffer::BuildIfDirty();
 			}
 
-			// rotate per-frame buffers to avoid cpu-gpu race conditions without stalling; 
-			// this allows the CPU to write to one buffer while the GPU reads from another, with a safe number of buffers in flight as a cushion
-			RotateFrameBuffers();
-
 			{
 				SEDX_PERF_SCOPE("Render: UpdateDrawCalls");
 				UpdateDrawCalls(m_CmdList_Present);
@@ -1121,10 +1099,13 @@ namespace SceneryEditorX
 						SEDX_PERF_SCOPE("Render: Lights changed (upload)");
 						// Only the tiled lights' order is stale: the shadowed lights are global ones (light_tiles.h
 						// IsTiledLight), which keep their slots, so their atlas rectangles stand
-						if (initialize || lightsChanged)
+						if constexpr (SCENE_LIGHT_SHADOWS_DRAWN)
 						{
-							SEDX_PERF_SCOPE("Lights: shadow atlas");
-							UpdateShadowAtlas();
+							if (initialize || lightsChanged)
+							{
+								SEDX_PERF_SCOPE("Lights: shadow atlas");
+								UpdateShadowAtlas();
+							}
 						}
 						UpdateLights(m_CmdList_Present);
 						BindlessManager::UpdateBuffer(BindlessResource::LightParameters, GetBuffer(Renderer_Buffer::LightParameters));
@@ -1173,12 +1154,11 @@ namespace SceneryEditorX
 				}
 
 #pragma endregion
-#pragma region AABBs (always, they change with entity transforms)
+#pragma region AABBs
 
+				// No shader reads the bounding boxes since the per-draw indirect cull went (gpu_cull.slang culls the GPU
+				// scene's own instances): the bindless slot, whose set number the later slots follow, keeps a placeholder
 				{
-					SEDX_PERF_SCOPE("Render: AABBs");
-					UpdateBoundingBoxes(m_CmdList_Present);
-
 					static bool aabbs_descriptor_set = false;
 					if (!aabbs_descriptor_set)
 					{
@@ -1241,46 +1221,6 @@ namespace SceneryEditorX
 				}
 
 #pragma endregion
-#pragma region Indirect Draw Buffers
-
-				if (m_Indirect_DrawCount > 0)
-				{
-					Buffer* args_buffer = GetBuffer(Renderer_Buffer::IndirectDrawArgs);
-					if (!args_buffer)
-					{
-						SEDX_CORE_ERROR_TAG("Renderer", "IndirectDrawArgs buffer is null — skipping indirect buffer upload");
-					}
-					else
-					{
-						args_buffer->ResetOffset();
-						args_buffer->Update(m_CmdList_Present, &m_Indirect_DrawArgs[0], args_buffer->GetStride() * m_Indirect_DrawCount);
-					}
-
-					Buffer* data_buffer = GetBuffer(Renderer_Buffer::IndirectDrawData);
-					if (!data_buffer)
-					{
-						SEDX_CORE_ERROR_TAG("Renderer", "IndirectDrawData buffer is null — skipping indirect buffer upload");
-					}
-					else
-					{
-						data_buffer->ResetOffset();
-						data_buffer->Update(m_CmdList_Present, &m_Indirect_DrawData[0], data_buffer->GetStride() * m_Indirect_DrawCount);
-					}
-
-					// reset count, the cull shader atomically increments it
-					uint32_t zero = 0;
-					Buffer* count_buffer = GetBuffer(Renderer_Buffer::IndirectDrawCount);
-					if (!count_buffer)
-					{
-						SEDX_CORE_ERROR_TAG("Renderer", "IndirectDrawCount buffer is null — skipping count reset");
-					}
-					else
-					{
-						count_buffer->ResetOffset();
-						count_buffer->Update(m_CmdList_Present, &zero, sizeof(uint32_t));
-					}
-				}
-#pragma endregion
 #pragma region GPU scene
 
 				// Instances, batches and draw commands; before anything binds this frame (it may grow bindless buffers)
@@ -1319,7 +1259,6 @@ namespace SceneryEditorX
 
 			{
 				m_Lines_Vertices.clear();
-				m_Icons.clear();
 			}
 	
 			// only count frames that actually rendered
@@ -2752,8 +2691,8 @@ namespace SceneryEditorX
 		m_DrawCalls_Water_Count   = 0;
 		m_Transparents_Present    = false;
 
-		// The per-draw indirect path (indirect_cull) stays off: GpuScene draws the deferred geometry instead.
-		m_Indirect_DrawCount = 0;
+		// Timed in stages for the perf log (the walk dominates at the large airports)
+		std::optional<Perf::ScopedTimer> stage(std::in_place, "DrawCalls: camera and cascades");
 
 		// The camera frustum in the GPU conventions (the scene Camera's own projection is GL-style)
 		ViewFrustum frustum;
@@ -2796,9 +2735,13 @@ namespace SceneryEditorX
 		static WorldMatrixCache s_DrawWorlds;
 		s_DrawWorlds.Begin();
 
+		stage.emplace("DrawCalls: active list");
+		const std::vector<Entity *> &activeEntities = GetActiveCpuDrawEntities();
+		stage.emplace("DrawCalls: walk");
+
 		// collect draw calls: renderables the GPU scene doesn't draw, plus the blended part of the ones it does (the active
 		// entries of the CPU draw list; the tests below still decide)
-		for (Entity* entity : GetActiveCpuDrawEntities())
+		for (Entity* entity : activeEntities)
 		{
 			if (!entity || !entity->GetActive())
 				continue;
@@ -2877,7 +2820,6 @@ namespace SceneryEditorX
 			Renderer_DrawCall drawCall;
 			drawCall.renderable         = renderable;
 			drawCall.lodIndex           = std::min(renderable->GetLodIndex(), renderable->GetLodCount() - 1);
-			drawCall.isOccluder         = false;
 			drawCall.cameraVisible      = inView;
 			drawCall.gpuDriven          = gpuDriven;
 			drawCall.instanceIndex      = 0;
@@ -2891,6 +2833,8 @@ namespace SceneryEditorX
 			if (inView)
 				m_DrawCalls[m_DrawCall_Count++] = drawCall;
 		}
+
+		stage.emplace("DrawCalls: sort");
 
 		// sort: opaque before transparent; among the opaque ones everything else (by material, to minimize state changes)
 		// before the drapes, which go in their drape order: the g-buffer draws them painter's-style, later on top
@@ -3051,8 +2995,6 @@ namespace SceneryEditorX
 		frame.gamma                 = 2.2f;
 		frame.camera_exposure       = 1.0f;
 		frame.wind                  = Scene::GetWind();
-		frame.cloud_coverage        = 0.0f;
-		frame.cloud_shadows         = 0.0f;
 		frame.light_base            = s_LightTableRegion * MAX_ARRAY_SIZE;
 		frame.light_count           = m_Count_ActiveLights;
 
@@ -3360,7 +3302,6 @@ namespace SceneryEditorX
 		entry.material_index			= matIndex;
 		entry.drape_rank				= 0;
 		entry.is_transparent			= isTransparent;
-		entry.aabb_index				= 0;
 		entry.pick_id					= pickId;
 
 		// the draw data buffer is a single large allocation partitioned into per-frame regions;
@@ -3424,13 +3365,17 @@ namespace SceneryEditorX
 
 	void Renderer::UpdateMaterials(CommandList *cmdList)
 	{
-		static std::array<ShaderBuffer_Material, MAX_MATERIAL_TEXTURES> properties;
+		// One parameter entry per material, at the material's ordinal (its first texture slot / MATERIAL_SLOT_STRIDE): the
+		// g-buffer keeps the ordinal in the FP16 normal's alpha, exact up to 2048, where the slot index was exact only to
+		// the 228th material. Entries are uploaded up to the last ordinal written, not one per texture slot.
+		static_assert(MATERIAL_SLOT_STRIDE == 9 * MaterialAsset::SLOTS_PER_TEXTURE, "resources.slang material_slot_stride");
+		static_assert(MAX_MATERIALS <= 2048, "the g-buffer's FP16 alpha holds material ordinals exactly up to 2048");
+		static std::array<ShaderBuffer_Material, MAX_MATERIALS> properties;
 		static std::unordered_set<const MaterialAsset*> uniqueMaterials;
 		static bool reportedFull = false;
-		static uint32_t previousCount = 0; // slots written last time (the tables hold MAX_MATERIAL_TEXTURES entries)
-		uint32_t count = 0;
+		static uint32_t previousCount = 0; // texture slots written last time
+		uint32_t count = 0;	// texture slots written: the next material's index
 		uint32_t dropped = 0;
-		constexpr uint32_t slotsPerMaterial = 9 * MaterialAsset::SLOTS_PER_TEXTURE;
 
 		auto update_material = [&count, &dropped](MaterialAsset* material)
 		{
@@ -3439,90 +3384,91 @@ namespace SceneryEditorX
 				return;
 
 			// A full table draws the rest with the first material instead of writing past the arrays
-			if (count + slotsPerMaterial > MAX_MATERIAL_TEXTURES)
+			if (count + MATERIAL_SLOT_STRIDE > MAX_MATERIAL_TEXTURES)
 			{
 				material->SetIndex(0);
 				++dropped;
 				return;
 			}
 			{
+				ShaderBuffer_Material &entry = properties[count / MATERIAL_SLOT_STRIDE];
 
-				properties[count].local_width           = material->GetProperty(MaterialClass::SceneWidth);
-				properties[count].local_height          = material->GetProperty(MaterialClass::SceneHeight);
-				properties[count].color.x               = material->GetProperty(MaterialClass::ColorR);
-				properties[count].color.y               = material->GetProperty(MaterialClass::ColorG);
-				properties[count].color.z               = material->GetProperty(MaterialClass::ColorB);
-				properties[count].color.w               = material->GetProperty(MaterialClass::ColorA);
-				properties[count].tiling_uv.x           = material->GetProperty(MaterialClass::TextureTilingX);
-				properties[count].tiling_uv.y           = material->GetProperty(MaterialClass::TextureTilingY);
-				properties[count].offset_uv.x           = material->GetProperty(MaterialClass::TextureOffsetX);
-				properties[count].offset_uv.y           = material->GetProperty(MaterialClass::TextureOffsetY);
-				properties[count].invert_uv.x           = material->GetProperty(MaterialClass::TextureInvertX);
-				properties[count].invert_uv.y           = material->GetProperty(MaterialClass::TextureInvertY);
-				properties[count].roughness_mul         = material->GetProperty(MaterialClass::Roughness);
-				properties[count].metallic_mul          = material->GetProperty(MaterialClass::Metalness);
-				properties[count].normal_mul            = material->GetProperty(MaterialClass::Normal);
-				properties[count].height_mul            = material->GetProperty(MaterialClass::Height);
-				properties[count].anisotropic           = material->GetProperty(MaterialClass::Anisotropic);
-				properties[count].anisotropic_rotation  = material->GetProperty(MaterialClass::AnisotropicRotation);
-				properties[count].clearcoat             = material->GetProperty(MaterialClass::Clearcoat);
-				properties[count].clearcoat_roughness   = material->GetProperty(MaterialClass::Clearcoat_Roughness);
-				properties[count].sheen                 = material->GetProperty(MaterialClass::Sheen);
-				properties[count].subsurface_scattering = material->GetProperty(MaterialClass::SubsurfaceScattering);
-				properties[count].world_space_uv        = material->GetProperty(MaterialClass::WorldSpaceUv);
+				entry.local_width           = material->GetProperty(MaterialClass::SceneWidth);
+				entry.local_height          = material->GetProperty(MaterialClass::SceneHeight);
+				entry.color.x               = material->GetProperty(MaterialClass::ColorR);
+				entry.color.y               = material->GetProperty(MaterialClass::ColorG);
+				entry.color.z               = material->GetProperty(MaterialClass::ColorB);
+				entry.color.w               = material->GetProperty(MaterialClass::ColorA);
+				entry.tiling_uv.x           = material->GetProperty(MaterialClass::TextureTilingX);
+				entry.tiling_uv.y           = material->GetProperty(MaterialClass::TextureTilingY);
+				entry.offset_uv.x           = material->GetProperty(MaterialClass::TextureOffsetX);
+				entry.offset_uv.y           = material->GetProperty(MaterialClass::TextureOffsetY);
+				entry.invert_uv.x           = material->GetProperty(MaterialClass::TextureInvertX);
+				entry.invert_uv.y           = material->GetProperty(MaterialClass::TextureInvertY);
+				entry.roughness_mul         = material->GetProperty(MaterialClass::Roughness);
+				entry.metallic_mul          = material->GetProperty(MaterialClass::Metalness);
+				entry.normal_mul            = material->GetProperty(MaterialClass::Normal);
+				entry.height_mul            = material->GetProperty(MaterialClass::Height);
+				entry.anisotropic           = material->GetProperty(MaterialClass::Anisotropic);
+				entry.anisotropic_rotation  = material->GetProperty(MaterialClass::AnisotropicRotation);
+				entry.clearcoat             = material->GetProperty(MaterialClass::Clearcoat);
+				entry.clearcoat_roughness   = material->GetProperty(MaterialClass::Clearcoat_Roughness);
+				entry.sheen                 = material->GetProperty(MaterialClass::Sheen);
+				entry.subsurface_scattering = material->GetProperty(MaterialClass::SubsurfaceScattering);
+				entry.world_space_uv        = material->GetProperty(MaterialClass::WorldSpaceUv);
 
 				// flags
-				properties[count].flags  = material->HasTextureOfType(MaterialTextureType::Height)             ? (1U << 0)  : 0;
-				properties[count].flags |= material->HasTextureOfType(MaterialTextureType::Normal)             ? (1U << 1)  : 0;
-				properties[count].flags |= material->HasTextureOfType(MaterialTextureType::Color)              ? (1U << 2)  : 0;
-				properties[count].flags |= material->HasTextureOfType(MaterialTextureType::Roughness)          ? (1U << 3)  : 0;
-				properties[count].flags |= material->HasTextureOfType(MaterialTextureType::Metalness)          ? (1U << 4)  : 0;
-				properties[count].flags |= material->HasTextureOfType(MaterialTextureType::AlphaMask)          ? (1U << 5)  : 0;
-				properties[count].flags |= material->HasTextureOfType(MaterialTextureType::Emission)           ? (1U << 6)  : 0;
-				properties[count].flags |= material->HasTextureOfType(MaterialTextureType::Occlusion)          ? (1U << 7)  : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::Terrain)					   ? (1U << 8)  : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::WindAnimation)              ? (1U << 9)  : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::ColorVariationFromInstance) ? (1U << 10) : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::GrassBlades)                ? (1U << 11) : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::Water)                      ? (1U << 13) : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::Tessellation)               ? (1U << 14) : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::EmissiveFromAlbedo)         ? (1U << 15) : 0;
-				properties[count].flags |= (static_cast<uint32_t>(std::clamp(material->GetProperty(MaterialProperty::XpNormalMode), 0.0f, 3.0f)) & 3U) << 16;
-				properties[count].flags |= material->GetProperty(MaterialProperty::XpMaterial)                 ? (1U << 18) : 0;
+				entry.flags  = material->HasTextureOfType(MaterialTextureType::Height)             ? (1U << 0)  : 0;
+				entry.flags |= material->HasTextureOfType(MaterialTextureType::Normal)             ? (1U << 1)  : 0;
+				entry.flags |= material->HasTextureOfType(MaterialTextureType::Color)              ? (1U << 2)  : 0;
+				entry.flags |= material->HasTextureOfType(MaterialTextureType::Roughness)          ? (1U << 3)  : 0;
+				entry.flags |= material->HasTextureOfType(MaterialTextureType::Metalness)          ? (1U << 4)  : 0;
+				entry.flags |= material->HasTextureOfType(MaterialTextureType::AlphaMask)          ? (1U << 5)  : 0;
+				entry.flags |= material->HasTextureOfType(MaterialTextureType::Emission)           ? (1U << 6)  : 0;
+				entry.flags |= material->HasTextureOfType(MaterialTextureType::Occlusion)          ? (1U << 7)  : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::Terrain)					   ? (1U << 8)  : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::WindAnimation)              ? (1U << 9)  : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::ColorVariationFromInstance) ? (1U << 10) : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::GrassBlades)                ? (1U << 11) : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::Water)                      ? (1U << 13) : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::Tessellation)               ? (1U << 14) : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::EmissiveFromAlbedo)         ? (1U << 15) : 0;
+				entry.flags |= (static_cast<uint32_t>(std::clamp(material->GetProperty(MaterialProperty::XpNormalMode), 0.0f, 3.0f)) & 3U) << 16;
+				entry.flags |= material->GetProperty(MaterialProperty::XpMaterial)                 ? (1U << 18) : 0;
 				const uint32_t drapeMode = static_cast<uint32_t>(std::clamp(material->GetProperty(MaterialProperty::XpDrapeMode), 0.0f, 3.0f));
-				properties[count].flags |= (drapeMode & 3U) << 19;
-				properties[count].flags |= material->GetProperty(MaterialProperty::XpFoliage)                  ? (1U << 21) : 0;
+				entry.flags |= (drapeMode & 3U) << 19;
+				entry.flags |= material->GetProperty(MaterialProperty::XpFoliage)                  ? (1U << 21) : 0;
 				// Weather receptivity (weather.slang): the WEATHER mask rides in emission slot 3
-				properties[count].flags |= material->GetTexture(MaterialTextureType::Emission, 3) != nullptr   ? (1U << 22) : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::XpWeatherTransparent)       ? (1U << 23) : 0;
-				properties[count].flags |= material->GetProperty(MaterialProperty::XpSnowAlbedoLuma)           ? (1U << 24) : 0;
-				properties[count].flags |= (static_cast<uint32_t>(std::clamp(material->GetProperty(MaterialProperty::XpLodSwitchMode), 0.0f, 2.0f)) & 3U) << 25;
-				properties[count].flags |= (static_cast<uint32_t>(std::clamp(material->GetProperty(MaterialProperty::XpTextureMap), 0.0f, 3.0f)) & 3U) << 27;
+				entry.flags |= material->GetTexture(MaterialTextureType::Emission, 3) != nullptr   ? (1U << 22) : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::XpWeatherTransparent)       ? (1U << 23) : 0;
+				entry.flags |= material->GetProperty(MaterialProperty::XpSnowAlbedoLuma)           ? (1U << 24) : 0;
+				entry.flags |= (static_cast<uint32_t>(std::clamp(material->GetProperty(MaterialProperty::XpLodSwitchMode), 0.0f, 2.0f)) & 3U) << 25;
+				entry.flags |= (static_cast<uint32_t>(std::clamp(material->GetProperty(MaterialProperty::XpTextureMap), 0.0f, 3.0f)) & 3U) << 27;
 				// A block-compressed X-Plane normal map (BC5 normal) has its blue and alpha in normal slot 3 (xp_material.slang)
-				properties[count].flags |= material->GetTexture(MaterialTextureType::Normal, 3) != nullptr     ? (1U << 29) : 0;
-				properties[count].snow_luma[0] = material->GetProperty(MaterialProperty::XpSnowAlbedoLumaR);
-				properties[count].snow_luma[1] = material->GetProperty(MaterialProperty::XpSnowAlbedoLumaG);
+				entry.flags |= material->GetTexture(MaterialTextureType::Normal, 3) != nullptr     ? (1U << 29) : 0;
+				entry.snow_luma[0] = material->GetProperty(MaterialProperty::XpSnowAlbedoLumaR);
+				entry.snow_luma[1] = material->GetProperty(MaterialProperty::XpSnowAlbedoLumaG);
 				// keep in sync with Surface struct in common_structs.slang
 
-				properties[count].alpha_cutoff = material->GetProperty(MaterialProperty::AlphaCutoff);
-				properties[count].blend_mode   = material->GetProperty(MaterialProperty::BlendMode);
-				properties[count].xp = xMath::Vec4(material->GetProperty(MaterialProperty::XpSpecularGain), material->GetProperty(MaterialProperty::XpSuperRoughness),
+				entry.alpha_cutoff = material->GetProperty(MaterialProperty::AlphaCutoff);
+				entry.blend_mode   = material->GetProperty(MaterialProperty::BlendMode);
+				entry.xp = xMath::Vec4(material->GetProperty(MaterialProperty::XpSpecularGain), material->GetProperty(MaterialProperty::XpSuperRoughness),
 					material->GetProperty(MaterialProperty::XpDefaultF0), material->GetProperty(MaterialProperty::EmissiveNits));
-				properties[count].drape_tiles = xMath::Vec4(material->GetProperty(MaterialProperty::XpTilesX), material->GetProperty(MaterialProperty::XpTilesY),
+				entry.drape_tiles = xMath::Vec4(material->GetProperty(MaterialProperty::XpTilesX), material->GetProperty(MaterialProperty::XpTilesY),
 					material->GetProperty(MaterialProperty::XpTileMapWidth), material->GetProperty(MaterialProperty::XpTileMapHeight));
-				properties[count].drape_decal = xMath::Vec4(material->GetProperty(MaterialProperty::XpDecal0Scale), material->GetProperty(MaterialProperty::XpDecal0Strength),
+				entry.drape_decal = xMath::Vec4(material->GetProperty(MaterialProperty::XpDecal0Scale), material->GetProperty(MaterialProperty::XpDecal0Strength),
 					material->GetProperty(MaterialProperty::XpDecal1Scale), material->GetProperty(MaterialProperty::XpDecal1Strength));
 				for (int key = 0; key < 4; ++key)
 				{
 					// decal 0 RGB, decal 0 alpha, decal 1 RGB, decal 1 alpha: five properties each from XpDecal0KeyR
 					const int first = static_cast<int>(MaterialProperty::XpDecal0KeyR) + key * 5;
 					const auto at = [&](const int offset) { return material->GetProperty(static_cast<MaterialProperty>(first + offset)); };
-					properties[count].drape_decal_key[key] = xMath::Vec4(at(0), at(1), at(2), at(3));
-					(&properties[count].drape_decal_bias.x)[key] = at(4);
+					entry.drape_decal_key[key] = xMath::Vec4(at(0), at(1), at(2), at(3));
+					(&entry.drape_decal_bias.x)[key] = at(4);
 				}
-				properties[count].drape_normal_decal = xMath::Vec4(material->GetProperty(MaterialProperty::XpNormalDecal0Scale), material->GetProperty(MaterialProperty::XpNormalDecal0Gain),
+				entry.drape_normal_decal = xMath::Vec4(material->GetProperty(MaterialProperty::XpNormalDecal0Scale), material->GetProperty(MaterialProperty::XpNormalDecal0Gain),
 					material->GetProperty(MaterialProperty::XpNormalDecal1Scale), material->GetProperty(MaterialProperty::XpNormalDecal1Gain));
-				properties[count].drape_misc = drapeMode == 2
+				entry.drape_misc = drapeMode == 2
 					? xMath::Vec4(material->GetProperty(MaterialProperty::XpDrapeMiscR), material->GetProperty(MaterialProperty::XpDrapeMiscG),
 						material->GetProperty(MaterialProperty::XpDrapeMiscB), material->GetProperty(MaterialProperty::XpDrapeMiscA))
 					: xMath::Vec4(material->GetProperty(MaterialProperty::XpDecalAspect), material->GetProperty(MaterialProperty::XpNormalDecalAspect),
@@ -3533,27 +3479,27 @@ namespace SceneryEditorX
 					{
 						return xMath::Vec4(material->GetProperty(a), material->GetProperty(b), material->GetProperty(c), material->GetProperty(d));
 					};
-					properties[count].terrain_base = vec4(MaterialProperty::XpTerrainProjectedS, MaterialProperty::XpTerrainProjectedT, MaterialProperty::XpTerrainNormalRatio, MaterialProperty::XpTerrainFlags);
-					properties[count].terrain_composite = vec4(MaterialProperty::XpTerrainCompositeS, MaterialProperty::XpTerrainCompositeT, MaterialProperty::XpTerrainCompositeCenter, MaterialProperty::XpTerrainCompositeWidth);
-					properties[count].terrain_slope = vec4(MaterialProperty::XpTerrainHillStart, MaterialProperty::XpTerrainHillEnd, MaterialProperty::XpTerrainCliffStart, MaterialProperty::XpTerrainCliffEnd);
-					properties[count].terrain_slope_scale = vec4(MaterialProperty::XpTerrainHillS, MaterialProperty::XpTerrainHillT, MaterialProperty::XpTerrainCliffS, MaterialProperty::XpTerrainCliffT);
-					properties[count].terrain_lit = vec4(MaterialProperty::XpTerrainLitS, MaterialProperty::XpTerrainLitT, MaterialProperty::XpTerrainLitFadeStart, MaterialProperty::XpTerrainLitFadeEnd);
-					properties[count].terrain_far = vec4(MaterialProperty::XpTerrainFarS, MaterialProperty::XpTerrainFarT, MaterialProperty::XpTerrainFarStart, MaterialProperty::XpTerrainFarEnd);
+					entry.terrain_base = vec4(MaterialProperty::XpTerrainProjectedS, MaterialProperty::XpTerrainProjectedT, MaterialProperty::XpTerrainNormalRatio, MaterialProperty::XpTerrainFlags);
+					entry.terrain_composite = vec4(MaterialProperty::XpTerrainCompositeS, MaterialProperty::XpTerrainCompositeT, MaterialProperty::XpTerrainCompositeCenter, MaterialProperty::XpTerrainCompositeWidth);
+					entry.terrain_slope = vec4(MaterialProperty::XpTerrainHillStart, MaterialProperty::XpTerrainHillEnd, MaterialProperty::XpTerrainCliffStart, MaterialProperty::XpTerrainCliffEnd);
+					entry.terrain_slope_scale = vec4(MaterialProperty::XpTerrainHillS, MaterialProperty::XpTerrainHillT, MaterialProperty::XpTerrainCliffS, MaterialProperty::XpTerrainCliffT);
+					entry.terrain_lit = vec4(MaterialProperty::XpTerrainLitS, MaterialProperty::XpTerrainLitT, MaterialProperty::XpTerrainLitFadeStart, MaterialProperty::XpTerrainLitFadeEnd);
+					entry.terrain_far = vec4(MaterialProperty::XpTerrainFarS, MaterialProperty::XpTerrainFarT, MaterialProperty::XpTerrainFarStart, MaterialProperty::XpTerrainFarEnd);
 				}
 				else if (material->GetProperty(MaterialProperty::Water) > 0.0f)
 				{
 					// water.slang: the tile's water map over the world's x / z
-					properties[count].terrain_base = xMath::Vec4(material->GetProperty(MaterialProperty::XpWaterMapScaleU), material->GetProperty(MaterialProperty::XpWaterMapOffsetU),
+					entry.terrain_base = xMath::Vec4(material->GetProperty(MaterialProperty::XpWaterMapScaleU), material->GetProperty(MaterialProperty::XpWaterMapOffsetU),
 						material->GetProperty(MaterialProperty::XpWaterMapScaleV), material->GetProperty(MaterialProperty::XpWaterMapOffsetV));
 				}
 				else if (material->GetProperty(MaterialProperty::XpMaterial) > 0.0f)
 				{
 					// Draped X-Plane materials (xp_material.slang xp_drape_sample_normal): TEXTURE_NORMAL's ratio, like terrain's
-					properties[count].terrain_base = xMath::Vec4(0.0f, 0.0f, material->GetProperty(MaterialProperty::XpTerrainNormalRatio), 0.0f);
+					entry.terrain_base = xMath::Vec4(0.0f, 0.0f, material->GetProperty(MaterialProperty::XpTerrainNormalRatio), 0.0f);
 				}
 				// Forests with 3D trees (xp_material.slang xp_lod_switch_discard): the distance billboards and meshes switch at
 				if (material->GetProperty(MaterialProperty::XpLodSwitchMode) > 0.0f)
-					properties[count].terrain_base.x = material->GetProperty(MaterialProperty::XpLodSwitchDistance);
+					entry.terrain_base.x = material->GetProperty(MaterialProperty::XpLodSwitchDistance);
 			}
 	
 			// textures, in the order of the material_texture_index_* slots in resources.slang
@@ -3564,6 +3510,8 @@ namespace SceneryEditorX
 				MaterialTextureType::Normal, MaterialTextureType::Occlusion, MaterialTextureType::Emission,
 				MaterialTextureType::Height, MaterialTextureType::AlphaMask, MaterialTextureType::None // packed occlusion/roughness/metalness
 			};
+			static_assert(shaderTextureSlots.size() * MaterialAsset::SLOTS_PER_TEXTURE == MATERIAL_SLOT_STRIDE,
+				"a material's texture slots fill exactly one MATERIAL_SLOT_STRIDE");
 			{
 				for (uint32_t type = 0; type < static_cast<uint32_t>(shaderTextureSlots.size()); type++)
 				{
@@ -3577,7 +3525,7 @@ namespace SceneryEditorX
 	
 			material->SetIndex(count);
 	
-			count += static_cast<uint32_t>(shaderTextureSlots.size()) * MaterialAsset::SLOTS_PER_TEXTURE;
+			count += MATERIAL_SLOT_STRIDE;
 		};
 	
 		auto update_entities = [update_material]()
@@ -3592,21 +3540,24 @@ namespace SceneryEditorX
 	
 		// cpu
 		{
-			std::fill_n(properties.begin(), previousCount, ShaderBuffer_Material{});
+			std::fill_n(properties.begin(), previousCount / MATERIAL_SLOT_STRIDE, ShaderBuffer_Material{});
 			std::fill_n(m_Bindless_Textures.begin(), previousCount, nullptr);
 			uniqueMaterials.clear();
 			update_entities();
 			m_Bindless_TextureCount = count;
 			previousCount = count;
-			if (dropped > 0 && !reportedFull)
-			{
-				SEDX_CORE_ERROR_TAG("Renderer", "UpdateMaterials: the material table is full ({} materials); {} more draw with the first material",
-					count / slotsPerMaterial, dropped);
-				reportedFull = true;
-			}
-			else if (dropped == 0)
-				reportedFull = false;
 		}
+
+		// the parameter entries written, one per material
+		const uint32_t materialCount = count / MATERIAL_SLOT_STRIDE;
+		if (dropped > 0 && !reportedFull)
+		{
+			SEDX_CORE_ERROR_TAG("Renderer", "UpdateMaterials: the material table is full ({} materials); {} more draw with the first material",
+				materialCount, dropped);
+			reportedFull = true;
+		}
+		else if (dropped == 0)
+			reportedFull = false;
 
 		// GPU
 		{
@@ -3617,9 +3568,9 @@ namespace SceneryEditorX
 				return;
 			}
 			buffer->ResetOffset();
-			if (count > 0)
+			if (materialCount > 0)
 			{
-				buffer->Update(cmdList, properties.data(), buffer->GetStride() * count);
+				buffer->Update(cmdList, properties.data(), buffer->GetStride() * materialCount);
 			}
 		}
 	}
@@ -3641,7 +3592,7 @@ namespace SceneryEditorX
 
 		// Only the slots filled below (fill_light resets each) are uploaded; clearing all MAX_ARRAY_SIZE entries was 8 MB
 		// per update. The region's entries past the count keep an older table's lights: the shaders read only the
-		// frame's light_count (is_light_index_valid, and loops bounded by the counts the passes push).
+		// frame's first light_count entries (their loops are bounded by the counts the passes push).
 		m_Count_ActiveLights = 0;
 		Light* firstDirectional = nullptr;
 	
@@ -3662,15 +3613,17 @@ namespace SceneryEditorX
 			ShaderBuffer_Light& lightBufferEntry = m_Bindless_Lights[index];
 			lightBufferEntry = ShaderBuffer_Light();
 
-			// Only shadow lookups read the slices' view-projections (light.slang's shadows, fog.slang's volumetric
-			// visibility): the thousands of spill lights without either leave them zero
-			if (lightComponent->GetFlag(LightFlags::Shadows) || lightComponent->GetFlag(LightFlags::Volumetric))
+			// No light is shadowed until a pass draws the atlas (SCENE_LIGHT_SHADOWS_DRAWN)
+			const bool shadowed = SCENE_LIGHT_SHADOWS_DRAWN && lightComponent->GetFlag(LightFlags::Shadows);
+
+			// Only light.slang's shadow lookups read the slices' view-projections, and only for shadowed lights (flag bit 3):
+			// the others, the thousands of spill lights among them, leave them zero
+			if (shadowed)
 			{
 				for (uint32_t i = 0; i < lightComponent->GetSliceCount(); i++)
 					lightBufferEntry.view_projection[i] = lightComponent->GetViewProjectionMatrix(i);
 			}
 
-			lightBufferEntry.screen_space_shadows_slice_index  = lightComponent->GetScreenSpaceShadowsSliceIndex();
 			lightBufferEntry.intensity                         = lightComponent->GetIntensityWatt();
 			lightBufferEntry.range                             = lightComponent->GetRange();
 			lightBufferEntry.angle                             = lightComponent->GetAngle();
@@ -3691,14 +3644,11 @@ namespace SceneryEditorX
 			lightBufferEntry.flags                            |= lightComponent->GetLightType() == LightType::Directional ? (1 << 0) : 0;
 			lightBufferEntry.flags                            |= lightComponent->GetLightType() == LightType::Point       ? (1 << 1) : 0;
 			lightBufferEntry.flags                            |= lightComponent->GetLightType() == LightType::Spot        ? (1 << 2) : 0;
-			lightBufferEntry.flags                            |= lightComponent->GetFlag(LightFlags::Shadows)             ? (1 << 3) : 0;
-			lightBufferEntry.flags                            |= lightComponent->GetFlag(LightFlags::ShadowsScreenSpace)  ? (1 << 4) : 0;
-			lightBufferEntry.flags                            |= lightComponent->GetFlag(LightFlags::Volumetric)          ? (1 << 5) : 0;
-			lightBufferEntry.flags                            |= lightComponent->GetLightType() == LightType::Area        ? (1 << 6) : 0;
-	
 			// Only shadowed lights hold atlas rectangles (UpdateShadowAtlas leaves the others' alone, so a light that lost
-			// its shadows may keep old ones): the others get none, and light.slang reads none for them
-			const bool shadowed = lightComponent->GetFlag(LightFlags::Shadows);
+			// its shadows may keep old ones): the others get none, and light.slang reads none for them.
+			lightBufferEntry.flags                            |= shadowed                                                 ? (1 << 3) : 0;
+			lightBufferEntry.flags                            |= lightComponent->GetLightType() == LightType::Area        ? (1 << 6) : 0;
+
 			for (uint32_t i = 0; i < 6; i++)
 			{
 				if (shadowed && i < lightComponent->GetSliceCount())
@@ -3741,8 +3691,9 @@ namespace SceneryEditorX
 			}
 		}
 	
-		// Remaining lights: the global ones first (the light pass loops over them for every pixel: shadowed, volumetric,
-		// area and other directional lights), then the ones the tiles take (light_tiles.h IsTiledLight), nearest the camera
+		// Remaining lights: the global ones first (the light pass loops over them for every pixel: area and other
+		// directional lights, and shadowed ones once SCENE_LIGHT_SHADOWS_DRAWN), then the ones the tiles take
+		// (light_tiles.h IsTiledLight), nearest the camera
 		// first, so a tile that reaches LIGHT_TILE_MAX_LIGHTS keeps its nearest. Frustum culling is skipped here until the
 		// CPU camera (Camera) and the GPU camera agree on conventions (same as UpdateDrawCalls); light_tile.slang culls the
 		// tiled lights on the GPU.
@@ -3785,9 +3736,9 @@ namespace SceneryEditorX
 				LightTileCandidate candidate;
 				candidate.point = lightComponent->GetLightType() == LightType::Point;
 				candidate.spot = lightComponent->GetLightType() == LightType::Spot;
-				candidate.shadows = lightComponent->GetFlag(LightFlags::Shadows);
-				candidate.screenSpaceShadows = lightComponent->GetFlag(LightFlags::ShadowsScreenSpace);
-				candidate.volumetric = lightComponent->GetFlag(LightFlags::Volumetric);
+				// What the light pass draws for the light: no shadows yet (SCENE_LIGHT_SHADOWS_DRAWN), so the Shadows flag
+				// doesn't keep a light off the tiles
+				candidate.shadows = SCENE_LIGHT_SHADOWS_DRAWN && lightComponent->GetFlag(LightFlags::Shadows);
 				candidate.range = lightComponent->GetRange();
 				if (IsTiledLight(candidate))
 				{
@@ -3862,62 +3813,6 @@ namespace SceneryEditorX
 			const uint64_t stride = buffer->GetStride();
 			CommandList::UpdateBuffer(buffer, static_cast<uint64_t>(s_LightTableRegion) * MAX_ARRAY_SIZE * stride,
 				stride * m_Count_ActiveLights, m_Bindless_Lights.data());
-		}
-	}
-
-	void Renderer::UpdateBoundingBoxes(CommandList *cmdList)
-	{
-		m_Bindless_Aabbs.fill(ShaderBuffer_Aabb());
-
-		// prepass aabbs (must match the indexing in indirect_cull.hlsl)
-		for (uint32_t i = 0; i < m_DrawCalls_Prepass_Count; i++)
-		{
-			const Renderer_DrawCall& drawCall = m_DrawCalls_Prepass[i];
-			Renderable* renderable = drawCall.renderable;
-			const BoundingBox& aabb = renderable->GetBoundingBox();
-			m_Bindless_Aabbs[i].min = aabb.GetMin();
-			m_Bindless_Aabbs[i].max = aabb.GetMax();
-			m_Bindless_Aabbs[i].is_occluder = drawCall.isOccluder;
-		}
-
-		// indirect draw aabbs (stored right after prepass aabbs)
-		{
-			uint32_t indirectIdx = 0;
-			for (uint32_t i = 0; i < m_DrawCall_Count && indirectIdx < m_Indirect_DrawCount; i++)
-			{
-				const Renderer_DrawCall& dc = m_DrawCalls[i];
-				MaterialAsset* material = dc.renderable->GetMaterialAsset();
-
-				if (!material || material->IsTransparent())
-					continue;
-
-				if (IsCpuDrivenDraw(dc, material))
-					continue;
-
-				uint32_t aabbSlot = m_DrawCalls_Prepass_Count + indirectIdx;
-				if (aabbSlot < MAX_ARRAY_SIZE)
-				{
-					const BoundingBox& aabb       = dc.renderable->GetBoundingBox();
-					m_Bindless_Aabbs[aabbSlot].min = aabb.GetMin();
-					m_Bindless_Aabbs[aabbSlot].max = aabb.GetMax();
-				}
-				indirectIdx++;
-			}
-		}
-
-		// gpu upload to the current frame's region within the shared aabb buffer
-		if (uint32_t totalAabbCount = m_DrawCalls_Prepass_Count + m_Indirect_DrawCount; totalAabbCount > 0)
-		{
-			Buffer* buffer = GetBuffer(Renderer_Buffer::AABBs);
-			if (!buffer)
-			{
-				SEDX_CORE_ERROR_TAG("Renderer", "UpdateBoundingBoxes: AABBs buffer is null — skipping GPU upload");
-				return;
-			}
-
-			uint32_t frameByteOffset = m_FrameResource_Index * MAX_ARRAY_SIZE * static_cast<uint32_t>(sizeof(ShaderBuffer_Aabb));
-			uint32_t uploadSize = static_cast<uint32_t>(sizeof(ShaderBuffer_Aabb)) * totalAabbCount;
-			CommandList::UpdateBuffer(buffer, frameByteOffset, uploadSize, m_Bindless_Aabbs.data());
 		}
 	}
 

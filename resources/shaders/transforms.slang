@@ -30,54 +30,14 @@
  */
 import resources;
 
-public float3 world_to_view(float3 x, bool is_position = true)
-{
-    return mul(float4(x, (float)is_position), get_view_matrix()).xyz;
-}
-
-public float3 world_to_ndc(float3 x, bool is_position = true)
-{
-    float4 ndc = mul(float4(x, (float)is_position), get_view_projection_matrix());
-    return ndc.xyz / ndc.w;
-}
-
-public float3 world_to_ndc(float3 x, float4x4 transform) // shadow mapping
-{
-    float4 ndc = mul(float4(x, 1.0f), transform);
-    return ndc.xyz / ndc.w;
-}
-
-public float3 view_to_ndc(float3 x, bool is_position = true)
-{
-    float4 ndc = mul(float4(x, (float)is_position), get_projection_matrix());
-    return ndc.xyz / ndc.w;
-}
-
-public float2 world_to_uv(float3 x, bool is_position = true)
-{
-    float4 uv = mul(float4(x, (float)is_position), get_view_projection_matrix());
-    return (uv.xy / uv.w) * float2(0.5f, -0.5f) + 0.5f;
-}
-
 public float3 view_to_world(float3 x, bool is_position = true)
 {
     return mul(float4(x, (float)is_position), get_view_inverted_matrix()).xyz;
 }
 
-public float2 view_to_uv(float3 x, bool is_position = true)
-{
-    float4 uv = mul(float4(x, (float)is_position), get_projection_matrix());
-    return (uv.xy / uv.w) * float2(0.5f, -0.5f) + 0.5f;
-}
-
 public float2 ndc_to_uv(float2 x)
 {
     return x * float2(0.5f, -0.5f) + 0.5f;
-}
-
-public float2 ndc_to_uv(float3 x)
-{
-    return x.xy * float2(0.5f, -0.5f) + 0.5f;
 }
 
 public float2 uv_to_ndc(float2 uv)

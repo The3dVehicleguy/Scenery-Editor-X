@@ -8,9 +8,7 @@
  * light_integration.slang
  * -------------------------------------------------------
  * Shared integration shader:
- *  - BRDF split-sum LUT generation
- *  - Skysphere environment mip filtering
- * Selection is driven by pass constants.
+ *  - BRDF split-sum LUT generation (the environment probes' filtering is cube_filter.slang's)
  * -------------------------------------------------------
  */
 import common;
@@ -88,23 +86,6 @@ float2 integrate_brdf(float n_dot_v, float roughness)
 	return float2(a * inv_count, b * inv_count);
 }
 
-float3 filter_environment(float2 uv, float roughness)
-{
-	float2 dims;
-	tex.GetDimensions(dims.x, dims.y);
-	float2 texel = 1.0f / max(dims, 1.0f);
-
-	float2 offs = texel * lerp(0.5f, 8.0f, roughness);
-
-	float3 c0 = tex.SampleLevel(samplers[sampler_trilinear_clamp], uv, 0).rgb;
-	float3 c1 = tex.SampleLevel(samplers[sampler_trilinear_clamp], uv + float2(offs.x, 0.0f), 0).rgb;
-	float3 c2 = tex.SampleLevel(samplers[sampler_trilinear_clamp], uv - float2(offs.x, 0.0f), 0).rgb;
-	float3 c3 = tex.SampleLevel(samplers[sampler_trilinear_clamp], uv + float2(0.0f, offs.y), 0).rgb;
-	float3 c4 = tex.SampleLevel(samplers[sampler_trilinear_clamp], uv - float2(0.0f, offs.y), 0).rgb;
-
-	return (c0 * 0.5f) + ((c1 + c2 + c3 + c4) * 0.125f);
-}
-
 [shader("compute")]
 [numthreads(THREAD_GROUP_COUNT_X, THREAD_GROUP_COUNT_Y, 1)]
 void main_comp(uint3 thread_id : SV_DispatchThreadID)
@@ -114,19 +95,7 @@ void main_comp(uint3 thread_id : SV_DispatchThreadID)
 	if (any(int2(thread_id.xy) >= int2(resolution_out)))
 		return;
 
-	float3 pass_values = pass_get_f3_value();
-
-	// Environment filter mode: called from skysphere mip filtering pass.
-	if (pass_values.y > 1.0f)
-	{
-		float2 uv = (float2(thread_id.xy) + 0.5f) / resolution_out;
-		float roughness = saturate(pass_values.x / max(pass_values.y - 1.0f, 1.0f));
-		float3 filtered = filter_environment(uv, roughness);
-		tex_uav[thread_id.xy] = validate_output(float4(filtered, 1.0f));
-		return;
-	}
-
-	// BRDF LUT integration mode: texel (x, y) holds N.V = x / size, roughness = y / size (X-Plane's brdf_lookup
+	// Texel (x, y) holds N.V = x / size, roughness = y / size (X-Plane's brdf_lookup
 	// layout); sample at uv = value + 0.5 / size
 	float2 coordinates = float2(thread_id.xy) / resolution_out;
 	float2 brdf = integrate_brdf(coordinates.x, coordinates.y);

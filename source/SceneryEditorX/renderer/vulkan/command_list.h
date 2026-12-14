@@ -456,17 +456,6 @@ namespace SceneryEditorX
 		void DrawIndexed(uint32_t indexCount, uint32_t instCount = 1, uint32_t indexOffset = 0, uint32_t vertexOffset = 0, uint32_t instIndex = 0);
 
 		/**
-		 * @brief Draw indexed indirect with count parameters sourced from buffers.
-		 *
-		 * @param drawArgs The buffer containing the draw arguments.
-		 * @param argsOffset The offset within the draw arguments buffer.
-		 * @param countBuffer The buffer containing the draw count.
-		 * @param countOffset The offset within the count buffer.
-		 * @param maxDrawCount The maximum number of draws to execute.
-		 */
-		void DrawIndexedIndirectCount(Buffer* drawArgs, uint64_t argsOffset, Buffer* countBuffer, uint64_t countOffset, uint32_t maxDrawCount);
-
-		/**
 		 * @brief Draws drawCount consecutive VkDrawIndexedIndirectCommand records (multi-draw indirect).
 		 * Commands whose instanceCount is 0 draw nothing, so GPU culling can skip draws without compacting them.
 		 * @param drawArgs The buffer containing the draw arguments.

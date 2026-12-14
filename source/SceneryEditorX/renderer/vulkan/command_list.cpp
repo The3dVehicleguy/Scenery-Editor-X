@@ -2776,29 +2776,6 @@ namespace SceneryEditorX
 		m_IndexType_Bound = indexType;
 	}
 
-	void CommandList::DrawIndexedIndirectCount(Buffer* drawArgs, uint64_t argsOffset, Buffer* countBuffer, uint64_t countOffset, uint32_t maxDrawCount)
-	{
-		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "Command list must be in recording state for indirect draw");
-		SEDX_CORE_ASSERT(drawArgs != nullptr && countBuffer != nullptr, "Indirect draw buffers must be valid");
-		if (m_StickyInvalidState)
-			return;
-
-		if (!m_pso.IsGraphics() || GetPipelineHandle() == VK_NULL_HANDLE || GetPipelineLayoutHandle() == VK_NULL_HANDLE)
-		{
-			m_StickyInvalidState = true;
-			SEDX_CORE_WARN_TAG("CommandList", "DrawIndexedIndirectCount skipped: invalid graphics pipeline state for '{}'", m_ObjectName.c_str());
-			return;
-		}
-
-		PreDraw();
-		if (m_StickyInvalidState)
-			return;
-
-		vkCmdDrawIndexedIndirectCount(m_CmdBuffer, drawArgs->Get(), argsOffset,
-			countBuffer->Get(), countOffset, maxDrawCount, sizeof(VkDrawIndexedIndirectCommand)
-		);
-	}
-
 	void CommandList::DrawIndexedIndirect(Buffer* drawArgs, const uint64_t argsOffset, const uint32_t drawCount)
 	{
 		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "Command list must be in recording state for indirect draw");

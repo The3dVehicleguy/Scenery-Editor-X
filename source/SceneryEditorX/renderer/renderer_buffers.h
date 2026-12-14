@@ -91,9 +91,8 @@ namespace SceneryEditorX
 		xMath::Vec3 camera_right;
 		float camera_exposure;
 
-		// clouds
-		float cloud_coverage;
-		float cloud_shadows;
+		float padding3 = 0.0f;	// were the cloud fields, always 0 (cloud_shadows.slang has its own constants)
+		float padding4 = 0.0f;
 		uint32_t light_base = 0;	// the first entry of this frame's light table in light_parameters (Renderer::UpdateLights)
 		uint32_t light_count = 0;	// the lights in that table; entries past it hold an older table's lights
 
@@ -186,7 +185,7 @@ namespace SceneryEditorX
 		float range;
 		float angle;
 		uint32_t flags;
-		uint32_t screen_space_shadows_slice_index;
+		uint32_t padding_slice = 0;	// unused (resources.slang LightParameters keeps the same slot)
 		float area_width;  // area light width in meters
 		float area_height; // area light height in meters
 		float padding_matrices[3] = {}; // std430 aligns the matrix array to 16 bytes
@@ -198,12 +197,13 @@ namespace SceneryEditorX
 
 	/**
 	 * @struct ShaderBuffer_Aabb
-	 * @brief Axis-aligned bounding box (AABB) data for culling and collision detection
+	 * @brief An axis-aligned bounding box as the bindless AABBs set holds it. Nothing culls with it: it only sizes the
+	 * one-element placeholder buffer behind that set (Renderer_Buffer::AABBs), which no shader reads.
 	 */
 	struct ShaderBuffer_Aabb
 	{
 		xMath::Vec3 min;
-		float is_occluder;
+		float padding;
 		xMath::Vec3 max;
 		float padding2;
 	};
@@ -219,19 +219,6 @@ namespace SceneryEditorX
 	};
 
 	/**
-	 * @struct ShaderBuffer_IndirectDrawArgs
-	 * @brief gpu-driven indirect draw arguments (matches VkDrawIndexedIndirectCommand layout) 
-	 */
-	struct ShaderBuffer_IndirectDrawArgs
-	{
-		uint32_t index_count    = 0;
-		uint32_t instance_count = 0;
-		uint32_t first_index    = 0;
-		int32_t  vertex_offset  = 0;
-		uint32_t first_instance = 0;
-	};
-
-	/**
 	 * @struct ShaderBuffer_DrawData
 	 * @brief per-draw data for gpu-driven rendering (indexed by draw_id in shaders)
 	 */
@@ -239,9 +226,9 @@ namespace SceneryEditorX
 	{
 		Matrix transform;          // current world transform
 		Matrix transform_previous; // previous frame world transform
-		uint32_t material_index = 0;     // index into the bindless material parameters array
+		uint32_t material_index = 0;     // the material's first bindless texture slot (MaterialAsset::GetIndex); its parameters are entry material_index / Renderer::MATERIAL_SLOT_STRIDE
 		uint32_t is_transparent = 0;     // transparency flag
-		uint32_t aabb_index     = 0;     // index into the aabb buffer for culling
+		uint32_t padding_aabb   = 0;     // unused (resources.slang keeps the same slot)
 		uint32_t pick_id        = 0;     // editor picking: entity index + 1 (ScenePicking::GetPickId), 0 = not pickable
 		uint32_t drape_rank     = 0;     // position among this frame's visible drapes (1 = lowest), 0 = not draped
 		uint32_t padding[3]     = {};

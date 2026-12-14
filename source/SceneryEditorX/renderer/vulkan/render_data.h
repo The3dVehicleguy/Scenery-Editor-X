@@ -65,8 +65,9 @@ namespace SceneryEditorX
 	constexpr uint32_t MAX_ARRAY_SIZE					= 16384;
 
 	/**
-	 * Slots in the bindless material texture array (and the material parameter buffer, which is indexed the same way).
-	 * Every material takes 36 slots (9 texture types x 4), so this holds ~1800 distinct materials: enough for an airport
+	 * Slots in the bindless material texture array. Every material takes 36 slots (9 texture types x 4,
+	 * Renderer::MATERIAL_SLOT_STRIDE), so this holds 1820 distinct materials (Renderer::MAX_MATERIALS, the entries of the
+	 * material parameter buffer, which is indexed by index / MATERIAL_SLOT_STRIDE): enough for an airport
 	 * with hundreds of different X-Plane objects. Kept apart from MAX_ARRAY_SIZE, which also sizes the storage image pools.
 	 */
 	constexpr uint32_t MAX_MATERIAL_TEXTURES			= 65536;
@@ -95,7 +96,7 @@ namespace SceneryEditorX
 	static_assert(GBUFFER_COLOR_TARGET_COUNT <= MAX_RENDER_TARGET_COUNT, "The g-buffer's colour targets must fit in a pipeline state");
 	static_assert(GBUFFER_COLOR_TARGET_COUNT == VULKAN_REQUIRED_COLOR_ATTACHMENTS, "The startup check (vulkan_support.h) must ask for the g-buffer's colour targets");
 	inline constexpr uint32_t MAX_SHADER_STAGES			= 8;
-	inline constexpr uint32_t RENDERER_MAX_DRAW_CALLS	= 16384;	// An airport with its scenery objects runs to ~10k draws; matches MAX_ARRAY_SIZE (AABBs)
+	inline constexpr uint32_t RENDERER_MAX_DRAW_CALLS	= 16384;	// An airport with its scenery objects runs to ~10k draws
 	inline constexpr uint32_t RENDERER_MAX_WATER_DRAW_CALLS = 256;	// Water bodies (one per terrain tile and kind): Pass_Water
 	inline constexpr uint32_t MAX_MIP_COUNT				= 16;
 	inline constexpr uint32_t MAX_DESCRIPTOR_SET_COUNT	= 512;
