@@ -31,6 +31,7 @@
 #include "entity.h"
 #include "scene.h"
 #include "components/component_sets.h"
+#include <atomic>
 
 // -------------------------------------------------------
 
@@ -114,6 +115,19 @@ namespace SceneryEditorX
 		return local;
 	}
 
+	/**
+	 * @brief Says once that a world matrix leaves out the parents past the depth guard: a relationship cycle, or a
+	 * hierarchy deeper than the guard. Either way the matrix stops at the guard, as it always has.
+	 * @param handle The entity whose matrix was composed.
+	 */
+	static void WarnParentChainCut(const entt::entity handle)
+	{
+		static std::atomic_flag s_Warned;
+		if (!s_Warned.test_and_set(std::memory_order_relaxed))
+			SEDX_CORE_WARN_TAG("Scene", "World matrix of entity {} leaves out its parents past 64 levels: a relationship cycle, or a deeper hierarchy",
+				static_cast<uint32_t>(handle));
+	}
+
 	xMath::Matrix Entity::GetMatrix() const
 	{
 		const entt::registry *registry = GetRegistry();
@@ -127,11 +141,16 @@ namespace SceneryEditorX
 
 		// Walk the parents by registry handle: this runs for every drawn entity every frame.
 		entt::entity handle = m_EntityHandle;
-		for (uint32_t depth = 0; depth < maxDepth; ++depth)
+		for (uint32_t depth = 0;; ++depth)
 		{
 			const RelationshipComponent *relationship = registry->try_get<RelationshipComponent>(handle);
 			if (!relationship || static_cast<uint64_t>(relationship->pParentHandle) == 0)
 				break;
+			if (depth == maxDepth)
+			{
+				WarnParentChainCut(m_EntityHandle);
+				break;
+			}
 
 			const auto it = m_Scene->m_EntityMap.find(relationship->pParentHandle);
 			if (it == m_Scene->m_EntityMap.end() || !registry->valid(it->second))
@@ -159,8 +178,15 @@ namespace SceneryEditorX
 		size_t count = 0;
 		xMath::Matrix world = xMath::Matrix::IDENTITY;
 		entt::entity handle = m_EntityHandle;
-		while (count < chain.size())
+		while (true)
 		{
+			// Only a further parent gets here with the chain full, as GetMatrix() stops at the same depth
+			if (count == chain.size())
+			{
+				WarnParentChainCut(m_EntityHandle);
+				break;
+			}
+
 			if (const xMath::Matrix *known = cache.Find(handle))
 			{
 				world = *known;

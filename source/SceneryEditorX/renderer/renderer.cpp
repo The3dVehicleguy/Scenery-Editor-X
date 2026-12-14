@@ -2685,6 +2685,12 @@ namespace SceneryEditorX
 	{
 		(void)cmdList;
 
+		// The walk's state (the draw-call counts and arrays, s_DrawWorlds below) is static, so UpdateDrawCalls is not
+		// reentrant: it runs on the render thread only (Renderer::Tick, and RenderExtraViews from it)
+		const std::thread::id renderThread = RenderThread::GetRenderThreadID();
+		SEDX_CORE_ASSERT(renderThread == std::thread::id() || renderThread == std::this_thread::get_id(),
+			"UpdateDrawCalls runs on the render thread only");
+
 		m_DrawCall_Count          = 0;
 		m_DrawCalls_Prepass_Count = 0;
 		m_DrawCalls_Shadow_Count  = 0;
@@ -2731,7 +2737,8 @@ namespace SceneryEditorX
 		const CsmSetup &shadows = GetShadowCascades();
 		const uint32_t allCascades = (1u << shadows.count) - 1u;
 
-		// World matrices composed once per parent for this walk: a placement's batches share its groups' matrices
+		// World matrices composed once per parent for this walk: a placement's batches share its groups' matrices (render
+		// thread only, asserted above)
 		static WorldMatrixCache s_DrawWorlds;
 		s_DrawWorlds.Begin();
 

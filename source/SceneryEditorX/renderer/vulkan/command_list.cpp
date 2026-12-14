@@ -762,6 +762,7 @@ namespace SceneryEditorX
 		m_SavedRenderPassActive = m_RenderPassActive;
 		m_CmdBuffer             = externalCb;
 		m_RenderPassActive      = renderPassActive;
+		m_RenderPassFromCaller  = renderPassActive;
 		ForgetBoundState();
 	}
 
@@ -776,6 +777,7 @@ namespace SceneryEditorX
 
 		m_CmdBuffer             = m_SavedCmdBuffer;
 		m_RenderPassActive      = m_SavedRenderPassActive;
+		m_RenderPassFromCaller  = false;
 		m_SavedCmdBuffer        = VK_NULL_HANDLE;
 		m_SavedRenderPassActive = false;
 		// What the external buffer bound is not what this one has bound
@@ -1125,6 +1127,10 @@ namespace SceneryEditorX
 	{
 		if (!m_RenderPassActive)
 			return;
+
+		// The caller of SetExternalRecordingBuffer owns its pass and ends it; a copy, image barrier or dispatch recorded
+		// meanwhile could go neither inside that pass nor after it
+		SEDX_CORE_ASSERT(!m_RenderPassFromCaller, "EndRenderPass would end the render pass SetExternalRecordingBuffer's caller owns");
 
 		vkCmdEndRendering(m_CmdBuffer);
 		m_RenderPassActive = false;

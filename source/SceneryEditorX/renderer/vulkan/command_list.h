@@ -103,6 +103,10 @@ namespace SceneryEditorX
 		 * buffer (which has an active dynamic render pass) without breaking the
 		 * CommandList abstraction.
 		 *
+		 * @note Inside the caller's render pass record draws only, with pipelines that have no render targets of their
+		 * own: copies, image barriers, dispatches and pipelines for other targets end the active pass, and ending the
+		 * caller's pass is asserted against (EndRenderPass()).
+		 *
 		 * @param externalCb       An already-recording VkCommandBuffer to redirect draws into.
 		 * @param renderPassActive Whether a render pass is currently active on @p externalCb.
 		 */
@@ -634,6 +638,7 @@ namespace SceneryEditorX
 		VkCommandBuffer m_CmdBuffer;
 		VkCommandBuffer m_SavedCmdBuffer        = VK_NULL_HANDLE;  // saved by SetExternalRecordingBuffer
 		bool            m_SavedRenderPassActive = false;            // saved by SetExternalRecordingBuffer
+		bool            m_RenderPassFromCaller  = false;            // the active pass is the one SetExternalRecordingBuffer was given
 		std::atomic<CommandState> m_State = CommandState::Idle;
 		VkCullModeFlags m_CullMode = VK_CULL_MODE_BACK_BIT;
 		bool m_CullModeSet = false;				// m_CullMode is the command buffer's dynamic cull mode (until a pipeline is bound)
