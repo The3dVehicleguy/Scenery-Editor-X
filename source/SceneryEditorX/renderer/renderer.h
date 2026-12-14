@@ -255,6 +255,14 @@ namespace SceneryEditorX
 		 */
 		static uint32_t WriteDrawData(const xMath::Matrix& transform, const xMath::Matrix &prevTransform = xMath::Matrix::IDENTITY, uint32_t matIndex = 0, uint32_t isTransparent = 0, uint32_t pickId = 0);
 
+		/**
+		 * @brief The world matrix (row-vector) a draw call of this frame was given in UpdateDrawCalls.
+		 * @param drawCall A draw call of the view being recorded.
+		 * @return Its draw data's transform, or its entity's GetMatrix() when the draw data ran out of room.
+		 * @note Saves the walk up the parents GetMatrix() makes again for every draw.
+		 */
+		static xMath::Matrix GetDrawCallWorld(const Renderer_DrawCall &drawCall);
+
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		/// Render Context Management                                                                                     ///
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -258,10 +258,10 @@ namespace SceneryEditorX
 	size_t Shader::GetHash() const
 	{
 		size_t hash = static_cast<size_t>(Hash::GenerateFNV1A(std::string_view{m_Name}));
-		for (const auto& [stage, bytecode] : m_ShaderData)
+		for (const auto& [stage, spirvHash] : m_StageHashes)
 		{
 			hash = Hash::HashCombine(hash, static_cast<size_t>(stage));
-			hash = Hash::HashCombine(hash, HashSpirv(bytecode));
+			hash = Hash::HashCombine(hash, spirvHash);
 		}
 		return hash;
 	}
@@ -289,6 +289,7 @@ namespace SceneryEditorX
 		ReleaseShaderModules();
 		m_ShaderHandles = std::move(other.m_ShaderHandles);
 		m_ShaderData = std::move(other.m_ShaderData);
+		m_StageHashes = std::move(other.m_StageHashes);
 		m_PipelineShaderStageCreateInfos = std::move(other.m_PipelineShaderStageCreateInfos);
 		m_TypeCounts = std::move(other.m_TypeCounts);
 		m_ShaderBuffers = std::move(other.m_ShaderBuffers);
@@ -530,6 +531,7 @@ namespace SceneryEditorX
 
 		const VkDevice device = GetActiveVkDevice();
 		m_ShaderData.clear();
+		m_StageHashes.clear();
 		m_PipelineShaderStageCreateInfos.clear();
 		m_VertexInputLocations = ~0u;
 
@@ -542,6 +544,8 @@ namespace SceneryEditorX
 			}
 
 			m_ShaderData.emplace(stage, spirv);
+			// shaderModules and m_ShaderData are both ordered by stage, so this list follows m_ShaderData's order
+			m_StageHashes.emplace_back(stage, HashSpirv(spirv));
 			if (stage == ShaderType::Vertex)
 				m_VertexInputLocations = ReflectInputLocations(spirv);
 

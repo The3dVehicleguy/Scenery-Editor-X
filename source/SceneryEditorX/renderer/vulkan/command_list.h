@@ -600,6 +600,21 @@ namespace SceneryEditorX
 		 */
 		void BeginRenderPass();
 
+		/**
+		 * @brief True when the active dynamic render pass can take the given state's pipeline as it is: the same
+		 * attachments, layer, view mask and size, nothing to clear, and no depth writes into a pass that discards its depth.
+		 * @note Ending and beginning the pass again would only repeat the attachment barriers and vkCmdBeginRendering. The
+		 * GPU scene's buckets, the CPU loops' alpha-tested switches and a cascade's later pipelines all stay in one pass.
+		 * @param next The pipeline state about to be bound, after Prepare().
+		 */
+		[[nodiscard]] bool CanContinueRenderPass(const PipelineState& next) const;
+
+		/** @brief Set the viewport and scissor to the pipeline state's render area, as BeginRenderPass() does. */
+		void SetRenderAreaViewport();
+
+		/** @brief Forget the cached vertex / index buffer and cull mode: a new or swapped command buffer has none of them. */
+		void ForgetBoundState();
+
 		// Per-submission sync objects:
 		//   m_RenderingCompleteSemaphore - binary semaphore, signaled when rendering is done (used for swapchain present chains)
 		//   m_RenderingCompleteTimeline  - timeline semaphore, always signaled on every submit (used for cross-queue synchronization)
@@ -613,6 +628,7 @@ namespace SceneryEditorX
 		uint64_t m_BufferID_Vertex   = 0;
 		uint64_t m_BufferID_Instance = 0;
 		uint64_t m_BufferID_Index    = 0;
+		VkIndexType m_IndexType_Bound = VK_INDEX_TYPE_UINT32;	// the index type m_BufferID_Index was bound with
 
 		Queue *m_Queue;
 		VkCommandBuffer m_CmdBuffer;
@@ -620,7 +636,9 @@ namespace SceneryEditorX
 		bool            m_SavedRenderPassActive = false;            // saved by SetExternalRecordingBuffer
 		std::atomic<CommandState> m_State = CommandState::Idle;
 		VkCullModeFlags m_CullMode = VK_CULL_MODE_BACK_BIT;
+		bool m_CullModeSet = false;				// m_CullMode is the command buffer's dynamic cull mode (until a pipeline is bound)
 		bool m_RenderPassActive = false;
+		bool m_RenderPassStoresDepth = false;	// the active pass stores its depth attachment (its first pipeline wrote depth)
 		bool m_StickyInvalidState = false;
 		// Shared with the PipelineCache, which owns the Vulkan objects; these Refs only pin the C++ objects.
 		Ref<DescriptorSet> m_DescriptorLayout_Current;

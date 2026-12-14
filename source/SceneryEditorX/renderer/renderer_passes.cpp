@@ -51,6 +51,7 @@
 #include <limits>
 #include <mutex>
 #include <nlohmann/json.hpp>
+#include <SceneryEditorX/core/frame_profiler.h>
 #include <SceneryEditorX/scene/camera.h>
 #include <SceneryEditorX/scene/entity.h>
 #include <SceneryEditorX/scene/material.h>
@@ -282,12 +283,14 @@ namespace SceneryEditorX
 			//     whatever the switches
 			{
 				GpuTimer::Scope scope(cmd, "cull");
+				SEDX_PERF_SCOPE("Record: cull");
 				GpuScene::Cull(cmd);
 			}
 			if (!valid())
 				return;
 			{
 				GpuTimer::Scope scope(cmd, "shadows");
+				SEDX_PERF_SCOPE("Record: shadows");
 				Pass_ShadowCascades(cmd);
 			}
 			if (!valid())
@@ -296,15 +299,20 @@ namespace SceneryEditorX
 			// (4) Depth prepass and g-buffer (terrain: Phase 10)
 			{
 				GpuTimer::Scope scope(cmd, "depth prepass");
+				SEDX_PERF_SCOPE("Record: depth prepass");
 				Pass_Depth_Prepass(cmd);
 			}
 			if (!valid())
 				return;
 			{
 				GpuTimer::Scope scope(cmd, "gbuffer");
-				Pass_GBuffer(cmd, false);
+				{
+					SEDX_PERF_SCOPE("Record: gbuffer");
+					Pass_GBuffer(cmd, false);
+				}
 				if (!valid())
 					return;
+				SEDX_PERF_SCOPE("Record: drape depth");
 				Pass_Drape_Depth(cmd);
 			}
 			if (!valid())
@@ -334,6 +342,7 @@ namespace SceneryEditorX
 			// (7) Ambient occlusion (XP12: cacao; renderer_ao.cpp): AMD FidelityFX CACAO at the QUALITY AO level into ssao
 			{
 				GpuTimer::Scope scope(cmd, "ambient occlusion");
+				SEDX_PERF_SCOPE("Record: ambient occlusion");
 				Pass_AmbientOcclusion(cmd);
 			}
 			if (!valid())
@@ -341,7 +350,10 @@ namespace SceneryEditorX
 			// (8) Light tiling (XP12: light_transform, light_tile): the tiled lights in view, then each 16 x 16 tile's list of
 			//     up to 512 for the light pass (light_tile.slang). Spill volumes for the lights past 512 (light_spill_compact):
 			//     not yet. Timed per dispatch, "light cull" and "light tiles", in Pass_LightTiles
-			Pass_LightTiles(cmd);
+			{
+				SEDX_PERF_SCOPE("Record: light tiles");
+				Pass_LightTiles(cmd);
+			}
 			if (!valid())
 				return;
 			// (9) Screen-space reflections (XP12: ssr_deferred; renderer_ssr.cpp): the glossy g-buffer surfaces' mirrors
@@ -349,6 +361,7 @@ namespace SceneryEditorX
 			if (AreReflectionsAvailable())
 			{
 				GpuTimer::Scope scope(cmd, "reflections");
+				SEDX_PERF_SCOPE("Record: reflections");
 				Pass_ScreenSpaceReflections(cmd);
 			}
 			if (!valid())
@@ -359,6 +372,7 @@ namespace SceneryEditorX
 			//      phases add to it); spilled light volumes: Phase 14
 			{
 				GpuTimer::Scope scope(cmd, "lighting");
+				SEDX_PERF_SCOPE("Record: lighting");
 				Pass_Light(cmd, false);
 				if (!valid())
 					return;
@@ -382,6 +396,7 @@ namespace SceneryEditorX
 			if (IsWaterVisible())
 			{
 				GpuTimer::Scope scope(cmd, "water");
+				SEDX_PERF_SCOPE("Record: water");
 				Pass_Water(cmd, rt_render);
 				if (!valid())
 					return;
@@ -395,10 +410,16 @@ namespace SceneryEditorX
 				Pass_Grid(cmd, rt_render);
 				if (!valid())
 					return;
-				Pass_Forward_Transparent(cmd, rt_render);
+				{
+					SEDX_PERF_SCOPE("Record: forward transparent");
+					Pass_Forward_Transparent(cmd, rt_render);
+				}
 				if (!valid())
 					return;
-				Pass_Light_Billboards(cmd, rt_render);
+				{
+					SEDX_PERF_SCOPE("Record: light billboards");
+					Pass_Light_Billboards(cmd, rt_render);
+				}
 				if (!valid())
 					return;
 				depthTarget->SetLayout(Layout::ImageLayout::ShaderRead, cmd, 0, 0);
@@ -430,6 +451,7 @@ namespace SceneryEditorX
 				return;
 			if (features.tonemap)
 			{
+				SEDX_PERF_SCOPE("Record: output chain");
 				Pass_OutputChain(cmd, rt_render, rt_output);	// Times its own passes (GpuTimer scopes don't nest)
 			}
 			else
@@ -794,39 +816,46 @@ namespace SceneryEditorX
 		pso.resolutionScale = true;
 		pso.clearDepth = RHI_DEPTH_LOAD;
 
-		bool pipelineSet = false;
-		for (uint32_t i = 0; i < m_DrawCall_Count; i++)
+		// The drapes without a cut-out first, then the cut-out ones, so the pipeline changes once rather than at every switch
+		// between the two in painter's order. A depth-only pass ends with each pixel's nearest depth whatever the order, and
+		// each drape keeps its painter's-order rank for its depth nudge (f3.z).
+		for (const bool alphaTestedRun : { false, true })
 		{
-			const Renderer_DrawCall &drawCall = m_DrawCalls[i];
-			Renderable *renderable = drawCall.renderable;
-			MaterialAsset *materialAsset = renderable->GetMaterialAsset();
-			if (drawCall.drapeOrder == 0 || !drawCall.cameraVisible || !materialAsset || materialAsset->IsTransparent())
-				continue;
-
-			// cut-out texels (and the blended texels the forward pass draws) leave the depth to what is below them
-			const bool alphaTested = materialAsset->IsAlphaTested() || materialAsset->GetProperty(MaterialProperty::AlphaCutoff) > 0.0f;
-			Shader *ps = alphaTested ? ShaderManager::GetShader(Renderer_Shader::depth_prepass) : nullptr;
-			if (!pipelineSet || pso.shaders[static_cast<uint32_t>(StageType::Fragment)] != ps)
+			bool pipelineSet = false;
+			for (uint32_t i = 0; i < m_DrawCall_Count; i++)
 			{
-				pso.shaders[static_cast<uint32_t>(StageType::Fragment)] = ps;
-				cmdList->SetPipelineState(pso);
-				pipelineSet = true;
-				if (cmdList->IsStickyInvalid())
-					return;
+				const Renderer_DrawCall &drawCall = m_DrawCalls[i];
+				Renderable *renderable = drawCall.renderable;
+				MaterialAsset *materialAsset = renderable->GetMaterialAsset();
+				if (drawCall.drapeOrder == 0 || !drawCall.cameraVisible || !materialAsset || materialAsset->IsTransparent())
+					continue;
+
+				// cut-out texels (and the blended texels the forward pass draws) leave the depth to what is below them
+				const bool alphaTested = materialAsset->IsAlphaTested() || materialAsset->GetProperty(MaterialProperty::AlphaCutoff) > 0.0f;
+				if (alphaTested != alphaTestedRun)
+					continue;
+				if (!pipelineSet)
+				{
+					pso.shaders[static_cast<uint32_t>(StageType::Fragment)] = alphaTested ? ShaderManager::GetShader(Renderer_Shader::depth_prepass) : nullptr;
+					cmdList->SetPipelineState(pso);
+					pipelineSet = true;
+					if (cmdList->IsStickyInvalid())
+						return;
+				}
+
+				m_Pcb_Pass_Cpu.drawIndex = drawCall.drawData_Index;
+				m_Pcb_Pass_Cpu.isTransparent = 0;
+				m_Pcb_Pass_Cpu.materialIndex = materialAsset->GetIndex();
+				m_Pcb_Pass_Cpu.SetF3Value(0.0f, materialAsset->HasTextureOfType(MaterialTextureType::Color) ? 1.0f : 0.0f, static_cast<float>(i));
+				cmdList->PushConstants(m_Pcb_Pass_Cpu);
+
+				const CullMode cullMode = static_cast<CullMode>(materialAsset->GetProperty(MaterialProperty::CullMode));
+				cmdList->SetCullMode(pso.rasterizerState->GetPolygonMode() == PolygonMode::Wireframe ? CullMode::None : cullMode);
+				cmdList->SetVertexBuffer(renderable->GetVertexBuffer(), renderable->GetInstanceBuffer());
+				cmdList->SetIndexBuffer(renderable->GetIndexBuffer());
+				cmdList->DrawIndexed(renderable->GetIndexCount(drawCall.lodIndex), drawCall.instanceCount, renderable->GetIndexOffset(drawCall.lodIndex),
+									 renderable->GetVertexOffset(drawCall.lodIndex), drawCall.instanceIndex);
 			}
-
-			m_Pcb_Pass_Cpu.drawIndex = drawCall.drawData_Index;
-			m_Pcb_Pass_Cpu.isTransparent = 0;
-			m_Pcb_Pass_Cpu.materialIndex = materialAsset->GetIndex();
-			m_Pcb_Pass_Cpu.SetF3Value(0.0f, materialAsset->HasTextureOfType(MaterialTextureType::Color) ? 1.0f : 0.0f, static_cast<float>(i));
-			cmdList->PushConstants(m_Pcb_Pass_Cpu);
-
-			const CullMode cullMode = static_cast<CullMode>(materialAsset->GetProperty(MaterialProperty::CullMode));
-			cmdList->SetCullMode(pso.rasterizerState->GetPolygonMode() == PolygonMode::Wireframe ? CullMode::None : cullMode);
-			cmdList->SetVertexBuffer(renderable->GetVertexBuffer(), renderable->GetInstanceBuffer());
-			cmdList->SetIndexBuffer(renderable->GetIndexBuffer());
-			cmdList->DrawIndexed(renderable->GetIndexCount(drawCall.lodIndex), drawCall.instanceCount, renderable->GetIndexOffset(drawCall.lodIndex),
-								 renderable->GetVertexOffset(drawCall.lodIndex), drawCall.instanceIndex);
 		}
 	}
 
@@ -893,8 +922,7 @@ namespace SceneryEditorX
 					Renderer_DrawCall &draw_call = m_DrawCalls[i];
 					if (draw_call.renderable->GetMaterialAsset() && !draw_call.renderable->GetMaterialAsset()->IsTransparent())
 					{
-						Entity *entity = draw_call.renderable->GetEntity();
-						entity->SetMatrixPrevious(entity->GetMatrix());
+						draw_call.renderable->GetEntity()->SetMatrixPrevious(GetDrawCallWorld(draw_call));
 					}
 				}
 			}
@@ -1026,13 +1054,12 @@ namespace SceneryEditorX
 					}
 
 					{
-						Entity *entity = renderable->GetEntity();
 						m_Pcb_Pass_Cpu.drawIndex = draw_call.drawData_Index;
 						m_Pcb_Pass_Cpu.isTransparent = isTransparentPass ? 1 : 0;
 						m_Pcb_Pass_Cpu.materialIndex = materialAsset->GetIndex();
 						cmdList->PushConstants(m_Pcb_Pass_Cpu);
 
-						entity->SetMatrixPrevious(entity->GetMatrix());
+						renderable->GetEntity()->SetMatrixPrevious(GetDrawCallWorld(draw_call));
 					}
 
 					{
@@ -1635,7 +1662,7 @@ namespace SceneryEditorX
 
 			// sub-mesh bounds center in world space (row-vector world matrix)
 			Entity *entity = drawCall.renderable->GetEntity();
-			const xMath::Matrix world = entity->GetMatrix();
+			const xMath::Matrix world = GetDrawCallWorld(drawCall);
 			const xMath::Vec3 c = drawCall.renderable->GetBoundingBoxMesh().GetCenter();
 			const xMath::Vec3 center(c.x * world.m00 + c.y * world.m10 + c.z * world.m20 + world.m30,
 									 c.x * world.m01 + c.y * world.m11 + c.z * world.m21 + world.m31,

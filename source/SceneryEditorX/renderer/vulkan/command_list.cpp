@@ -693,10 +693,8 @@ namespace SceneryEditorX
 		m_State            = CommandState::Recording;
 		m_RenderPassActive = false;
 
-		// Vertex/index buffer bindings don't survive a new recording, so forget the cached ids.
-		m_BufferID_Vertex   = 0;
-		m_BufferID_Instance = 0;
-		m_BufferID_Index    = 0;
+		// Vertex/index buffer bindings and the cull mode don't survive a new recording, so forget the cached ones.
+		ForgetBoundState();
 
 		// Debugging aid: set a name so we can identify command buffers in tools
 		// and log when Begin is called for non-idle lists.
@@ -764,6 +762,7 @@ namespace SceneryEditorX
 		m_SavedRenderPassActive = m_RenderPassActive;
 		m_CmdBuffer             = externalCb;
 		m_RenderPassActive      = renderPassActive;
+		ForgetBoundState();
 	}
 
 	void CommandList::RestoreCommandBuffer()
@@ -779,6 +778,16 @@ namespace SceneryEditorX
 		m_RenderPassActive      = m_SavedRenderPassActive;
 		m_SavedCmdBuffer        = VK_NULL_HANDLE;
 		m_SavedRenderPassActive = false;
+		// What the external buffer bound is not what this one has bound
+		ForgetBoundState();
+	}
+
+	void CommandList::ForgetBoundState()
+	{
+		m_BufferID_Vertex   = 0;
+		m_BufferID_Instance = 0;
+		m_BufferID_Index    = 0;
+		m_CullModeSet       = false;
 	}
 
 	void CommandList::Submit(FrameSync *semaphoreWait, const bool isImmediate, FrameSync *semaphoreSignal, FrameSync *semaphoreTimeline, uint64_t timelineValue)
@@ -1178,6 +1187,8 @@ namespace SceneryEditorX
 		// imageMemoryBarrierCount > 0) inside an active render pass instance unless
 		// VK_KHR_dynamic_rendering_local_read is enabled (it is not).  End the pass
 		// first so the transition is recorded in the correct command stream position.
+		// It ends even when no barrier follows: the clears, copies, blits and dispatches that set a layout first count on
+		// it to record their own commands outside the pass.
 		if (m_RenderPassActive)
 			EndRenderPass();
 
@@ -1761,7 +1772,14 @@ namespace SceneryEditorX
 		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "Command list must be in recording state to set cull mode");
 		SEDX_CORE_ASSERT(cullMode != CullMode::MaxEnum, "Invalid cull mode. You must specify a valid cull mode.");
 
-		m_CullMode = GetCullingType(cullMode);
+		// The CPU draw loops set the cull mode for every draw; most draws keep the one before. Binding a pipeline forgets it
+		// (SetPipelineState), since a pipeline without the dynamic state may disturb it.
+		const VkCullModeFlags vkCullMode = GetCullingType(cullMode);
+		if (m_CullModeSet && m_CullMode == vkCullMode)
+			return;
+
+		m_CullMode = vkCullMode;
+		m_CullModeSet = true;
 		vkCmdSetCullMode(m_CmdBuffer, m_CullMode);
 	}
 
@@ -1903,7 +1921,6 @@ namespace SceneryEditorX
 			bool transitionRequired = currentLayout != targetLayout;
 			{
 				bool rest_mips_have_same_layout = true;
-				std::array<Layout::ImageLayout, MAX_MIP_COUNT> layouts = img->GetLayouts();
 				for (uint32_t i = mipStart; i < mipCount; i++)
 				{
 					if (targetLayout != GetImageLayout(img->Get(), i))
@@ -2061,6 +2078,9 @@ namespace SceneryEditorX
 		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "Command list must be in recording state to copy buffer data");
 		SEDX_CORE_ASSERT(src != nullptr && dst != nullptr && size > 0, "Source, destination, and size must be valid");
 
+		// Transfer commands are recorded outside render pass instances
+		EndRenderPass();
+
 		VkBufferCopy region{};
 		region.size = size;
 		const VkBuffer srcBuffer = *reinterpret_cast<VkBuffer *>(src);
@@ -2071,6 +2091,9 @@ namespace SceneryEditorX
 	{
 		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "Command list must be in recording state to copy buffers");
 		SEDX_CORE_ASSERT(src != nullptr && dst != nullptr && size > 0, "Source, destination, and size must be valid");
+
+		// Transfer commands are recorded outside render pass instances
+		EndRenderPass();
 
 		VkBufferCopy region{};
 		region.size = size;
@@ -2247,6 +2270,7 @@ namespace SceneryEditorX
 
 		// depth-stencil attachment
 		VkRenderingAttachmentInfo attachment_depth_stencil{};
+		bool storesDepth = false;
 		if (m_pso.renderTarget_DepthTexture != nullptr)
 		{
 			ImageResource* rt = m_pso.renderTarget_DepthTexture;
@@ -2269,6 +2293,7 @@ namespace SceneryEditorX
 			// depth load op derived from the pso clearDepth sentinel
 			attachment_depth_stencil.loadOp = GetDepthLoadOp(m_pso.clearDepth);
 			attachment_depth_stencil.storeOp = m_pso.depthStencil_State->IsDepthWriteEnabled() ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_NONE;
+			storesDepth = attachment_depth_stencil.storeOp == VK_ATTACHMENT_STORE_OP_STORE;
 			attachment_depth_stencil.clearValue.depthStencil.depth   = m_pso.clearDepth;
 			attachment_depth_stencil.clearValue.depthStencil.stencil = m_pso.clearStencil;
 
@@ -2313,17 +2338,8 @@ namespace SceneryEditorX
 			// variable rate shading: pipelines only declare the shading-rate dynamic state when they use a VRS attachment
 			if (m_pso.vrsInputTexture)
 				Device::SetVariableRateShading(this, true);
-	
-			// Set viewport and scissor to the render area
-			Viewport viewport;
-			viewport.width  = static_cast<float>(m_pso.GetWidth());
-			viewport.height = static_cast<float>(m_pso.GetHeight());
-			SetViewport(viewport);
 
-			xMath::Rectangle scissorRect{};
-			scissorRect.width  = viewport.width;
-			scissorRect.height = viewport.height;
-			SetScissor(scissorRect);
+			SetRenderAreaViewport();
 		}
 
 		// reset
@@ -2334,6 +2350,40 @@ namespace SceneryEditorX
 		}
 
 		m_RenderPassActive = true;
+		m_RenderPassStoresDepth = storesDepth;
+	}
+
+	void CommandList::SetRenderAreaViewport()
+	{
+		Viewport viewport;
+		viewport.width  = static_cast<float>(m_pso.GetWidth());
+		viewport.height = static_cast<float>(m_pso.GetHeight());
+		SetViewport(viewport);
+
+		xMath::Rectangle scissorRect{};
+		scissorRect.width  = viewport.width;
+		scissorRect.height = viewport.height;
+		SetScissor(scissorRect);
+	}
+
+	bool CommandList::CanContinueRenderPass(const PipelineState& next) const
+	{
+		if (!m_RenderPassActive || !m_pso.IsGraphics() || next.HasClearValues())
+			return false;
+
+		if (next.renderTarget_ColorTextures != m_pso.renderTarget_ColorTextures ||
+			next.renderTarget_DepthTexture != m_pso.renderTarget_DepthTexture ||
+			next.renderTarget_Swapchain != m_pso.renderTarget_Swapchain ||
+			next.vrsInputTexture != m_pso.vrsInputTexture ||
+			next.renderTarget_ArrayIndex != m_pso.renderTarget_ArrayIndex ||
+			next.isMultiview != m_pso.isMultiview ||
+			next.GetWidth() != m_pso.GetWidth() ||
+			next.GetHeight() != m_pso.GetHeight())
+			return false;
+
+		// BeginRenderPass stores the depth only when the pass's first pipeline wrote it
+		const bool writesDepth = next.renderTarget_DepthTexture && next.depthStencil_State && next.depthStencil_State->IsDepthWriteEnabled();
+		return !writesDepth || m_RenderPassStoresDepth;
 	}
 
 	void CommandList::SetPipelineState(PipelineState& pso)
@@ -2459,15 +2509,19 @@ namespace SceneryEditorX
 			{
 				vkCmdBindPipeline(m_CmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, context->pipeline);
 			}
+			m_CullModeSet = false;
 			return;
 		}
 
 		if (!hasOwnTargets)
 			return;
 
-		// Close the previous pass: attachment layout transitions are emitted via vkCmdPipelineBarrier2,
-		// which must happen outside an active dynamic rendering instance.
-		EndRenderPass();
+		// A pipeline for the attachments the active pass already renders to, with nothing to clear, carries on in that
+		// pass. Otherwise close it: attachment layout transitions are emitted via vkCmdPipelineBarrier2, which must happen
+		// outside an active dynamic rendering instance, and the next draw begins the new pass (PreDraw).
+		const bool continuePass = CanContinueRenderPass(pso);
+		if (!continuePass)
+			EndRenderPass();
 
 		// Store the incoming PSO so PushConstants() and PreDraw() can reference it.
 		m_pso = pso;
@@ -2491,12 +2545,20 @@ namespace SceneryEditorX
 		}
 
 		vkCmdBindPipeline(m_CmdBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, GetPipelineHandle());
+		m_CullModeSet = false;
 		m_NeedsDynamicBind = true;
 		if (Debugging::IsBreadcrumbsEnabled())
 			Debugging::SetBreadcrumb(this, Debugging::InternBreadcrumb(pso.name ? pso.name : "<unnamed graphics PSO>"));
 
 		// The dynamic render pass is begun lazily by PreDraw() -> BeginRenderPass(), which attaches every color
-		// target and the depth target with the PSO's load/clear operations.
+		// target and the depth target with the PSO's load/clear operations. A continued pass gets the dynamic state a
+		// new one would have set.
+		if (continuePass)
+		{
+			if (m_pso.vrsInputTexture)
+				Device::SetVariableRateShading(this, true);
+			SetRenderAreaViewport();
+		}
 	}
 
 	void CommandList::ClearPipelineStateRenderTargets(PipelineState& pso)
@@ -2683,8 +2745,13 @@ namespace SceneryEditorX
 	{
 		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "Command list must be in recording state to set index buffer");
 		SEDX_CORE_ASSERT(indexBuffer != nullptr, "Index buffer must be valid");
+		// The CPU draw loops bind each draw's index buffer; consecutive draws of one renderable share it
+		if (m_BufferID_Index == indexBuffer->GetObjectId() && m_IndexType_Bound == VK_INDEX_TYPE_UINT32)
+			return;
 
 		vkCmdBindIndexBuffer(m_CmdBuffer, indexBuffer->Get(), 0, VK_INDEX_TYPE_UINT32);
+		m_BufferID_Index = indexBuffer->GetObjectId();
+		m_IndexType_Bound = VK_INDEX_TYPE_UINT32;
 	}
 	
 	void CommandList::SetIndexBuffer(const Buffer *indexBuffer)
@@ -2692,20 +2759,21 @@ namespace SceneryEditorX
 		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "Command List must be in Recording state to set index buffer.");
 		SEDX_CORE_ASSERT(indexBuffer != nullptr, "Index buffer must be valid");
 		SEDX_CORE_ASSERT(indexBuffer->Get() != nullptr, "Index buffer must have a valid buffer");
-		if (m_BufferID_Index == indexBuffer->GetObjectId())
-			return;
-
 		// TODO: Support 32-bit index buffers if needed. For now, we assume all index buffers are 16-bit, which is common for most meshes and saves memory bandwidth.
-		bool is16Bit = indexBuffer->GetStride() == sizeof(uint16_t);
+		const bool is16Bit = indexBuffer->GetStride() == sizeof(uint16_t);
+		const VkIndexType indexType = is16Bit ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32;
+		if (m_BufferID_Index == indexBuffer->GetObjectId() && m_IndexType_Bound == indexType)
+			return;
 
 		vkCmdBindIndexBuffer(
 			m_CmdBuffer,          // commandBuffer
 			indexBuffer->Get(),   // buffer
 			0,                    // offset
-			is16Bit ? VK_INDEX_TYPE_UINT16 : VK_INDEX_TYPE_UINT32 // indexType
+			indexType             // indexType
 		);
 
 		m_BufferID_Index = indexBuffer->GetObjectId();
+		m_IndexType_Bound = indexType;
 	}
 
 	void CommandList::DrawIndexedIndirectCount(Buffer* drawArgs, uint64_t argsOffset, Buffer* countBuffer, uint64_t countOffset, uint32_t maxDrawCount)

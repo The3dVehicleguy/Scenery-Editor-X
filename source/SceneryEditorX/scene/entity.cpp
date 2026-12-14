@@ -147,6 +147,78 @@ namespace SceneryEditorX
 		return world;
 	}
 
+	xMath::Matrix Entity::GetMatrix(WorldMatrixCache &cache) const
+	{
+		const entt::registry *registry = GetRegistry();
+		if (!registry)
+			return xMath::Matrix::IDENTITY;
+
+		// The entity and its parents, walked as GetMatrix() walks them, up to the first one this pass has composed
+		constexpr size_t maxDepth = 64; // guards against relationship cycles
+		std::array<std::pair<entt::entity, const TransformComponent *>, maxDepth + 1> chain;
+		size_t count = 0;
+		xMath::Matrix world = xMath::Matrix::IDENTITY;
+		entt::entity handle = m_EntityHandle;
+		while (count < chain.size())
+		{
+			if (const xMath::Matrix *known = cache.Find(handle))
+			{
+				world = *known;
+				break;
+			}
+
+			const TransformComponent *transform = registry->try_get<TransformComponent>(handle);
+			if (!transform)
+				break;
+			chain[count++] = { handle, transform };
+
+			const RelationshipComponent *relationship = registry->try_get<RelationshipComponent>(handle);
+			if (!relationship || static_cast<uint64_t>(relationship->pParentHandle) == 0)
+				break;
+
+			const auto it = m_Scene->m_EntityMap.find(relationship->pParentHandle);
+			if (it == m_Scene->m_EntityMap.end() || !registry->valid(it->second))
+				break;
+			handle = it->second;
+		}
+
+		// Row-vector composition from the top down: an entity's world is its local transform times its parent's world
+		for (size_t i = count; i-- > 0;)
+		{
+			world = ComposeLocalMatrix(*chain[i].second) * world;
+			cache.Store(chain[i].first, world);
+		}
+		return world;
+	}
+
+	void WorldMatrixCache::Begin()
+	{
+		m_Worlds.clear();
+		if (++m_Pass == 0)
+		{
+			// The pass number wrapped: no slot an earlier pass wrote may match the new one
+			std::ranges::fill(m_Slots, 0);
+			m_Pass = 1;
+		}
+	}
+
+	const xMath::Matrix *WorldMatrixCache::Find(const entt::entity handle) const
+	{
+		const size_t index = static_cast<size_t>(entt::to_entity(handle));
+		if (index >= m_Slots.size() || static_cast<uint32_t>(m_Slots[index] >> 32) != m_Pass)
+			return nullptr;
+		return &m_Worlds[static_cast<uint32_t>(m_Slots[index])];
+	}
+
+	void WorldMatrixCache::Store(const entt::entity handle, const xMath::Matrix &world)
+	{
+		const size_t index = static_cast<size_t>(entt::to_entity(handle));
+		if (index >= m_Slots.size())
+			m_Slots.resize(std::max(index + 1, m_Slots.size() + m_Slots.size() / 2), 0);
+		m_Slots[index] = (static_cast<uint64_t>(m_Pass) << 32) | static_cast<uint64_t>(m_Worlds.size());
+		m_Worlds.push_back(world);
+	}
+
 	xMath::Vec3 Entity::GetPosition() const
 	{
 		const xMath::Vec3 localPosition = GetPositionLocal();

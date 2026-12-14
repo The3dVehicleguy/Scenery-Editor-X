@@ -36,6 +36,7 @@
 #include <concepts>
 #include <string>
 #include <type_traits>
+#include <vector>
 #include <SceneryEditorX/scene/components/component.h>
 #include <entt/src/entt/entt.hpp>
 
@@ -44,6 +45,42 @@
 namespace SceneryEditorX
 {
 	struct EntityRuntime;
+
+	/**
+	 * @class WorldMatrixCache
+	 * @brief World matrices kept over one pass through many entities, so the parents they share are composed once.
+	 *
+	 * Entity::GetMatrix(WorldMatrixCache &) fills it. A pass walks the scene while no transform or parent changes (the
+	 * renderer's draw-list and light walks on the render thread, which the main thread waits for).
+	 */
+	class WorldMatrixCache
+	{
+	public:
+		/** @brief Starts a pass: the matrices the last pass kept are forgotten. */
+		void Begin();
+
+	private:
+		friend class Entity;
+
+		/**
+		 * @brief The matrix this pass stored for an entity.
+		 * @param handle The entity's registry handle.
+		 * @return The matrix, or nullptr when the pass hasn't composed it.
+		 */
+		[[nodiscard]] const xMath::Matrix *Find(entt::entity handle) const;
+
+		/**
+		 * @brief Keeps an entity's world matrix for the rest of the pass.
+		 * @param handle The entity's registry handle.
+		 * @param world Its world matrix (row-vector).
+		 */
+		void Store(entt::entity handle, const xMath::Matrix &world);
+
+		std::vector<uint64_t> m_Slots;			// By entity index: (pass << 32) | its index in m_Worlds
+		std::vector<xMath::Matrix> m_Worlds;	// This pass's matrices
+		uint32_t m_Pass = 1;					// Never 0, so a zeroed slot matches no pass
+	};
+
 
 	/**
 	 * @class Entity
@@ -117,6 +154,14 @@ namespace SceneryEditorX
 		 * @return  
 		 */
 		[[nodiscard]] xMath::Matrix GetMatrix() const; // world transform (registry TransformComponent + parent chain), row-vector
+
+		/**
+		 * @brief GetMatrix() for a pass over many entities: a parent the pass composed already comes from the cache.
+		 * @param cache The pass's cache (WorldMatrixCache::Begin() at its start).
+		 * @return The world transform (row-vector). The chain is multiplied from the top down, so the last bits can differ
+		 * from GetMatrix()'s.
+		 */
+		[[nodiscard]] xMath::Matrix GetMatrix(WorldMatrixCache &cache) const;
 
 		/* @brief The local transform of a TransformComponent as a row-vector matrix (what GetMatrix() composes). */
 		static xMath::Matrix ComposeLocalMatrix(const TransformComponent &transform);

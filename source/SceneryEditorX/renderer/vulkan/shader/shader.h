@@ -305,6 +305,11 @@ namespace SceneryEditorX
 		[[nodiscard]] const std::string& GetName() const { return m_Name; }
 		[[nodiscard]] const std::filesystem::path& GetAssetPath() const { return m_AssetPath; }
 
+		/**
+		 * @brief Identity of the program: its name and the SPIR-V of every stage.
+		 * @note Called on every CommandList::SetPipelineState, so the SPIR-V part is hashed once, when the bytecode is
+		 * installed (LoadAndCreateShaders), not on each call. The value is the same as hashing the bytecode here.
+		 */
 		[[nodiscard]] size_t GetHash() const;
 
 		void AddShaderReloadedCallback(const ShaderReloadedCallback& callback);
@@ -379,6 +384,7 @@ namespace SceneryEditorX
 		std::filesystem::path m_AssetPath;
 		std::map<ShaderType, ShaderHandle> m_ShaderHandles;
 		std::map<ShaderType, std::vector<uint32_t>> m_ShaderData;
+		std::vector<std::pair<ShaderType, size_t>> m_StageHashes;	// HashSpirv of each m_ShaderData entry, in its order
 		std::vector<VkPipelineShaderStageCreateInfo> m_PipelineShaderStageCreateInfos;
 		std::unordered_map<uint32_t, std::vector<VkDescriptorPoolSize>> m_TypeCounts;
 		std::unordered_map<std::string, ShaderBuffer> m_ShaderBuffers;

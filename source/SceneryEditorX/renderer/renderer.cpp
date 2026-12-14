@@ -2792,6 +2792,10 @@ namespace SceneryEditorX
 		const CsmSetup &shadows = GetShadowCascades();
 		const uint32_t allCascades = (1u << shadows.count) - 1u;
 
+		// World matrices composed once per parent for this walk: a placement's batches share its groups' matrices
+		static WorldMatrixCache s_DrawWorlds;
+		s_DrawWorlds.Begin();
+
 		// collect draw calls: renderables the GPU scene doesn't draw, plus the blended part of the ones it does (the active
 		// entries of the CPU draw list; the tests below still decide)
 		for (Entity* entity : GetActiveCpuDrawEntities())
@@ -2823,7 +2827,7 @@ namespace SceneryEditorX
 			}
 
 			// frustum culling on the world bounds (the renderable's own box is only updated when its mesh is set)
-			const xMath::Matrix world = entity->GetMatrix();
+			const xMath::Matrix world = entity->GetMatrix(s_DrawWorlds);
 			const bool inView = !hasFrustum || renderable->HasInstancing() || frustum.IntersectsBox(renderable->GetBoundingBoxMesh(), world);
 
 			// Water (plan Phase 11) is drawn by Pass_Water alone: not in the g-buffer, the shadows or the GPU scene. Waves
@@ -3399,6 +3403,18 @@ namespace SceneryEditorX
 		return globalIndex;
 	}
 
+	xMath::Matrix Renderer::GetDrawCallWorld(const Renderer_DrawCall &drawCall)
+	{
+		// The draw data keeps the column-vector form (WriteDrawData); a full buffer gives every later draw the region's
+		// first entry, so those ask their entity
+		const uint32_t local = drawCall.drawData_Index - s_DrawDataRegionStart;
+		if (drawCall.drawData_Index >= s_DrawDataRegionStart && local < m_DrawData_Count && m_DrawData_Count < static_cast<uint32_t>(m_DrawData_CPU.size()))
+			return m_DrawData_CPU[local].transform.Transposed();
+
+		Entity *entity = drawCall.renderable ? drawCall.renderable->GetEntity() : nullptr;
+		return entity ? entity->GetMatrix() : xMath::Matrix::IDENTITY;
+	}
+
 #pragma endregion
 		
 	GPUMemoryStats Renderer::GetGPUMemoryStats()
@@ -3646,12 +3662,14 @@ namespace SceneryEditorX
 			ShaderBuffer_Light& lightBufferEntry = m_Bindless_Lights[index];
 			lightBufferEntry = ShaderBuffer_Light();
 
-	
-			for (uint32_t i = 0; i < lightComponent->GetSliceCount(); i++)
+			// Only shadow lookups read the slices' view-projections (light.slang's shadows, fog.slang's volumetric
+			// visibility): the thousands of spill lights without either leave them zero
+			if (lightComponent->GetFlag(LightFlags::Shadows) || lightComponent->GetFlag(LightFlags::Volumetric))
 			{
-				lightBufferEntry.view_projection[i] = lightComponent->GetViewProjectionMatrix(i);
+				for (uint32_t i = 0; i < lightComponent->GetSliceCount(); i++)
+					lightBufferEntry.view_projection[i] = lightComponent->GetViewProjectionMatrix(i);
 			}
-	
+
 			lightBufferEntry.screen_space_shadows_slice_index  = lightComponent->GetScreenSpaceShadowsSliceIndex();
 			lightBufferEntry.intensity                         = lightComponent->GetIntensityWatt();
 			lightBufferEntry.range                             = lightComponent->GetRange();
