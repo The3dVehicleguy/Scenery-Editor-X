@@ -38,6 +38,7 @@
 #include <type_traits>
 #include <vector>
 #include <SceneryEditorX/scene/components/component.h>
+#include <SceneryEditorX/utils/pass_cache.h>
 #include <entt/src/entt/entt.hpp>
 
 // -------------------------------------------------------
@@ -51,7 +52,8 @@ namespace SceneryEditorX
 	 * @brief World matrices kept over one pass through many entities, so the parents they share are composed once.
 	 *
 	 * Entity::GetMatrix(WorldMatrixCache &) fills it. A pass walks the scene while no transform or parent changes (the
-	 * renderer's draw-list and light walks on the render thread, which the main thread waits for).
+	 * renderer's draw-list and light walks on the render thread, which the main thread waits for). The matrices are kept
+	 * by entity index in a Utils::PassCache.
 	 */
 	class WorldMatrixCache
 	{
@@ -76,9 +78,7 @@ namespace SceneryEditorX
 		 */
 		void Store(entt::entity handle, const xMath::Matrix &world);
 
-		std::vector<uint64_t> m_Slots;			// By entity index: (pass << 32) | its index in m_Worlds
-		std::vector<xMath::Matrix> m_Worlds;	// This pass's matrices
-		uint32_t m_Pass = 1;					// Never 0, so a zeroed slot matches no pass
+		Utils::PassCache<xMath::Matrix> m_Worlds;	// This pass's matrices by entity index
 	};
 
 
