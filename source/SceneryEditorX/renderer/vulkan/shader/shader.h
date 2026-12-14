@@ -384,7 +384,7 @@ namespace SceneryEditorX
 		std::filesystem::path m_AssetPath;
 		std::map<ShaderType, ShaderHandle> m_ShaderHandles;
 		std::map<ShaderType, std::vector<uint32_t>> m_ShaderData;
-		std::vector<std::pair<ShaderType, size_t>> m_StageHashes;	// HashSpirv of each m_ShaderData entry, in its order
+		std::map<ShaderType, size_t> m_StageHashes;	// HashSpirv of each m_ShaderData entry, by stage as m_ShaderData
 		std::vector<VkPipelineShaderStageCreateInfo> m_PipelineShaderStageCreateInfos;
 		std::unordered_map<uint32_t, std::vector<VkDescriptorPoolSize>> m_TypeCounts;
 		std::unordered_map<std::string, ShaderBuffer> m_ShaderBuffers;

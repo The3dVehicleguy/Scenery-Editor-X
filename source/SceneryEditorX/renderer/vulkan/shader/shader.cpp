@@ -544,8 +544,7 @@ namespace SceneryEditorX
 			}
 
 			m_ShaderData.emplace(stage, spirv);
-			// shaderModules and m_ShaderData are both ordered by stage, so this list follows m_ShaderData's order
-			m_StageHashes.emplace_back(stage, HashSpirv(spirv));
+			m_StageHashes.emplace(stage, HashSpirv(spirv));
 			if (stage == ShaderType::Vertex)
 				m_VertexInputLocations = ReflectInputLocations(spirv);
 

@@ -36,6 +36,22 @@
 
 using SceneryEditorX::Utils::PassCache;
 
+namespace
+{
+	/** @brief A value that counts its live objects, to see how many entries a cache keeps. */
+	struct Counted
+	{
+		static inline int s_Live = 0;
+
+		explicit Counted(const int number) : value(number) { ++s_Live; }
+		Counted(const Counted &other) : value(other.value) { ++s_Live; }
+		Counted &operator=(const Counted &) = default;
+		~Counted() { --s_Live; }
+
+		int value;
+	};
+}
+
 TEST_CASE("Pass cache: a pass finds the values it stored", "[environment][pass-cache]")
 {
 	PassCache<int> cache;
@@ -68,6 +84,31 @@ TEST_CASE("Pass cache: a pass finds the values it stored", "[environment][pass-c
 	CHECK(*cache.Find(5000) == 7);
 	CHECK(cache.Find(4999) == nullptr);
 	CHECK(*cache.Find(3) == 31);
+
+	// The second value takes the first one's place: the first is let go at once, not at the next pass
+	PassCache<std::shared_ptr<int>> held;
+	const auto first = std::make_shared<int>(1);
+	const auto second = std::make_shared<int>(2);
+	held.Begin();
+	held.Store(3, first);
+	held.Store(3, second);
+	CHECK(first.use_count() == 1);
+	CHECK(second.use_count() == 2);
+	REQUIRE(held.Find(3) != nullptr);
+	CHECK(**held.Find(3) == 2);
+
+	// In place: a key stored a hundred times in one pass keeps one entry, not one per store
+	REQUIRE(Counted::s_Live == 0);
+	{
+		PassCache<Counted> counted;
+		counted.Begin();
+		for (int store = 0; store < 100; ++store)
+			counted.Store(7, Counted{store});
+		CHECK(Counted::s_Live == 1);
+		REQUIRE(counted.Find(7) != nullptr);
+		CHECK(counted.Find(7)->value == 99);
+	}
+	CHECK(Counted::s_Live == 0);
 }
 
 TEST_CASE("Pass cache: a new pass forgets the last one's values", "[environment][pass-cache]")

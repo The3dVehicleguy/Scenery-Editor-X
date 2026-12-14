@@ -244,10 +244,11 @@ tree (`resources/shaders/`). The findings below are the ones that survived, with
 - **TEST-002**: The captures' PNGs compared before and after (REQ-001).
 - **TEST-003**: `EnvironmentTests` and `XPlaneFormatTests` (`scripts/ci/build_unit_tests.sh`). The per-pass cache
   `Entity::GetMatrix(WorldMatrixCache &)` keeps its matrices in (TASK-005) is `utils/pass_cache.h`, standard library
-  only, so `EnvironmentTests` checks it (`PassCacheTests.cpp`: a pass finds only what it stored, a new pass lets the
-  last one's values go, an 8-bit pass counter wraps and matches no older or unwritten slot). Each of seven broken
-  copies of the header (no wrap handling, no clear at the wrap, a wrap to pass 0, no pass check, a first pass of 0,
-  values kept across passes, a second store ignored) fails the cases.
+  only, so `EnvironmentTests` checks it (`PassCacheTests.cpp`: a pass finds only what it stored, a second store
+  replaces the first in place, a new pass lets the last one's values go, an 8-bit pass counter wraps and matches no
+  older or unwritten slot). Each of nine broken copies of the header (no wrap handling, no clear at the wrap, a wrap
+  to pass 0, no pass check, a first pass of 0, values kept across passes, a second store ignored, a second store
+  appended, a second store that empties the old entry and appends) fails the cases.
 - **TEST-004**: Offline `slangc` + `spirv-val` of every changed shader; the editor's Vulkan validation layer in a Debug
   run at KORD.
 

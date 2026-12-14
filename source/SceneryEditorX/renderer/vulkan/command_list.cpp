@@ -2692,9 +2692,14 @@ namespace SceneryEditorX
 		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "Command list must be in recording state to set vertex buffer");
 		SEDX_CORE_ASSERT(vertexBuffer != nullptr, "Vertex buffer must be valid");
 
+		// Binding 0 only: the instance buffer at binding 1, and m_BufferID_Instance with it, stay as they are
+		if (m_BufferID_Vertex == vertexBuffer->GetObjectId())
+			return;
+
 		const VkBuffer buf = vertexBuffer->Get();
 		const VkDeviceSize offset = 0;
 		vkCmdBindVertexBuffers(m_CmdBuffer, 0, 1, &buf, &offset);
+		m_BufferID_Vertex = vertexBuffer->GetObjectId();
 	}
 	
 	void CommandList::SetVertexBuffer(const Buffer *vertexBuffer, const Buffer *instance)

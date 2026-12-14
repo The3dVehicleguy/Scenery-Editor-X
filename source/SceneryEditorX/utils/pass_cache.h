@@ -88,7 +88,15 @@ namespace SceneryEditorX::Utils
 		void Store(const size_t key, const Value &value)
 		{
 			if (key >= m_Slots.size())
+			{
 				m_Slots.resize(std::max(key + 1, m_Slots.size() + m_Slots.size() / 2), 0);
+			}
+			else if ((m_Slots[key] >> 32) == m_Pass)
+			{
+				// Stored before in this pass: the new value takes the old one's place
+				m_Values[static_cast<uint32_t>(m_Slots[key])] = value;
+				return;
+			}
 			m_Slots[key] = (static_cast<uint64_t>(m_Pass) << 32) | static_cast<uint64_t>(m_Values.size());
 			m_Values.push_back(value);
 		}

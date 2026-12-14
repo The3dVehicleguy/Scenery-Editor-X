@@ -594,6 +594,13 @@ namespace SceneryEditorX
 		 * attachments, layer, view mask and size, nothing to clear, and no depth writes into a pass that discards its depth.
 		 * @note Ending and beginning the pass again would only repeat the attachment barriers and vkCmdBeginRendering. The
 		 * GPU scene's buckets, the CPU loops' alpha-tested switches and a cascade's later pipelines all stay in one pass.
+		 * @note Of the depth attachment's settings, BeginRenderPass() takes only the load and store ops from the pipeline:
+		 * the layout is DepthStencilAttachment for every pipeline, and the stencil ops are the depth ones. A continued
+		 * pipeline clears nothing (a DEPTH_DONT_CARE load, which no pipeline sets, would carry on as a load) and writes
+		 * depth only into a pass that stores it. The renderer's depth targets are D32_SFLOAT and its depth-stencil states
+		 * never test stencil; a pipeline that needs another depth layout (read-only, or sampling the depth it tests) or
+		 * writes stencil must be compared here too. A layout change a continued pipeline's resources need still ends the
+		 * pass (InsertBarrier).
 		 * @param next The pipeline state about to be bound, after Prepare().
 		 */
 		[[nodiscard]] bool CanContinueRenderPass(const PipelineState& next) const;
@@ -601,7 +608,11 @@ namespace SceneryEditorX
 		/** @brief Set the viewport and scissor to the pipeline state's render area, as BeginRenderPass() does. */
 		void SetRenderAreaViewport();
 
-		/** @brief Forget the cached vertex / index buffer and cull mode: a new or swapped command buffer has none of them. */
+		/**
+		 * @brief Forget the cached vertex / index buffer and cull mode: a new or swapped command buffer has none of them.
+		 * @note SetVertexBuffer(), SetIndexBuffer() and SetCullMode() skip what they recorded last, so code that binds a
+		 * buffer or sets the cull mode on m_CmdBuffer itself must call this afterwards.
+		 */
 		void ForgetBoundState();
 
 		// Per-submission sync objects:
