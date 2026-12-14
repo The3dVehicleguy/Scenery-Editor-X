@@ -2387,6 +2387,11 @@ namespace SceneryEditorX
 			next.GetHeight() != m_pso.GetHeight())
 			return false;
 
+		// The stencil ops are the depth ones, chosen by the pass's first pipeline: a pipeline that tests (and may write)
+		// stencil needs its own comparison here first (see the header's note)
+		SEDX_CORE_ASSERT(!next.depthStencil_State || !next.depthStencil_State->IsStencilTestEnabled(),
+			"CanContinueRenderPass doesn't compare stencil state");
+
 		// BeginRenderPass stores the depth only when the pass's first pipeline wrote it
 		const bool writesDepth = next.renderTarget_DepthTexture && next.depthStencil_State && next.depthStencil_State->IsDepthWriteEnabled();
 		return !writesDepth || m_RenderPassStoresDepth;

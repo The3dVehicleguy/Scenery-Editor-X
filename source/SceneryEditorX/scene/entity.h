@@ -54,6 +54,8 @@ namespace SceneryEditorX
 	 * Entity::GetMatrix(WorldMatrixCache &) fills it. A pass walks the scene while no transform or parent changes (the
 	 * renderer's draw-list and light walks on the render thread, which the main thread waits for). The matrices are kept
 	 * by entity index in a Utils::PassCache.
+	 * @note Each walk keeps its own cache and starts it with Begin(). A cache shared between threads, or kept across a
+	 * change to a transform or parent, hands out the matrices it stored before the change.
 	 */
 	class WorldMatrixCache
 	{
