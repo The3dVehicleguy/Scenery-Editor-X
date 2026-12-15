@@ -94,31 +94,6 @@ namespace SceneryEditorX
 		void Seal();
 
 		/**
-		 * @brief Temporarily redirect this CommandList to record into an externally-owned
-		 *        VkCommandBuffer that is already in the recording state.
-		 *
-		 * The caller is responsible for the lifetime of @p externalCb.  The original
-		 * VkCommandBuffer is saved and restored by calling RestoreCommandBuffer().
-		 * This is used to inject UI draw calls into the renderer's swapchain command
-		 * buffer (which has an active dynamic render pass) without breaking the
-		 * CommandList abstraction.
-		 *
-		 * @note Inside the caller's render pass record draws only, with pipelines that have no render targets of their
-		 * own: copies, image barriers, dispatches and pipelines for other targets end the active pass, and
-		 * EndRenderPass() leaves the caller's pass open instead (asserted in Debug, logged once).
-		 *
-		 * @param externalCb       An already-recording VkCommandBuffer to redirect draws into.
-		 * @param renderPassActive Whether a render pass is currently active on @p externalCb.
-		 */
-		void SetExternalRecordingBuffer(VkCommandBuffer externalCb, bool renderPassActive);
-
-		/**
-		 * @brief Restore the VkCommandBuffer that was replaced by SetExternalRecordingBuffer.
-		 *        Also restores the render-pass-active and state flags to their saved values.
-		 */
-		void RestoreCommandBuffer();
-
-		/**
 		 * @brief Submit the command list for execution.
 		 * @param semaphoreWait The semaphore to wait on before execution.
 		 * @param isImmediate Whether the submission is immediate.
@@ -613,7 +588,7 @@ namespace SceneryEditorX
 		void SetRenderAreaViewport();
 
 		/**
-		 * @brief Forget the cached vertex / index buffer and cull mode: a new or swapped command buffer has none of them.
+		 * @brief Forget the cached vertex / index buffer and cull mode: a newly begun command buffer has none of them.
 		 * @note SetVertexBuffer(), SetIndexBuffer() and SetCullMode() skip what they recorded last, so code that binds a
 		 * buffer or sets the cull mode on m_CmdBuffer itself must call this afterwards.
 		 */
@@ -636,9 +611,6 @@ namespace SceneryEditorX
 
 		Queue *m_Queue;
 		VkCommandBuffer m_CmdBuffer;
-		VkCommandBuffer m_SavedCmdBuffer        = VK_NULL_HANDLE;  // saved by SetExternalRecordingBuffer
-		bool            m_SavedRenderPassActive = false;            // saved by SetExternalRecordingBuffer
-		bool            m_RenderPassFromCaller  = false;            // the active pass is the one SetExternalRecordingBuffer was given
 		std::atomic<CommandState> m_State = CommandState::Idle;
 		VkCullModeFlags m_CullMode = VK_CULL_MODE_BACK_BIT;
 		bool m_CullModeSet = false;				// m_CullMode is the command buffer's dynamic cull mode (until a pipeline is bound)

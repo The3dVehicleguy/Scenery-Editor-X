@@ -752,38 +752,6 @@ namespace SceneryEditorX
 		m_State = CommandState::Idle;
 	}
 
-	void CommandList::SetExternalRecordingBuffer(VkCommandBuffer externalCb, bool renderPassActive)
-	{
-		SEDX_CORE_ASSERT(m_State == CommandState::Recording, "CommandList must be Recording before SetExternalRecordingBuffer");
-		SEDX_CORE_ASSERT(m_SavedCmdBuffer == VK_NULL_HANDLE, "SetExternalRecordingBuffer called without matching RestoreCommandBuffer");
-		SEDX_CORE_ASSERT(externalCb != VK_NULL_HANDLE, "External command buffer must not be null");
-
-		m_SavedCmdBuffer        = m_CmdBuffer;
-		m_SavedRenderPassActive = m_RenderPassActive;
-		m_CmdBuffer             = externalCb;
-		m_RenderPassActive      = renderPassActive;
-		m_RenderPassFromCaller  = renderPassActive;
-		ForgetBoundState();
-	}
-
-	void CommandList::RestoreCommandBuffer()
-	{
-		SEDX_CORE_ASSERT(m_SavedCmdBuffer != VK_NULL_HANDLE, "RestoreCommandBuffer called without a prior SetExternalRecordingBuffer");
-
-		// Do NOT end the external render pass — the caller owns it.
-		// Flush any pending barriers that were accumulated during the UI pass
-		// onto the external CB before we switch back.
-		FlushBarriers();
-
-		m_CmdBuffer             = m_SavedCmdBuffer;
-		m_RenderPassActive      = m_SavedRenderPassActive;
-		m_RenderPassFromCaller  = false;
-		m_SavedCmdBuffer        = VK_NULL_HANDLE;
-		m_SavedRenderPassActive = false;
-		// What the external buffer bound is not what this one has bound
-		ForgetBoundState();
-	}
-
 	void CommandList::ForgetBoundState()
 	{
 		m_BufferID_Vertex   = 0;
@@ -1127,22 +1095,6 @@ namespace SceneryEditorX
 	{
 		if (!m_RenderPassActive)
 			return;
-
-		// The caller of SetExternalRecordingBuffer owns its pass and ends it. A copy, image barrier or dispatch recorded
-		// meanwhile can go neither inside that pass nor after it; leaving the pass to its owner keeps its begin and end
-		// paired, so the caller's vkCmdEndRendering still ends a pass.
-		if (m_RenderPassFromCaller)
-		{
-			SEDX_CORE_ASSERT(false, "EndRenderPass would end the render pass SetExternalRecordingBuffer's caller owns");
-			static bool warnedCallersPass = false;
-			if (!warnedCallersPass)
-			{
-				SEDX_CORE_ERROR_TAG("CommandList", "'{}': a copy, barrier or dispatch was recorded inside the render pass of SetExternalRecordingBuffer's caller; the pass was left open",
-					m_ObjectName.c_str());
-				warnedCallersPass = true;
-			}
-			return;
-		}
 
 		vkCmdEndRendering(m_CmdBuffer);
 		m_RenderPassActive = false;
@@ -2512,10 +2464,9 @@ namespace SceneryEditorX
 		ImageResource* colorTarget = pso.renderTarget_ColorTextures[0];
 		const bool hasOwnTargets = colorTarget || pso.renderTarget_DepthTexture || pso.renderTarget_Swapchain;
 
-		// If the PSO has no render targets of its own but a render pass is already active on
-		// the current command buffer (e.g. injected via SetExternalRecordingBuffer for
-		// UI rendering inside RecordRenderCommands), skip the EndRenderPass /
-		// vkCmdBeginRendering block and only build + bind the pipeline.
+		// If the PSO has no render targets of its own but this list's render pass is already active,
+		// draw into that pass: skip the EndRenderPass / vkCmdBeginRendering block and only build +
+		// bind the pipeline.
 		if (!hasOwnTargets && m_RenderPassActive)
 		{
 			// Store the incoming PSO so PushConstants() and PreDraw() can reference it.
