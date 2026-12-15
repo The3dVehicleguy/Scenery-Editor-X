@@ -139,7 +139,7 @@ namespace SceneryEditorX::EditorUI
 		char label[96];
 		if (id)
 		{
-			const int length = snprintf(label, sizeof(label), "%s###%s", icon, id);
+			[[maybe_unused]] const int length = snprintf(label, sizeof(label), "%s###%s", icon, id);
 			SEDX_ASSERT(length >= 0 && length < static_cast<int>(sizeof(label)), "StripButton: the icon and id do not fit the label buffer");
 		}
 		const bool clicked = ImGui::Button(id ? label : icon, ImVec2(size, size));
