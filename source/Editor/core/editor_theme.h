@@ -83,7 +83,7 @@ namespace SceneryEditorX::EditorTheme
 	inline constexpr float StatusBarHeight = 24.0f;
 
 	/* @brief Width of the right panel strip, before DPI scaling. */
-	inline constexpr float ToolStripWidth = 38.0f;
+	inline constexpr float PanelStripWidth = 38.0f;
 
 }
 

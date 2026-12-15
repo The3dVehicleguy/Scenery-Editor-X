@@ -79,26 +79,12 @@ msgid "File"
 msgstr "Datei"
 
 #: source/Editor/core/editor_layer.cpp
-msgid ""
-"Fly navigation\n"
-"WASD move, Q/E down/up (no button needed), RMB look\n"
-"Q/W/E pick no tools in this mode"
-msgstr ""
-"Flugnavigation\n"
-"WASD bewegen, Q/E runter/hoch (ohne Maustaste), RMT umsehen\n"
-"Q/W/E wählen in diesem Modus keine Werkzeuge"
-
-#: source/Editor/core/editor_layer.cpp
 msgid "Frame Airport"
 msgstr "Flughafen einpassen"
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Frame Selection"
 msgstr "Auswahl einpassen"
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Frame all (Home)"
-msgstr "Alles einpassen (Pos1)"
 
 #: source/Editor/core/editor_layer.cpp
 #: source/Editor/core/facade_tool.cpp
@@ -162,16 +148,8 @@ msgid "Opens VIEWPORT 2: its own camera, a top view to start with. Drag its tab 
 msgstr "Öffnet VIEWPORT 2: eigene Kamera, zu Beginn in Draufsicht. Seinen Tab aus dem Fenster ziehen, um ihn auf einen anderen Monitor zu legen"
 
 #: source/Editor/core/editor_layer.cpp
-msgid "Orthographic projection (Numpad 5)"
-msgstr "Orthografische Projektion (Num 5)"
-
-#: source/Editor/core/editor_layer.cpp
 msgid "Outliner"
 msgstr "Gliederung"
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Perspective projection (Numpad 5)"
-msgstr "Perspektivische Projektion (Num 5)"
 
 #: source/Editor/core/editor_layer.cpp
 msgctxt "main-menu"
@@ -252,10 +230,6 @@ msgstr "X-Plane-12-Ordner festlegen..."
 #: source/Editor/core/editor_layer.cpp
 msgid "Sign Editor"
 msgstr ""
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Top view (Numpad 7)"
-msgstr "Draufsicht (Num 7)"
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Track Library Folder..."
@@ -5267,6 +5241,27 @@ msgstr "Alle Spalten an Inhalt anpassen"
 msgctxt "imgui"
 msgid "Size column to fit"
 msgstr "Spalte an Inhalt anpassen"
+
+#~ msgid ""
+#~ "Fly navigation\n"
+#~ "WASD move, Q/E down/up (no button needed), RMB look\n"
+#~ "Q/W/E pick no tools in this mode"
+#~ msgstr ""
+#~ "Flugnavigation\n"
+#~ "WASD bewegen, Q/E runter/hoch (ohne Maustaste), RMT umsehen\n"
+#~ "Q/W/E wählen in diesem Modus keine Werkzeuge"
+
+#~ msgid "Frame all (Home)"
+#~ msgstr "Alles einpassen (Pos1)"
+
+#~ msgid "Orthographic projection (Numpad 5)"
+#~ msgstr "Orthografische Projektion (Num 5)"
+
+#~ msgid "Perspective projection (Numpad 5)"
+#~ msgstr "Perspektivische Projektion (Num 5)"
+
+#~ msgid "Top view (Numpad 7)"
+#~ msgstr "Draufsicht (Num 7)"
 
 #~ msgid "Hidden items stay in the project but aren't exported to X-Plane (and aren't drawn)"
 #~ msgstr "Ausgeblendete Elemente bleiben im Projekt, werden aber nicht nach X-Plane exportiert (und nicht gezeichnet)"

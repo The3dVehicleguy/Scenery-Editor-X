@@ -1026,7 +1026,7 @@ namespace SceneryEditorX
 	{
 		using namespace EditorTheme;
 		const float dpi = ImGui::GetStyle().FontScaleDpi;
-		const float width = ToolStripWidth * dpi;
+		const float width = PanelStripWidth * dpi;
 		const float padding = 4.0f * dpi;
 
 		ImGui::PushStyleColor(ImGuiCol_WindowBg, ToStyle(Palette::ToolStrip));

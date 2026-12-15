@@ -32,6 +32,7 @@
 #include "editor_theme.h"
 #include <SceneryEditorX/renderer/ui/resources/fonts.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/imgui_internal.h>
+#include <cstdio>
 
 // -------------------------------------------------------
 
