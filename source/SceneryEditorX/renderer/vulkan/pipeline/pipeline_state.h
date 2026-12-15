@@ -145,7 +145,7 @@ namespace SceneryEditorX
 		Swapchain*		renderTarget_Swapchain    = nullptr;
 		uint32_t renderTarget_ArrayIndex          = 0;
 
-		// Clear values (color_load.a < 0 = load; non-negative = clear to this colour)
+		// Clear values: every color slot starts as RHI_COLOR_LOAD (the constructor), and any other value clears to it
 		std::array<PipelineStateColor, MAX_RENDER_TARGET_COUNT> clearColor = {};
 		float clearDepth		= RHI_DEPTH_LOAD;
 		uint32_t clearStencil	= STENCIL_LOAD;
