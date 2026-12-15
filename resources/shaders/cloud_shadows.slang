@@ -30,7 +30,7 @@
  *
  * Cloud shadows (plan TASK-055; XP12: cloud_shadows, clouds/shadow_size 1024, cloud/shadow_cascades 2, shadow_steps 5):
  * the share of the shadow light (the sun, or the moon at night) that reaches the ground through the environment's
- * three cloud layers, in world-space cascades centered on the camera (one layer of tex_uav_sss, the renderer's
+ * three cloud layers, in world-space cascades centered on the camera (one layer of tex_uav_cloud_shadows, the renderer's
  * RWTexture2DArray, per cascade; buffer_environment.cloud_shadow_cascades). Each texel is a point on the ground (y = 0,
  * the airport's elevation); its ray toward the light is marched through every layer in shadow_steps samples.
  *
@@ -102,7 +102,7 @@ float layer_cover(float2 xz, uint layer, float coverage, float type)
 void main_comp(uint3 thread_id : SV_DispatchThreadID)
 {
     uint3 size;
-    tex_uav_sss.GetDimensions(size.x, size.y, size.z);
+    tex_uav_cloud_shadows.GetDimensions(size.x, size.y, size.z);
     const uint count = min(uint(buffer_environment.cloud_shadow.x + 0.5f), size.z);
     if (any(thread_id.xy >= size.xy))
         return;
@@ -142,6 +142,6 @@ void main_comp(uint3 thread_id : SV_DispatchThreadID)
                 optical_depth += layer_cover(xz, layer, cloud.z, cloud.w) * extinction * step;
             }
         }
-        tex_uav_sss[uint3(thread_id.xy, cascade)] = exp(-optical_depth).xxxx;
+        tex_uav_cloud_shadows[uint3(thread_id.xy, cascade)] = exp(-optical_depth).xxxx;
     }
 }

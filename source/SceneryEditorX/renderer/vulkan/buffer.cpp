@@ -160,6 +160,8 @@ namespace SceneryEditorX
 			m_MappedData = other.m_MappedData;
 			m_ExplicitlyMapped = other.m_ExplicitlyMapped;
 			m_DeviceAddress = other.m_DeviceAddress;
+			// Another VkBuffer is another object to the caches keyed by ID: CommandList would skip binding it
+			RenewObjectId();
 	
 			other.m_Buffer = VK_NULL_HANDLE;
 			other.m_Allocation = VK_NULL_HANDLE;

@@ -92,7 +92,7 @@ struct Surface
         float4 sample_normal = tex_normal.SampleLevel(samplers[sampler_point_clamp], uv, 0);
         float4 sample_material = tex_material.SampleLevel(samplers[sampler_point_clamp], uv, 0);
         float sample_depth = tex_depth.SampleLevel(samplers[sampler_point_clamp], uv, 0).r;
-        MaterialParameters material = material_parameters[(uint)sample_normal.a];
+        MaterialParameters material = material_parameters[(uint)sample_normal.a];	// the material's ordinal (gbuffer.slang)
 
         // initialize properties
         depth = sample_depth;
@@ -160,7 +160,6 @@ struct Light
     float attenuation;
     float2 resolution;
     matrix transform[6];
-    uint screen_space_shadows_slice_index;
     float2 atlas_offset[6];
     float2 atlas_scale[6];
     float2 atlas_texel_size[6];
@@ -170,8 +169,6 @@ struct Light
     bool is_spot() { return (flags & uint(1U << 2)) != 0; }
     bool is_area() { return (flags & uint(1U << 6)) != 0; }
     bool has_shadows() { return (flags & uint(1U << 3)) != 0; }
-    bool has_shadows_screen_space() { return (flags & uint(1U << 4)) != 0; }
-    bool is_volumetric() { return (flags & uint(1U << 5)) != 0; }
 
     float compute_attenuation_distance(const float3 surface_position)
     {
@@ -330,42 +327,6 @@ struct Light
         return saturate(roughness_alpha + added_variance);
     }
 
-    float compute_attenuation_volumetric(const float3 vol_position)
-    {
-        float atten = 1.0f;
-
-        if (is_directional())
-        {
-            // keep sun-elevation atten for consistency, as it's global (no dist)
-            atten = saturate(dot(-forward.xyz, float3(0.0f, 1.0f, 0.0f)));
-        }
-        else if (is_point() || is_spot() || is_area())
-        {
-            float dist_to_vol = length(vol_position - position);
-            float atten_dist = saturate(1.0f - dist_to_vol / far);
-            atten_dist *= atten_dist;
-
-            atten = atten_dist;
-
-            if (is_spot())
-            {
-                float3 to_vol = normalize(vol_position - position); // direction from light to point
-                float cos_outer = cos(angle);
-                float cos_inner = cos(angle * 0.9f);
-                float cos_outer_squared = cos_outer * cos_outer;
-                float scale = 1.0f / max(0.001f, cos_inner - cos_outer);
-                float offset = -cos_outer * scale;
-                float cd = dot(to_vol, forward); // use per-sample direction
-                float atten_angle = saturate(cd * scale + offset);
-                atten_angle *= atten_angle;
-
-                atten *= atten_angle;
-            }
-        }
-
-        return atten;
-    }
-
     float3 compute_direction(float3 light_position, float3 fragment_position)
     {
         float3 direction = 0.0f;
@@ -394,8 +355,8 @@ struct Light
         float2 max_uv = atlas_offset[array_index] + atlas_scale[array_index];
         atlas_uv = clamp(atlas_uv, min_uv, max_uv);
 
-        // comparison sampling
-        return tex2.SampleCmpLevelZero(samplers_comparison[sampler_compare_depth], atlas_uv, compare).r;
+        // comparison sampling (Renderer::Pass_Light binds the shadow atlas to tex)
+        return tex.SampleCmpLevelZero(samplers_comparison[sampler_compare_depth], atlas_uv, compare).r;
     }
 
     float sample_depth(float3 uv)
@@ -411,7 +372,7 @@ struct Light
         atlas_uv = clamp(atlas_uv, min_uv, max_uv);
 
         // normal sampling
-        return tex2.SampleLevel(samplers[sampler_bilinear_clamp_border], atlas_uv, 0).r;
+        return tex.SampleLevel(samplers[sampler_bilinear_clamp_border], atlas_uv, 0).r;
     }
 
     [mutating]
@@ -449,7 +410,6 @@ struct Light
         attenuation = compute_attenuation(surface.position);
 
         resolution = compute_resolution();
-        screen_space_shadows_slice_index = light.screen_space_shadow_slice_index;
         transform = light.transform;
         atlas_offset = light.atlas_offsets;
         atlas_scale = light.atlas_scales;

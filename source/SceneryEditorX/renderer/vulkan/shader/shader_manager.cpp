@@ -66,16 +66,15 @@ namespace SceneryEditorX
 
 		[[nodiscard]] const std::vector<ShaderRegistration>& GetRegistrations()
 		{
-			// Variants of one source (bloom, atmosphere LUTs, probe filters, blur, cloud_noise, indirect draws) are selected with
-			// preprocessor defines; each define set is compiled into its own program.
+			// Variants of one source (bloom, atmosphere LUTs, probe filters, cloud_noise, the GPU scene's draws) are selected with
+			// preprocessor defines; each define set is compiled into its own program, which costs a compile at startup.
+			// Programs are registered for the passes that draw with them, and cloud_noise_shape / cloud_noise_detail for the
+			// environment plan's volumetric clouds although no frame calls Pass_CloudNoise yet: those two aren't bootstrap
+			// programs, so only --full-shaders builds them.
 			static const std::vector<ShaderRegistration> registrations = {
 				// geometry
 				{ Renderer_Shader::depth_prepass,          "depth_prepass",          "depth_prepass.slang", {VS, FS}, {}, VertexType::PositionUvNormalTangent, true },
-				{ Renderer_Shader::depth_prepass_indirect, "depth_prepass_indirect", "depth_prepass.slang", {VS},     {{"INDIRECT_DRAW"}} },
-				{ Renderer_Shader::depth_light,            "depth_light",            "depth_light.slang",   {VS, FS}, {}, VertexType::PositionUvNormalTangent },
 				{ Renderer_Shader::gbuffer,                "gbuffer",                "gbuffer.slang",       {VS, FS}, {}, VertexType::PositionUvNormalTangent, true },
-				{ Renderer_Shader::gbuffer_indirect,       "gbuffer_indirect",       "gbuffer.slang",       {VS, FS}, {{"INDIRECT_DRAW"}} },
-				{ Renderer_Shader::indirect_cull,          "indirect_cull",          "indirect_cull.slang", {CS} },
 				// GPU scene: culling / LOD compute and the instanced indirect variants (vertices pulled, no vertex input)
 				{ Renderer_Shader::gpu_cull,               "gpu_cull",               "gpu_cull.slang",      {CS},     {},                 VertexType::MaxEnum, true },
 				{ Renderer_Shader::gpu_cull_late,          "gpu_cull_late",          "gpu_cull.slang",      {CS},     {{"GPU_CULL_LATE"}}, VertexType::MaxEnum, true },
@@ -83,15 +82,12 @@ namespace SceneryEditorX
 				{ Renderer_Shader::gbuffer_gpu,            "gbuffer_gpu",            "gbuffer.slang",       {VS, FS}, {{"GPU_SCENE"}},    VertexType::MaxEnum, true },
 				// sun shadows (plan Phase 7): GPU-scene instances into each cascade, the casters drawn into shadow_csm
 				{ Renderer_Shader::gpu_cull_shadow,        "gpu_cull_shadow",        "gpu_cull.slang",      {CS},     {{"GPU_CULL_SHADOW"}}, VertexType::MaxEnum, true },
-				{ Renderer_Shader::depth_light_csm,        "depth_light_csm",        "depth_light.slang",   {VS, FS}, {{"CSM"}},          VertexType::PositionUvNormalTangent, true },
-				{ Renderer_Shader::depth_light_csm_gpu,    "depth_light_csm_gpu",    "depth_light.slang",   {VS, FS}, {{"CSM"}, {"GPU_SCENE"}}, VertexType::MaxEnum, true },
+				{ Renderer_Shader::depth_light_csm,        "depth_light_csm",        "depth_light.slang",   {VS, FS}, {},                 VertexType::PositionUvNormalTangent, true },
+				{ Renderer_Shader::depth_light_csm_gpu,    "depth_light_csm_gpu",    "depth_light.slang",   {VS, FS}, {{"GPU_SCENE"}},    VertexType::MaxEnum, true },
 
 				// editor overlays
 				{ Renderer_Shader::grid,    "grid",    "grid.slang",    {VS, FS},     {}, VertexType::PositionUvNormalTangent, true },
-				{ Renderer_Shader::line,    "line",    "line.slang",    {VS, FS},     {}, VertexType::PositionColor, true },
-				{ Renderer_Shader::outline, "outline", "outline.slang", {VS, FS, CS}, {}, VertexType::PositionUvNormalTangent },
 				{ Renderer_Shader::font,    "font",    "font.slang",    {VS, FS},     {}, VertexType::PositionUv, true },
-				{ Renderer_Shader::icon,    "icon",    "icons.slang",   {CS} },
 				{ Renderer_Shader::selection_outline, "selection_outline", "selection_outline.slang", {CS}, {}, VertexType::MaxEnum, true }, // ScenePicking
 
 				// forward passes over the composed frame (blended surfaces, light billboards)
@@ -105,7 +101,6 @@ namespace SceneryEditorX
 				{ Renderer_Shader::light_cull,                           "light_cull",                           "light_tile.slang",        {CS}, {{"LIGHT_CULL"}}, VertexType::MaxEnum, true },
 				{ Renderer_Shader::light_tile,                           "light_tile",                           "light_tile.slang",        {CS}, {}, VertexType::MaxEnum, true },
 				{ Renderer_Shader::light_integration_brdf_specular_lut,  "light_integration_brdf_specular_lut",  "light_integration.slang", {CS}, {}, VertexType::MaxEnum, true },
-				{ Renderer_Shader::light_integration_environment_filter, "light_integration_environment_filter", "light_integration.slang", {CS}, {}, VertexType::MaxEnum, true },
 				{ Renderer_Shader::ssao,                                 "ssao",                                 "ssao.slang",              {CS}, {}, VertexType::MaxEnum, true }, // GTAO, the AO fallback
 
 				// the min / max depth pyramid (plan Phase 9; XP12: z_minmax), also occlusion culling's Hi-Z, and screen-space
@@ -155,13 +150,9 @@ namespace SceneryEditorX
 				{ Renderer_Shader::cloud_shadow,                "cloud_shadow",                "cloud_shadows.slang", {CS}, {}, VertexType::MaxEnum, true }, // cloud shadows (plan TASK-055)
 
 				// post-processing
-				{ Renderer_Shader::blur_gaussian,            "blur_gaussian",            "blur.slang",   {CS} },
-				{ Renderer_Shader::blur_gaussian_bilateral,  "blur_gaussian_bilateral",  "blur.slang",   {CS}, {{"PASS_BLUR_GAUSSIAN_BILATERAL"}} },
 				{ Renderer_Shader::bloom_luminance,          "bloom_luminance",          "bloom.slang",  {CS}, {{"LUMINANCE"}},          VertexType::MaxEnum, true },
 				{ Renderer_Shader::bloom_downsample,         "bloom_downsample",         "bloom.slang",  {CS}, {{"DOWNSAMPLE"}},         VertexType::MaxEnum, true },
 				{ Renderer_Shader::bloom_upsample_blend_mip, "bloom_upsample_blend_mip", "bloom.slang",  {CS}, {{"UPSAMPLE_BLEND_MIP"}}, VertexType::MaxEnum, true },
-				{ Renderer_Shader::bloom_blend_frame,        "bloom_blend_frame",        "bloom.slang",  {CS}, {{"BLEND_FRAME"}} },
-				{ Renderer_Shader::dithering,                "dithering",                "dither.slang", {CS} },
 				{ Renderer_Shader::blit,                     "blit",                     "blit.slang",   {CS}, {}, VertexType::MaxEnum, true },
 				{ Renderer_Shader::reference_overlay,        "reference_overlay",        "reference_overlay.slang", {CS}, {}, VertexType::MaxEnum, true }, // viewport REFERENCE menu
 				{ Renderer_Shader::tonemap,                  "tonemap",                  "tonemap.slang",    {CS}, {}, VertexType::MaxEnum, true }, // output transform
@@ -179,8 +170,9 @@ namespace SceneryEditorX
 				{ Renderer_Shader::fsr1_easu,                  "fsr1_easu",                  "fsr1_easu.slang",           {CS}, {},                VertexType::MaxEnum, true },
 				{ Renderer_Shader::fsr1_rcas,                  "fsr1_rcas",                  "fsr1_rcas.slang",           {CS}, {},                VertexType::MaxEnum, true },
 
-				// Not registered: ffx_spd_* (scale.slang has no entry point yet), sss_bend (sss_blend.slang disabled),
-				// tessellation, depth_of_field and the particle / texture-compression passes.
+				// Not registered: there is no shader yet for ffx_cas, ffx_spd_*, film_grain_comp, motion_blur, depth_of_field,
+				// chromatic_aberration, variable_rate_shading, transparency_reflection_refraction and the particle passes.
+				// tesselation.slang exists but isn't registered as a program, so Renderer_Shader::tessellation stays empty.
 			};
 
 			return registrations;

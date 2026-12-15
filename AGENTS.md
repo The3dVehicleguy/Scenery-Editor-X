@@ -176,7 +176,11 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   GPU's 256-point inverse FFT against a direct sum, the water's clarity, wave scale and tessellation factors), and the CPU
   half of the tiled lights (`renderer/light_tiles.h`, header only, tag `[lights]`: the 16 x 16 tile grid and the buffer
   layout `light_tile.slang` writes, which lights go through the tiles, spot cones' bounding spheres holding all they
-  reach, a tile's two depth slices in its list of up to 512). Standard library plus `dependency/json`, fully green.
+  reach, a tile's two depth slices in its list of up to 512), and the per-pass cache behind the renderer's draw-list and
+  light walks (`PassCacheTests.cpp`: `utils/pass_cache.h`, header only, tag `[pass-cache]`: a pass finds only what it
+  stored, a second store replaces the first in place, a new pass lets the last one's values go, and the pass number's
+  wrap matches no older or unwritten slot).
+  Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
   settings files read and written through the VFS: value types and conversions, groups never replaced by values,
@@ -336,7 +340,8 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
 # 6. EnvironmentTests (fully green; run from the repo root so the shipped scenario file is checked)
 ENV=source/SceneryEditorX/environment
 g++ -std=c++20 -O2 -pthread $INCS source/Tests/environment_tests/ParityScenarioTests.cpp \
-    source/Tests/environment_tests/EnvironmentTests.cpp $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
+    source/Tests/environment_tests/EnvironmentTests.cpp source/Tests/environment_tests/PassCacheTests.cpp \
+    $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
     $ENV/surface_weather.cpp $ENV/season_model.cpp $ENV/sky_conditions.cpp $ENV/environment_state.cpp \
     $ENV/environment.cpp $ENV/sky_light.cpp $ENV/atmosphere_params.cpp source/SceneryEditorX/renderer/renderer_quality.cpp \
     source/SceneryEditorX/renderer/renderer_features.cpp source/SceneryEditorX/renderer/exposure.cpp \

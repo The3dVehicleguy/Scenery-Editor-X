@@ -153,6 +153,10 @@ namespace SceneryEditorX
 				results.push_back({ "total", ms(stamps.front(), stamps[queries.used - 1]) });
 				if (Perf::IsEnabled())
 				{
+					// A scope this list didn't record (one that runs once, as the BRDF table, or switched off) reads 0,
+					// not the last time it ran: counters keep their value until set again
+					for (const std::string &name : s.counterNames)
+						Perf::SetCounter(name.c_str(), 0.0);
 					for (const Result &result : results)
 						Perf::SetCounter(s.counterNames.insert("gpu ms " + result.name).first->c_str(), result.milliseconds);
 				}

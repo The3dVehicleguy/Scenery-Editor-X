@@ -63,7 +63,7 @@ namespace SceneryEditorX
 			{ "tonemap", "Tone mapping", "Exposure and the AgX output transform; off shows the pre-exposed frame as rendered", 3, &F::tonemap },
 			{ "fxaa", "FXAA", "Post-process anti-aliasing", 5, &F::fxaa },
 			{ "fsr1", "FSR 1", "Spatial upscaling (render below output resolution)", 5, &F::fsr1 },
-			{ "sss", "Screen-space shadows", "Bend contact shadows (X-Plane 12.4 has none)", 7, &F::screenSpaceShadows },
+			{ "sss", "Screen-space shadows", "Screen-space contact shadows (no pass draws them yet; X-Plane 12.4 has none)", 7, &F::screenSpaceShadows },
 			{ "trees-3d", "3D trees", "X-Plane 12 forests' 3D tree meshes near the camera; off: billboards everywhere", 10, &F::trees3d },
 		} };
 	}
