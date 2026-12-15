@@ -31,7 +31,9 @@
 #include "entity.h"
 #include "scene.h"
 #include "components/component_sets.h"
+#include <array>
 #include <atomic>
+#include <utility>
 
 // -------------------------------------------------------
 
@@ -176,6 +178,7 @@ namespace SceneryEditorX
 		constexpr size_t maxDepth = 64; // guards against relationship cycles
 		std::array<std::pair<entt::entity, const TransformComponent *>, maxDepth + 1> chain;
 		size_t count = 0;
+		bool cut = false;
 		xMath::Matrix world = xMath::Matrix::IDENTITY;
 		entt::entity handle = m_EntityHandle;
 		while (true)
@@ -184,6 +187,7 @@ namespace SceneryEditorX
 			if (count == chain.size())
 			{
 				WarnParentChainCut(m_EntityHandle);
+				cut = true;
 				break;
 			}
 
@@ -208,11 +212,14 @@ namespace SceneryEditorX
 			handle = it->second;
 		}
 
-		// Row-vector composition from the top down: an entity's world is its local transform times its parent's world
+		// Row-vector composition from the top down: an entity's world is its local transform times its parent's world. A
+		// cut chain's matrices leave out the parents past the guard, so they serve this call only: the cache keeps whole
+		// matrices, and a later lookup of a parent in the chain walks its own 64 levels as GetMatrix() does
 		for (size_t i = count; i-- > 0;)
 		{
 			world = ComposeLocalMatrix(*chain[i].second) * world;
-			cache.Store(chain[i].first, world);
+			if (!cut)
+				cache.Store(chain[i].first, world);
 		}
 		return world;
 	}
