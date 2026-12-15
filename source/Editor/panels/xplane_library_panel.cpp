@@ -464,7 +464,7 @@ namespace SceneryEditorX
 		DrawFilterPopup(index);
 
 		ImGui::SameLine();
-		if (EditorUI::StripButton(m_GridView ? SEDX_ICON_TH_LARGE : SEDX_ICON_TH_LIST, m_GridView ? Text("Thumbnail grid\nClick for the list (Ctrl + wheel sizes the tiles)") : Text("List with thumbnails\nClick for the thumbnail grid"), m_GridView, buttonSize))
+		if (EditorUI::StripButton(m_GridView ? SEDX_ICON_TH_LARGE : SEDX_ICON_TH_LIST, m_GridView ? Text("Thumbnail grid\nClick for the list (Ctrl + wheel sizes the tiles)") : Text("List with thumbnails\nClick for the thumbnail grid"), m_GridView, buttonSize, EditorUI::StripStyle::Filled, "GridView"))
 			m_GridView = !m_GridView;
 		ImGui::SameLine();
 		if (EditorUI::StripButton(SEDX_ICON_LIST, m_GroupByLibrary ? Text("Grouped by library\nClick for one list") : Text("One list\nClick to group by library"), m_GroupByLibrary, buttonSize))

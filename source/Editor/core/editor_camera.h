@@ -42,7 +42,7 @@ namespace SceneryEditorX
 namespace SceneryEditorX::EditorCamera
 {
 	/**
-	 * Editor-side camera actions shared by the viewport toolbar, the tool strip and the menus, and the main viewport's
+	 * Editor-side camera actions shared by the viewport toolbar and the menus, and the main viewport's
 	 * navigation (ViewportCamera::Controller with the user's keymap). They act on the scene camera (Scene::GetCamera()
 	 * and the primary camera entity the renderer draws through) and are safe to call while building the UI: the render
 	 * thread, which ticks the camera, is idle while the main thread runs.
