@@ -80,22 +80,11 @@ msgid "File"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
-msgid ""
-"Fly navigation\n"
-"WASD move, Q/E down/up (no button needed), RMB look\n"
-"Q/W/E pick no tools in this mode"
-msgstr ""
-
-#: source/Editor/core/editor_layer.cpp
 msgid "Frame Airport"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Frame Selection"
-msgstr ""
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Frame all (Home)"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
@@ -160,15 +149,7 @@ msgid "Opens VIEWPORT 2: its own camera, a top view to start with. Drag its tab 
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
-msgid "Orthographic projection (Numpad 5)"
-msgstr ""
-
-#: source/Editor/core/editor_layer.cpp
 msgid "Outliner"
-msgstr ""
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Perspective projection (Numpad 5)"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
@@ -249,10 +230,6 @@ msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Sign Editor"
-msgstr ""
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Top view (Numpad 7)"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp

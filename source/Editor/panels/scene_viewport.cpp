@@ -302,7 +302,7 @@ namespace SceneryEditorX
 			ImGui::EndPopup();
 		}
 		ImGui::SameLine(0.0f, 2.0f * dpi);
-		if (EditorUI::StripButton(settings.localSpace ? SEDX_ICON_CUBE : SEDX_ICON_GLOBE, settings.localSpace ? Text("Gizmo: local axes (X)\nClick for world axes") : Text("Gizmo: world axes (X)\nClick for the active object's axes"), settings.localSpace, buttonSize, EditorUI::StripStyle::Tinted))
+		if (EditorUI::StripButton(settings.localSpace ? SEDX_ICON_CUBE : SEDX_ICON_GLOBE, settings.localSpace ? Text("Gizmo: local axes (X)\nClick for world axes") : Text("Gizmo: world axes (X)\nClick for the active object's axes"), settings.localSpace, buttonSize, EditorUI::StripStyle::Tinted, "GizmoSpace"))
 			settings.localSpace = !settings.localSpace;
 		ImGui::SameLine(0.0f, 2.0f * dpi);
 		if (EditorUI::StripButton(SEDX_ICON_DOT_CIRCLE_O, settings.pivotActive ? Text("Pivot: the active object\nClick to turn and scale about the selection's center") : Text("Pivot: the selection's center\nClick to turn and scale about the active object"), settings.pivotActive, buttonSize, EditorUI::StripStyle::Tinted))
@@ -445,7 +445,7 @@ namespace SceneryEditorX
 		// Projection toggle (numpad 5), then the view presets in a drop-down
 		const bool orthographic = EditorCamera::IsProjection(CameraType::Orthographic);
 		if (EditorUI::StripButton(orthographic ? SEDX_ICON_TH_LARGE : SEDX_ICON_CUBE,
-				orthographic ? Text("Orthographic projection (Numpad 5)\nClick for perspective") : Text("Perspective projection (Numpad 5)\nClick for orthographic"), orthographic, buttonSize, EditorUI::StripStyle::Tinted))
+				orthographic ? Text("Orthographic projection (Numpad 5)\nClick for perspective") : Text("Perspective projection (Numpad 5)\nClick for orthographic"), orthographic, buttonSize, EditorUI::StripStyle::Tinted, "Projection"))
 			EditorCamera::ToggleProjection();
 
 		using ViewportCamera::ViewPreset;

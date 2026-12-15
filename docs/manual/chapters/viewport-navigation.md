@@ -4,7 +4,7 @@ Scenery is kilometers wide and its details are centimeters across, so moving aro
 
 ## Orbit and fly
 
-The camera has two modes. Switch between them with the buttons in the tool strip or the viewport toolbar, or in the **Viewport** menu.
+The camera has two modes. Switch between them with the buttons in the viewport toolbar, or in the **Viewport** menu.
 
 - **Orbit** (the default) turns the camera around a **pivot**: a point in the scene, usually what you're working on. Framing a selection moves the pivot to it. This is the mode for editing.
 - **Fly** turns the camera in place and moves it like a drone: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> fly it and <kbd>Q</kbd> / <kbd>E</kbd> take it down / up, no mouse button needed, while the mouse is over the viewport or the viewport has the keyboard. The right mouse button turns it; the orbit, pan and zoom drags do nothing in this mode, and the wheel moves the camera forward and back. Use it to look at the scenery from the ground, the way a pilot will see it. While flying, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> don't pick tools: use the toolbar.
