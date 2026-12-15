@@ -30,6 +30,7 @@
  */
 #include "editor_ui.h"
 #include "editor_theme.h"
+#include <SceneryEditorX/logging/asserts.h>
 #include <SceneryEditorX/renderer/ui/resources/fonts.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/imgui_internal.h>
 #include <cstdio>
@@ -137,7 +138,10 @@ namespace SceneryEditorX::EditorUI
 		// "###" keeps the icon as the label and takes the ID from the text after it alone
 		char label[96];
 		if (id)
-			snprintf(label, sizeof(label), "%s###%s", icon, id);
+		{
+			const int length = snprintf(label, sizeof(label), "%s###%s", icon, id);
+			SEDX_ASSERT(length >= 0 && length < static_cast<int>(sizeof(label)), "StripButton: the icon and id do not fit the label buffer");
+		}
 		const bool clicked = ImGui::Button(id ? label : icon, ImVec2(size, size));
 
 		ImGui::PopStyleVar(2);
