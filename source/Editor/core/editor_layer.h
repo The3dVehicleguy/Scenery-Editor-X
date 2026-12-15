@@ -55,10 +55,10 @@ namespace SceneryEditorX
 
 	/**
 	 * @class EditorLayer
-	 * @brief The editor shell: menu bar, tool strips, status bar and the docked panel layout.
+	 * @brief The editor shell: menu bar, panel strip, status bar and the docked panel layout.
 	 *
-	 * The layout follows Adobe Substance 3D Painter: tool strip on the far left, PROPERTIES on the left,
-	 * the VIEWPORT in the middle with the ASSETS shelf (and CONSOLE) under it, OUTLINER top-right with the
+	 * The layout follows Adobe Substance 3D Painter: PROPERTIES on the left,
+	 * the VIEWPORT in the middle (its toolbar holds the editing tools) with the ASSETS shelf (and CONSOLE) under it, OUTLINER top-right with the
 	 * SCENE SETTINGS / CAMERA / RENDERER tabs under it, a panel toggle strip on the far right and a status
 	 * bar along the bottom. Window > Reset Layout rebuilds that arrangement.
 	 *
@@ -97,7 +97,6 @@ namespace SceneryEditorX
 		void ApplyLightingPanels(bool active);
 		void DrawViewportMenu();
 		void DrawStatusBar();
-		void DrawToolStrip();
 		void DrawPanelStrip();
 		void DrawDockSpace();
 		void DrawAboutPopup();

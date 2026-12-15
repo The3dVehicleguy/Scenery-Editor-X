@@ -1,8 +1,8 @@
 # A tour of the interface
 
-The workspace is one window: a large 3D viewport surrounded by panels you can rearrange, with a menu bar on top, tool strips on both sides and a status bar at the bottom. This chapter names every part so the rest of the manual can refer to it.
+The workspace is one window: a large 3D viewport surrounded by panels you can rearrange, with a menu bar on top, the panel strip on the right and a status bar at the bottom. This chapter names every part so the rest of the manual can refer to it.
 
-![The workspace with a project open, labeled: menu bar, tool strip, viewport toolbar, viewport, panel strip, docked panels and status bar.](../images/diagram-workspace.svg "The parts of the workspace.")
+![The workspace with a project open, labeled: menu bar, viewport toolbar, viewport, panel strip, docked panels and status bar.](../images/diagram-workspace.svg "The parts of the workspace.")
 
 ## The menu bar
 
@@ -21,24 +21,15 @@ Every command lives in one of eight menus. [Menu reference](menus.md) lists ever
 
 You rarely need to travel to the menu bar: the same menus open at the mouse when you hold <kbd>Space</kbd> over the viewport (the [hotbox](selecting-and-editing.md#the-hotbox)).
 
-## The tool strip
-
-The narrow strip down the left edge holds, from the top:
-
-1. **The editing tools:** Select <kbd>Q</kbd>, Move <kbd>W</kbd>, Rotate <kbd>E</kbd>, Scale <kbd>R</kbd>, Nodes <kbd>V</kbd> and Facade <kbd>B</kbd>. The active tool is highlighted. Hover a tool for a reminder of what it does and its modifier keys.
-2. **Navigation mode:** **Orbit** (the camera turns around a pivot point) or **Fly** (the camera turns in place and moves like a drone).
-3. **Projection:** **Perspective**, **Orthographic**, and the **Top** view.
-4. **Frame all** (<kbd>Home</kbd>).
-
 ## The viewport
 
 The viewport shows the scene through the editor's renderer, which emulates X-Plane 12's lighting. Across its top runs the **viewport toolbar**:
 
-- the editing tools again, then the tool options: **Snapping** (the magnet; right-click it to set the snap steps), **Gizmo axes** (local or world, <kbd>X</kbd>) and **Pivot** (the active object or the selection's center);
+- the editing tools: Select <kbd>Q</kbd>, Move <kbd>W</kbd>, Rotate <kbd>E</kbd>, Scale <kbd>R</kbd>, Nodes <kbd>V</kbd> and Facade <kbd>B</kbd> (the active tool is highlighted; hover a tool for a reminder of what it does and its modifier keys), then the tool options: **Snapping** (the magnet; right-click it to set the snap steps), **Gizmo axes** (local or world, <kbd>X</kbd>) and **Pivot** (the active object or the selection's center);
 - extra buttons for the active tool: node types and node edits for the Nodes tool, the armed facade, drawing modes, height and wall type for the Facade tool;
-- **Orbit** and **Fly** navigation;
-- the **View** menu: projection and the view presets (top, bottom, front, back, left, right, opposite side), framing;
-- at the right, the **Reference image** menu (compare the view with an X-Plane 12 screenshot) and **Reset camera**.
+- **Orbit** (the camera turns around a pivot point) and **Fly** (the camera turns in place and moves like a drone) navigation;
+- the **Projection** button (perspective or orthographic, <kbd>Numpad 5</kbd>) and the **View** menu: the view presets (top, bottom, front, back, left, right, opposite side), framing;
+- at the right, the **Reference image** menu (compare the view with an X-Plane 12 screenshot) and **Reset camera**. <kbd>Home</kbd> frames everything.
 
 A small overlay in the corner of the viewport shows the navigation mode, the current view and projection, and the render size.
 

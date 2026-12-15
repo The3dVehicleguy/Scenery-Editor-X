@@ -78,13 +78,12 @@ You can work while they run. Airports and library assets appear in their panels 
 
 ## Your first look around
 
-![A map of the workspace: menu bar, tool strip, viewport, panel strip, panels and status bar.](../images/diagram-workspace.svg "The parts of the workspace.")
+![A map of the workspace: menu bar, viewport, panel strip, panels and status bar.](../images/diagram-workspace.svg "The parts of the workspace.")
 
 The workspace is modeled on Adobe Substance 3D Painter: dark, flat panels around a large viewport.
 
 - The **menu bar** across the top holds every command.
-- The **tool strip** on the left holds the editing tools: select, move, rotate, scale, nodes and facade.
-- The **viewport** in the middle shows the scene.
+- The **viewport** in the middle shows the scene. Its toolbar holds the editing tools: select, move, rotate, scale, nodes and facade.
 - The **panel strip** on the right opens and closes panels; the panels themselves dock around the viewport.
 - The **status bar** at the bottom shows the latest warning or error (click it to open the console), objects loading in the background, the frame time and GPU memory.
 

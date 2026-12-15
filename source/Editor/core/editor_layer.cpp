@@ -497,7 +497,6 @@ namespace SceneryEditorX
 		// Order matters: each side bar shrinks the viewport work area the dockspace then fills.
 		DrawMenuBar();
 		DrawStatusBar();
-		DrawToolStrip();
 		DrawPanelStrip();
 		DrawDockSpace();
 		if (LightingEditor::ConsumeLayoutRequest())
@@ -1019,62 +1018,6 @@ namespace SceneryEditorX
 			const float statsWidth = ImGui::CalcTextSize(stats).x;
 			ImGui::SameLine(std::max(ImGui::GetCursorPosX(), ImGui::GetWindowWidth() - statsWidth - 10.0f * dpi));
 			ImGui::TextDisabled("%s", stats);
-		}
-		ImGui::End();
-	}
-
-	void EditorLayer::DrawToolStrip()
-	{
-		using namespace EditorTheme;
-		const float dpi = ImGui::GetStyle().FontScaleDpi;
-		const float width = ToolStripWidth * dpi;
-		const float padding = 4.0f * dpi;
-
-		ImGui::PushStyleColor(ImGuiCol_WindowBg, ToStyle(Palette::ToolStrip));
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, 8.0f * dpi));
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(padding, 4.0f * dpi));
-		const bool open = ImGui::BeginViewportSideBar("##ToolStrip", ImGui::GetMainViewport(), ImGuiDir_Left, width, SIDE_BAR_FLAGS);
-		ImGui::PopStyleVar(2);
-		ImGui::PopStyleColor();
-
-		if (open)
-		{
-			const float buttonSize = width - padding * 2.0f;
-
-			// Editing tools first, as in Substance's tool strip
-			for (int t = 0; t < static_cast<int>(EditorTools::Tool::Count); ++t)
-			{
-				const EditorTools::Tool tool = static_cast<EditorTools::Tool>(t);
-				ImGui::PushID(t);
-				if (EditorUI::StripButton(EditorTools::GetToolIcon(tool), EditorTools::GetToolTooltip(tool), EditorTools::GetTool() == tool, buttonSize))
-					EditorTools::SetTool(tool);
-				ImGui::PopID();
-			}
-
-			ImGui::Separator();
-			ImGui::BeginDisabled(EditorCamera::Get() == nullptr);
-
-			const std::string orbitTip = std::string("Orbit navigation\n") + ViewportCamera::GetKeymapSummary(EditorPreferences::Get().keymap);
-			if (EditorUI::StripButton(SEDX_ICON_REFRESH, orbitTip.c_str(), EditorCamera::IsMode(ORBIT), buttonSize))
-				EditorCamera::SetMode(ORBIT);
-			if (EditorUI::StripButton(SEDX_ICON_VIDEO_CAMERA, "Fly navigation\nWASD move, Q/E down/up (no button needed), RMB look\nQ/W/E pick no tools in this mode", EditorCamera::IsMode(FLY), buttonSize))
-				EditorCamera::SetMode(FLY);
-
-			ImGui::Separator();
-
-			if (EditorUI::StripButton(SEDX_ICON_CUBE, "Perspective projection (Numpad 5)", EditorCamera::IsProjection(CameraType::Perspective), buttonSize))
-				EditorCamera::SetProjection(CameraType::Perspective);
-			if (EditorUI::StripButton(SEDX_ICON_TH_LARGE, "Orthographic projection (Numpad 5)", EditorCamera::IsProjection(CameraType::Orthographic), buttonSize))
-				EditorCamera::SetProjection(CameraType::Orthographic);
-			if (EditorUI::StripButton(SEDX_ICON_ARROW_DOWN, "Top view (Numpad 7)", EditorCamera::GetViewPreset() == ViewportCamera::ViewPreset::Top, buttonSize))
-				EditorCamera::SetViewPreset(ViewportCamera::ViewPreset::Top);
-
-			ImGui::Separator();
-
-			if (EditorUI::StripButton(SEDX_ICON_CROSSHAIRS, "Frame all (Home)", false, buttonSize))
-				EditorCamera::FrameAll();
-
-			ImGui::EndDisabled();
 		}
 		ImGui::End();
 	}

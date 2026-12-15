@@ -47,7 +47,7 @@ namespace SceneryEditorX::EditorTheme
 		inline constexpr ImVec4 PanelHeader		= { 0.153f, 0.153f, 0.153f, 1.0f };	// #272727 tab bar / panel title row
 		inline constexpr ImVec4 Panel			= { 0.169f, 0.169f, 0.169f, 1.0f };	// #2B2B2B panel body
 		inline constexpr ImVec4 Viewport		= { 0.180f, 0.180f, 0.180f, 1.0f };	// #2E2E2E empty viewport
-		inline constexpr ImVec4 ToolStrip		= { 0.149f, 0.149f, 0.149f, 1.0f };	// #262626 left / right icon strips
+		inline constexpr ImVec4 ToolStrip		= { 0.149f, 0.149f, 0.149f, 1.0f };	// #262626 icon strips (the panel strip)
 		inline constexpr ImVec4 Frame			= { 0.212f, 0.212f, 0.212f, 1.0f };	// #363636 inputs, combos
 		inline constexpr ImVec4 FrameHovered	= { 0.251f, 0.251f, 0.251f, 1.0f };	// #404040
 		inline constexpr ImVec4 FrameActive		= { 0.282f, 0.282f, 0.282f, 1.0f };	// #484848
@@ -82,7 +82,7 @@ namespace SceneryEditorX::EditorTheme
 	/* @brief Height of the bottom status bar, before DPI scaling. */
 	inline constexpr float StatusBarHeight = 24.0f;
 
-	/* @brief Width of the left tool strip and right panel strip, before DPI scaling. */
+	/* @brief Width of the right panel strip, before DPI scaling. */
 	inline constexpr float ToolStripWidth = 38.0f;
 
 }

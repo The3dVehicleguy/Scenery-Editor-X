@@ -115,7 +115,7 @@ namespace SceneryEditorX::EditorUI
 		ImGui::EndTable();
 	}
 
-	bool StripButton(const char *icon, const Text tooltip, const bool active, const float size, const StripStyle style)
+	bool StripButton(const char *icon, const Text tooltip, const bool active, const float size, const StripStyle style, const char *id)
 	{
 		using namespace EditorTheme;
 
@@ -133,7 +133,11 @@ namespace SceneryEditorX::EditorUI
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 2.0f);
 
-		const bool clicked = ImGui::Button(icon, ImVec2(size, size));
+		// "###" keeps the icon as the label and takes the ID from the text after it alone
+		char label[96];
+		if (id)
+			snprintf(label, sizeof(label), "%s###%s", icon, id);
+		const bool clicked = ImGui::Button(id ? label : icon, ImVec2(size, size));
 
 		ImGui::PopStyleVar(2);
 		ImGui::PopStyleColor(4);

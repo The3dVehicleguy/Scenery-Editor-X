@@ -88,9 +88,16 @@ namespace SceneryEditorX::EditorUI
 
 	/**
 	 * @brief Square icon button for the tool strips.
+	 * @param icon The glyph shown. Without an id it is also the button's ImGui ID.
+	 * @param tooltip Shown while the button is hovered.
+	 * @param active Draws the button as on (filled or tinted, by style).
+	 * @param size Width and height of the button.
+	 * @param style How an active button shows.
+	 * @param id Stable ImGui ID, for a button whose icon changes with its state or matches another button's in the same
+	 *        strip. Two buttons with one ID make ImGui report a conflicting ID while either is hovered (issue 150).
 	 * @return True when clicked.
 	 */
-	bool StripButton(const char *icon, Text tooltip, bool active, float size, StripStyle style = StripStyle::Filled);
+	bool StripButton(const char *icon, Text tooltip, bool active, float size, StripStyle style = StripStyle::Filled, const char *id = nullptr);
 
 	/* @brief Draws dim text in the top-left of the remaining panel area (e.g. "No properties found"). */
 	void EmptyState(Text text);
