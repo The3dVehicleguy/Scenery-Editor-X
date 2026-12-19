@@ -29,7 +29,6 @@
  * -------------------------------------------------------
  */
 import common;
-import math;
 import constants;
 import position;
 import noise;
@@ -46,45 +45,6 @@ static const uint g_sector_count = 32;
 static const float g_thickness = 1.0f;
 static const float g_offsets[] = { 0.0f, 0.5f, 0.25f, 0.75f };
 static const float g_rotations[] = { 0.1666f, 0.8333f, 0.5f, 0.6666f, 0.3333f, 0.0f };
-
-float3x3 rotation_from_to(float3 from, float3 to)
-{
-    from = normalize(from);
-    to = normalize(to);
-    float cos_theta = dot(from, to);
-
-    // handle parallel vectors
-    if (cos_theta > 0.9999f)
-    {
-        return float3x3(1, 0, 0, 0, 1, 0, 0, 0, 1);
-    }
-
-    // handle anti-parallel vectors
-    if (cos_theta < -0.9999f)
-    {
-        return float3x3(1, 0, 0, 0, -1, 0, 0, 0, -1);
-    }
-
-    // compute rotation axis and matrix
-    float3 axis = normalize(cross(from, to));
-    float sin_theta = sqrt(1.0f - cos_theta * cos_theta);
-    float omc = 1.0f - cos_theta;
-    float x = axis.x;
-    float y = axis.y;
-    float z = axis.z;
-
-    float3x3 mat;
-    mat._11 = cos_theta + x * x * omc;
-    mat._12 = x * y * omc - z * sin_theta;
-    mat._13 = x * z * omc + y * sin_theta;
-    mat._21 = y * x * omc + z * sin_theta;
-    mat._22 = cos_theta + y * y * omc;
-    mat._23 = y * z * omc - x * sin_theta;
-    mat._31 = z * x * omc - y * sin_theta;
-    mat._32 = z * y * omc + x * sin_theta;
-    mat._33 = cos_theta + z * z * omc;
-    return mat;
-}
 
 float compute_slice_visibility(float horizon_cos0, float horizon_cos1, float cos_norm, float n, out float h0, out float h1)
 {
@@ -117,6 +77,15 @@ uint update_sectors(float minHorizon, float maxHorizon, uint globalOccludedbitma
     uint angleHorizonbitmask = angleHorizonInt > 0 ? (0xFFFFFFFFu >> (g_sector_count - angleHorizonInt)) : 0u;
     uint currentOccludedbitmask = angleHorizonbitmask << startHorizonInt;
     return globalOccludedbitmask | currentOccludedbitmask;
+}
+
+/** @brief acos to within about 0.009 rad (0.5 degrees): a first-order fit times sqrt(1 - |x|), mirrored for negative x. */
+static float fast_acos(float in_x)
+{
+    float x = abs(in_x);
+    float res = -0.156583f * x + PI_HALF;
+    res *= sqrt(1.0f - x);
+    return (in_x >= 0) ? res : PI - res;
 }
 
 float2 fast_acos2(float2 x)

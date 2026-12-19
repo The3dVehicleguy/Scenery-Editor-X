@@ -244,9 +244,12 @@ namespace SceneryEditorX
 	 * @brief Computes a hash value for a light entity based on its properties and the associated entity's state.
 	 * @param light The light component to hash.
 	 * @param entity The entity associated with the light component.
+	 * @param worlds The walk's world matrices (lights under one animation group share its parents).
+	 * @param worldOut Set to the entity's world matrix when it was read.
+	 * @param worldRead Whether it was (an inactive light's isn't).
 	 * @return The computed hash value.
 	 */
-	static size_t ComputeLightHash(Light* light, Entity* entity, xMath::Matrix *worldOut, bool *worldRead)
+	static size_t ComputeLightHash(Light* light, Entity* entity, WorldMatrixCache &worlds, xMath::Matrix *worldOut, bool *worldRead)
 	{
 		size_t hash = 17;
 		*worldRead = false;
@@ -272,7 +275,7 @@ namespace SceneryEditorX
 
 		// world position and forward axis (row-vector world matrix: row 3 translation, row 2 local +Z), so lights
 		// that move with an animated parent are noticed too
-		const xMath::Matrix world = entity->GetMatrix();
+		const xMath::Matrix world = entity->GetMatrix(worlds);
 		*worldOut = world;
 		*worldRead = true;
 		hash = (hash * 31) ^ std::hash<float>{}(world.m30);
@@ -943,11 +946,13 @@ namespace SceneryEditorX
 				s_LightWorlds.resize(s_LightEntities.size());
 				s_LightWorldValid.assign(s_LightEntities.size(), 0);
 				s_LightWorldsListVersion = s_EntityListsVersion;
+				static WorldMatrixCache s_LightParentWorlds;	// Under s_EntityAccess_Mutex
+				s_LightParentWorlds.Begin();
 				for (size_t i = 0; i < s_LightEntities.size(); ++i)
 				{
 					Entity* ent = s_LightEntities[i];
 					bool worldRead = false;
-					const size_t currentHash = ComputeLightHash(ent->GetComponent<Light>(), ent, &s_LightWorlds[i], &worldRead);
+					const size_t currentHash = ComputeLightHash(ent->GetComponent<Light>(), ent, s_LightParentWorlds, &s_LightWorlds[i], &worldRead);
 					s_LightWorldValid[i] = worldRead ? 1 : 0;
 					if (s_LightStateHashes[i] != currentHash)
 					{

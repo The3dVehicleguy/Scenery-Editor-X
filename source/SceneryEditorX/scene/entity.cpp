@@ -31,6 +31,9 @@
 #include "entity.h"
 #include "scene.h"
 #include "components/component_sets.h"
+#include <array>
+#include <atomic>
+#include <utility>
 
 // -------------------------------------------------------
 
@@ -114,6 +117,19 @@ namespace SceneryEditorX
 		return local;
 	}
 
+	/**
+	 * @brief Says once that a world matrix leaves out the parents past the depth guard: a relationship cycle, or a
+	 * hierarchy deeper than the guard. Either way the matrix stops at the guard, as it always has.
+	 * @param handle The entity whose matrix was composed.
+	 */
+	static void WarnParentChainCut(const entt::entity handle)
+	{
+		static std::atomic_flag s_Warned;
+		if (!s_Warned.test_and_set(std::memory_order_relaxed))
+			SEDX_CORE_WARN_TAG("Scene", "World matrix of entity {} leaves out its parents past 64 levels: a relationship cycle, or a deeper hierarchy",
+				static_cast<uint32_t>(handle));
+	}
+
 	xMath::Matrix Entity::GetMatrix() const
 	{
 		const entt::registry *registry = GetRegistry();
@@ -127,11 +143,16 @@ namespace SceneryEditorX
 
 		// Walk the parents by registry handle: this runs for every drawn entity every frame.
 		entt::entity handle = m_EntityHandle;
-		for (uint32_t depth = 0; depth < maxDepth; ++depth)
+		for (uint32_t depth = 0;; ++depth)
 		{
 			const RelationshipComponent *relationship = registry->try_get<RelationshipComponent>(handle);
 			if (!relationship || static_cast<uint64_t>(relationship->pParentHandle) == 0)
 				break;
+			if (depth == maxDepth)
+			{
+				WarnParentChainCut(m_EntityHandle);
+				break;
+			}
 
 			const auto it = m_Scene->m_EntityMap.find(relationship->pParentHandle);
 			if (it == m_Scene->m_EntityMap.end() || !registry->valid(it->second))
@@ -145,6 +166,77 @@ namespace SceneryEditorX
 			handle = it->second;
 		}
 		return world;
+	}
+
+	xMath::Matrix Entity::GetMatrix(WorldMatrixCache &cache) const
+	{
+		const entt::registry *registry = GetRegistry();
+		if (!registry)
+			return xMath::Matrix::IDENTITY;
+
+		// The entity and its parents, walked as GetMatrix() walks them, up to the first one this pass has composed
+		constexpr size_t maxDepth = 64; // guards against relationship cycles
+		std::array<std::pair<entt::entity, const TransformComponent *>, maxDepth + 1> chain;
+		size_t count = 0;
+		bool cut = false;
+		xMath::Matrix world = xMath::Matrix::IDENTITY;
+		entt::entity handle = m_EntityHandle;
+		while (true)
+		{
+			// Only a further parent gets here with the chain full, as GetMatrix() stops at the same depth
+			if (count == chain.size())
+			{
+				WarnParentChainCut(m_EntityHandle);
+				cut = true;
+				break;
+			}
+
+			if (const xMath::Matrix *known = cache.Find(handle))
+			{
+				world = *known;
+				break;
+			}
+
+			const TransformComponent *transform = registry->try_get<TransformComponent>(handle);
+			if (!transform)
+				break;
+			chain[count++] = { handle, transform };
+
+			const RelationshipComponent *relationship = registry->try_get<RelationshipComponent>(handle);
+			if (!relationship || static_cast<uint64_t>(relationship->pParentHandle) == 0)
+				break;
+
+			const auto it = m_Scene->m_EntityMap.find(relationship->pParentHandle);
+			if (it == m_Scene->m_EntityMap.end() || !registry->valid(it->second))
+				break;
+			handle = it->second;
+		}
+
+		// Row-vector composition from the top down: an entity's world is its local transform times its parent's world. A
+		// cut chain's matrices leave out the parents past the guard, so they serve this call only: the cache keeps whole
+		// matrices, and a later lookup of a parent in the chain walks its own 64 levels as GetMatrix() does
+		for (size_t i = count; i-- > 0;)
+		{
+			world = ComposeLocalMatrix(*chain[i].second) * world;
+			if (!cut)
+				cache.Store(chain[i].first, world);
+		}
+		return world;
+	}
+
+	void WorldMatrixCache::Begin()
+	{
+		m_Worlds.Begin();
+	}
+
+	const xMath::Matrix *WorldMatrixCache::Find(const entt::entity handle) const
+	{
+		return m_Worlds.Find(static_cast<size_t>(entt::to_entity(handle)));
+	}
+
+	void WorldMatrixCache::Store(const entt::entity handle, const xMath::Matrix &world)
+	{
+		m_Worlds.Store(static_cast<size_t>(entt::to_entity(handle)), world);
 	}
 
 	xMath::Vec3 Entity::GetPosition() const

@@ -72,7 +72,6 @@ namespace SceneryEditorX
 		env_probes,						// cube array, 8 probes x 6 faces, 128 px, 7 mips (cube_filter.slang)
 		light_diffuse,
 		light_specular,
-		light_volumetric,
 		frame_render,
 		frame_render_opaque,
 		frame_output,
@@ -82,10 +81,7 @@ namespace SceneryEditorX
 		gbuffer_reflections_position,
 		gbuffer_reflections_normal,
 		gbuffer_reflections_albedo,
-		sss,
 		bloom,
-		blur,
-		outline,
 		shading_rate,
 		shadow_atlas,
 		shadow_csm,						// sun shadow cascades: 2D array, 4 layers, D32F, size from the shadow quality (csm.h)
@@ -180,53 +176,35 @@ namespace SceneryEditorX
 		tessellation,
 		gbuffer,
 		depth_prepass,
-		depth_light,
 		fxaa,
 		film_grain_comp,
 		motion_blur,
 		depth_of_field,
 		chromatic_aberration,
 		bloom_luminance,
-		bloom_blend_frame,
 		bloom_upsample_blend_mip,
 		bloom_downsample,
 		light_integration_brdf_specular_lut,
-		light_integration_environment_filter,
 		light,
 		light_composition,
-		line,
 		grid,
-		outline,
 		font,
 		ssao,
-		sss_bend,
-		blur_gaussian,
-		blur_gaussian_bilateral,
 		variable_rate_shading,
 		ffx_cas,
 		ffx_spd_average,
 		ffx_spd_min,
 		ffx_spd_max,
 		blit,
-		icon,
-		dithering,
 		transparency_reflection_refraction,
 		// volumetric clouds
 		cloud_noise_shape,
 		cloud_noise_detail,
 		cloud_shadow,
-		// gpu-driven indirect rendering
-		indirect_cull,
-		gbuffer_indirect,
-		depth_prepass_indirect,
 		// gpu-driven particles
 		particle_emit,
 		particle_simulate,
 		particle_render,
-		// gpu texture compression
-		texture_compress_bc1,
-		texture_compress_bc3,
-		texture_compress_bc5,
 		// forward passes drawn over the composed frame
 		forward_transparent,
 		light_billboard,
@@ -311,42 +289,27 @@ namespace SceneryEditorX
 		case Renderer_Shader::depth_of_field: return "depth_of_field";
 		case Renderer_Shader::chromatic_aberration: return "chromatic_aberration";
 		case Renderer_Shader::bloom_luminance: return "bloom_luminance";
-		case Renderer_Shader::bloom_blend_frame: return "bloom_blend_frame";
 		case Renderer_Shader::bloom_upsample_blend_mip: return "bloom_upsample_blend_mip";
 		case Renderer_Shader::bloom_downsample: return "bloom_downsample";
 		case Renderer_Shader::light_integration_brdf_specular_lut: return "light_integration_brdf_specular_lut";
-		case Renderer_Shader::light_integration_environment_filter: return "light_integration_environment_filter";
 		case Renderer_Shader::light: return "light";
 		case Renderer_Shader::light_composition: return "light_composition";
-		case Renderer_Shader::line: return "line";
 		case Renderer_Shader::grid: return "grid";
-		case Renderer_Shader::outline: return "outline";
 		case Renderer_Shader::font: return "font";
 		case Renderer_Shader::ssao: return "ssao";
-		case Renderer_Shader::sss_bend: return "sss_bend";
-		case Renderer_Shader::blur_gaussian: return "blur_gaussian";
-		case Renderer_Shader::blur_gaussian_bilateral: return "blur_gaussian_bilateral";
 		case Renderer_Shader::variable_rate_shading: return "variable_rate_shading";
 		case Renderer_Shader::ffx_cas: return "ffx_cas";
 		case Renderer_Shader::ffx_spd_average: return "ffx_spd_average";
 		case Renderer_Shader::ffx_spd_min: return "ffx_spd_min";
 		case Renderer_Shader::ffx_spd_max: return "ffx_spd_max";
 		case Renderer_Shader::blit: return "blit";
-		case Renderer_Shader::icon: return "icon";
-		case Renderer_Shader::dithering: return "dithering";
 		case Renderer_Shader::transparency_reflection_refraction: return "transparency_reflection_refraction";
 		case Renderer_Shader::cloud_noise_shape: return "cloud_noise_shape";
 		case Renderer_Shader::cloud_noise_detail: return "cloud_noise_detail";
 		case Renderer_Shader::cloud_shadow: return "cloud_shadow";
-		case Renderer_Shader::indirect_cull: return "indirect_cull";
-		case Renderer_Shader::gbuffer_indirect: return "gbuffer_indirect";
-		case Renderer_Shader::depth_prepass_indirect: return "depth_prepass_indirect";
 		case Renderer_Shader::particle_emit: return "particle_emit";
 		case Renderer_Shader::particle_simulate: return "particle_simulate";
 		case Renderer_Shader::particle_render: return "particle_render";
-		case Renderer_Shader::texture_compress_bc1: return "texture_compress_bc1";
-		case Renderer_Shader::texture_compress_bc3: return "texture_compress_bc3";
-		case Renderer_Shader::texture_compress_bc5: return "texture_compress_bc5";
 		case Renderer_Shader::forward_transparent: return "forward_transparent";
 		case Renderer_Shader::light_billboard: return "light_billboard";
 		case Renderer_Shader::gpu_cull: return "gpu_cull";
@@ -446,11 +409,6 @@ namespace SceneryEditorX
 		DummyInstance,
 		AABBs,
 		GeometryInfo,
-		IndirectDrawArgs,
-		IndirectDrawData,
-		IndirectDrawDataOut,
-		IndirectDrawArgsOut,
-		IndirectDrawCount,
 		DrawData, // bindless per-draw data (transforms, material index, etc.)
 		ConstantEnvironment, // the world environment (ConstantBuffer_Environment, binding 201)
 		ExposureHistogram,   // 256 log2-luminance bins (luminance_histogram.slang -> exposure_adapt.slang), device local
@@ -554,7 +512,8 @@ namespace SceneryEditorX
 		bindless_aabbs               = 18,
 		bindless_draw_data           = 19,
 
-		// volumetric clouds 3D noise
+		// volumetric clouds 3D noise (Pass_CloudNoise writes it through Renderer_BindingsUav::tex3d): nothing binds these
+		// two slots yet, as no shader reads the noise
 		tex3d_cloud_shape  = 52,
 		tex3d_cloud_detail = 53,
 
@@ -609,10 +568,9 @@ namespace SceneryEditorX
 	{
 		tex           = 0,
 		tex2          = 1,
-		tex3          = 2,
 		tex4          = 3,
 		tex3d         = 4,
-		tex_sss       = 5,
+		tex_cloud_shadows = 5,	// RWTexture2DArray: the cloud shadow cascades (cloud_shadows.slang)
 		tex_array     = 6,	// RWTexture2DArray (cube faces); atmosphere_common.slang
 		tex3d_2       = 7,	// a second RWTexture3D
 		sb_spd        = 44,
@@ -640,23 +598,11 @@ namespace SceneryEditorX
 		// integer format textures (vrs, etc)
 		tex_uint               = 30,
 
-		// gpu-driven indirect drawing
-		indirect_draw_args     = 31,
-		indirect_draw_data     = 32,
-		indirect_draw_args_out = 33,
-		indirect_draw_data_out = 34,
-		indirect_draw_count    = 35,
-
 		// gpu-driven particles
 		particle_buffer_a      = 36,
 		particle_buffer_b      = 37,
 		particle_counter       = 38,
 		particle_emitter       = 39,
-
-		// gpu texture compression
-		compress_input         = 40,
-		compress_output        = 41,
-		compress_output_bc1    = 42,
 
 		// editor selection (ScenePicking): 2 bits per entity index, selected / hovered
 		selection_mask         = 45,
@@ -732,7 +678,6 @@ namespace SceneryEditorX
 	{
 		Renderable* renderable       = nullptr; // Scene renderable to draw
 		bool        cameraVisible    = false;   // Passes frustum / occlusion cull
-		bool        isOccluder       = false;   // Used as Hi-Z occluder mesh
 		bool        gpuDriven        = false;   // The GPU scene draws it in the deferred passes (listed for the forward pass)
 		uint64_t    drapeOrder       = 0;       // Renderable::GetDrapeOrder(): draped geometry, drawn in this order (0: not draped)
 		uint32_t    drawData_Index   = 0;       // Index into the GPU draw-data buffer

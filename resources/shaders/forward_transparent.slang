@@ -26,7 +26,6 @@ import common;
 import vertex_processing;
 import resources;
 import color;
-import luminance;
 import position;
 import environment_lighting;
 import xp_material;
@@ -68,11 +67,6 @@ forward_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, ui
     output.material_index = vertex.material_index;
     output.drape_key      = drape_key(_draw.drape_rank, vertex_id);
     return output;
-}
-
-static float4 sample_material_texture(uint texture_index, float2 uv)
-{
-    return material_textures[pass_get_material_index() + texture_index].Sample(samplers[sampler_anisotropic_wrap], uv);
 }
 
 [shader("fragment")]

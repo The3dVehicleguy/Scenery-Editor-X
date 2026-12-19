@@ -94,27 +94,6 @@ namespace SceneryEditorX
 		void Seal();
 
 		/**
-		 * @brief Temporarily redirect this CommandList to record into an externally-owned
-		 *        VkCommandBuffer that is already in the recording state.
-		 *
-		 * The caller is responsible for the lifetime of @p externalCb.  The original
-		 * VkCommandBuffer is saved and restored by calling RestoreCommandBuffer().
-		 * This is used to inject UI draw calls into the renderer's swapchain command
-		 * buffer (which has an active dynamic render pass) without breaking the
-		 * CommandList abstraction.
-		 *
-		 * @param externalCb       An already-recording VkCommandBuffer to redirect draws into.
-		 * @param renderPassActive Whether a render pass is currently active on @p externalCb.
-		 */
-		void SetExternalRecordingBuffer(VkCommandBuffer externalCb, bool renderPassActive);
-
-		/**
-		 * @brief Restore the VkCommandBuffer that was replaced by SetExternalRecordingBuffer.
-		 *        Also restores the render-pass-active and state flags to their saved values.
-		 */
-		void RestoreCommandBuffer();
-
-		/**
 		 * @brief Submit the command list for execution.
 		 * @param semaphoreWait The semaphore to wait on before execution.
 		 * @param isImmediate Whether the submission is immediate.
@@ -165,6 +144,8 @@ namespace SceneryEditorX
 		/**
 		 * @brief Set the pipeline state for the command list.
 		 * @param pso The pipeline state object to set.
+		 * @note A pipeline that continues the active render pass (CanContinueRenderPass()) gets the viewport and scissor
+		 * a new pass would have set: the render area, replacing any set before this call.
 		 */
 		void SetPipelineState(PipelineState& pso);
 
@@ -456,17 +437,6 @@ namespace SceneryEditorX
 		void DrawIndexed(uint32_t indexCount, uint32_t instCount = 1, uint32_t indexOffset = 0, uint32_t vertexOffset = 0, uint32_t instIndex = 0);
 
 		/**
-		 * @brief Draw indexed indirect with count parameters sourced from buffers.
-		 *
-		 * @param drawArgs The buffer containing the draw arguments.
-		 * @param argsOffset The offset within the draw arguments buffer.
-		 * @param countBuffer The buffer containing the draw count.
-		 * @param countOffset The offset within the count buffer.
-		 * @param maxDrawCount The maximum number of draws to execute.
-		 */
-		void DrawIndexedIndirectCount(Buffer* drawArgs, uint64_t argsOffset, Buffer* countBuffer, uint64_t countOffset, uint32_t maxDrawCount);
-
-		/**
 		 * @brief Draws drawCount consecutive VkDrawIndexedIndirectCommand records (multi-draw indirect).
 		 * Commands whose instanceCount is 0 draw nothing, so GPU culling can skip draws without compacting them.
 		 * @param drawArgs The buffer containing the draw arguments.
@@ -495,14 +465,17 @@ namespace SceneryEditorX
 		// -------------------------------------------------------
 
 		/**
-		 * @brief Set the viewport for rendering. 
+		 * @brief Set the viewport for rendering.
 		 * @param viewport The viewport to set.
+		 * @note Beginning a render pass (at the first draw after SetPipelineState()) and continuing one (in
+		 * SetPipelineState()) set the viewport to the render area, so a viewport set before either doesn't last.
 		 */
 		void SetViewport(const Viewport& viewport) const;
 
 		/**
 		 * @brief Set the scissor rectangle for rendering.
 		 * @param scissorRect The scissor rectangle to set.
+		 * @note Beginning or continuing a render pass sets the scissor to the render area, as SetViewport() says.
 		 */
 		void SetScissor(const xMath::Rectangle &scissorRect) const;
 
@@ -600,6 +573,31 @@ namespace SceneryEditorX
 		 */
 		void BeginRenderPass();
 
+		/**
+		 * @brief True when the active dynamic render pass can take the given state's pipeline as it is: the same
+		 * attachments, layer, view mask and size, nothing to clear, and no depth writes into a pass that discards its depth.
+		 * @note Ending and beginning the pass again would only repeat the attachment barriers and vkCmdBeginRendering. The
+		 * GPU scene's buckets, the CPU loops' alpha-tested switches and a cascade's later pipelines all stay in one pass.
+		 * @note BeginRenderPass() takes the depth attachment's layout (GetDepthAttachmentLayout(), DepthStencilAttachment
+		 * for every pipeline) and its load and store ops from the pipeline, and the stencil ops are the depth ones. A
+		 * continued pipeline has the same depth layout, clears nothing (a DEPTH_DONT_CARE load, which no pipeline sets,
+		 * would carry on as a load) and writes depth only into a pass that stores it. The renderer's depth targets are
+		 * D32_SFLOAT and its depth-stencil states never test stencil, and a pipeline that does begins its own pass. A
+		 * layout change a continued pipeline's resources need still ends the pass (InsertBarrier).
+		 * @param next The pipeline state about to be bound, after Prepare().
+		 */
+		[[nodiscard]] bool CanContinueRenderPass(const PipelineState& next) const;
+
+		/** @brief Set the viewport and scissor to the pipeline state's render area, as BeginRenderPass() does. */
+		void SetRenderAreaViewport();
+
+		/**
+		 * @brief Forget the cached vertex / index buffer and cull mode: a newly begun command buffer has none of them.
+		 * @note SetVertexBuffer(), SetIndexBuffer() and SetCullMode() skip what they recorded last, so code that binds a
+		 * buffer or sets the cull mode on m_CmdBuffer itself must call this afterwards.
+		 */
+		void ForgetBoundState();
+
 		// Per-submission sync objects:
 		//   m_RenderingCompleteSemaphore - binary semaphore, signaled when rendering is done (used for swapchain present chains)
 		//   m_RenderingCompleteTimeline  - timeline semaphore, always signaled on every submit (used for cross-queue synchronization)
@@ -613,14 +611,15 @@ namespace SceneryEditorX
 		uint64_t m_BufferID_Vertex   = 0;
 		uint64_t m_BufferID_Instance = 0;
 		uint64_t m_BufferID_Index    = 0;
+		VkIndexType m_IndexType_Bound = VK_INDEX_TYPE_UINT32;	// the index type m_BufferID_Index was bound with
 
 		Queue *m_Queue;
 		VkCommandBuffer m_CmdBuffer;
-		VkCommandBuffer m_SavedCmdBuffer        = VK_NULL_HANDLE;  // saved by SetExternalRecordingBuffer
-		bool            m_SavedRenderPassActive = false;            // saved by SetExternalRecordingBuffer
 		std::atomic<CommandState> m_State = CommandState::Idle;
 		VkCullModeFlags m_CullMode = VK_CULL_MODE_BACK_BIT;
+		bool m_CullModeSet = false;				// m_CullMode is the command buffer's dynamic cull mode (until a pipeline is bound)
 		bool m_RenderPassActive = false;
+		bool m_RenderPassStoresDepth = false;	// the active pass stores its depth attachment (its first pipeline wrote depth)
 		bool m_StickyInvalidState = false;
 		// Shared with the PipelineCache, which owns the Vulkan objects; these Refs only pin the C++ objects.
 		Ref<DescriptorSet> m_DescriptorLayout_Current;

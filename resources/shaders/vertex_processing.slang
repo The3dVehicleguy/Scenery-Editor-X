@@ -31,7 +31,6 @@
 import common;
 import resources;
 import noise;
-import math;
 import constants;
 
 // Slang profile portability shims
@@ -96,7 +95,7 @@ struct gbuffer_vertex
     float3 tangent : TANGENT_WORLD;
     float4 uv_misc : TEXCOORD;                       // xy = uv, z = height_percent, w = instance_id - packed together to reduced the interpolators (shader registers) the gpu needs to track
     float width_percent : TEXCOORD2;                 // temp, will remove
-    nointerpolation uint material_index : TEXCOORD3; // for indirect draws, material index passed from vs
+    nointerpolation uint material_index : TEXCOORD3; // the material index, passed from the vertex shader
     nointerpolation uint pick_id : TEXCOORD4;        // editor picking: the drawing entity's index + 1 (DrawData::pick_id), 0 = none
     nointerpolation uint2 drape_key : TEXCOORD5;     // drapes: drape_key(), 0 = not draped (gbuffer_drape_order)
 };
@@ -180,7 +179,7 @@ float4x4 compose_instance_transform(float instance_position_x, float instance_po
     }
     else
     {
-        float s = fast_sqrt(2.0 + 2.0 * up_dot_normal);
+        float s = sqrt(2.0 + 2.0 * up_dot_normal);
         quat = float4(cross(up, normal) / s, s * 0.5);
     }
     float yaw_half = -yaw * 0.5;

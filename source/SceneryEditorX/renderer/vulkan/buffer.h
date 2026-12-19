@@ -163,11 +163,13 @@ namespace SceneryEditorX
 		 */
 		static void FreeImageBuffer(VkImage image, VmaAllocation allocation);
 
-		/*
+		/**
 		 * @brief Destroys the buffer and releases its resources now.
 		 * @note Only when no command buffer in flight can still use it (staging buffers after an immediate submission,
 		 * after a GPU wait, at shutdown). Otherwise use DestroyDeferred().
 		 * @note Explicitly free the underlying VMA resources before m_Allocator destruction
+		 * @note The buffer takes a new object ID: an ID names one VkBuffer, so CommandList's bind cache, which skips
+		 * binding the ID it bound last, never takes a buffer made after this for the released one.
 		 */
 		void Destroy();
 
@@ -177,6 +179,7 @@ namespace SceneryEditorX
 		 * @note For buffers the frames in flight may have drawn with. Destroys at once when the queue is shut down.
 		 * @note The caller must be the buffer's only user: every other Ref or raw pointer to it sees an empty buffer
 		 * (VK_NULL_HANDLE) afterwards.
+		 * @note The buffer takes a new object ID, as with Destroy().
 		 */
 		void DestroyDeferred();
 

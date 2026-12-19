@@ -204,37 +204,3 @@ void main_comp(uint3 thread_id : SV_DispatchThreadID)
 }
 #endif
 
-#if BLEND_FRAME
-[shader("compute")]
-[numthreads(THREAD_GROUP_COUNT_X, THREAD_GROUP_COUNT_Y, 1)]
-void main_comp(uint3 thread_id : SV_DispatchThreadID)
-{
-    float2 resolution_out;
-    tex_uav.GetDimensions(resolution_out.x, resolution_out.y);
-    if (any(int2(thread_id.xy) >= resolution_out))
-        return;
-
-    float4 color_frame               = tex[thread_id.xy];
-    float4 color_bloom               = tex2[thread_id.xy];
-    const float INTENSITY_CORRECTION = 0.0025f;
-    float bloom_intensity            = pass_get_f3_value().x;
-    float3 result                    = color_frame.rgb + (color_bloom.rgb * INTENSITY_CORRECTION * bloom_intensity);
-
-    tex_uav[thread_id.xy] = float4(result, color_frame.a);
-}
-#endif
-
-#if !LUMINANCE && !DOWNSAMPLE && !UPSAMPLE_BLEND_MIP && !BLEND_FRAME
-[shader("compute")]
-[numthreads(THREAD_GROUP_COUNT_X, THREAD_GROUP_COUNT_Y, 1)]
-void main_comp(uint3 thread_id : SV_DispatchThreadID)
-{
-    float2 resolution_out;
-    tex_uav.GetDimensions(resolution_out.x, resolution_out.y);
-    if (any(int2(thread_id.xy) >= resolution_out))
-        return;
-
-    tex_uav[thread_id.xy] = tex[thread_id.xy];
-}
-#endif
-
