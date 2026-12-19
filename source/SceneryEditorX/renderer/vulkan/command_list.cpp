@@ -757,6 +757,7 @@ namespace SceneryEditorX
 		m_BufferID_Vertex   = 0;
 		m_BufferID_Instance = 0;
 		m_BufferID_Index    = 0;
+		m_IndexType_Bound   = VK_INDEX_TYPE_UINT32;
 		m_CullModeSet       = false;
 	}
 
