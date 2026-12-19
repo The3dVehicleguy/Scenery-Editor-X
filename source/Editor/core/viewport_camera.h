@@ -120,8 +120,19 @@ namespace SceneryEditorX::ViewportCamera
 		/* @brief Looks along a preset axis around the current pivot (Free leaves the direction alone). */
 		void SetPreset(Rig &rig, ViewPreset preset);
 
-		/* @brief Switches projection, keeping the framing at the pivot. */
+		/**
+		 * @brief Switches projection, keeping the framing at the pivot.
+		 * @note An orthographic view can't fly (a move along its view changes nothing on screen, issue 151): switching
+		 * to orthographic returns FLY navigation to ORBIT.
+		 */
 		static void SetOrthographic(Rig &rig, bool orthographic);
+
+		/**
+		 * @brief Switches between ORBIT and FLY navigation, keeping the view in place.
+		 * @note FLY navigation flies a perspective camera: turning it on switches an orthographic view to perspective
+		 * (issue 151).
+		 */
+		static void SetFly(Rig &rig, bool fly);
 
 		/* @brief Fits a sphere in view without turning (tilting down if the camera looks at the horizon). */
 		void Frame(Rig &rig, const Point3 &center, double radius, double aspect);
