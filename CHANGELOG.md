@@ -148,6 +148,12 @@ versions.
 
 ### Fixed
 
+- **Pavement of scenery libraries with gray DXT1 decals no longer turns white** (0.2.220.721). With the AEP library
+  installed, KORD's concrete, asphalt and unpaved surfaces drew almost white. AEP's gray detail decals
+  (`Concrete_Decal.png` and four others) ship beside DXT1 copies, which the editor loads in place of the PNG as X-Plane
+  does; a DXT1 file has no alpha, so the decal's alpha modulation read 1 and lightened every texel to white. A decal DDS
+  without alpha now takes its red as alpha, as a one-channel PNG decal's gray already was, and keeps its RGB. For
+  developers: `XPlane::BlockCompress::Bc1ToBc3RedAlpha` (`XPlaneFormatTests` tag `[texture-compression]`).
 - **Runway guard lights alternate in pairs** (0.2.203.704, #140). In-pavement hold-short lights and elevated wig-wags
   (`hold_short_y1` / `y2`, `wigwag_y1` / `y2`) flashed all at once; the `wigwag2` lights are now on while the `wigwag`
   ones are off, so neighboring lamps along a hold line take turns, as in X-Plane 12 and at real airports.

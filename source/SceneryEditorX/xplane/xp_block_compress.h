@@ -38,8 +38,9 @@
 namespace SceneryEditorX::XPlane::BlockCompress
 {
 	/**
-	 * Block compression helpers for TextureLoader, standard library only: 4x4 blocks out of RGBA8 images and the BC4 /
-	 * BC5 encoder X-Plane 12's normal-map split needs (BC5 normal, BC5 blue + alpha). BC1 / BC3 colour blocks come from
+	 * Block compression helpers for TextureLoader, standard library only: 4x4 blocks out of RGBA8 images, the BC4 /
+	 * BC5 encoder X-Plane 12's normal-map split needs (BC5 normal, BC5 blue + alpha), the BC1 color block decoder and
+	 * BC1 blocks turned into BC3 with their red as alpha (decals without alpha). BC1 / BC3 color blocks are encoded by
 	 * stb_dxt in the loader.
 	 */
 
@@ -58,6 +59,24 @@ namespace SceneryEditorX::XPlane::BlockCompress
 
 	/* @brief Encodes two channels of an RGBA block (channel and channel + 1) as a BC5 block (16 bytes: two BC4 halves). */
 	void EncodeBc5(const uint8_t block[64], int channel, uint8_t out[16]);
+
+	/**
+	 * @brief Decodes a color block into 16 RGBA texels, rows of 4.
+	 * @param block A BC1 block, or the color half of a BC2 / BC3 block (its last 8 bytes).
+	 * @param bc1 True for a BC1 block: with its first endpoint not above its second it has three colors and transparent
+	 * black. BC2 / BC3 color halves always have four colors.
+	 */
+	void DecodeColorBlock(const uint8_t *block, bool bc1, uint8_t texels[16][4]);
+
+	/**
+	 * @brief A BC1 block as a BC3 block whose alpha is each texel's red: the color half keeps the BC1 block's colors and
+	 * the alpha half is its decoded red (EncodeBc4).
+	 *
+	 * A BC3 color half always has four colors, so a three-color BC1 block (first endpoint below the second) swaps its
+	 * endpoints, and its midpoint texels take the third nearer the first endpoint: 1/6 of the endpoint distance off at
+	 * most. Its transparent black texels take the first endpoint's color and keep a red, so an alpha, of 0.
+	 */
+	void Bc1ToBc3RedAlpha(const uint8_t bc1[8], uint8_t bc3[16]);
 
 	/* @brief Blocks across and down for a mip (at least one each). */
 	uint32_t BlocksAcross(uint32_t width);

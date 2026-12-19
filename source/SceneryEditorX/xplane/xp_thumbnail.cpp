@@ -31,6 +31,7 @@
 #include "xp_thumbnail.h"
 #include "xp_apt_geometry.h"
 #include "xp_assets.h"
+#include "xp_block_compress.h"
 #include "xp_dsf.h"
 #include "xp_text.h"
 #include <SceneryEditorX/filesystem/vfs.h>
@@ -69,45 +70,6 @@ namespace SceneryEditorX::XPlane
 		}
 
 		enum class DdsFormat : uint8_t { Bc1, Bc2, Bc3, Bc4, Bc5, Masked, Unsupported };
-
-		void Expand565(const uint16_t color, uint8_t out[4])
-		{
-			const uint32_t r = (color >> 11) & 31, g = (color >> 5) & 63, b = color & 31;
-			out[0] = static_cast<uint8_t>((r << 3) | (r >> 2));
-			out[1] = static_cast<uint8_t>((g << 2) | (g >> 4));
-			out[2] = static_cast<uint8_t>((b << 3) | (b >> 2));
-			out[3] = 255;
-		}
-
-		/* @brief A BC1 color block; BC2 / BC3 blocks always use four colors (bc1 false). */
-		void DecodeColorBlock(const uint8_t *block, const bool bc1, uint8_t texels[16][4])
-		{
-			const uint16_t c0 = static_cast<uint16_t>(block[0] | block[1] << 8);
-			const uint16_t c1 = static_cast<uint16_t>(block[2] | block[3] << 8);
-			uint8_t palette[4][4];
-			Expand565(c0, palette[0]);
-			Expand565(c1, palette[1]);
-			for (int c = 0; c < 3; ++c)
-			{
-				if (!bc1 || c0 > c1)
-				{
-					palette[2][c] = static_cast<uint8_t>((2 * palette[0][c] + palette[1][c] + 1) / 3);
-					palette[3][c] = static_cast<uint8_t>((palette[0][c] + 2 * palette[1][c] + 1) / 3);
-				}
-				else
-				{
-					palette[2][c] = static_cast<uint8_t>((palette[0][c] + palette[1][c]) / 2);
-					palette[3][c] = 0;
-				}
-			}
-			palette[2][3] = 255;
-			palette[3][3] = !bc1 || c0 > c1 ? 255 : 0;
-
-			const uint32_t bits = static_cast<uint32_t>(block[4]) | static_cast<uint32_t>(block[5]) << 8 |
-				static_cast<uint32_t>(block[6]) << 16 | static_cast<uint32_t>(block[7]) << 24;
-			for (int i = 0; i < 16; ++i)
-				std::memcpy(texels[i], palette[(bits >> (2 * i)) & 3], 4);
-		}
 
 		/* @brief A BC3 alpha / BC4 channel block: two endpoints and 3-bit indices. */
 		void DecodeValueBlock(const uint8_t *block, uint8_t values[16])
@@ -703,16 +665,16 @@ namespace SceneryEditorX::XPlane
 				switch (format)
 				{
 				case DdsFormat::Bc1:
-					DecodeColorBlock(block, true, texels);
+					BlockCompress::DecodeColorBlock(block, true, texels);
 					break;
 				case DdsFormat::Bc2:
-					DecodeColorBlock(block + 8, false, texels);
+					BlockCompress::DecodeColorBlock(block + 8, false, texels);
 					DecodeExplicitAlpha(block, first);
 					for (int i = 0; i < 16; ++i)
 						texels[i][3] = first[i];
 					break;
 				case DdsFormat::Bc3:
-					DecodeColorBlock(block + 8, false, texels);
+					BlockCompress::DecodeColorBlock(block + 8, false, texels);
 					DecodeValueBlock(block, first);
 					for (int i = 0; i < 16; ++i)
 						texels[i][3] = first[i];
