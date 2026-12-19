@@ -705,8 +705,21 @@ namespace SceneryEditorX::XPlane
 		}
 
 		/**
+		 * @brief True when a DDS's top mip has texels with alpha below ~1.
+		 * @param dds A parsed DDS: block-compressed, or RGBA8 when blockBytes is 0.
+		 * @return BlocksHaveAlpha for block-compressed mips, PixelsHaveAlpha for RGBA8 ones.
+		 */
+		bool DdsHasAlpha(const DdsImage &dds)
+		{
+			if (dds.blockBytes > 0)
+				return BlocksHaveAlpha(dds);
+			return PixelsHaveAlpha(reinterpret_cast<const uint8_t *>(dds.mips.front().bytes.data()), static_cast<size_t>(dds.width) * dds.height);
+		}
+
+		/**
 		 * @brief Gives a decal DDS without alpha its red as alpha (see Decode): BC1 mips become BC3 (Bc1ToBc3RedAlpha),
 		 * RGBA8 mips copy red into alpha. Other formats are left as they are.
+		 * @note Every uncompressed DDS is RGBA8 here: ParseDds turns BGRA and the 24 / 32-bit masked layouts into it.
 		 */
 		void GiveDecalRedAsAlpha(DdsImage &dds)
 		{
@@ -910,16 +923,19 @@ namespace SceneryEditorX::XPlane
 				result.fromDds = true;
 				result.width = dds.width;
 				result.height = dds.height;
-				result.hasAlpha = dds.blockBytes > 0 ? BlocksHaveAlpha(dds)
-					: PixelsHaveAlpha(reinterpret_cast<const uint8_t *>(dds.mips.front().bytes.data()), static_cast<size_t>(dds.width) * dds.height);
+				result.hasAlpha = DdsHasAlpha(dds);
 
 				// A decal DDS without alpha (DXT1, or uncompressed with every texel opaque) takes its red as alpha, as a
 				// one-channel decal's gray is its alpha (below): AEP ships its gray decals (Concrete_Decal.png) with DXT1
 				// copies beside them, which ResolveTexturePath picks, and read with an alpha of 1 they'd lighten every
 				// texel of the pavement to white. The RGB stays for the decals that use it (their alpha keys are 0, so
 				// their alpha changes nothing).
+				// Its alpha is now its red: measured again, as the PNG path does once it moves gray into alpha.
 				if (usage == TextureUsage::Decal && !result.hasAlpha)
+				{
 					GiveDecalRedAsAlpha(dds);
+					result.hasAlpha = DdsHasAlpha(dds);
+				}
 				result.format = dds.format;
 
 				// Uncompressed DDS without a stored chain gets one built on the CPU.
