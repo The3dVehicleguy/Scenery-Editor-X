@@ -37,7 +37,9 @@ namespace SceneryEditorX::LibraryLayout
 {
 	/**
 	 * How the X-PLANE LIBRARY's Assets tab shares its space between the asset list and the details pane (#152). Sizes
-	 * are pixels; the minimums are at 100 % UI scale and multiplied by the scale. Standard library only.
+	 * are pixels; the minimums are at 100 % UI scale and multiplied by the scale.
+	 * @note Standard library only, and keep it so: ProjectFormatTests (LibraryLayoutTests.cpp) builds this header on
+	 * Linux, macOS and Windows without ImGui. The panel passes in what it reads from ImGui (sizes, scale, spacing).
 	 */
 
 	/** @brief The narrowest the asset list gets side by side; the splitter stops there. */
