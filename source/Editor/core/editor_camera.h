@@ -63,13 +63,19 @@ namespace SceneryEditorX::EditorCamera
 	/* @brief Restores the view captured by CaptureHome(). */
 	void Reset();
 
-	/* @brief Switches between ORBIT and FLY navigation, keeping the current view in place. */
+	/**
+	 * @brief Switches between ORBIT and FLY navigation, keeping the current view in place.
+	 * @note FLY switches an orthographic view to perspective: an orthographic view can't fly (issue 151).
+	 */
 	void SetMode(CameraMode mode);
 
 	/* @brief True when the camera navigates in the given mode. */
 	bool IsMode(CameraMode mode);
 
-	/* @brief Switches the projection between perspective and orthographic, keeping the framing at the orbit pivot. */
+	/**
+	 * @brief Switches the projection between perspective and orthographic, keeping the framing at the orbit pivot.
+	 * @note Orthographic returns FLY navigation to ORBIT (issue 151).
+	 */
 	void SetProjection(CameraType projection);
 
 	/* @brief True when the camera uses the given projection. */
