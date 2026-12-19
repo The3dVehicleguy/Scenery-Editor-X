@@ -30,6 +30,8 @@
  *
  * X-Plane .ter land classes on the DSF base mesh (XP12: the terrain family's g-buffer writers), for gbuffer.slang:
  *   - Textures are projected from above: PROJECTED meters per repeat east (s) and north (t) of the scene's origin.
+ *     A base texture that isn't PROJECTED (orthophotos) is mapped by the DSF patch's s / t instead, clamped when
+ *     BASE_TEX_NOWRAP; an overlay of it carries its border s / t in a companion vertex (xp_terrain_border_uv_follows).
  *   - COMPOSITE_TEX mixes in by its COMPOSITE_NOISE mask; AUTO_SLOPE_HILL / _CLIFF take over on steep ground; FAR swaps
  *     to a coarser texture far away; TEXTURE_TILE atlases pick tiles per cell (xp_drape_tile_uv).
  *   - Border (overlay) patches fade in by BORDER_TEX at the patch's s / t; with COMPOSITE_BORDERS the fade is a
@@ -57,6 +59,8 @@ public static const uint xp_terrain_lit              = 1u << 5;	// TEXTURE_LIT /
 public static const uint xp_terrain_far              = 1u << 6;	// FAR
 public static const uint xp_terrain_tiled            = 1u << 7;	// TEXTURE_TILE
 public static const uint xp_terrain_noise            = 1u << 8;	// COMPOSITE_NOISE present
+public static const uint xp_terrain_mesh_uv          = 1u << 9;	// Not PROJECTED: the base texture uses the patch's s / t
+public static const uint xp_terrain_clamp_base       = 1u << 10;	// BASE_TEX_NOWRAP
 
 static const uint slot_composite = material_texture_index_roughness + 0;
 static const uint slot_hill      = material_texture_index_roughness + 1;
@@ -87,6 +91,29 @@ uint terrain_flags(MaterialParameters material)
     return uint(material.terrain_base.w + 0.5f);
 }
 
+/**
+ * @brief Whether a vertex of this material is followed, in the geometry buffer, by a companion holding its border s / t:
+ * the overlay patches of terrain that isn't PROJECTED, whose own s / t map the base texture (xp_terrain_scene.cpp).
+ */
+public bool xp_terrain_border_uv_follows(MaterialParameters material)
+{
+    const uint both = xp_terrain_border | xp_terrain_mesh_uv;
+    return xp_is_terrain(material) && (terrain_flags(material) & both) == both;
+}
+
+/**
+ * @brief A BASE_TEX_NOWRAP texture coordinate kept a half texel (at the mip sampled) inside the texture, so the wrapping
+ * sampler never blends in the far edge: X-Plane clamps these, and neighboring orthophotos must meet without a seam.
+ */
+float2 clamp_inside(uint material_base, uint slot, float2 uv)
+{
+    float width, height;
+    material_textures[material_base + slot].GetDimensions(width, height);
+    const float lod = max(material_textures[material_base + slot].CalculateLevelOfDetail(samplers[sampler_anisotropic_wrap], uv), 0.0f);
+    const float2 half_texel = 0.5f * exp2(lod) / max(float2(width, height), 1.0f);
+    return clamp(uv, half_texel, 1.0f - half_texel);
+}
+
 /* @brief Ground-plane coordinates in meters: east, north. */
 float2 ground_meters(float3 position_world)
 {
@@ -106,10 +133,11 @@ float3 sample_albedo(uint material_base, uint slot, float2 uv)
 /**
  * @brief The terrain's albedo, normal map texel and emissive at a pixel.
  * @param normal The interpolated vertex normal (slope tests), world space.
- * @param border_uv The patch's border s / t.
+ * @param mesh_uv The patch's s / t: the base texture's on terrain that isn't PROJECTED, else the border's.
+ * @param border_uv The patch's border s / t (mesh_uv again unless xp_terrain_border_uv_follows).
  * @param distance From the camera, meters.
  */
-public XpTerrainSurface xp_terrain_shade(MaterialParameters material, uint material_base, float3 position_world, float3 normal, float2 border_uv, float distance)
+public XpTerrainSurface xp_terrain_shade(MaterialParameters material, uint material_base, float3 position_world, float3 normal, float2 mesh_uv, float2 border_uv, float distance)
 {
     XpTerrainSurface surface;
     surface.cut = false;
@@ -118,7 +146,7 @@ public XpTerrainSurface xp_terrain_shade(MaterialParameters material, uint mater
     const uint flags = terrain_flags(material);
     const float2 meters = ground_meters(position_world);
     const float2 base_scale = max(material.terrain_base.xy, 1e-3f);
-    const float2 base_uv = meters / base_scale;
+    const float2 base_uv = (flags & xp_terrain_mesh_uv) != 0 ? mesh_uv : meters / base_scale;
 
     // Base texture (a tile atlas picks a tile per projected repeat); its alpha keys the decals
     float3 albedo;
@@ -130,7 +158,8 @@ public XpTerrainSurface xp_terrain_shade(MaterialParameters material, uint mater
     }
     else
     {
-        const float4 texel = sample_wrap(material_base, material_texture_index_albedo, base_uv);
+        const float2 uv = (flags & xp_terrain_clamp_base) != 0 ? clamp_inside(material_base, material_texture_index_albedo, base_uv) : base_uv;
+        const float4 texel = sample_wrap(material_base, material_texture_index_albedo, uv);
         albedo = srgb_to_linear(texel.rgb);
         base_alpha = texel.a;
     }

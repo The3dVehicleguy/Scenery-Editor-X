@@ -145,6 +145,8 @@ namespace SceneryEditorX::XPlane
 			Normalize(out.nx, out.ny, out.nz);
 			out.s = lerp(a.s, b.s);
 			out.t = lerp(a.t, b.t);
+			out.s2 = lerp(a.s2, b.s2);
+			out.t2 = lerp(a.t2, b.t2);
 			return out;
 		}
 
@@ -478,6 +480,11 @@ namespace SceneryEditorX::XPlane
 					{
 						vertex.s = static_cast<float>(point[5]);
 						vertex.t = static_cast<float>(point[6]);
+					}
+					if (patch.planes >= 9)
+					{
+						vertex.s2 = static_cast<float>(point[7]);
+						vertex.t2 = static_cast<float>(point[8]);
 					}
 
 					remap[index] = static_cast<uint32_t>(part->vertices.size());

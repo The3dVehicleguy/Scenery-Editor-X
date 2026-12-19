@@ -89,7 +89,9 @@ namespace SceneryEditorX::XPlane
 			FlagLit = 1u << 5,
 			FlagFar = 1u << 6,
 			FlagTiled = 1u << 7,
-			FlagNoise = 1u << 8
+			FlagNoise = 1u << 8,
+			FlagMeshUv = 1u << 9,		// Not PROJECTED: the base texture is mapped by the patch's s / t (orthophotos)
+			FlagClampBase = 1u << 10	// BASE_TEX_NOWRAP: the base texture doesn't repeat
 		};
 
 		float SrgbToLinear(const float value)
@@ -461,9 +463,15 @@ namespace SceneryEditorX::XPlane
 			if (border && ter.compositeBorders)
 				flags |= FlagCompositeBorder;
 
-			// Base: projected from above (terrain that isn't is mapped at a kilometre a repeat)
+			// Base: projected from above, or, on terrain that isn't PROJECTED (orthophotos), mapped by the DSF patch's s / t
+			// as X-Plane does (every default .ter is PROJECTED). The projected scales below still size the composite, far
+			// and lit textures of such terrain at a kilometer a repeat
 			if (ImageResource *base = texture(ter.texture, TextureUsage::Albedo))
 				material->SetTexture(MaterialTextureType::Color, base, 0);
+			if (!ter.projected)
+				flags |= FlagMeshUv;
+			if (!ter.wrap)
+				flags |= FlagClampBase;
 			material->SetProperty(MaterialProperty::XpTerrainProjectedS, ter.projected ? ter.projectedS : 1000.0f);
 			material->SetProperty(MaterialProperty::XpTerrainProjectedT, ter.projected ? ter.projectedT : 1000.0f);
 
@@ -1217,6 +1225,7 @@ namespace SceneryEditorX::XPlane
 				if (part.indices.empty())
 					continue;
 				Drawn item;
+				bool borderCompanions = false;
 				item.border = part.overlay;
 				item.water = part.water;
 				item.order = part.order;
@@ -1249,10 +1258,14 @@ namespace SceneryEditorX::XPlane
 						it = state.materials.emplace(key, MakeTerrainMaterial(state, type, part.overlay)).first;
 					item.material = it->second;
 					item.name = type.file.stem().string() + (part.overlay ? " (border)" : "");
+					borderCompanions = part.overlay && !type.asset.projected;
 				}
 
+				// An overlay of terrain that isn't PROJECTED has two s / t pairs, its base texture's and its border mask's,
+				// and a vertex holds one: each vertex is followed by a companion (the same vertex with the border s / t)
+				// that no triangle uses, which the g-buffer's vertex stage reads (xp_terrain_border_uv_follows)
 				std::vector<Vertex_PosTexNorTan> vertices;
-				vertices.reserve(part.vertices.size());
+				vertices.reserve(part.vertices.size() * (borderCompanions ? 2 : 1));
 				// Border patches are the lowest drapes (drape order 0): GetDrapeLift(0), 1 cm, over the base, and so under
 				// every other drape (the depth the drape depth pass writes must agree with the drape order; the tile's
 				// scenery used to sit under them, 1 - 6 mm up)
@@ -1262,8 +1275,15 @@ namespace SceneryEditorX::XPlane
 					const Vec3 normal(v.nx, v.ny, v.nz);
 					const Vec3 tangent = xMath::Normalize(Vec3(1.0f, 0.0f, 0.0f) - normal * v.nx);	// East, along the surface
 					vertices.emplace_back(Vec3(v.x, v.y + lift, v.z), Vec2(v.s, v.t), normal, tangent);
+					if (borderCompanions)
+						vertices.emplace_back(Vec3(v.x, v.y + lift, v.z), Vec2(v.s2, v.t2), normal, tangent);
 				}
 				std::vector<uint32_t> indices = part.indices;
+				if (borderCompanions)
+				{
+					for (uint32_t &index : indices)
+						index *= 2;
+				}
 				state.mesh->AddGeometry(vertices, indices, false, &item.subMesh);
 				triangles += static_cast<uint32_t>(indices.size() / 3);
 				drawn.push_back(std::move(item));

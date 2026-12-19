@@ -148,6 +148,15 @@ versions.
 
 ### Fixed
 
+- **Orthophoto scenery is drawn in place, not repeated** (0.2.218.719, #149). Terrain whose `.ter` isn't `PROJECTED`
+  (Ortho4XP and other orthophoto meshes) had its photo stretched over a kilometer and repeated across the tile, so the
+  same piece of photo showed up in a grid. The base texture is now mapped by the DSF patch's own s / t, as X-Plane
+  does, clamped at its edges when `BASE_TEX_NOWRAP` so neighboring photos meet without a seam. Water-edge overlay
+  patches of such terrain carry two pairs of s / t (the photo's and the `BORDER_TEX` mask's); both are kept now, the
+  mask's in a companion vertex the g-buffer's vertex stage reads. Every default X-Plane 12 `.ter` is `PROJECTED`, so
+  the default terrain is drawn as before. Those overlay patches also live in DSF point pools of nine planes, which the
+  DSF reader refused as corrupt ("Corrupt 16-bit point pool"), so a whole orthophoto tile with water in it was
+  dropped and the Global Scenery mesh drawn instead; pools of any plane count are read now.
 - **Runway guard lights alternate in pairs** (0.2.203.704, #140). In-pavement hold-short lights and elevated wig-wags
   (`hold_short_y1` / `y2`, `wigwag_y1` / `y2`) flashed all at once; the `wigwag2` lights are now on while the `wigwag`
   ones are off, so neighboring lamps along a hold line take turns, as in X-Plane 12 and at real airports.

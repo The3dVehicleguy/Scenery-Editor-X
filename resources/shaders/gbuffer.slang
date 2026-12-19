@@ -169,7 +169,7 @@ gbuffer_vertex main_vs(uint vertex_id: SV_VertexID, uint base_vertex: SV_StartVe
     Vertex_PosUvNorTan input = pull_vertex(vertex_id + base_vertex);
 #else
 [shader("vertex")]
-gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID)
+gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, uint base_vertex: SV_StartVertexLocation, uint instance_id: SV_InstanceID)
 {
     _draw = draw_data[buffer_pass.draw_index];
 #endif
@@ -177,6 +177,11 @@ gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, ui
     float3 position_world = 0.0f;
     float3 position_world_previous = 0.0f;
     gbuffer_vertex vertex = transform_to_world_space(input, instance_id, _draw.transform, position_world, position_world_previous);
+
+    // An orthophoto's overlay patch: the border s / t is in the companion vertex that follows (xp_terrain_shade's
+    // border_uv; height_percent and the instance id are grass and flower data, which terrain has none of)
+    if (xp_terrain_border_uv_follows(GetMaterial()))
+        vertex.uv_misc.zw = pull_vertex(vertex_id + base_vertex + 1).uv;
     vertex.material_index = _draw.material_index;
     vertex.pick_id = _draw.pick_id;
     vertex.drape_key = drape_key(_draw.drape_rank, vertex_id);	// the GPU scene's and indirect draws are never drapes (rank 0)
@@ -232,7 +237,8 @@ gbuffer main_frag(gbuffer_vertex vertex, bool is_front_face: SV_IsFrontFace)
     XpTerrainSurface terrain_surface;
     if (xp_terrain)
     {
-        terrain_surface = xp_terrain_shade(material, pass_get_material_index(), position_world, vertex.normal, vertex.uv_misc.xy, distance);
+        const float2 border_uv = xp_terrain_border_uv_follows(material) ? vertex.uv_misc.zw : vertex.uv_misc.xy;
+        terrain_surface = xp_terrain_shade(material, pass_get_material_index(), position_world, vertex.normal, vertex.uv_misc.xy, border_uv, distance);
         if (terrain_surface.cut)
             discard;
     }
