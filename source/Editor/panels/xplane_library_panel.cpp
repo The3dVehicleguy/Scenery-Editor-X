@@ -29,7 +29,10 @@
  * -------------------------------------------------------
  */
 #include "xplane_library_panel.h"
+#include <cfloat>
+#include <cstdlib>
 #include <optional>
+#include <Editor/panels/library_layout.h>
 #include <Editor/core/asset_thumbnails.h>
 
 #include <Editor/core/editor_project.h>
@@ -425,12 +428,6 @@ namespace SceneryEditorX
 		m_SelectTab = true;
 	}
 
-	bool XPlaneLibraryPanel::IsStackedLayout(const ImVec2 &avail, const float dpi)
-	{
-		const float sideBySide = (LIST_MIN_WIDTH + DETAILS_MIN_WIDTH) * dpi + ImGui::GetStyle().ItemSpacing.x;
-		return avail.x < sideBySide || avail.y > avail.x * 1.5f;
-	}
-
 	void XPlaneLibraryPanel::DrawAssetsTab(const LibraryIndex &index)
 	{
 		DrawFilterBar(index);
@@ -451,17 +448,17 @@ namespace SceneryEditorX
 		const float dpi = ImGui::GetStyle().FontScaleDpi;
 		const ImVec2 avail = ImGui::GetContentRegionAvail();
 		const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
-		const bool stacked = IsStackedLayout(avail, dpi);
+		const bool stacked = LibraryLayout::IsStacked(avail.x, avail.y, dpi, spacing.x);
 		if (stacked)
 		{
-			const float listMin = LIST_MIN_HEIGHT * dpi;
-			const float listMax = std::max(listMin, avail.y - DETAILS_MIN_HEIGHT * dpi - spacing.y);
+			const float listMin = LibraryLayout::LIST_MIN_HEIGHT * dpi;
+			const float listMax = std::max(listMin, avail.y - LibraryLayout::DETAILS_MIN_HEIGHT * dpi - spacing.y);
 			ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, listMin), ImVec2(FLT_MAX, listMax));
 		}
 		else
 		{
-			const float listMin = LIST_MIN_WIDTH * dpi;
-			const float listMax = std::max(listMin, avail.x - DETAILS_MIN_WIDTH * dpi - spacing.x);
+			const float listMin = LibraryLayout::LIST_MIN_WIDTH * dpi;
+			const float listMax = std::max(listMin, avail.x - LibraryLayout::DETAILS_MIN_WIDTH * dpi - spacing.x);
 			ImGui::SetNextWindowSizeConstraints(ImVec2(listMin, 0.0f), ImVec2(listMax, FLT_MAX));
 		}
 		// Separate IDs: each layout remembers its own splitter position
