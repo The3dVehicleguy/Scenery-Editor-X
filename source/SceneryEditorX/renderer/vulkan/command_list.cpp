@@ -420,6 +420,9 @@ namespace SceneryEditorX
 	 * @return DepthStencilAttachment: every pipeline tests and may write the depth it renders with.
 	 * @note BeginRenderPass() attaches the depth in this layout and CanContinueRenderPass() compares it, so a pipeline that
 	 * needs another one (read-only depth, or depth it samples while testing) begins its own pass once this returns it.
+	 * @note This is the only place a pass's depth attachment layout is chosen. A pipeline state that needs another layout
+	 * must be told apart here, by its own fields: choosing the layout anywhere else would let CanContinueRenderPass()
+	 * continue a pass whose depth is attached in the wrong one. `pso` is unused until such a state exists.
 	 */
 	static Layout::ImageLayout GetDepthAttachmentLayout([[maybe_unused]] const PipelineState &pso)
 	{

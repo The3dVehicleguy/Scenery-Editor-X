@@ -393,6 +393,8 @@ namespace SceneryEditorX
 		m_Buffer = VK_NULL_HANDLE;
 		m_Allocation = VK_NULL_HANDLE;
 		m_DeviceAddress = 0;
+		// The ID names the VkBuffer just released: whatever this object holds next is another one to CommandList's cache
+		RenewObjectId();
 	}
 
 	void Buffer::DestroyDeferred()
@@ -419,6 +421,7 @@ namespace SceneryEditorX
 		m_Buffer = VK_NULL_HANDLE;
 		m_Allocation = VK_NULL_HANDLE;
 		m_DeviceAddress = 0;
+		RenewObjectId();	// as Destroy() does
 	}
 
 	void Buffer::Update(CommandList *cmdList, void *dataCPU, const uint32_t size)
