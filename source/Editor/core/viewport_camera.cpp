@@ -46,6 +46,7 @@ namespace SceneryEditorX::ViewportCamera
 		constexpr double DOLLY_PER_PIXEL = 0.01;		// Log distance per pixel of a zoom drag
 		constexpr double MIN_DISTANCE = 0.5;			// m
 		constexpr double MAX_DISTANCE = 5000.0;			// m: half the far plane, beyond it the culling drops everything
+		constexpr double ORTHOGRAPHIC_KEY_ZOOM = 1.5;	// Log distance per second a held W / S zooms an orthographic view
 
 		Point3 Add(const Point3 &a, const Point3 &b, const double scale = 1.0)
 		{
@@ -331,7 +332,19 @@ namespace SceneryEditorX::ViewportCamera
 			if ((flyKeys && held(ImGuiKey_A)) || (moveKeys && held(ImGuiKey_LeftArrow)))	move = Add(move, right, -1.0);
 			if ((flyKeys && held(ImGuiKey_E)) || (looking && held(ImGuiKey_Space)) || (moveKeys && held(ImGuiKey_PageUp)))	move.y += 1.0;
 			if ((flyKeys && held(ImGuiKey_Q)) || (moveKeys && held(ImGuiKey_PageDown)))		move.y -= 1.0;
-			if (move.x != 0.0 || move.y != 0.0 || move.z != 0.0)
+			// An orthographic view shows the same picture wherever along its view the camera is (issue 151): the part of
+			// the move along the view zooms instead (W / Up in, S / Down out; Q / E too when looking straight down), and
+			// only the rest moves the camera
+			const double alongView = rig.orthographic ? move.x * forward.x + move.y * forward.y + move.z * forward.z : 0.0;
+			if (std::abs(alongView) > 1e-9)
+			{
+				move = Add(move, forward, -alongView);
+				const double rate = ORTHOGRAPHIC_KEY_ZOOM * preferences.zoomSpeed * (io.KeyShift ? 2.0 : io.KeyCtrl ? 0.25 : 1.0);
+				rig.distance = std::clamp(rig.distance * std::exp(-alongView * rate * std::min(io.DeltaTime, 0.1f)), MIN_DISTANCE, MAX_DISTANCE);
+				Cancel();
+				changed = true;
+			}
+			if (std::abs(move.x) > 1e-9 || std::abs(move.y) > 1e-9 || std::abs(move.z) > 1e-9)
 			{
 				const Point3 eye = rig.Eye();
 				const double altitude = std::abs(eye.y);
