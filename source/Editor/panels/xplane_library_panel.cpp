@@ -131,7 +131,10 @@ namespace SceneryEditorX
 				else if (args[i] == "--library-grid")
 					m_GridView = true;
 				else if (args[i] == "--library-select" && i + 1 < args.size())
+				{
 					m_SelectedAsset = args[i + 1];
+					m_CheckSelectedAsset = true;	// Checked once the library has been scanned
+				}
 				else if (args[i] == "--library-float" && i + 1 < args.size())
 				{
 					// A finite width in pixels, the whole argument; anything else (nan, inf, "wide", 0) is ignored with a warning
@@ -174,6 +177,18 @@ namespace SceneryEditorX
 	void XPlaneLibraryPanel::OnUIRender(bool &isOpen)
 	{
 		ApplyFloatRequest();
+		// --library-select: once the scan is done, say so if the library has no such asset (the details stay empty).
+		// Checked even while the panel's tab is hidden behind another one.
+		if (m_CheckSelectedAsset && LibraryManager::GetScanState() != ScanState::Scanning)
+		{
+			const std::shared_ptr<const LibraryIndex> scanned = LibraryManager::GetIndex();
+			if (scanned && !scanned->GetAssets().empty())
+			{
+				m_CheckSelectedAsset = false;
+				if (!scanned->Find(m_SelectedAsset))
+					EDITOR_WARN_TAG("Library", "--library-select {}: no such asset in the scanned libraries, nothing is selected", m_SelectedAsset);
+			}
+		}
 		// Floated for a capture: kept out of editor.ini, so the next start finds the panel docked where it was
 		const ImGuiWindowFlags flags = m_FloatWidth > 0.0f ? ImGuiWindowFlags_NoSavedSettings : 0;
 		if (EditorUI::BeginPanel("X-PLANE LIBRARY###XPlaneLibrary", &isOpen, flags))

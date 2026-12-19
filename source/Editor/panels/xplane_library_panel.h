@@ -129,6 +129,7 @@ namespace SceneryEditorX
 		uint64_t m_FilterGeneration = ~0ull;
 		std::string m_LastSearch;
 		std::string m_SelectedAsset;										// Virtual path
+		bool m_CheckSelectedAsset = false;									// --library-select: warn once if the scan doesn't find it
 		bool m_SelectTab = false;											// Jump to the Assets tab next frame
 		bool m_OpenFilterPopup = false;
 		ImGuiTextFilter m_PopupLibraryFilter;
