@@ -154,7 +154,9 @@ namespace SceneryEditorX
 	{
 		if (!(m_FloatWidth > 0.0f))	// Also false for NaN
 			return;
-		// Held in place until the main window has kept its size for a while (captures resize it after startup)
+		// Held in place until the main window has kept its size for a while (captures resize it after startup). On each
+		// of those frames the dock, position and size are forced, so dragging the panel meanwhile is undone: this is a
+		// capture aid (--library-float), not something a user turns on to work with.
 		const ImGuiViewport *viewport = ImGui::GetMainViewport();
 		if (viewport->WorkSize.x != m_FloatViewport.x || viewport->WorkSize.y != m_FloatViewport.y)
 		{
@@ -178,14 +180,18 @@ namespace SceneryEditorX
 	{
 		ApplyFloatRequest();
 		// --library-select: once the scan is done, say so if the library has no such asset (the details stay empty).
-		// Checked even while the panel's tab is hidden behind another one.
-		if (m_CheckSelectedAsset && LibraryManager::GetScanState() != ScanState::Scanning)
+		// Checked even while the panel's tab is hidden behind another one, and also when the scan found nothing at all.
+		if (m_CheckSelectedAsset)
 		{
+			const ScanState state = LibraryManager::GetScanState();
 			const std::shared_ptr<const LibraryIndex> scanned = LibraryManager::GetIndex();
-			if (scanned && !scanned->GetAssets().empty())
+			const bool empty = !scanned || scanned->GetAssets().empty();
+			if (state == ScanState::Ready || state == ScanState::Failed || (state == ScanState::Idle && !empty))
 			{
 				m_CheckSelectedAsset = false;
-				if (!scanned->Find(m_SelectedAsset))
+				if (empty)
+					EDITOR_WARN_TAG("Library", "--library-select {}: the library scan found no assets, nothing is selected", m_SelectedAsset);
+				else if (!scanned->Find(m_SelectedAsset))
 					EDITOR_WARN_TAG("Library", "--library-select {}: no such asset in the scanned libraries, nothing is selected", m_SelectedAsset);
 			}
 		}
