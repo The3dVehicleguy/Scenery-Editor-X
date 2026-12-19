@@ -80,6 +80,50 @@ TEST_CASE("X-Plane library: the minimums follow the UI scale", "[library-layout]
 	CHECK_FALSE(IsStacked(800.0f, 400.0f, 1.5f, SPACING * 1.5f));
 }
 
+TEST_CASE("X-Plane library: the stacked list leaves the details their minimum height", "[library-layout]")
+{
+	// Room for both: the list stops where the details keep exactly their minimum below it
+	const Range roomy = GetListHeightRange(800.0f, 1.0f, SPACING);
+	CHECK(roomy.min == LIST_MIN_HEIGHT);
+	CHECK(roomy.max == 800.0f - DETAILS_MIN_HEIGHT - SPACING);
+	CHECK(800.0f - roomy.max - SPACING == DETAILS_MIN_HEIGHT);
+
+	// Exactly both minimums and the gap: the list can't move
+	const float both = LIST_MIN_HEIGHT + DETAILS_MIN_HEIGHT + SPACING;
+	const Range exact = GetListHeightRange(both, 1.0f, SPACING);
+	CHECK(exact.min == LIST_MIN_HEIGHT);
+	CHECK(exact.max == LIST_MIN_HEIGHT);
+
+	// Too short for both: the list keeps its minimum, the details get what is left (less than theirs)
+	const Range shortPanel = GetListHeightRange(250.0f, 1.0f, SPACING);
+	CHECK(shortPanel.min == LIST_MIN_HEIGHT);
+	CHECK(shortPanel.max == LIST_MIN_HEIGHT);
+	CHECK(250.0f - shortPanel.max - SPACING < DETAILS_MIN_HEIGHT);
+
+	// Nothing at all: still a valid range
+	const Range empty = GetListHeightRange(0.0f, 1.0f, SPACING);
+	CHECK(empty.max >= empty.min);
+
+	// The minimums follow the UI scale
+	const Range scaled = GetListHeightRange(800.0f, 2.0f, SPACING * 2.0f);
+	CHECK(scaled.min == LIST_MIN_HEIGHT * 2.0f);
+	CHECK(scaled.max == 800.0f - DETAILS_MIN_HEIGHT * 2.0f - SPACING * 2.0f);
+}
+
+TEST_CASE("X-Plane library: the side-by-side list leaves the details their minimum width", "[library-layout]")
+{
+	const Range wide = GetListWidthRange(1100.0f, 1.0f, SPACING);
+	CHECK(wide.min == LIST_MIN_WIDTH);
+	CHECK(1100.0f - wide.max - SPACING == DETAILS_MIN_WIDTH);
+
+	// The narrowest side-by-side panel IsStacked allows: the list can't move
+	const float narrowest = LIST_MIN_WIDTH + DETAILS_MIN_WIDTH + SPACING;
+	REQUIRE_FALSE(IsStacked(narrowest, 300.0f, 1.0f, SPACING));
+	const Range tight = GetListWidthRange(narrowest, 1.0f, SPACING);
+	CHECK(tight.min == LIST_MIN_WIDTH);
+	CHECK(tight.max == LIST_MIN_WIDTH);
+}
+
 TEST_CASE("X-Plane library: the rule is a compile-time constant", "[library-layout]")
 {
 	static_assert(IsStacked(433.0f, 1344.0f, 1.0f, SPACING));

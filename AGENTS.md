@@ -143,7 +143,7 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   `scene/view_framing.*` boxes that leave bad bounds out, every corner in view at the fitted distance and none at a nearer
   one, perspective / orthographic / wide / narrow lenses, the nearest corner kept in front of the eye, spheres), the X-PLANE
   LIBRARY panel's list / details layout (`LibraryLayoutTests.cpp`: `Editor/panels/library_layout.h`, header only, side by side or
-  stacked by width, aspect and UI scale, tag `[library-layout]`), the cross-platform VFS (`VfsTests.cpp`: `filesystem/vfs.*` mounts, virtual
+  stacked by width, aspect and UI scale, the splitter's range leaving the details pane its minimum, tag `[library-layout]`), the cross-platform VFS (`VfsTests.cpp`: `filesystem/vfs.*` mounts, virtual
   paths, portable names, case-insensitive lookups, atomic writes, platform folders; the twin-spelling case only
   runs on a case-sensitive disk) and scenery packs (`SceneryPackTests.cpp`: `project/scenery_pack.*` new airport
   projects, coordinate parsing, export to apt.dat + DSF tiles + copied art) (`SceneryEditorX/project/*` plus

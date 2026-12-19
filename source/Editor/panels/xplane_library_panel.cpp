@@ -478,15 +478,13 @@ namespace SceneryEditorX
 		const bool stacked = LibraryLayout::IsStacked(avail.x, avail.y, dpi, spacing.x);
 		if (stacked)
 		{
-			const float listMin = LibraryLayout::LIST_MIN_HEIGHT * dpi;
-			const float listMax = std::max(listMin, avail.y - LibraryLayout::DETAILS_MIN_HEIGHT * dpi - spacing.y);
-			ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, listMin), ImVec2(FLT_MAX, listMax));
+			const LibraryLayout::Range list = LibraryLayout::GetListHeightRange(avail.y, dpi, spacing.y);
+			ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, list.min), ImVec2(FLT_MAX, list.max));
 		}
 		else
 		{
-			const float listMin = LibraryLayout::LIST_MIN_WIDTH * dpi;
-			const float listMax = std::max(listMin, avail.x - LibraryLayout::DETAILS_MIN_WIDTH * dpi - spacing.x);
-			ImGui::SetNextWindowSizeConstraints(ImVec2(listMin, 0.0f), ImVec2(listMax, FLT_MAX));
+			const LibraryLayout::Range list = LibraryLayout::GetListWidthRange(avail.x, dpi, spacing.x);
+			ImGui::SetNextWindowSizeConstraints(ImVec2(list.min, 0.0f), ImVec2(list.max, FLT_MAX));
 		}
 		// Separate IDs: each layout remembers its own splitter position
 		const bool listOpen = stacked ? ImGui::BeginChild("##AssetListStacked", ImVec2(0.0f, avail.y * 0.55f), ImGuiChildFlags_ResizeY)

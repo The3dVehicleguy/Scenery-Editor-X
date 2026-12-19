@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include <algorithm>
 
 // -------------------------------------------------------
 
@@ -63,6 +64,42 @@ namespace SceneryEditorX::LibraryLayout
 	{
 		const float sideBySide = (LIST_MIN_WIDTH + DETAILS_MIN_WIDTH) * scale + itemSpacing;
 		return width < sideBySide || height > width * STACK_ASPECT;
+	}
+
+	/** @brief The sizes the splitter may give the asset list along the axis the two panes share. */
+	struct Range
+	{
+		float min = 0.0f;
+		float max = 0.0f;
+	};
+
+	/**
+	 * @brief How tall the asset list may be when stacked: at least its minimum, and short enough to leave the details
+	 * pane its minimum below. When the panel is too short for both minimums, the list keeps its own and the details pane
+	 * gets what is left, less than its minimum.
+	 * @param height The height the list and details share.
+	 * @param scale The UI scale (ImGuiStyle::FontScaleDpi).
+	 * @param itemSpacing The vertical gap between the two panes (ImGuiStyle::ItemSpacing.y).
+	 * @return The list's height range; max is never below min.
+	 */
+	[[nodiscard]] constexpr Range GetListHeightRange(const float height, const float scale, const float itemSpacing)
+	{
+		const float min = LIST_MIN_HEIGHT * scale;
+		return { min, std::max(min, height - DETAILS_MIN_HEIGHT * scale - itemSpacing) };
+	}
+
+	/**
+	 * @brief How wide the asset list may be side by side: at least its minimum, and narrow enough to leave the details
+	 * pane its minimum beside it (which IsStacked makes sure fits).
+	 * @param width The width the list and details share.
+	 * @param scale The UI scale (ImGuiStyle::FontScaleDpi).
+	 * @param itemSpacing The horizontal gap between the two panes (ImGuiStyle::ItemSpacing.x).
+	 * @return The list's width range; max is never below min.
+	 */
+	[[nodiscard]] constexpr Range GetListWidthRange(const float width, const float scale, const float itemSpacing)
+	{
+		const float min = LIST_MIN_WIDTH * scale;
+		return { min, std::max(min, width - DETAILS_MIN_WIDTH * scale - itemSpacing) };
 	}
 }
 
