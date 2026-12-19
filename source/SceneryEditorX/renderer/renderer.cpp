@@ -60,6 +60,7 @@
 #include <SceneryEditorX/environment/environment.h>
 #include <SceneryEditorX/environment/sky_light.h>
 #include <SceneryEditorX/environment/solar_position.h>
+#include <SceneryEditorX/renderer/draw_data_slot.h>
 #include <SceneryEditorX/renderer/env_probes.h>
 #include <SceneryEditorX/renderer/frame_capture.h>
 #include <SceneryEditorX/renderer/gpu_timer.h>
@@ -3353,11 +3354,11 @@ namespace SceneryEditorX
 
 	xMath::Matrix Renderer::GetDrawCallWorld(const Renderer_DrawCall &drawCall)
 	{
-		// The draw data keeps the column-vector form (WriteDrawData); a full buffer gives every later draw the region's
-		// first entry, so those ask their entity
-		const uint32_t local = drawCall.drawData_Index - s_DrawDataRegionStart;
-		if (drawCall.drawData_Index >= s_DrawDataRegionStart && local < m_DrawData_Count && m_DrawData_Count < static_cast<uint32_t>(m_DrawData_CPU.size()))
-			return m_DrawData_CPU[local].transform.Transposed();
+		// The draw data keeps the column-vector form (WriteDrawData); a full region gives every later draw the region's
+		// first entry, so those ask their entity (DrawDataEntry)
+		if (const std::optional<uint32_t> local = DrawDataEntry(drawCall.drawData_Index, s_DrawDataRegionStart, m_DrawData_Count,
+				static_cast<uint32_t>(m_DrawData_CPU.size())))
+			return m_DrawData_CPU[*local].transform.Transposed();
 
 		Entity *entity = drawCall.renderable ? drawCall.renderable->GetEntity() : nullptr;
 		return entity ? entity->GetMatrix() : xMath::Matrix::IDENTITY;

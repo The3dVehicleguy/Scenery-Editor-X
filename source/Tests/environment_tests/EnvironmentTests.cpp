@@ -38,6 +38,7 @@
 #include <SceneryEditorX/environment/sky_light.h>
 #include <SceneryEditorX/renderer/cacao.h>
 #include <SceneryEditorX/renderer/csm.h>
+#include <SceneryEditorX/renderer/draw_data_slot.h>
 #include <SceneryEditorX/renderer/env_probes.h>
 #include <SceneryEditorX/renderer/exposure.h>
 #include <SceneryEditorX/renderer/light_tiles.h>
@@ -2472,4 +2473,37 @@ TEST_CASE("Tiled lights: a tile's two depth slices in its list", "[environment][
 	CHECK(ranges.nearEnd == 0);
 	CHECK(ranges.farBegin == 0);
 	CHECK(ranges.stored == LIGHT_TILE_MAX_LIGHTS);
+}
+
+TEST_CASE("Draw data: a draw call reads back its own entry, or asks its entity", "[environment][draw-data]")
+{
+	using namespace SceneryEditorX;
+
+	constexpr uint32_t capacity = 4096;
+	for (const uint32_t start : { 0U, capacity, 2 * capacity })
+	{
+		// The entries written this frame, and nothing past them
+		CHECK(DrawDataEntry(start, start, 10, capacity) == 0U);
+		CHECK(DrawDataEntry(start + 9, start, 10, capacity) == 9U);
+		CHECK_FALSE(DrawDataEntry(start + 10, start, 10, capacity));
+		CHECK_FALSE(DrawDataEntry(start, start, 0, capacity));
+
+		// Another frame's region, below or above this one's
+		CHECK_FALSE(DrawDataEntry(start + capacity, start, 10, capacity));
+		CHECK_FALSE(DrawDataEntry(start + capacity + 5, start, capacity - 1, capacity));
+		if (start > 0)
+		{
+			CHECK_FALSE(DrawDataEntry(start - 1, start, 10, capacity));
+			CHECK_FALSE(DrawDataEntry(0, start, capacity - 1, capacity));
+		}
+
+		// One entry short of full, every entry written is its own draw call's
+		CHECK(DrawDataEntry(start + capacity - 2, start, capacity - 1, capacity) == capacity - 2);
+		CHECK(DrawDataEntry(start + capacity - 1, start, capacity - 1, capacity) == std::nullopt);
+
+		// A full region gave every later draw call its first entry: none of its entries is trusted, the first included
+		CHECK_FALSE(DrawDataEntry(start, start, capacity, capacity));
+		CHECK_FALSE(DrawDataEntry(start + 5, start, capacity, capacity));
+		CHECK_FALSE(DrawDataEntry(start + capacity - 1, start, capacity, capacity));
+	}
 }

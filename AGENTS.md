@@ -179,7 +179,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   reach, a tile's two depth slices in its list of up to 512), and the per-pass cache behind the renderer's draw-list and
   light walks (`PassCacheTests.cpp`: `utils/pass_cache.h`, header only, tag `[pass-cache]`: a pass finds only what it
   stored, a second store replaces the first in place, a new pass lets the last one's values go, and the pass number's
-  wrap matches no older or unwritten slot).
+  wrap matches no older or unwritten slot), and which draw-data entry a draw call's world matrix is read back from
+  (`renderer/draw_data_slot.h`, header only, tag `[draw-data]`: only the entries written this frame, none of another
+  frame's region, and none once the region is full).
   Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
