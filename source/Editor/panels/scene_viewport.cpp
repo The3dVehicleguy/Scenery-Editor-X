@@ -383,7 +383,7 @@ namespace SceneryEditorX
 		if (EditorUI::StripButton(SEDX_ICON_REFRESH, orbitTip.c_str(), EditorCamera::IsMode(ORBIT), buttonSize))
 			EditorCamera::SetMode(ORBIT);
 		ImGui::SameLine(0.0f, 2.0f * dpi);
-		if (EditorUI::StripButton(SEDX_ICON_VIDEO_CAMERA, "Fly navigation\nRMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera", EditorCamera::IsMode(FLY), buttonSize))
+		if (EditorUI::StripButton(SEDX_ICON_VIDEO_CAMERA, "Fly navigation\nRMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera\nSwitches an orthographic view to perspective", EditorCamera::IsMode(FLY), buttonSize))
 			EditorCamera::SetMode(FLY);
 
 		ImGui::SameLine(0.0f, 10.0f * dpi);

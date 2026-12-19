@@ -3566,7 +3566,8 @@ msgstr ""
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
 "Fly navigation\n"
-"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera\n"
+"Switches an orthographic view to perspective"
 msgstr ""
 
 #: source/Editor/panels/scene_viewport.cpp

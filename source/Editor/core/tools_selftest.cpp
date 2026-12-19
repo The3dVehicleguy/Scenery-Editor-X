@@ -2050,12 +2050,40 @@ namespace SceneryEditorX::ToolsSelfTest
 					--s.flyPhase;	// W held for 20 frames
 				else if (phase == 21)
 					UI::SetScriptedKeys({});
-				else
+				else if (phase == 22)
 				{
 					const auto forward = s.flyFrom.Forward();
 					const double moved = (rig.pivot.x - s.flyFrom.pivot.x) * forward.x + (rig.pivot.y - s.flyFrom.pivot.y) * forward.y + (rig.pivot.z - s.flyFrom.pivot.z) * forward.z;
 					EDITOR_INFO_TAG(LOG_TAG, "Fly navigation: W flew {:.2f} m", moved);
 					Check(moved > 0.5 && turned(s.flyFrom) < 1e-6, "fly navigation: W flies forward without a mouse button");
+
+					// An orthographic view can't fly (issue 151): orthographic returns FLY to ORBIT, FLY switches to perspective
+					EditorCamera::SetProjection(CameraType::Orthographic);
+					Check(EditorCamera::IsProjection(CameraType::Orthographic) && EditorCamera::IsMode(ORBIT), "fly navigation: orthographic goes back to orbit navigation");
+					EditorCamera::SetMode(FLY);
+					Check(EditorCamera::IsProjection(CameraType::Perspective) && EditorCamera::IsMode(FLY), "fly navigation: turning it on switches orthographic to perspective");
+
+					// Orthographic ORBIT: the move keys' part along the view zooms instead of moving the camera unseen. The
+					// arrows take the same path as right mouse + W A S D (Up is forward) and need no button
+					EditorCamera::SetProjection(CameraType::Orthographic);
+					EditorCamera::GetRig(s.flyFrom);
+					s.flyFrames = 0;
+					UI::SetScriptedMouse(middle, false);
+					UI::SetScriptedKeys({ ImGuiKey_UpArrow });
+				}
+				else if (phase == 23 && ++s.flyFrames < 20)
+					--s.flyPhase;	// Up held for 20 frames
+				else if (phase == 23)
+					UI::SetScriptedKeys({});
+				else
+				{
+					const auto forward = s.flyFrom.Forward();
+					const double eyeAlong = (rig.Eye().x - s.flyFrom.Eye().x) * forward.x + (rig.Eye().y - s.flyFrom.Eye().y) * forward.y + (rig.Eye().z - s.flyFrom.Eye().z) * forward.z;
+					const double pivotAlong = (rig.pivot.x - s.flyFrom.pivot.x) * forward.x + (rig.pivot.y - s.flyFrom.pivot.y) * forward.y + (rig.pivot.z - s.flyFrom.pivot.z) * forward.z;
+					EDITOR_INFO_TAG(LOG_TAG, "Orthographic view: Up zoomed the view height {:.2f} -> {:.2f} m, moved the pivot {:.3g} m along the view",
+						s.flyFrom.OrthographicHeight(EditorCamera::GetAspect()), rig.OrthographicHeight(EditorCamera::GetAspect()), pivotAlong);
+					Check(rig.orthographic && rig.distance < s.flyFrom.distance * 0.95 && std::abs(pivotAlong) < 1e-6 && eyeAlong > 0.0,
+						"orthographic view: Up zooms in instead of moving the camera along the view");
 					finish();
 				}
 				break;

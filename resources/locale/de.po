@@ -3600,10 +3600,9 @@ msgstr "Die gewählten Knoten löschen (Entf)"
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
 "Fly navigation\n"
-"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera\n"
+"Switches an orthographic view to perspective"
 msgstr ""
-"Flugnavigation\n"
-"RMT umsehen, RMT halten + WASD bewegen, Q/E runter/hoch; das Mausrad bewegt die Kamera"
 
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
@@ -5241,6 +5240,13 @@ msgstr "Alle Spalten an Inhalt anpassen"
 msgctxt "imgui"
 msgid "Size column to fit"
 msgstr "Spalte an Inhalt anpassen"
+
+#~ msgid ""
+#~ "Fly navigation\n"
+#~ "RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+#~ msgstr ""
+#~ "Flugnavigation\n"
+#~ "RMT umsehen, RMT halten + WASD bewegen, Q/E runter/hoch; das Mausrad bewegt die Kamera"
 
 #~ msgid ""
 #~ "Fly navigation\n"
