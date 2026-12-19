@@ -172,7 +172,6 @@ namespace SceneryEditorX
 		SetIntensity(LightIntensity::bulb_500_watt);
 		SetRange(GetSensibleRange(m_LightType));
 		SetFlag(LightFlags::Shadows);
-		SetFlag(LightFlags::ShadowsScreenSpace);
 	}
 	
 	void Light::Tick()
@@ -219,33 +218,10 @@ namespace SceneryEditorX
 
 	void Light::SetFlag(LightFlags flag, bool enable)
 	{
-		bool enabled      = false;
-		bool disabled     = false;
-		bool flag_present = m_Flags & flag;
-
-		if (enable && !flag_present)
-		{
+		if (enable)
 			m_Flags |= static_cast<uint32_t>(flag);
-			enabled  = true;
-		}
-		else if (!enable && flag_present)
-		{
-			m_Flags  &= ~static_cast<uint32_t>(flag);
-			disabled  = true;
-		}
-
-		if (enabled || disabled)
-		{
-			if (disabled)
-			{
-				// if the shadows have been disabled, disable properties which rely on them
-				if (flag & LightFlags::Shadows)
-				{
-					m_Flags &= ~static_cast<uint32_t>(LightFlags::ShadowsScreenSpace);
-					m_Flags &= ~static_cast<uint32_t>(LightFlags::Volumetric);
-				}
-			}
-		}
+		else
+			m_Flags &= ~static_cast<uint32_t>(flag);
 	}
 	
 	void Light::SetLightType(LightType type)

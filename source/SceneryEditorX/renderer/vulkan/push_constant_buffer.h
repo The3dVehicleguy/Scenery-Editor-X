@@ -53,24 +53,11 @@ namespace SceneryEditorX
 		uint32_t isTransparent = 0;
 		uint32_t padding       = 0;
 
-		// generic per-pass parameters, laid out as 3 x float4:
+		// generic per-pass parameters, laid out as 3 x float4 (resources.slang buffer_pass.values):
 		// v[0..2]  = f3_value  (e.g. light count, fog, mip level)
-		// v[3]     = f2_value.x
-		// v[4..6]  = f3_value2 (e.g. light index, texel size)
-		// v[7]     = f2_value.y
+		// v[3..7]  = unused (values[0].w and values[1]), kept so f4_value stays at values[2]
 		// v[8..11] = f4_value  (e.g. light coordinate, color)
 		float v[12] = {};
-
-		/**
-		 * @brief Sets a 2-component float value in the push constant buffer.
-		 * @param x The first component of the value.
-		 * @param y The second component of the value.
-		 */
-		void SetF2Value(float x, float y)
-		{
-			v[3] = x;
-			v[7] = y;
-		}
 
 		/**
 		 * @brief Sets a 3-component float value in the push constant buffer.
@@ -94,30 +81,6 @@ namespace SceneryEditorX
 			v[0] = x;
 			v[1] = y;
 			v[2] = z;
-		}
-
-		/**
-		 * @brief Sets a 3-component float value in the push constant buffer (second set).
-		 * @param value The 3-component vector value to set.
-		 */
-		void SetF3Value2(const Vec3& value)
-		{
-			v[4] = value.x;
-			v[5] = value.y;
-			v[6] = value.z;
-		}
-
-		/**
-		 * @brief Sets a 3-component float value in the push constant buffer (second set).
-		 * @param x The first component of the value.
-		 * @param y The second component of the value.
-		 * @param z The third component of the value.
-		 */
-		void SetF3Value2(float x, float y, float z)
-		{
-			v[4] = x;
-			v[5] = y;
-			v[6] = z;
 		}
 
 		/**

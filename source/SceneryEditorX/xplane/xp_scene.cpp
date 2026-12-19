@@ -745,7 +745,7 @@ namespace SceneryEditorX::XPlane
 						{
 							// type first: it resets color and range to that type's defaults
 							lightComponent->SetLightType(spill.IsSpot() ? LightType::Spot : LightType::Point);
-							lightComponent->SetFlag(LightFlags::Shadows, false); // also clears screen-space shadows and volumetrics
+							lightComponent->SetFlag(LightFlags::Shadows, false); // spill lights cast no shadows
 							lightComponent->SetRange(spill.GetRange());
 							if (spill.IsSpot())
 								lightComponent->SetAngle(std::acos(std::clamp(spill.width, -1.0f, 1.0f)));

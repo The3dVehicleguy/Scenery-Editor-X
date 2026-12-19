@@ -78,6 +78,12 @@ namespace SceneryEditorX
 	    const uint64_t GetObjectSize() const { return m_ObjectSize; }
 	
 	protected:
+	    /**
+	     * @brief Give this object a new ID, for an assignment that makes it hold another resource (a Buffer taking
+	     * another VkBuffer): caches keyed by ID, such as CommandList's bound buffers, then don't take it for the old one.
+	     */
+	    void RenewObjectId() { m_ObjectId = NextObjectId(); }
+
 	    std::string m_ObjectName;
 	    uint64_t m_ObjectId = 0;
 	    uint64_t m_ObjectSize = 0;

@@ -29,7 +29,6 @@
  * -------------------------------------------------------
  */
 import common;
-import math;
 import constants;
 import structs;
 
@@ -39,7 +38,6 @@ import structs;
 
 // schlick 1994 - attempt to provide energy conserving f90
 float3 compute_f90(float3 f0) { return saturate(50.0 * dot(f0, 0.33333)); }
-float3 get_f90() { return 1.0; } // for legacy/external use
 
 float3 F_Schlick(float3 f0, float3 f90, float v_dot_h)
 {
@@ -127,15 +125,6 @@ float V_Neubelt(float n_dot_v, float n_dot_l)
 float3 compute_diffuse_energy(float3 F, float metallic)
 {
     return (1.0 - F) * (1.0 - metallic);
-}
-
-// fdez-aguera 2019 - attempt to provide multi-scattering energy compensation (unused: X-Plane 12 shades single scattering)
-float3 compute_multiscatter_energy(float3 f0, float n_dot_v, float roughness)
-{
-    // approximate directional-hemispherical reflectance
-    float dhr = lerp(1.0 - roughness * 0.7, 1.0, pow(1.0 - n_dot_v, 5.0));
-    float3 energy_loss = (1.0 - dhr) * (1.0 - f0);
-    return 1.0 + f0 * energy_loss / (1.0 - energy_loss + FLT_MIN);
 }
 
 /*------------------------------------------------------------------------------

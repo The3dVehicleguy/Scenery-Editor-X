@@ -455,7 +455,7 @@ namespace SceneryEditorX
 		std::string m_MaterialPath;
 		std::string m_MaterialName;
 		Ref<Material> m_Material;
-		uint32_t m_Index = 0;		// index in material table, used for sorting and batching
+		uint32_t m_Index = 0;		// first bindless texture slot (Renderer::UpdateMaterials); its material table entry is m_Index / Renderer::MATERIAL_SLOT_STRIDE; also used for sorting and batching
 		std::mutex m_Mutex;			// protects m_Material and m_Textures
 		bool m_NeedsRepack = true;	// starts true so first PrepareForGpu() packs textures
 

@@ -48,7 +48,6 @@ public uint gpu_scene_load_draw(uint instance_id, uint base_instance)
     _draw.transform_previous = _draw.transform; // static scenery: motion vectors come from the camera only
     _draw.material_index     = gpu_batches[instance.batch()].material_index;
     _draw.is_transparent     = 0;
-    _draw.aabb_index         = 0;
     _draw.pick_id            = instance.pick_id();
     _draw.drape_rank         = 0; // drapes are drawn on the CPU path, in order
     return index;

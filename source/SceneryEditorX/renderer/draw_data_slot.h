@@ -23,52 +23,41 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  * -------------------------------------------------------
- * outline.slang
+ * draw_data_slot.h
  * -------------------------------------------------------
- * Created: 18/04/2026
+ * Created: 14/12/2026
  * -------------------------------------------------------
  */
-import common;
-import resources;
-import constants;
+#pragma once
+#include <cstdint>
+#include <optional>
 
-struct vertex_in
+// -------------------------------------------------------
+
+namespace SceneryEditorX
 {
-    float3 position : POSITION;
-    float2 uv       : TEXCOORD0;
-};
+	/**
+	 * @brief Which entry of this frame's draw-data region holds a draw call's world matrix (Renderer::GetDrawCallWorld).
+	 *
+	 * Renderer::WriteDrawData writes a region of the draw-data buffer per frame in flight and returns each draw call its
+	 * index in the whole buffer. Once the region is full it gives every further draw call the region's first index, so a
+	 * full region's entries no longer tell the draw calls apart: those, and indices outside what was written, ask their
+	 * entity instead.
+	 *
+	 * @param drawDataIndex The draw call's index in the draw-data buffer (WriteDrawData's return).
+	 * @param regionStart The buffer index of this frame's region's first entry.
+	 * @param written The entries WriteDrawData wrote to the region this frame.
+	 * @param capacity The region's entries.
+	 * @return The entry's index in the region, or std::nullopt when the draw call's entity must give its matrix.
+	 */
+	[[nodiscard]] inline std::optional<uint32_t> DrawDataEntry(const uint32_t drawDataIndex, const uint32_t regionStart,
+		const uint32_t written, const uint32_t capacity)
+	{
+		if (written >= capacity || drawDataIndex < regionStart || drawDataIndex - regionStart >= written)
+			return std::nullopt;
+		return drawDataIndex - regionStart;
+	}
 
-struct vertex_out
-{
-    float4 position : SV_POSITION;
-    float2 uv       : TEXCOORD0;
-};
-
-[shader("vertex")]
-vertex_out main_vs(vertex_in input)
-{
-    vertex_out output;
-    output.position = mul(float4(input.position, 1.0f), draw_data[buffer_pass.draw_index].transform);
-    output.position = mul(output.position, get_view_projection_unjittered_matrix());
-    output.uv = input.uv;
-
-    return output;
 }
 
-[shader("fragment")]
-float4 main_frag(vertex_out input) : SV_Target
-{
-    // just a color
-    return pass_get_f4_value();
-}
-
-[shader("compute")]
-[numthreads(THREAD_GROUP_COUNT_X, THREAD_GROUP_COUNT_Y, 1)]
-void main_comp(uint3 thread_id : SV_DispatchThreadID)
-{
-    float4 silhouette = tex[thread_id.xy];
-    float3 color      = silhouette.rgb;
-    float alpha       = silhouette.a;
-
-    tex_uav[thread_id.xy] += float4(color * (1.0f - alpha), 0.0f);
-}
+// -------------------------------------------------------

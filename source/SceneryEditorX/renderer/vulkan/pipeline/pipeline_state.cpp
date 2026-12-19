@@ -266,8 +266,9 @@ namespace SceneryEditorX
 
 		for (const PipelineStateColor& color : clearColor)
 		{
-			// Alpha < 0 means "load" guard; non-negative alpha indicates a clear color
-			if (color.a >= 0.0f)
+			// Only RHI_COLOR_LOAD loads, as BeginRenderPass reads it (GetColorLoadOp): any other color is a clear, even
+			// with a negative alpha, so CanContinueRenderPass never continues a pass this pipeline would clear
+			if (color.r != RHI_COLOR_LOAD.r || color.g != RHI_COLOR_LOAD.g || color.b != RHI_COLOR_LOAD.b || color.a != RHI_COLOR_LOAD.a)
 				return true;
 		}
 
