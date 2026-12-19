@@ -60,7 +60,7 @@ public static const uint xp_terrain_far              = 1u << 6;	// FAR
 public static const uint xp_terrain_tiled            = 1u << 7;	// TEXTURE_TILE
 public static const uint xp_terrain_noise            = 1u << 8;	// COMPOSITE_NOISE present
 public static const uint xp_terrain_mesh_uv          = 1u << 9;	// Not PROJECTED: the base texture uses the patch's s / t
-public static const uint xp_terrain_clamp_base       = 1u << 10;	// BASE_TEX_NOWRAP
+public static const uint xp_terrain_clamp_base       = 1u << 10;	// BASE_TEX_NOWRAP on terrain that isn't PROJECTED: clamped to the patch
 
 static const uint slot_composite = material_texture_index_roughness + 0;
 static const uint slot_hill      = material_texture_index_roughness + 1;

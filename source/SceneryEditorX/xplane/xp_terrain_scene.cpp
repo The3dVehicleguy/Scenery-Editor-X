@@ -91,7 +91,7 @@ namespace SceneryEditorX::XPlane
 			FlagTiled = 1u << 7,
 			FlagNoise = 1u << 8,
 			FlagMeshUv = 1u << 9,		// Not PROJECTED: the base texture is mapped by the patch's s / t (orthophotos)
-			FlagClampBase = 1u << 10	// BASE_TEX_NOWRAP: the base texture doesn't repeat
+			FlagClampBase = 1u << 10	// BASE_TEX_NOWRAP on terrain that isn't PROJECTED: the photo is clamped to its patch
 		};
 
 		/**
@@ -482,9 +482,10 @@ namespace SceneryEditorX::XPlane
 			// and lit textures of such terrain at a kilometer a repeat
 			if (ImageResource *base = texture(ter.texture, TextureUsage::Albedo))
 				material->SetTexture(MaterialTextureType::Color, base, 0);
+			// BASE_TEX_NOWRAP clamps an orthophoto to its own patch; projected terrain keeps repeating, as before
 			if (!ter.projected)
 				flags |= FlagMeshUv;
-			if (!ter.wrap)
+			if (!ter.projected && !ter.wrap)
 				flags |= FlagClampBase;
 			material->SetProperty(MaterialProperty::XpTerrainProjectedS, ter.projected ? ter.projectedS : 1000.0f);
 			material->SetProperty(MaterialProperty::XpTerrainProjectedT, ter.projected ? ter.projectedT : 1000.0f);
