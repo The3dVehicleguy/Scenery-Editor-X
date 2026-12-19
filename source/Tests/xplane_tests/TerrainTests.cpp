@@ -178,10 +178,11 @@ namespace
 	}
 
 	/**
-	 * Tile +47-123. Pool 0 (lon, lat, elevation, normal east / north): a 0.01 degree square of four points at 100 m, one
+	 * @brief A small terrain DSF, tile +47-123. Pool 0 (lon, lat, elevation, normal east / north): a 0.01 degree square of four points at 100 m, one
 	 * far point. Pool 1 adds border s / t. The elevation raster rises from 100 m (west edge) to 200 m (east edge).
+	 * @param orthoOverlay Give the overlay pool 9 planes, as Ortho4XP writes: border s / t after the base s / t, here
+	 * 1 - s and t / 2.
 	 */
-	/** @brief A small terrain DSF; with orthoOverlay its overlay pool has 9 planes, as Ortho4XP writes (border s / t = 1 - s, t / 2). */
 	std::vector<uint8_t> BuildTerrainDsf(const bool orthoOverlay = false)
 	{
 		const std::pair<float, float> lon{ 1.0f, -123.0f }, lat{ 1.0f, 47.0f }, elevation{ 65535.0f, -32768.0f }, normal{ 2.0f, -1.0f }, st{ 1.0f, 0.0f };
