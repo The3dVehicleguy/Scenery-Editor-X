@@ -30,8 +30,9 @@
  */
 #include "xplane_library_panel.h"
 #include <cfloat>
-#include <cstdlib>
+#include <cmath>
 #include <optional>
+#include <system_error>
 #include <Editor/panels/library_layout.h>
 #include <Editor/core/asset_thumbnails.h>
 
@@ -47,6 +48,8 @@
 #include <SceneryEditorX/renderer/ui/resources/fonts.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/imgui_internal.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/misc/cpp/imgui_stdlib.h>
+#include <SceneryEditorX/logging/logging.hpp>
+#include <SceneryEditorX/utils/float_chars.h>
 #include <SceneryEditorX/project/project_document.h>
 #include <SceneryEditorX/xplane/xp_library_manager.h>
 #include <SceneryEditorX/xplane/xp_object.h>
@@ -130,14 +133,23 @@ namespace SceneryEditorX
 				else if (args[i] == "--library-select" && i + 1 < args.size())
 					m_SelectedAsset = args[i + 1];
 				else if (args[i] == "--library-float" && i + 1 < args.size())
-					m_FloatWidth = std::max(0.0f, std::strtof(args[i + 1].c_str(), nullptr));
+				{
+					// A finite width in pixels, the whole argument; anything else (nan, inf, "wide", 0) is ignored with a warning
+					const std::string &text = args[i + 1];
+					float width = 0.0f;
+					const auto [end, ec] = Utils::FloatChars::FromChars(text.data(), text.data() + text.size(), width);
+					if (ec == std::errc() && end == text.data() + text.size() && std::isfinite(width) && width > 0.0f)
+						m_FloatWidth = width;
+					else
+						EDITOR_WARN_TAG("Library", "--library-float {}: not a width in pixels, the panel stays where it is", text);
+				}
 			}
 		}
 	}
 
 	void XPlaneLibraryPanel::ApplyFloatRequest()
 	{
-		if (m_FloatWidth <= 0.0f)
+		if (!(m_FloatWidth > 0.0f))	// Also false for NaN
 			return;
 		// Held in place until the main window has kept its size for a while (captures resize it after startup)
 		const ImGuiViewport *viewport = ImGui::GetMainViewport();

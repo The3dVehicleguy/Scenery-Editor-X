@@ -429,6 +429,7 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/GatewayCloneTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitProjectTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitExportTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/LibraryLayoutTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/spline_edit.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/facade_edit.cpp
