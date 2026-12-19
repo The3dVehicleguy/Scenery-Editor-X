@@ -94,6 +94,20 @@ namespace SceneryEditorX::XPlane
 			FlagClampBase = 1u << 10	// BASE_TEX_NOWRAP: the base texture doesn't repeat
 		};
 
+		/**
+		 * @brief Whether the drawn part of this terrain material has a companion vertex after each vertex holding its border
+		 * s / t: the same test as xp_terrain_border_uv_follows in xp_terrain.slang, made on the flags the shader reads, so
+		 * the mesh and the vertex stage can't disagree (a border flag dropped for a missing mask drops the companions too).
+		 * @param material A material from MakeTerrainMaterial.
+		 * @return True for the overlay of terrain that isn't PROJECTED, with its border mask.
+		 */
+		bool BorderUvFollows(const MaterialAsset &material)
+		{
+			constexpr uint32_t both = FlagBorder | FlagMeshUv;
+			const auto flags = static_cast<uint32_t>(material.GetProperty(MaterialProperty::XpTerrainFlags));
+			return material.GetProperty(MaterialProperty::Terrain) != 0.0f && (flags & both) == both;
+		}
+
 		float SrgbToLinear(const float value)
 		{
 			return value <= 0.04045f ? value / 12.92f : std::pow((value + 0.055f) / 1.055f, 2.4f);
@@ -1258,12 +1272,14 @@ namespace SceneryEditorX::XPlane
 						it = state.materials.emplace(key, MakeTerrainMaterial(state, type, part.overlay)).first;
 					item.material = it->second;
 					item.name = type.file.stem().string() + (part.overlay ? " (border)" : "");
-					borderCompanions = part.overlay && !type.asset.projected;
+					borderCompanions = BorderUvFollows(*item.material);
 				}
 
 				// An overlay of terrain that isn't PROJECTED has two s / t pairs, its base texture's and its border mask's,
 				// and a vertex holds one: each vertex is followed by a companion (the same vertex with the border s / t)
 				// that no triangle uses, which the g-buffer's vertex stage reads (xp_terrain_border_uv_follows)
+				// at vertex_id + SV_StartVertexLocation + 1 in the global geometry buffer, in every draw path. The pairs stay
+				// in order: the mesh has no flags (no optimizing) and AddGeometry makes no LODs
 				std::vector<Vertex_PosTexNorTan> vertices;
 				vertices.reserve(part.vertices.size() * (borderCompanions ? 2 : 1));
 				// Border patches are the lowest drapes (drape order 0): GetDrapeLift(0), 1 cm, over the base, and so under
