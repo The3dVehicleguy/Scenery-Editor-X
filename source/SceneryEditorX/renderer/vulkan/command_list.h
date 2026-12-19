@@ -144,6 +144,8 @@ namespace SceneryEditorX
 		/**
 		 * @brief Set the pipeline state for the command list.
 		 * @param pso The pipeline state object to set.
+		 * @note A pipeline that continues the active render pass (CanContinueRenderPass()) gets the viewport and scissor
+		 * a new pass would have set: the render area, replacing any set before this call.
 		 */
 		void SetPipelineState(PipelineState& pso);
 
@@ -463,14 +465,17 @@ namespace SceneryEditorX
 		// -------------------------------------------------------
 
 		/**
-		 * @brief Set the viewport for rendering. 
+		 * @brief Set the viewport for rendering.
 		 * @param viewport The viewport to set.
+		 * @note Beginning a render pass (at the first draw after SetPipelineState()) and continuing one (in
+		 * SetPipelineState()) set the viewport to the render area, so a viewport set before either doesn't last.
 		 */
 		void SetViewport(const Viewport& viewport) const;
 
 		/**
 		 * @brief Set the scissor rectangle for rendering.
 		 * @param scissorRect The scissor rectangle to set.
+		 * @note Beginning or continuing a render pass sets the scissor to the render area, as SetViewport() says.
 		 */
 		void SetScissor(const xMath::Rectangle &scissorRect) const;
 
@@ -573,13 +578,12 @@ namespace SceneryEditorX
 		 * attachments, layer, view mask and size, nothing to clear, and no depth writes into a pass that discards its depth.
 		 * @note Ending and beginning the pass again would only repeat the attachment barriers and vkCmdBeginRendering. The
 		 * GPU scene's buckets, the CPU loops' alpha-tested switches and a cascade's later pipelines all stay in one pass.
-		 * @note Of the depth attachment's settings, BeginRenderPass() takes only the load and store ops from the pipeline:
-		 * the layout is DepthStencilAttachment for every pipeline, and the stencil ops are the depth ones. A continued
-		 * pipeline clears nothing (a DEPTH_DONT_CARE load, which no pipeline sets, would carry on as a load) and writes
-		 * depth only into a pass that stores it. The renderer's depth targets are D32_SFLOAT and its depth-stencil states
-		 * never test stencil, and a pipeline that does begins its own pass. A pipeline that needs another depth layout
-		 * (read-only, or sampling the depth it tests) must be compared here too. A layout change a continued pipeline's
-		 * resources need still ends the pass (InsertBarrier).
+		 * @note BeginRenderPass() takes the depth attachment's layout (GetDepthAttachmentLayout(), DepthStencilAttachment
+		 * for every pipeline) and its load and store ops from the pipeline, and the stencil ops are the depth ones. A
+		 * continued pipeline has the same depth layout, clears nothing (a DEPTH_DONT_CARE load, which no pipeline sets,
+		 * would carry on as a load) and writes depth only into a pass that stores it. The renderer's depth targets are
+		 * D32_SFLOAT and its depth-stencil states never test stencil, and a pipeline that does begins its own pass. A
+		 * layout change a continued pipeline's resources need still ends the pass (InsertBarrier).
 		 * @param next The pipeline state about to be bound, after Prepare().
 		 */
 		[[nodiscard]] bool CanContinueRenderPass(const PipelineState& next) const;

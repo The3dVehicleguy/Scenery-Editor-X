@@ -415,6 +415,18 @@ namespace SceneryEditorX
 	};
 
 	/**
+	 * @brief The layout a pipeline state's depth target is attached in.
+	 * @param pso The pipeline state, with a depth target.
+	 * @return DepthStencilAttachment: every pipeline tests and may write the depth it renders with.
+	 * @note BeginRenderPass() attaches the depth in this layout and CanContinueRenderPass() compares it, so a pipeline that
+	 * needs another one (read-only depth, or depth it samples while testing) begins its own pass once this returns it.
+	 */
+	static Layout::ImageLayout GetDepthAttachmentLayout([[maybe_unused]] const PipelineState &pso)
+	{
+		return Layout::ImageLayout::DepthStencilAttachment;
+	}
+
+	/**
 	 * @brief Get the aspect mask for a given Vulkan format.
 	 * @param format the Vulkan format
 	 * @return the corresponding aspect mask
@@ -2254,7 +2266,7 @@ namespace SceneryEditorX
 
 			// transition to the appropriate layout (the depth-specific layout carries the early/late fragment test
 			// stages and depth access masks in its barrier)
-			Layout::ImageLayout layout = Layout::ImageLayout::DepthStencilAttachment;
+			const Layout::ImageLayout layout = GetDepthAttachmentLayout(m_pso);
 			rt->SetLayout(layout, this);
 
 			attachment_depth_stencil.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
@@ -2350,6 +2362,10 @@ namespace SceneryEditorX
 			next.isMultiview != m_pso.isMultiview ||
 			next.GetWidth() != m_pso.GetWidth() ||
 			next.GetHeight() != m_pso.GetHeight())
+			return false;
+
+		// The depth stays in the layout the pass's first pipeline attached it in
+		if (next.renderTarget_DepthTexture && GetDepthAttachmentLayout(next) != GetDepthAttachmentLayout(m_pso))
 			return false;
 
 		// The stencil ops are the depth ones, chosen by the pass's first pipeline, and stencil state isn't compared here:
