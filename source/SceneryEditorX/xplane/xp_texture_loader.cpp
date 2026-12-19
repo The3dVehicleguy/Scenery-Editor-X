@@ -30,6 +30,7 @@
  */
 #include "xp_texture_loader.h"
 #include "xp_block_compress.h"
+#include "xp_dds_format.h"
 #include "xp_text.h"
 #include <atomic>
 #include <condition_variable>
@@ -157,30 +158,6 @@ namespace SceneryEditorX::XPlane
 			bool flipped = true;					// Rows reordered to X-Plane's bottom-left origin (false: BC7, left as stored)
 		};
 
-		/* @brief Bit position and width of a channel mask (uncompressed DDS). */
-		void MaskShift(const uint32_t mask, uint32_t &shift, uint32_t &bits)
-		{
-			shift = 0;
-			bits = 0;
-			if (mask == 0)
-				return;
-			while (((mask >> shift) & 1u) == 0)
-				++shift;
-			while (shift + bits < 32 && ((mask >> (shift + bits)) & 1u) != 0)
-				++bits;
-		}
-
-		uint8_t ExpandChannel(const uint32_t pixel, const uint32_t mask, const uint8_t fallback)
-		{
-			uint32_t shift = 0, bits = 0;
-			MaskShift(mask, shift, bits);
-			if (bits == 0)
-				return fallback;
-			const uint32_t value = (pixel & mask) >> shift;
-			const uint32_t maxValue = (1u << bits) - 1u;
-			return static_cast<uint8_t>((value * 255u + maxValue / 2) / maxValue);
-		}
-
 		/* @brief Reverses the first `rows` 2-bit index rows of a BC1-style colour block (4 index bytes, one per row). */
 		void FlipColorIndices(uint8_t *indices, const uint32_t rows)
 		{
@@ -298,18 +275,21 @@ namespace SceneryEditorX::XPlane
 			const uint32_t flags = ReadU32(header + 4);
 			out.height = ReadU32(header + 8);
 			out.width = ReadU32(header + 12);
-			const uint32_t headerMips = (flags & DDSD_MIPMAPCOUNT) ? std::max(1u, ReadU32(header + 24)) : 1u;
+			const uint32_t declaredMips = (flags & DDSD_MIPMAPCOUNT) ? ReadU32(header + 24) : 1u;
 			const uint8_t *pf = header + 72;
 			const uint32_t pfFlags = ReadU32(pf + 4);
 			const uint32_t fourCC = ReadU32(pf + 8);
 			const uint32_t rgbBits = ReadU32(pf + 12);
-			const uint32_t masks[4] = { ReadU32(pf + 16), ReadU32(pf + 20), ReadU32(pf + 24), ReadU32(pf + 28) };
+			const DdsChannelMask red(ReadU32(pf + 16)), green(ReadU32(pf + 20)), blue(ReadU32(pf + 24));
+			const DdsChannelMask alpha((pfFlags & DDPF_ALPHAPIXELS) ? ReadU32(pf + 28) : 0u);
 
 			if (out.width == 0 || out.height == 0 || out.width > 16384 || out.height > 16384)
 			{
 				error = "DDS has invalid dimensions";
 				return false;
 			}
+			// Never more levels than the full chain: a damaged count would shift sizes by 32 bits or more below
+			const uint32_t headerMips = ClampDdsMipCount(declaredMips, out.width, out.height);
 
 			size_t offset = 128;
 			bool convertRgb = false;
@@ -403,10 +383,10 @@ namespace SceneryEditorX::XPlane
 					{
 						uint32_t pixel = 0;
 						std::memcpy(&pixel, src, srcBytesPerPixel);
-						dst[0] = ExpandChannel(pixel, masks[0], 0);
-						dst[1] = ExpandChannel(pixel, masks[1], 0);
-						dst[2] = ExpandChannel(pixel, masks[2], 0);
-						dst[3] = (pfFlags & DDPF_ALPHAPIXELS) ? ExpandChannel(pixel, masks[3], 255) : 255;
+						dst[0] = red.Read(pixel, 0);
+						dst[1] = green.Read(pixel, 0);
+						dst[2] = blue.Read(pixel, 0);
+						dst[3] = alpha.Read(pixel, 255);
 					}
 					else
 					{

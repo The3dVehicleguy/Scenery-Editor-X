@@ -31,12 +31,12 @@
 #include "xp_thumbnail.h"
 #include "xp_apt_geometry.h"
 #include "xp_assets.h"
+#include "xp_dds_format.h"
 #include "xp_dsf.h"
 #include "xp_text.h"
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <algorithm>
 #include <array>
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -141,29 +141,6 @@ namespace SceneryEditorX::XPlane
 			for (int i = 0; i < 16; ++i)
 				values[i] = static_cast<uint8_t>(((block[i / 2] >> ((i & 1) * 4)) & 15) * 17);
 		}
-
-		struct MaskChannel
-		{
-			uint32_t mask = 0;
-			int shift = 0;
-			uint32_t max = 0;
-
-			explicit MaskChannel(const uint32_t channelMask = 0) : mask(channelMask)
-			{
-				if (mask)
-				{
-					shift = std::countr_zero(mask);
-					max = mask >> shift;
-				}
-			}
-
-			[[nodiscard]] uint8_t Get(const uint32_t pixel, const uint8_t fallback) const
-			{
-				if (!mask || !max)
-					return fallback;
-				return static_cast<uint8_t>((static_cast<uint64_t>((pixel & mask) >> shift) * 255 + max / 2) / max);
-			}
-		};
 
 		// -------------------------------------------------------
 		// Images
@@ -670,7 +647,7 @@ namespace SceneryEditorX::XPlane
 
 		if (!compressed)
 		{
-			const MaskChannel r(masks[0]), g(masks[1]), b(masks[2]), a(hasAlpha ? masks[3] : 0u);
+			const DdsChannelMask r(masks[0]), g(masks[1]), b(masks[2]), a(hasAlpha ? masks[3] : 0u);
 			const bool alphaOnly = (pixelFlags & DDPF_ALPHA) && !(pixelFlags & (DDPF_RGB | DDPF_LUMINANCE));
 			for (size_t i = 0; i < static_cast<size_t>(levelWidth) * levelHeight; ++i)
 			{
@@ -681,13 +658,13 @@ namespace SceneryEditorX::XPlane
 				if (alphaOnly)
 				{
 					o[0] = o[1] = o[2] = 255;
-					o[3] = a.Get(pixel, 255);
+					o[3] = a.Read(pixel, 255);
 					continue;
 				}
-				o[0] = r.Get(pixel, 0);
-				o[1] = luminance ? o[0] : g.Get(pixel, 0);
-				o[2] = luminance ? o[0] : b.Get(pixel, 0);
-				o[3] = a.Get(pixel, 255);
+				o[0] = r.Read(pixel, 0);
+				o[1] = luminance ? o[0] : g.Read(pixel, 0);
+				o[2] = luminance ? o[0] : b.Read(pixel, 0);
+				o[3] = a.Read(pixel, 255);
 			}
 			return true;
 		}
