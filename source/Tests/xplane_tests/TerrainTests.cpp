@@ -178,10 +178,12 @@ namespace
 	}
 
 	/**
-	 * Tile +47-123. Pool 0 (lon, lat, elevation, normal east / north): a 0.01 degree square of four points at 100 m, one
+	 * @brief A small terrain DSF, tile +47-123. Pool 0 (lon, lat, elevation, normal east / north): a 0.01 degree square of four points at 100 m, one
 	 * far point. Pool 1 adds border s / t. The elevation raster rises from 100 m (west edge) to 200 m (east edge).
+	 * @param orthoOverlay Give the overlay pool 9 planes, as Ortho4XP writes: border s / t after the base s / t, here
+	 * 1 - s and t / 2.
 	 */
-	std::vector<uint8_t> BuildTerrainDsf()
+	std::vector<uint8_t> BuildTerrainDsf(const bool orthoOverlay = false)
 	{
 		const std::pair<float, float> lon{ 1.0f, -123.0f }, lat{ 1.0f, 47.0f }, elevation{ 65535.0f, -32768.0f }, normal{ 2.0f, -1.0f }, st{ 1.0f, 0.0f };
 		TestPool base;
@@ -201,6 +203,12 @@ namespace
 			{ -122.49, 47.51, 100.0, 0.0, 0.0, 1.0, 1.0 },
 			{ -122.50, 47.51, 100.0, 0.0, 0.0, 0.0, 1.0 },
 		};
+		if (orthoOverlay)
+		{
+			border.scale.insert(border.scale.end(), { st, st });
+			for (std::vector<double> &point : border.points)
+				point.insert(point.end(), { 1.0 - point[5], point[6] / 2.0 });
+		}
 
 		std::vector<uint8_t> props;
 		for (const char *kv : { "sim/west", "-123", "sim/east", "-122", "sim/south", "47", "sim/north", "48" })
@@ -536,6 +544,104 @@ TEST_CASE("DSF terrain patches and rasters", "[dsf][terrain]")
 		}
 
 		CHECK_THAT(GetTerrainCurvatureDrop(1000.0, 0.0), WithinAbs(0.0785, 1e-3));
+	}
+}
+
+TEST_CASE("DSF pools of nine planes (Ortho4XP overlays) are read", "[dsf][terrain]")
+{
+	// They were refused as corrupt (more than 8 planes), which lost the whole orthophoto mesh of such tiles
+	const std::vector<uint8_t> bytes = BuildTerrainDsf(true);
+	DsfReadOptions options;
+	options.terrain = true;
+	DsfFile dsf;
+	std::string error;
+	REQUIRE(ReadDsf(bytes.data(), bytes.size(), dsf, options, &error));
+	CHECK(error.empty());
+	REQUIRE(dsf.terrainPatches.size() == 4);
+	const DsfTerrainPatch &overlay = dsf.terrainPatches[1];
+	CHECK(overlay.IsOverlay());
+	REQUIRE(overlay.planes == 9);
+	for (uint32_t i = 0; i < overlay.GetPointCount(); ++i)
+	{
+		const double *point = overlay.GetPoint(i);
+		CHECK_THAT(point[7], WithinAbs(1.0 - point[5], 1e-4));
+		CHECK_THAT(point[8], WithinAbs(point[6] / 2.0, 1e-4));
+	}
+}
+
+TEST_CASE("Orthophoto patches keep the base texture's s / t and an overlay's border s / t", "[dsf][terrain]")
+{
+	// A terrain that isn't PROJECTED (Ortho4XP's) has its base texture's s / t in planes 5-6; an overlay of it adds the
+	// border mask's s / t in planes 7-8. Here the border s / t is (1 - s, t / 2): cut pieces must keep that relation.
+	DsfFile dsf;
+	dsf.west = -123.0;
+	dsf.south = 47.0;
+	dsf.east = -122.0;
+	dsf.north = 48.0;
+	dsf.terrainDefinitions = { "terrain/24800_13648_USA_216.ter", "terrain/24800_13648_USA_216_overlay.ter" };
+	const double corners[3][4] = { { -122.51, 47.49, 0.10, 0.20 }, { -122.49, 47.49, 0.90, 0.20 }, { -122.50, 47.51, 0.50, 0.80 } };
+
+	DsfTerrainPatch base;
+	base.definition = 0;
+	base.planes = 7;
+	DsfTerrainPatch overlay;
+	overlay.definition = 1;
+	overlay.flags = DsfTerrainPatch::Physical | DsfTerrainPatch::Overlay;
+	overlay.planes = 9;
+	for (uint32_t i = 0; i < 3; ++i)
+	{
+		const double *c = corners[i];
+		base.points.insert(base.points.end(), { c[0], c[1], 100.0, 0.0, 0.0, c[2], c[3] });
+		overlay.points.insert(overlay.points.end(), { c[0], c[1], 100.0, 0.0, 0.0, c[2], c[3], 1.0 - c[2], c[3] / 2.0 });
+		base.indices.push_back(i);
+		overlay.indices.push_back(i);
+	}
+	dsf.terrainPatches = { base, overlay };
+
+	const GeoProjection projection(47.50, -122.50);
+	TerrainBuildOptions build;
+	build.datumElevation = 100.0;
+	build.earthCurvature = false;
+
+	SECTION("Whole triangles")
+	{
+		std::vector<TerrainMeshPart> parts;
+		CHECK(BuildTerrainMeshes(dsf, projection, build, parts) == 2);
+		REQUIRE(parts.size() == 2);
+		REQUIRE_FALSE(parts[0].overlay);
+		REQUIRE(parts[1].overlay);
+		for (const TerrainVertex &v : parts[0].vertices)
+		{
+			const bool known = std::ranges::any_of(corners, [&v](const double (&c)[4]) { return std::abs(v.s - c[2]) < 1e-6 && std::abs(v.t - c[3]) < 1e-6; });
+			CHECK(known);
+			CHECK(v.s2 == v.s);		// Seven planes: no second pair, the first again
+			CHECK(v.t2 == v.t);
+		}
+		REQUIRE(parts[1].vertices.size() == 3);
+		for (const TerrainVertex &v : parts[1].vertices)
+		{
+			CHECK_THAT(v.s2, WithinAbs(1.0 - v.s, 1e-6));
+			CHECK_THAT(v.t2, WithinAbs(v.t / 2.0, 1e-6));
+		}
+	}
+
+	SECTION("Cut along a grid")
+	{
+		// Cut points interpolate both pairs, so the border s / t keeps its relation to the base s / t
+		std::vector<TerrainMeshPart> parts;
+		BuildTerrainMeshes(dsf, projection, build, parts);
+		REQUIRE(parts.size() == 2);
+		TerrainMeshPart &part = parts[1];
+		REQUIRE(part.overlay);
+		CHECK(CutTerrainAlongGrid(part, 200.0) > 1);
+		bool sawCutPoint = false;
+		for (const TerrainVertex &v : part.vertices)
+		{
+			CHECK_THAT(v.s2, WithinAbs(1.0 - v.s, 1e-5));
+			CHECK_THAT(v.t2, WithinAbs(v.t / 2.0, 1e-5));
+			sawCutPoint |= std::ranges::none_of(corners, [&v](const double (&c)[4]) { return std::abs(v.s - c[2]) < 1e-6 && std::abs(v.t - c[3]) < 1e-6; });
+		}
+		CHECK(sawCutPoint);
 	}
 }
 

@@ -56,7 +56,14 @@ namespace SceneryEditorX::XPlane
 	{
 		float x = 0.0f, y = 0.0f, z = 0.0f;
 		float nx = 0.0f, ny = 1.0f, nz = 0.0f;
+		/**
+		 * @brief The patch's texture coordinates, as the DSF stores them: s / t are planes 5-6 (0 when absent), s2 / t2
+		 * planes 7-8 (s / t again when absent). A PROJECTED terrain's overlay keeps its border s / t in s / t; a terrain
+		 * that isn't projected (an orthophoto) keeps its base texture's s / t there, and an overlay of it its border s / t
+		 * in s2 / t2.
+		 */
 		float s = 0.0f, t = 0.0f;
+		float s2 = 0.0f, t2 = 0.0f;
 	};
 
 	/* @brief The triangles of one terrain definition in one tile, drawn as one part. */
