@@ -2056,6 +2056,12 @@ namespace SceneryEditorX::ToolsSelfTest
 					const double moved = (rig.pivot.x - s.flyFrom.pivot.x) * forward.x + (rig.pivot.y - s.flyFrom.pivot.y) * forward.y + (rig.pivot.z - s.flyFrom.pivot.z) * forward.z;
 					EDITOR_INFO_TAG(LOG_TAG, "Fly navigation: W flew {:.2f} m", moved);
 					Check(moved > 0.5 && turned(s.flyFrom) < 1e-6, "fly navigation: W flies forward without a mouse button");
+
+					// An orthographic view can't fly (issue 151): orthographic returns FLY to ORBIT, FLY switches to perspective
+					EditorCamera::SetProjection(CameraType::Orthographic);
+					Check(EditorCamera::IsProjection(CameraType::Orthographic) && EditorCamera::IsMode(ORBIT), "fly navigation: orthographic goes back to orbit navigation");
+					EditorCamera::SetMode(FLY);
+					Check(EditorCamera::IsProjection(CameraType::Perspective) && EditorCamera::IsMode(FLY), "fly navigation: turning it on switches orthographic to perspective");
 					finish();
 				}
 				break;

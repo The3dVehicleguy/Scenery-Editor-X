@@ -248,7 +248,10 @@ namespace SceneryEditorX::EditorCamera
 		Rig rig;
 		if (!GetRig(rig))
 			return;
-		rig.fly = mode == FLY;
+		const bool wasOrthographic = rig.orthographic;
+		ViewportCamera::Controller::SetFly(rig, mode == FLY);
+		if (wasOrthographic && !rig.orthographic)
+			EDITOR_INFO_TAG("Camera", "Fly navigation: switched the orthographic view to perspective (an orthographic view can't fly)");
 		SetRig(rig);
 	}
 
@@ -263,7 +266,10 @@ namespace SceneryEditorX::EditorCamera
 		Rig rig;
 		if (!GetRig(rig))
 			return;
+		const bool wasFlying = rig.fly;
 		ViewportCamera::Controller::SetOrthographic(rig, projection == CameraType::Orthographic);
+		if (wasFlying && !rig.fly)
+			EDITOR_INFO_TAG("Camera", "Orthographic projection: back to orbit navigation (an orthographic view can't fly)");
 		SetRig(rig);
 	}
 
@@ -400,7 +406,8 @@ namespace SceneryEditorX::EditorCamera
 				rig.pitch = pitch;
 				rig.preset = s.startupPreset;
 			}
-			rig.orthographic = rig.orthographic || s.startupOrthographic;
+			if (s.startupOrthographic)
+				ViewportCamera::Controller::SetOrthographic(rig, true);
 			changed = true;
 			EDITOR_INFO_TAG("Camera", "Startup view: {} {}", ViewportCamera::GetPresetName(rig.preset), rig.orthographic ? "orthographic" : "perspective");
 		}

@@ -215,6 +215,11 @@ namespace SceneryEditorX::ViewportCamera
 		const EditorPreferences &preferences = EditorPreferences::Get();
 		m_FlyKeys = false;
 		m_FlyKeysFrame = ImGui::GetFrameCount();
+
+		// FLY navigation only in perspective: an orthographic view shows the same picture wherever along its view the
+		// camera is, so flying there would move the eye (and the shadows that follow it) unseen (issue 151). SetFly() and
+		// SetOrthographic() keep the two apart; a rig that has both anyway navigates as ORBIT.
+		const bool fly = rig.fly && !rig.orthographic;
 		if (input.locked)
 		{
 			m_Drag = Drag::None;
@@ -231,7 +236,7 @@ namespace SceneryEditorX::ViewportCamera
 				if (!ImGui::IsMouseClicked(button))
 					continue;
 				const int kind = Classify(preferences.keymap, button, io.KeyAlt, io.KeyShift, io.KeyCtrl);
-				if (kind != 0 && (!rig.fly || static_cast<Drag>(kind) == Drag::Look))
+				if (kind != 0 && (!fly || static_cast<Drag>(kind) == Drag::Look))
 				{
 					m_Drag = static_cast<Drag>(kind);
 					m_Button = button;
@@ -244,7 +249,7 @@ namespace SceneryEditorX::ViewportCamera
 			m_Drag = Drag::None;
 
 		// An orbit, pan or dolly drag held while the navigation switched to FLY ends there
-		if (rig.fly && m_Drag != Drag::None && m_Drag != Drag::Look)
+		if (fly && m_Drag != Drag::None && m_Drag != Drag::Look)
 			m_Drag = Drag::None;
 
 		bool changed = false;
@@ -296,7 +301,7 @@ namespace SceneryEditorX::ViewportCamera
 		// The wheel zooms toward the pivot (in FLY navigation it moves the camera along its view instead)
 		if (input.hovered && !input.blocked && io.MouseWheel != 0.0f && m_Drag != Drag::Look)
 		{
-			if (rig.fly && !rig.orthographic)
+			if (fly)
 			{
 				const double step = std::clamp(rig.distance * 0.25, 1.0, 500.0) * io.MouseWheel * preferences.zoomSpeed;
 				rig.pivot = Add(rig.pivot, rig.Forward(), step);
@@ -312,7 +317,7 @@ namespace SceneryEditorX::ViewportCamera
 		// arrows and Page Up / Down whenever over the image. Space rises only while looking (alone it opens the hotbox).
 		// Faster the higher the camera and the farther the pivot (scenery is kilometers across); Shift hurries, Ctrl creeps.
 		const bool looking = m_Drag == Drag::Look;
-		m_FlyKeys = !io.WantTextInput && rig.fly && (input.hovered || input.focused) && !io.KeyCtrl && !io.KeyAlt && !io.KeySuper;
+		m_FlyKeys = !io.WantTextInput && fly && (input.hovered || input.focused) && !io.KeyCtrl && !io.KeyAlt && !io.KeySuper;
 		const bool flyKeys = looking || m_FlyKeys;
 		const bool moveKeys = looking || input.hovered;
 		if (!io.WantTextInput && (flyKeys || moveKeys))
@@ -399,6 +404,15 @@ namespace SceneryEditorX::ViewportCamera
 	void Controller::SetOrthographic(Rig &rig, const bool orthographic)
 	{
 		rig.orthographic = orthographic;
+		if (orthographic)
+			rig.fly = false;
+	}
+
+	void Controller::SetFly(Rig &rig, const bool fly)
+	{
+		rig.fly = fly;
+		if (fly)
+			rig.orthographic = false;
 	}
 
 	Rig Controller::FramingStart(const Rig &rig) const

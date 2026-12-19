@@ -7,7 +7,7 @@ Scenery is kilometers wide and its details are centimeters across, so moving aro
 The camera has two modes. Switch between them with the buttons in the viewport toolbar, or in the **Viewport** menu.
 
 - **Orbit** (the default) turns the camera around a **pivot**: a point in the scene, usually what you're working on. Framing a selection moves the pivot to it. This is the mode for editing.
-- **Fly** turns the camera in place and moves it like a drone: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> fly it and <kbd>Q</kbd> / <kbd>E</kbd> take it down / up, no mouse button needed, while the mouse is over the viewport or the viewport has the keyboard. The right mouse button turns it; the orbit, pan and zoom drags do nothing in this mode, and the wheel moves the camera forward and back. Use it to look at the scenery from the ground, the way a pilot will see it. While flying, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> don't pick tools: use the toolbar.
+- **Fly** turns the camera in place and moves it like a drone: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> fly it and <kbd>Q</kbd> / <kbd>E</kbd> take it down / up, no mouse button needed, while the mouse is over the viewport or the viewport has the keyboard. The right mouse button turns it; the orbit, pan and zoom drags do nothing in this mode, and the wheel moves the camera forward and back. Use it to look at the scenery from the ground, the way a pilot will see it. Fly works in perspective only: turning it on switches an orthographic view to perspective. While flying, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> don't pick tools: use the toolbar.
 
 In either mode, holding the right mouse button looks around and lets the movement keys fly the camera.
 
@@ -85,7 +85,7 @@ The **view presets** look along the compass directions:
 
 They are also in the **Viewport** menu and in the **View** menu on the viewport toolbar, for keyboards without a keypad.
 
-**Orthographic** projection removes perspective: parallel lines stay parallel and distances read the same across the view. It's the projection for lining up pavement, measuring and drawing footprints, and with the Top view it gives you a map. Switching projection keeps what's at the pivot the same size, so you don't lose your place.
+**Orthographic** projection removes perspective: parallel lines stay parallel and distances read the same across the view. It's the projection for lining up pavement, measuring and drawing footprints, and with the Top view it gives you a map. Switching projection keeps what's at the pivot the same size, so you don't lose your place. Switching to orthographic while in **Fly** navigation goes back to **Orbit**.
 
 By default the camera glides to a new view instead of jumping. Turn off **Smooth view changes** in the preferences if you'd rather it jumped.
 
