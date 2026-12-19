@@ -3585,10 +3585,9 @@ msgstr "選択したノードを削除 (Del)"
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
 "Fly navigation\n"
-"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera\n"
+"Switches an orthographic view to perspective"
 msgstr ""
-"フライナビゲーション\n"
-"右ボタンで見回し、右ボタン + WASD で移動、Q/E で下降/上昇。ホイールでカメラを移動"
 
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
@@ -5224,6 +5223,13 @@ msgstr "すべての列を内容に合わせる"
 msgctxt "imgui"
 msgid "Size column to fit"
 msgstr "列を内容に合わせる"
+
+#~ msgid ""
+#~ "Fly navigation\n"
+#~ "RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+#~ msgstr ""
+#~ "フライナビゲーション\n"
+#~ "右ボタンで見回し、右ボタン + WASD で移動、Q/E で下降/上昇。ホイールでカメラを移動"
 
 #~ msgid ""
 #~ "Fly navigation\n"

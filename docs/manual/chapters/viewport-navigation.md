@@ -9,7 +9,7 @@ The camera has two modes. Switch between them with the buttons in the viewport t
 - **Orbit** (the default) turns the camera around a **pivot**: a point in the scene, usually what you're working on. Framing a selection moves the pivot to it. This is the mode for editing.
 - **Fly** turns the camera in place and moves it like a drone: <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> fly it and <kbd>Q</kbd> / <kbd>E</kbd> take it down / up, no mouse button needed, while the mouse is over the viewport or the viewport has the keyboard. The right mouse button turns it; the orbit, pan and zoom drags do nothing in this mode, and the wheel moves the camera forward and back. Use it to look at the scenery from the ground, the way a pilot will see it. Fly works in perspective only: turning it on switches an orthographic view to perspective. While flying, <kbd>Q</kbd> <kbd>W</kbd> <kbd>E</kbd> don't pick tools: use the toolbar.
 
-In either mode, holding the right mouse button looks around and lets the movement keys fly the camera. In an orthographic view, moving forward or back would change nothing you can see, so <kbd>W</kbd> / <kbd>S</kbd> (and the <kbd>Up</kbd> / <kbd>Down</kbd> arrows) zoom in and out instead.
+In either mode, holding the right mouse button looks around and lets the movement keys fly the camera. In an orthographic view, moving forward or back would change nothing you can see, so <kbd>W</kbd> / <kbd>S</kbd> (and the <kbd>Up</kbd> / <kbd>Down</kbd> arrows) zoom in and out instead. <kbd>Q</kbd> / <kbd>E</kbd> zoom too as far as the view looks down: fully in a **Top** view, partly in a tilted one.
 
 ## Mouse controls by keymap
 
