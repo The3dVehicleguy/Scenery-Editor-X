@@ -74,7 +74,7 @@ Previews are drawn in the background and cached in `%LOCALAPPDATA%\SceneryEditor
 
 ## The details pane
 
-Select an asset to see, beside the list:
+Select an asset to see, beside the list (below it when the panel is narrow or much taller than wide, as in a side dock; drag the border between them to resize):
 
 - a large **preview**;
 - the actions for its kind:

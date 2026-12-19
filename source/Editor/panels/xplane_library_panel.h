@@ -65,6 +65,22 @@ namespace SceneryEditorX
 		};
 		static constexpr uint32_t HEADER = ~0u;
 
+		/** @brief Smallest asset list and details panes, in pixels at 100 % scale; the splitter stops at them. */
+		static constexpr float LIST_MIN_WIDTH = 260.0f;
+		static constexpr float DETAILS_MIN_WIDTH = 240.0f;
+		static constexpr float LIST_MIN_HEIGHT = 120.0f;
+		static constexpr float DETAILS_MIN_HEIGHT = 200.0f;
+
+		/**
+		 * @brief True when the Assets tab stacks the details (and the preview) under the list instead of beside it:
+		 * when the two panes don't both fit their minimum widths side by side, or the space is much taller than wide
+		 * (a side dock).
+		 * @param avail The space the list and details share.
+		 * @param dpi The UI scale (ImGuiStyle::FontScaleDpi).
+		 * @return True for the stacked layout.
+		 */
+		[[nodiscard]] static bool IsStackedLayout(const ImVec2 &avail, float dpi);
+
 		/* @brief The assets one library provides that pass the search and filters. */
 		struct Group
 		{
@@ -73,6 +89,8 @@ namespace SceneryEditorX
 			std::vector<uint32_t> assets;
 		};
 
+		/** @brief --library-float <width>: floats the panel this wide, the window's height, centered (captures). */
+		void ApplyFloatRequest();
 		void DrawInstallBar();
 		void DrawAssetsTab(const XPlane::LibraryIndex &index);
 		void DrawFilterBar(const XPlane::LibraryIndex &index);
@@ -100,6 +118,12 @@ namespace SceneryEditorX
 		void BrowseLibrary(const XPlane::LibraryIndex &index, int package);
 
 		EditorContext *m_Context = nullptr;
+
+		// --library-float <width>
+		static constexpr int FLOAT_SETTLE_FRAMES = 120;						// Held this long once the main window keeps its size
+		float m_FloatWidth = 0.0f;
+		ImVec2 m_FloatViewport = { 0.0f, 0.0f };
+		int m_FloatFrames = 0;
 
 		// Asset browser
 		ImGuiTextFilter m_Filter;

@@ -109,7 +109,9 @@ namespace SceneryEditorX
 	{
 		m_Title = "X-PLANE LIBRARY";
 
-		// --library-search <text>: start with a search; --library-grid: start in the thumbnail grid (screenshots and checks without typing)
+		// --library-search <text>: start with a search; --library-grid: start in the thumbnail grid; --library-select
+		// <virtual path>: start with that asset selected; --library-float <width>: float the panel this wide, the window's
+		// height (screenshots and checks without typing or dragging)
 		if (const PlatformContext *platform = Application::Get().GetPlatformContext())
 		{
 			const std::vector<std::string> &args = platform->GetCommandLineArgs();
@@ -122,13 +124,44 @@ namespace SceneryEditorX
 				}
 				else if (args[i] == "--library-grid")
 					m_GridView = true;
+				else if (args[i] == "--library-select" && i + 1 < args.size())
+					m_SelectedAsset = args[i + 1];
+				else if (args[i] == "--library-float" && i + 1 < args.size())
+					m_FloatWidth = std::max(0.0f, std::strtof(args[i + 1].c_str(), nullptr));
 			}
 		}
 	}
 
+	void XPlaneLibraryPanel::ApplyFloatRequest()
+	{
+		if (m_FloatWidth <= 0.0f)
+			return;
+		// Held in place until the main window has kept its size for a while (captures resize it after startup)
+		const ImGuiViewport *viewport = ImGui::GetMainViewport();
+		if (viewport->WorkSize.x != m_FloatViewport.x || viewport->WorkSize.y != m_FloatViewport.y)
+		{
+			m_FloatViewport = viewport->WorkSize;
+			m_FloatFrames = 0;
+		}
+		if (m_FloatFrames >= FLOAT_SETTLE_FRAMES)
+			return;
+		++m_FloatFrames;
+		const ImVec2 work = viewport->WorkSize;
+		const float width = std::max(200.0f, std::min(m_FloatWidth, work.x - 40.0f));
+		const float height = std::max(200.0f, work.y - 60.0f);
+		ImGui::SetNextWindowDockID(0, ImGuiCond_Always);
+		ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + (work.x - width) * 0.5f, viewport->WorkPos.y + (work.y - height) * 0.5f), ImGuiCond_Always);
+		ImGui::SetNextWindowSize(ImVec2(width, height), ImGuiCond_Always);
+		if (m_FloatFrames == 1)
+			ImGui::SetNextWindowFocus();
+	}
+
 	void XPlaneLibraryPanel::OnUIRender(bool &isOpen)
 	{
-		if (EditorUI::BeginPanel("X-PLANE LIBRARY###XPlaneLibrary", &isOpen))
+		ApplyFloatRequest();
+		// Floated for a capture: kept out of editor.ini, so the next start finds the panel docked where it was
+		const ImGuiWindowFlags flags = m_FloatWidth > 0.0f ? ImGuiWindowFlags_NoSavedSettings : 0;
+		if (EditorUI::BeginPanel("X-PLANE LIBRARY###XPlaneLibrary", &isOpen, flags))
 		{
 			DrawInstallBar();
 
@@ -179,11 +212,16 @@ namespace SceneryEditorX
 		ImGui::TextUnformatted(install.IsValid() && !install.version.empty() ? ("X-Plane " + install.version).c_str() : "X-Plane");
 		ImGui::SameLine();
 
-		// Editable path: Enter applies it.
+		// Editable path: Enter applies it. Too narrow for the path and the buttons on one line (a side dock, #152):
+		// the path gets its own full-width line and the buttons the next.
 		static std::string s_PathEdit;
 		static bool s_EditingPath = false;
-		const float buttons = ImGui::CalcTextSize("Browse...Detect Rescan").x + ImGui::GetStyle().FramePadding.x * 6.0f + ImGui::GetStyle().ItemSpacing.x * 3.0f + 60.0f;
-		ImGui::SetNextItemWidth(std::max(120.0f, ImGui::GetContentRegionAvail().x - buttons));
+		const float dpi = ImGui::GetStyle().FontScaleDpi;
+		const float buttons = ImGui::CalcTextSize("Browse...Detect Rescan").x + ImGui::GetStyle().FramePadding.x * 6.0f + ImGui::GetStyle().ItemSpacing.x * 3.0f + 60.0f * dpi;
+		const bool wrap = ImGui::GetContentRegionAvail().x - buttons < 160.0f * dpi;
+		if (wrap)
+			ImGui::NewLine();
+		ImGui::SetNextItemWidth(wrap ? -FLT_MIN : ImGui::GetContentRegionAvail().x - buttons);
 		if (!s_EditingPath)
 			s_PathEdit = install.root.string();
 		if (ImGui::InputTextWithHint("##InstallPath", "X-Plane folder", &s_PathEdit, ImGuiInputTextFlags_EnterReturnsTrue))
@@ -194,7 +232,8 @@ namespace SceneryEditorX
 		s_EditingPath = ImGui::IsItemActive();
 		EditorUI::ItemTooltip(install.IsValid() ? install.root.string().c_str() : "Type or browse to your X-Plane 11 or 12 folder, then press Enter");
 
-		ImGui::SameLine();
+		if (!wrap)
+			ImGui::SameLine();
 		if (ImGui::Button(EditorUI::IconLabel(SEDX_ICON_FOLDER_OPEN, "Browse...").c_str()))
 			EditorXPlane::BrowseForInstall();
 
@@ -386,6 +425,12 @@ namespace SceneryEditorX
 		m_SelectTab = true;
 	}
 
+	bool XPlaneLibraryPanel::IsStackedLayout(const ImVec2 &avail, const float dpi)
+	{
+		const float sideBySide = (LIST_MIN_WIDTH + DETAILS_MIN_WIDTH) * dpi + ImGui::GetStyle().ItemSpacing.x;
+		return avail.x < sideBySide || avail.y > avail.x * 1.5f;
+	}
+
 	void XPlaneLibraryPanel::DrawAssetsTab(const LibraryIndex &index)
 	{
 		DrawFilterBar(index);
@@ -400,10 +445,29 @@ namespace SceneryEditorX
 			return;
 		}
 
-		// List (left) and details (right)
+		// List and details side by side when both fit and the panel is not much taller than wide; else stacked, the
+		// details and preview below the list (a narrow side dock, #152). Either way the splitter can't squeeze the
+		// details away: the list's size is held between the two minimums.
 		const float dpi = ImGui::GetStyle().FontScaleDpi;
-		const float listWidth = std::max(260.0f * dpi, ImGui::GetContentRegionAvail().x * 0.58f);
-		if (ImGui::BeginChild("##AssetList", ImVec2(listWidth, 0.0f), ImGuiChildFlags_ResizeX))
+		const ImVec2 avail = ImGui::GetContentRegionAvail();
+		const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
+		const bool stacked = IsStackedLayout(avail, dpi);
+		if (stacked)
+		{
+			const float listMin = LIST_MIN_HEIGHT * dpi;
+			const float listMax = std::max(listMin, avail.y - DETAILS_MIN_HEIGHT * dpi - spacing.y);
+			ImGui::SetNextWindowSizeConstraints(ImVec2(0.0f, listMin), ImVec2(FLT_MAX, listMax));
+		}
+		else
+		{
+			const float listMin = LIST_MIN_WIDTH * dpi;
+			const float listMax = std::max(listMin, avail.x - DETAILS_MIN_WIDTH * dpi - spacing.x);
+			ImGui::SetNextWindowSizeConstraints(ImVec2(listMin, 0.0f), ImVec2(listMax, FLT_MAX));
+		}
+		// Separate IDs: each layout remembers its own splitter position
+		const bool listOpen = stacked ? ImGui::BeginChild("##AssetListStacked", ImVec2(0.0f, avail.y * 0.55f), ImGuiChildFlags_ResizeY)
+									  : ImGui::BeginChild("##AssetList", ImVec2(avail.x * 0.58f, 0.0f), ImGuiChildFlags_ResizeX);
+		if (listOpen)
 		{
 			if (m_GridView)
 				DrawAssetGrid(index);
@@ -412,7 +476,8 @@ namespace SceneryEditorX
 		}
 		ImGui::EndChild();
 
-		ImGui::SameLine();
+		if (!stacked)
+			ImGui::SameLine();
 		if (ImGui::BeginChild("##AssetDetails", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders))
 		{
 			const LibraryAsset *selected = m_SelectedAsset.empty() ? nullptr : index.Find(m_SelectedAsset);
@@ -435,8 +500,11 @@ namespace SceneryEditorX
 		const char *countFormat = "%zu of %zu";
 		char count[64];
 		snprintf(count, sizeof(count), countFormat, m_MatchCount, index.GetAssets().size());
+		// Too narrow for both (a side dock, #152): the search gets the whole line, the buttons the next
 		const float right = (buttonSize + spacing) * 5.0f + ImGui::CalcTextSize(count).x + spacing;
-		EditorUI::SearchFilter("##AssetSearch", m_Filter, std::max(120.0f * dpi, ImGui::GetContentRegionAvail().x - right));
+		const float avail = ImGui::GetContentRegionAvail().x;
+		const bool wrap = avail - right < 120.0f * dpi;
+		EditorUI::SearchFilter("##AssetSearch", m_Filter, wrap ? avail : avail - right);
 		EditorUI::ItemTooltip("Search virtual paths: words narrow it down, -word leaves out (\"hangar -small\")");
 
 		int active = 0;
@@ -444,7 +512,8 @@ namespace SceneryEditorX
 		active += m_Libraries.empty() ? 0 : 1;
 		active += m_ShowHidden ? 1 : 0;
 		active += m_OnlyMissing ? 1 : 0;
-		ImGui::SameLine();
+		if (!wrap)
+			ImGui::SameLine();
 		const std::string filterTip = active > 0 ? std::to_string(active) + " filter" + (active == 1 ? "" : "s") + " on\nClick to change them or use a saved filter"
 												 : std::string("Filters: asset types, libraries, hidden and missing assets, and the filters saved in the project");
 		if (EditorUI::StripButton(SEDX_ICON_FILTER, filterTip.c_str(), active > 0 || m_OpenFilterPopup, buttonSize, EditorUI::StripStyle::Tinted))
@@ -1008,7 +1077,8 @@ namespace SceneryEditorX
 		if (!resolved || !resolved->fileExists || !XPlane::CanMakeThumbnail(resolved->realPath.string()))
 			return;
 		const float dpi = ImGui::GetStyle().FontScaleDpi;
-		const float side = std::min(ImGui::GetContentRegionAvail().x, 256.0f * dpi);
+		// At most half the pane's height, so a short pane (stacked under the list, #152) still shows the name and buttons
+		const float side = std::min({ ImGui::GetContentRegionAvail().x, 256.0f * dpi, std::max(96.0f * dpi, ImGui::GetWindowHeight() * 0.5f) });
 		if (side < 32.0f * dpi)
 			return;
 		const ImVec2 min = ImGui::GetCursorScreenPos();
