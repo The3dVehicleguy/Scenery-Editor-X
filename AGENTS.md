@@ -141,7 +141,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   rectangles / circles counter-clockwise from their front, curved walls cut into 0.5 - 0.8 m pieces (the 3D sidewalk
   recipe), squared corners, front wall, offsets, wall types moved by name), Frame Selection's fit (`ViewFramingTests.cpp`:
   `scene/view_framing.*` boxes that leave bad bounds out, every corner in view at the fitted distance and none at a nearer
-  one, perspective / orthographic / wide / narrow lenses, the nearest corner kept in front of the eye, spheres), the cross-platform VFS (`VfsTests.cpp`: `filesystem/vfs.*` mounts, virtual
+  one, perspective / orthographic / wide / narrow lenses, the nearest corner kept in front of the eye, spheres), the X-PLANE
+  LIBRARY panel's list / details layout (`LibraryLayoutTests.cpp`: `Editor/panels/library_layout.h`, header only, side by side or
+  stacked by width, aspect and UI scale, the splitter's range leaving the details pane its minimum, tag `[library-layout]`), the cross-platform VFS (`VfsTests.cpp`: `filesystem/vfs.*` mounts, virtual
   paths, portable names, case-insensitive lookups, atomic writes, platform folders; the twin-spelling case only
   runs on a case-sensitive disk) and scenery packs (`SceneryPackTests.cpp`: `project/scenery_pack.*` new airport
   projects, coordinate parsing, export to apt.dat + DSF tiles + copied art) (`SceneryEditorX/project/*` plus
@@ -314,6 +316,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/Tests/project_tests/SplineEditTests.cpp source/SceneryEditorX/project/spline_edit.cpp \
     source/Tests/project_tests/FacadeEditTests.cpp source/SceneryEditorX/project/facade_edit.cpp \
     source/Tests/project_tests/ViewFramingTests.cpp source/SceneryEditorX/scene/view_framing.cpp \
+    source/Tests/project_tests/LibraryLayoutTests.cpp \
     source/Tests/project_tests/VfsTests.cpp source/Tests/project_tests/SceneryPackTests.cpp \
     source/SceneryEditorX/filesystem/vfs.cpp source/SceneryEditorX/project/scenery_pack.cpp \
     source/SceneryEditorX/xplane/xp_airport_document.cpp source/SceneryEditorX/xplane/xp_airport_index.cpp \
