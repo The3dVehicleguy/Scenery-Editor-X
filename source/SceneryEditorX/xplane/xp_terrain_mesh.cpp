@@ -481,11 +481,10 @@ namespace SceneryEditorX::XPlane
 						vertex.s = static_cast<float>(point[5]);
 						vertex.t = static_cast<float>(point[6]);
 					}
-					if (patch.planes >= 9)
-					{
-						vertex.s2 = static_cast<float>(point[7]);
-						vertex.t2 = static_cast<float>(point[8]);
-					}
+					// The second pair, or the first again: an overlay of an orthophoto written with one pair samples its border
+					// mask there rather than at (0, 0)
+					vertex.s2 = patch.planes >= 9 ? static_cast<float>(point[7]) : vertex.s;
+					vertex.t2 = patch.planes >= 9 ? static_cast<float>(point[8]) : vertex.t;
 
 					remap[index] = static_cast<uint32_t>(part->vertices.size());
 					part->vertices.push_back(vertex);

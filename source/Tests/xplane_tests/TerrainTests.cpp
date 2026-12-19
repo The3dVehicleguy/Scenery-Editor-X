@@ -614,8 +614,8 @@ TEST_CASE("Orthophoto patches keep the base texture's s / t and an overlay's bor
 		{
 			const bool known = std::ranges::any_of(corners, [&v](const double (&c)[4]) { return std::abs(v.s - c[2]) < 1e-6 && std::abs(v.t - c[3]) < 1e-6; });
 			CHECK(known);
-			CHECK(v.s2 == 0.0f);		// Seven planes: no second pair
-			CHECK(v.t2 == 0.0f);
+			CHECK(v.s2 == v.s);		// Seven planes: no second pair, the first again
+			CHECK(v.t2 == v.t);
 		}
 		REQUIRE(parts[1].vertices.size() == 3);
 		for (const TerrainVertex &v : parts[1].vertices)
