@@ -30,6 +30,8 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
 | `--library-search <text>` | Starts the X-PLANE LIBRARY with this search. |
 | `--library-grid` | Starts the X-PLANE LIBRARY in thumbnail grid view. |
+| `--library-select <virtual path>` | Starts the X-PLANE LIBRARY with this asset selected (for example `lib/airport/Ramp_Equipment/Air_Start_1.obj`), its preview and details showing. |
+| `--library-float <width>` | Floats the **X-PLANE LIBRARY** this many pixels wide and nearly as tall as the editor window, centered, and brings it to the front. A capture aid for its narrow, stacked layout; the floating panel isn't saved in the layout, so the next start finds it docked as before. |
 | `--welcome` | Shows the first-launch keymap window even if you've already chosen. |
 | `--project-hub [recent\|new\|gateway]` | Shows the Project Hub at startup, on the page given (Recent Projects by default), even when other options are given or **Show at startup** is off. |
 

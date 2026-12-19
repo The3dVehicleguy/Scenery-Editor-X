@@ -295,7 +295,9 @@ namespace SceneryEditorX::XPlane
 		{
 			pool.count = reader.U32();
 			pool.planes = reader.U8();
-			if (reader.Overrun() || pool.planes > 8 || pool.count > 50'000'000)
+			// Any number of planes: Ortho4XP's overlay patches have 9 (lon, lat, elevation, normal x / y, the photo's s / t,
+			// the border's s / t). The values are bounded instead (as many as 50 million points of 8 planes)
+			if (reader.Overrun() || static_cast<uint64_t>(pool.count) * pool.planes > 400'000'000ull)
 				return false;
 			if (pool.count == 0 || pool.planes == 0)
 			{
@@ -319,8 +321,8 @@ namespace SceneryEditorX::XPlane
 			DsfPoint point;
 			if (index >= pool.count)
 				return point;
-			point.planes = pool.planes;
-			for (uint8_t plane = 0; plane < pool.planes; ++plane)
+			point.planes = static_cast<uint8_t>(std::min<size_t>(pool.planes, point.v.size()));	// Planes past 8 aren't kept
+			for (uint8_t plane = 0; plane < point.planes; ++plane)
 				point.v[plane] = pool.values[static_cast<size_t>(index) * pool.planes + plane];
 			return point;
 		}
@@ -951,7 +953,7 @@ namespace SceneryEditorX::XPlane
 			DsfPolygonPlacement polygon;
 			polygon.definition = currentDefinition;
 			polygon.parameter = parameter;
-			polygon.planes = planes;
+			polygon.planes = static_cast<uint8_t>(std::min<size_t>(planes, DsfPoint().v.size()));	// As PointOf keeps them
 			polygon.filter = currentFilter;
 			out.polygons.push_back(std::move(polygon));
 		};
