@@ -29,14 +29,16 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "render_handoff.h"
 #include "thread.h"
+#include <atomic>
+#include <cstdint>
+#include <thread>
 
 // -------------------------------------------------------
 
 namespace SceneryEditorX
 {
-	struct RenderThreadData;
-
 	enum class ThreadingPolicy : uint8_t
 	{
 		None = 0,
@@ -47,22 +49,39 @@ namespace SceneryEditorX
 	class RenderThread
 	{
 	public:
-		enum class State : uint8_t
-		{
-			Idle = 0,
-			Busy,
-			Kick
-		};
+		/**
+		 * @brief Where the frame hand-off between the main thread and the render thread stands: Idle, Kick (handed over
+		 * by Kick(), not taken yet) or Busy (being rendered). See RenderHandoff::State.
+		 */
+		using State = RenderHandoff::State;
 
 		RenderThread(ThreadingPolicy policy);
 		~RenderThread();
 
 		void Run();
+
+		/** @brief Whether the render thread keeps taking frames. Terminate() clears it before it kicks the last one. */
 		bool IsRunning() const { return m_IsRunning; }
 		void Terminate();
 
+		/**
+		 * @brief Blocks until the hand-off state is waitForState. Returns at once under ThreadingPolicy::SingleThreaded.
+		 * @param waitForState The state to wait for.
+		 */
 		void Wait(State waitForState);
+
+		/**
+		 * @brief Blocks until the hand-off state is waitForState, then sets it to setToState and wakes every waiter, all
+		 * under one lock. Returns at once under ThreadingPolicy::SingleThreaded.
+		 * @param waitForState The state to wait for.
+		 * @param setToState The state to set once it is reached.
+		 */
 		void WaitAndSet(State waitForState, State setToState);
+
+		/**
+		 * @brief Sets the hand-off state and wakes every waiter. Does nothing under ThreadingPolicy::SingleThreaded.
+		 * @param setToState The new state.
+		 */
 		void Set(State setToState);
 
 		void Tick();
@@ -72,18 +91,23 @@ namespace SceneryEditorX
 		static bool IsCurrentThreadRT();
 
 		/**
-		 * @brief The render thread's id, recorded by Run() before the first frame is kicked.
+		 * @brief The render thread's id, recorded by the render thread itself before its first frame and by Run() before
+		 * it returns; safe to read on any thread.
 		 * @return The id, or an empty std::thread::id when no render thread runs (ThreadingPolicy::SingleThreaded, or
 		 * before Run() and after Terminate()).
 		 */
 		static std::thread::id GetRenderThreadID();
 
 	private:
-		RenderThreadData* m_Data;
+		RenderHandoff m_Handoff;
 		ThreadingPolicy m_ThreadingPolicy;
 		Thread m_RenderThread;
 
-		bool m_IsRunning = false;
+		/**
+		 * @brief Read by the render thread each time it takes a kick; Terminate() clears it on the main thread before it
+		 * sends the last kick.
+		 */
+		std::atomic<bool> m_IsRunning = false;
 		std::atomic<uint32_t> m_AppThreadFrame = 0;
 	};
 

@@ -189,7 +189,12 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   frame's region, and none once the region is full), and what a render pass does with each clear value
   (`renderer/attachment_load.h`, header only, tag `[attachment-load]`: the color and depth load / don't-care sentinels,
   exact matches only, -0 and NaN compared as floats are; `CommandList::BeginRenderPass` and
-  `PipelineState::HasClearValues` both decide through it).
+  `PipelineState::HasClearValues` both decide through it), and the frame hand-off between the main thread and the render
+  thread (`RenderThreadTests.cpp`, tag `[render-thread]`: `core/threading/render_handoff.h`, header only, the Idle /
+  Kick / Busy states `RenderThread` waits on, 20,000 frames taking turns with each side seeing the other's writes, every
+  waiter woken, a stop that comes between frames still taking its last kick, as `RenderThread::Terminate()` needs;
+  `core/threading/thread.*`, `Thread::Dispatch` passing its arguments and naming the thread on each
+  platform (Linux keeps 15 bytes, cut where a UTF-8 character starts), `ThreadSignal` in auto- and manual-reset).
   Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
@@ -353,8 +358,8 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
 ENV=source/SceneryEditorX/environment
 g++ -std=c++20 -O2 -pthread $INCS source/Tests/environment_tests/ParityScenarioTests.cpp \
     source/Tests/environment_tests/EnvironmentTests.cpp source/Tests/environment_tests/PassCacheTests.cpp \
-    source/Tests/environment_tests/AttachmentLoadTests.cpp \
-    $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
+    source/Tests/environment_tests/AttachmentLoadTests.cpp source/Tests/environment_tests/RenderThreadTests.cpp \
+    source/SceneryEditorX/core/threading/thread.cpp $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
     $ENV/surface_weather.cpp $ENV/season_model.cpp $ENV/sky_conditions.cpp $ENV/environment_state.cpp \
     $ENV/environment.cpp $ENV/sky_light.cpp $ENV/atmosphere_params.cpp source/SceneryEditorX/renderer/renderer_quality.cpp \
     source/SceneryEditorX/renderer/renderer_features.cpp source/SceneryEditorX/renderer/exposure.cpp \

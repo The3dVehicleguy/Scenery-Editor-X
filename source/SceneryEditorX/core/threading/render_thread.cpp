@@ -1,4 +1,3 @@
-/*
 /**
  * -------------------------------------------------------
  * Scenery Editor X
@@ -37,44 +36,21 @@
 namespace SceneryEditorX
 {
 
-	static std::thread::id s_RenderThreadID;
+	/**
+	 * @brief The render thread's id, read by IsCurrentThreadRT() on any thread while Run() and Terminate() change it:
+	 * atomic, so no read races a write.
+	 */
+	static std::atomic<std::thread::id> s_RenderThreadID;
 
 	// -------------------------------------------------------
 
-	struct RenderThreadData
+	RenderThread::RenderThread(ThreadingPolicy policy)
+		: m_ThreadingPolicy(policy), m_RenderThread("Render Thread")
 	{
-#ifdef SEDX_PLATFORM_WINDOWS
-	#include <Windows.h>
-
-		CRITICAL_SECTION m_CriticalSection;
-		CONDITION_VARIABLE m_ConditionVariable;
-	
-		RenderThread::State m_State = RenderThread::State::Idle;
-	
-#else
-	
-#endif
-	};
-
-	// -------------------------------------------------------
-
-
-	RenderThread::RenderThread(ThreadingPolicy policy) : m_ThreadingPolicy(policy), m_RenderThread("Render Thread")
-	{
-		m_Data = new RenderThreadData();
-
-		if (m_ThreadingPolicy == ThreadingPolicy::MultiThreaded)
-		{
-			InitializeCriticalSection(&m_Data->m_CriticalSection);
-			InitializeConditionVariable(&m_Data->m_ConditionVariable);
-		}
 	}
 
 	RenderThread::~RenderThread()
 	{
-		if (m_ThreadingPolicy == ThreadingPolicy::MultiThreaded)
-			DeleteCriticalSection(&m_Data->m_CriticalSection);
-
 		s_RenderThreadID = std::thread::id();
 	}
 
@@ -82,8 +58,16 @@ namespace SceneryEditorX
 	{
 		m_IsRunning = true;
 		if (m_ThreadingPolicy == ThreadingPolicy::MultiThreaded)
-			m_RenderThread.Dispatch(Renderer::RenderThreadFunc, this);
+		{
+			// The render thread records its own id before its first frame, so it never asks IsCurrentThreadRT() before
+			// the id is set
+			m_RenderThread.Dispatch([this] {
+				s_RenderThreadID = std::this_thread::get_id();
+				Renderer::RenderThreadFunc(this);
+			});
+		}
 
+		// The same id again, so the main thread sees it as soon as Run() returns (or an empty id when single-threaded)
 		s_RenderThreadID = m_RenderThread.GetThreadID();
 	}
 
@@ -103,13 +87,7 @@ namespace SceneryEditorX
 		if (m_ThreadingPolicy == ThreadingPolicy::SingleThreaded)
 			return;
 
-		EnterCriticalSection(&m_Data->m_CriticalSection);
-		while (m_Data->m_State != waitForState)
-		{
-			// This releases the CS so that another thread can wake it
-			SleepConditionVariableCS(&m_Data->m_ConditionVariable, &m_Data->m_CriticalSection, INFINITE);
-		}
-		LeaveCriticalSection(&m_Data->m_CriticalSection);
+		m_Handoff.Wait(waitForState);
 	}
 
 	void RenderThread::WaitAndSet(State waitForState, State setToState)
@@ -117,14 +95,7 @@ namespace SceneryEditorX
 		if (m_ThreadingPolicy == ThreadingPolicy::SingleThreaded)
 			return;
 
-		EnterCriticalSection(&m_Data->m_CriticalSection);
-		while (m_Data->m_State != waitForState)
-		{
-			SleepConditionVariableCS(&m_Data->m_ConditionVariable, &m_Data->m_CriticalSection, INFINITE);
-		}
-		m_Data->m_State = setToState;
-		WakeAllConditionVariable(&m_Data->m_ConditionVariable);
-		LeaveCriticalSection(&m_Data->m_CriticalSection);
+		m_Handoff.WaitAndSet(waitForState, setToState);
 	}
 
 	void RenderThread::Set(State setToState)
@@ -132,10 +103,7 @@ namespace SceneryEditorX
 		if (m_ThreadingPolicy == ThreadingPolicy::SingleThreaded)
 			return;
 
-		EnterCriticalSection(&m_Data->m_CriticalSection);
-		m_Data->m_State = setToState;
-		WakeAllConditionVariable(&m_Data->m_ConditionVariable);
-		LeaveCriticalSection(&m_Data->m_CriticalSection);
+		m_Handoff.Set(setToState);
 	}
 
 	void RenderThread::Tick()
@@ -172,13 +140,14 @@ namespace SceneryEditorX
 
 	bool RenderThread::IsCurrentThreadRT()
 	{
-		SEDX_CORE_VERIFY(s_RenderThreadID != std::thread::id());
-		return s_RenderThreadID == std::this_thread::get_id();
+		const std::thread::id renderThreadID = s_RenderThreadID.load();
+		SEDX_CORE_VERIFY(renderThreadID != std::thread::id());
+		return renderThreadID == std::this_thread::get_id();
 	}
 
 	std::thread::id RenderThread::GetRenderThreadID()
 	{
-		return s_RenderThreadID;
+		return s_RenderThreadID.load();
 	}
 
 } // namespace SceneryEditorX
