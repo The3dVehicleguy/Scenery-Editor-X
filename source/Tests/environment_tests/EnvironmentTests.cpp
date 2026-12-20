@@ -47,6 +47,7 @@
 #include <SceneryEditorX/renderer/renderer_quality.h>
 #include <SceneryEditorX/renderer/ssr.h>
 #include <algorithm>
+#include <array>
 #include <cfloat>
 #include <cmath>
 #include <cstddef>
@@ -59,6 +60,7 @@
 #include <numeric>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace SceneryEditorX::Environment;
 using Catch::Approx;
@@ -2505,5 +2507,94 @@ TEST_CASE("Draw data: a draw call reads back its own entry, or asks its entity",
 		CHECK_FALSE(DrawDataEntry(start, start, capacity, capacity));
 		CHECK_FALSE(DrawDataEntry(start + 5, start, capacity, capacity));
 		CHECK_FALSE(DrawDataEntry(start + capacity - 1, start, capacity, capacity));
+	}
+}
+
+TEST_CASE("Draw data: every view of a frame writes the frame's region, which the frame in flight doesn't read", "[environment][draw-data]")
+{
+	using namespace SceneryEditorX;
+
+	// Renderer::Tick's order: the main view writes its draw data, the resource index advances (a region per frame in
+	// flight), then each extra view writes after the entries before it. BeginFrame has waited for the frame two back, so
+	// while a frame writes, the frame before it may still be reading its entries on the GPU.
+	constexpr uint32_t regions = 2;	// RENDERER_RESOURCE_FRAME_LIFETIME
+	constexpr uint32_t capacity = 64;
+	struct ViewCounts
+	{
+		uint32_t main;
+		uint32_t extra;
+	};
+	// The main view's draw calls change as the camera moves: more than the frame before, fewer, the same, none. Every
+	// frame stays one entry short of a full region, where each entry is still its own draw call's
+	constexpr std::array<ViewCounts, 8> frames = { { { 40, 12 }, { 50, 12 }, { 30, 20 }, { 30, 0 }, { 60, 3 }, { 10, 30 }, { 0, 25 }, { 33, 30 } } };
+
+	struct Range
+	{
+		uint32_t begin;
+		uint32_t end;
+	};
+	struct FrameWrites
+	{
+		uint32_t regionStart;
+		Range main;
+		Range extra;
+	};
+	const auto overlap = [](const Range &a, const Range &b) { return a.begin < b.end && b.begin < a.end; };
+
+	// Where each frame's views write: the region chosen once, when the frame begins, or worked out again from the advanced
+	// resource index for the extra views (the order before the region was chosen once)
+	const auto frameWrites = [&](const bool regionChosenOnce)
+	{
+		std::vector<FrameWrites> writes;
+		uint32_t resourceIndex = 0;
+		for (const ViewCounts &counts : frames)
+		{
+			const uint32_t start = DrawDataRegionStart(resourceIndex, capacity);
+			const Range main{ start, start + counts.main };
+			resourceIndex = (resourceIndex + 1) % regions;
+			const uint32_t extraStart = (regionChosenOnce ? start : DrawDataRegionStart(resourceIndex, capacity)) + counts.main;
+			writes.push_back({ start, main, Range{ extraStart, extraStart + counts.extra } });
+		}
+		return writes;
+	};
+
+	SECTION("The region chosen once: no frame writes an entry the frame before it reads")
+	{
+		const std::vector<FrameWrites> writes = frameWrites(true);
+		for (size_t frame = 0; frame < writes.size(); ++frame)
+		{
+			const FrameWrites &now = writes[frame];
+			const uint32_t written = frames[frame].main + frames[frame].extra;
+			CHECK(now.regionStart == DrawDataRegionStart(static_cast<uint32_t>(frame % regions), capacity));
+			CHECK(now.extra.begin == now.main.end);
+			CHECK(now.extra.end <= now.regionStart + capacity);
+
+			// An extra view's draw call reads back its own entry, after the main view's (Renderer::GetDrawCallWorld)
+			for (uint32_t i = 0; i < frames[frame].extra; ++i)
+				CHECK(DrawDataEntry(now.extra.begin + i, now.regionStart, written, capacity) == frames[frame].main + i);
+
+			if (frame == 0)
+				continue;
+			const FrameWrites &inFlight = writes[frame - 1];
+			for (const Range &write : { now.main, now.extra })
+			{
+				CHECK_FALSE(overlap(write, inFlight.main));
+				CHECK_FALSE(overlap(write, inFlight.extra));
+			}
+		}
+	}
+
+	SECTION("Worked out again after the advance, the views overwrite entries the frame in flight reads")
+	{
+		const std::vector<FrameWrites> writes = frameWrites(false);
+		bool mainOverwroteExtra = false;	// The main view drew more than the frame before: its last entries are that frame's extra view's
+		bool extraOverwroteMain = false;	// Fewer: the extra view's entries are the last of that frame's main view's
+		for (size_t frame = 1; frame < writes.size(); ++frame)
+		{
+			mainOverwroteExtra = mainOverwroteExtra || overlap(writes[frame].main, writes[frame - 1].extra);
+			extraOverwroteMain = extraOverwroteMain || overlap(writes[frame].extra, writes[frame - 1].main);
+		}
+		CHECK(mainOverwroteExtra);
+		CHECK(extraOverwroteMain);
 	}
 }

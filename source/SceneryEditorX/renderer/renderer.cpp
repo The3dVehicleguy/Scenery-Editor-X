@@ -127,8 +127,10 @@ namespace SceneryEditorX
 	Scope<AssetManager> Renderer::s_AssetManager = nullptr;
 	uint32_t Renderer::m_ResourceIndex = 0;
 
-	// First draw-data slot of the region this frame's draws were written to (WriteDrawData), so the bulk upload
-	// lands on the same entries the shaders index instead of a region another frame in flight is reading.
+	// First draw-data slot of the region this frame writes (DrawDataRegionStart), so the bulk upload lands on the same
+	// entries the shaders index instead of a region another frame in flight is reading. Tick sets it once, before the
+	// frame's first draw call: the extra views (RenderExtraViews) write after the main view in the same region, though
+	// the resource index has moved on by then.
 	static uint32_t s_DrawDataRegionStart = 0;
 	// The region of the light buffer the last light table went to (UpdateLights): each new table goes to the next of
 	// LIGHT_TABLE_REGIONS, which no frame still on the GPU reads, and the frame constants point the shaders at it
@@ -181,6 +183,11 @@ namespace SceneryEditorX
 	const uint8_t SWAPCHAIN_BUFFER_COUNT = 2;
 	const uint32_t RESOLUTION_SHADOW_MIN = 128;
 	constexpr uint32_t RENDERER_RESOURCE_FRAME_LIFETIME = MAX_FRAMES_IN_FLIGHT;
+	// A draw-data region per resource index (DrawDataRegionStart): a frame writes its region once BeginFrame has waited
+	// for the frame that wrote it last, while the frame between them may still be on the GPU reading another
+	static_assert(RENDERER_RESOURCE_FRAME_LIFETIME >= MAX_FRAMES_IN_FLIGHT, "the draw data needs a region per frame in flight");
+	static_assert(static_cast<uint64_t>(RENDERER_RESOURCE_FRAME_LIFETIME) * RENDERER_MAX_DRAW_CALLS <=
+		static_cast<uint64_t>(MAX_DRAW_CALLS) * DRAW_DATA_BUFFER_COUNT, "the draw-data buffer must hold every region");
 
 #pragma endregion
 
@@ -1024,6 +1031,9 @@ namespace SceneryEditorX
 #pragma endregion
 
 		m_DrawData_Count = 0; // Reset draw call count each frame; it will be incremented by Renderer::WriteDrawData as draw calls are recorded.
+		// The frame's draw-data region, for every view it draws: the resource index advances after the main view's draw
+		// calls, and the region it names then is the one the frame before this one may still be reading on the GPU
+		s_DrawDataRegionStart = DrawDataRegionStart(m_ResourceIndex, RENDERER_MAX_DRAW_CALLS);
 
 		if (canRender)
 		{
@@ -2135,7 +2145,7 @@ namespace SceneryEditorX
 			s_FrameHasPrevious = view.hasPreviousFrame;
 
 			// Its draw lists and shadow cascades (the passes read them while recording); its draw data follows the main
-			// view's in this frame's region
+			// view's in this frame's region (the one Tick chose, not the one the advanced resource index names)
 			const uint32_t firstDrawData = m_DrawData_Count;
 			UpdateDrawCalls(cmdList);
 			if (m_DrawData_Count > firstDrawData)
@@ -3295,12 +3305,11 @@ namespace SceneryEditorX
 				s_LoggedDrawDataOverflow = true;
 			}
 
-			return m_ResourceIndex * RENDERER_MAX_DRAW_CALLS;
+			return s_DrawDataRegionStart;
 		}
 
 		SEDX_CORE_ASSERT(m_DrawData_Count < RENDERER_MAX_DRAW_CALLS);
 		uint32_t index = m_DrawData_Count++;
-		s_DrawDataRegionStart = m_ResourceIndex * RENDERER_MAX_DRAW_CALLS;
 
 		// Entity matrices are row-vector (translation in the last row); the shaders want the column-vector form
 		// stored row-major (see GpuMatrix), which is the transpose in xMath::Matrix's row-major storage.
@@ -3313,8 +3322,9 @@ namespace SceneryEditorX
 		entry.pick_id					= pickId;
 
 		// the draw data buffer is a single large allocation partitioned into per-frame regions;
-		// each frame writes to its own region so there is no write-after-read race with the gpu
-		uint32_t globalIndex = m_ResourceIndex * RENDERER_MAX_DRAW_CALLS + index;
+		// each frame writes to its own region so there is no write-after-read race with the gpu.
+		// The region is the one Tick chose for the frame, for its extra views too (s_DrawDataRegionStart)
+		uint32_t globalIndex = s_DrawDataRegionStart + index;
 
 		Buffer* buffer = GetBuffer(Renderer_Buffer::DrawData);
 		if (!buffer)
