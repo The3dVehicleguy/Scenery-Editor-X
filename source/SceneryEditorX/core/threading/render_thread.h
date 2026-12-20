@@ -30,6 +30,10 @@
  */
 #pragma once
 #include "thread.h"
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <thread>
 
 // -------------------------------------------------------
 
@@ -47,6 +51,13 @@ namespace SceneryEditorX
 	class RenderThread
 	{
 	public:
+		/**
+		 * @brief Where the frame hand-off between the main thread and the render thread stands.
+		 *
+		 * Idle: no frame in flight, the main thread may build the next one. Kick: the main thread has handed a frame
+		 * over (Kick()) and the render thread has not taken it yet. Busy: the render thread is rendering it, and sets
+		 * Idle when it is done.
+		 */
 		enum class State : uint8_t
 		{
 			Idle = 0,
@@ -58,11 +69,29 @@ namespace SceneryEditorX
 		~RenderThread();
 
 		void Run();
+
+		/** @brief Whether the render thread keeps taking frames. Terminate() clears it before it kicks the last one. */
 		bool IsRunning() const { return m_IsRunning; }
 		void Terminate();
 
+		/**
+		 * @brief Blocks until the hand-off state is waitForState. Returns at once under ThreadingPolicy::SingleThreaded.
+		 * @param waitForState The state to wait for.
+		 */
 		void Wait(State waitForState);
+
+		/**
+		 * @brief Blocks until the hand-off state is waitForState, then sets it to setToState and wakes every waiter, all
+		 * under one lock. Returns at once under ThreadingPolicy::SingleThreaded.
+		 * @param waitForState The state to wait for.
+		 * @param setToState The state to set once it is reached.
+		 */
 		void WaitAndSet(State waitForState, State setToState);
+
+		/**
+		 * @brief Sets the hand-off state and wakes every waiter. Does nothing under ThreadingPolicy::SingleThreaded.
+		 * @param setToState The new state.
+		 */
 		void Set(State setToState);
 
 		void Tick();
@@ -79,11 +108,12 @@ namespace SceneryEditorX
 		static std::thread::id GetRenderThreadID();
 
 	private:
-		RenderThreadData* m_Data;
+		std::unique_ptr<RenderThreadData> m_Data;
 		ThreadingPolicy m_ThreadingPolicy;
 		Thread m_RenderThread;
 
-		bool m_IsRunning = false;
+		/** @brief Read by the render thread between frames while Terminate() may clear it on the main thread. */
+		std::atomic<bool> m_IsRunning = false;
 		std::atomic<uint32_t> m_AppThreadFrame = 0;
 	};
 

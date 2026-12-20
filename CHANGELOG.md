@@ -148,6 +148,15 @@ versions.
 
 ### Fixed
 
+- **The render thread hand-off builds on Linux and macOS** (0.2.237.738). The lock that keeps the main thread's work
+  and the render thread's frames from overlapping (`RenderThread::Wait` / `WaitAndSet` / `Set`) was a Win32 critical
+  section and condition variable with no other path, so `core/threading/render_thread.cpp` didn't compile on Linux or
+  macOS. It now uses `std::mutex` + `std::condition_variable` on every platform, with the same Idle / Kick / Busy
+  states and the same lock release / acquire at every hand-off; on Windows a round trip costs about 0.03 - 0.09
+  microseconds more, and frame times don't change. `Thread` names its thread on all three platforms (pthread on Linux
+  and macOS; on Windows it is still pinned to logical processor 3), `ThreadSignal` is a standard-library event instead
+  of a Win32 named event, `RenderThread`'s running flag is atomic, and its hand-off state is no longer leaked. For
+  developers: `scripts/ci/compile_check.sh` now compiles `core/threading/thread.cpp` on Linux, macOS and Windows.
 - **Damaged uncompressed DDS textures no longer crash the editor** (0.2.230.731). A 24- or 32-bit DDS whose header
   gives a color channel all 32 bits of the pixel stopped the editor while its scenery pack loaded (a divide by zero),
   and a channel wider than 24 bits or one whose mask has gaps read the wrong brightness. Such a file now reads each

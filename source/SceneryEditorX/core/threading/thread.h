@@ -29,47 +29,99 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include <condition_variable>
+#include <functional>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 
 // -------------------------------------------------------
 
 namespace SceneryEditorX
 {
 
+	/**
+	 * @brief A std::thread with a name that debuggers and profilers show, on Windows, Linux and macOS.
+	 */
 	class Thread
 	{
 	public:
         explicit Thread(const std::string &name);
 
+		/**
+		 * @brief Starts the thread, which takes this Thread's name and then runs func(args...).
+		 *
+		 * The new thread names itself before it calls func, because macOS can only name the calling thread. On Windows
+		 * it also pins itself to logical processor 3, as the render thread always has been.
+		 * @param func The function the thread runs.
+		 * @param args The arguments, copied into the thread like std::thread's.
+		 */
 		template<typename Func, typename... Args>
         void Dispatch(Func &&func, Args &&...args)
 		{
-            m_Thread = std::thread(func, std::forward<Args>(args)...);
-            SetName(m_Name);
+			m_Thread = std::thread(
+				[name = m_Name](auto &&threadFunc, auto &&...threadArgs)
+				{
+					NameCurrentThread(name);
+					std::invoke(std::forward<decltype(threadFunc)>(threadFunc), std::forward<decltype(threadArgs)>(threadArgs)...);
+				},
+				std::forward<Func>(func), std::forward<Args>(args)...);
 		}
 
+		/**
+		 * @brief Sets the name the thread takes when Dispatch() starts it.
+		 * @param name The thread's name.
+		 */
 		void SetName(const std::string &name);
 		void Join();
 
         [[nodiscard]] std::thread::id GetThreadID() const;
+
 	private:
+		/**
+		 * @brief Names the calling thread: SetThreadDescription (plus the processor 3 pin) on Windows, pthread_setname_np
+		 * on Linux (the first 15 bytes, all Linux keeps) and macOS.
+		 * @param name The thread's name.
+		 */
+		static void NameCurrentThread(const std::string &name);
+
         std::string m_Name;
         std::thread m_Thread;
 	};
 
     // -------------------------------------------------------
 
+	/**
+	 * @brief An event that one thread waits on and another sets, like a Win32 event object, on every platform.
+	 *
+	 * An auto-reset signal (the default) lets one Wait() through per Signal() and clears itself; a manual-reset signal
+	 * stays set, letting every Wait() through, until Reset(). The name is only a label: two signals with the same name
+	 * are separate (the Win32 named event this used to be was shared by name, even across processes).
+	 */
     class ThreadSignal
     {
     public:
         explicit ThreadSignal(const std::string &name, bool manualReset = false);
 
+		/** @brief Blocks until the signal is set. An auto-reset signal is cleared again as this returns. */
 		void Wait() const;
+
+		/** @brief Sets the signal and wakes one waiter (auto-reset) or every waiter (manual-reset). */
         void Signal() const;
+
+		/** @brief Clears the signal. */
         void Reset() const;
+
+		/** @brief The signal's label. */
+		[[nodiscard]] const std::string &GetName() const { return m_Name; }
+
     private:
-        void *m_SignalHandle = nullptr;
+		std::string m_Name;
+		bool m_ManualReset = false;
+		mutable std::mutex m_Mutex;
+		mutable std::condition_variable m_Condition;
+		mutable bool m_Signaled = false;
     };
 
 }

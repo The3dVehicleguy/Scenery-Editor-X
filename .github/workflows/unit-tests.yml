@@ -3,8 +3,9 @@
 # They need only the standard library and the json, Catch2 and libconfig submodules; the editor itself needs a GPU and
 # isn't built here. scripts/ci/build_unit_tests.sh does the work, so a failing job can be repeated locally with the
 # same command. Each job uploads its Catch2 JUnit reports and writes a per-suite table to the run summary. Each job
-# also compiles the editor sources the suites can't build because they need libcurl (scripts/ci/compile_check.sh: the
-# update client), and runs cmake/tests/triplet_detection.cmake, which checks the vcpkg triplet a plain configure picks.
+# also compiles the editor sources with per-OS code the suites don't build (scripts/ci/compile_check.sh: the update
+# client, which needs libcurl, and the thread names), and runs cmake/tests/triplet_detection.cmake, which checks the
+# vcpkg triplet a plain configure picks.
 # The release workflow (release.yml) calls it too: a release is only published when every platform passes.
 name: Unit tests
 

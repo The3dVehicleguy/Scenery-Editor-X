@@ -1,4 +1,3 @@
-/*
 /**
  * -------------------------------------------------------
  * Scenery Editor X
@@ -30,6 +29,8 @@
  * -------------------------------------------------------
  */
 #include "render_thread.h"
+#include <condition_variable>
+#include <mutex>
 #include <SceneryEditorX/renderer/renderer.h>
 
 // -------------------------------------------------------
@@ -41,40 +42,32 @@ namespace SceneryEditorX
 
 	// -------------------------------------------------------
 
+	/**
+	 * @brief The state the main thread and the render thread hand to each other, and the lock that orders the hand-offs.
+	 *
+	 * m_State only changes with m_Mutex held, and every change wakes the waiters on m_ConditionVariable. A waiter reads
+	 * m_State with m_Mutex held, so each hand-off is a release of m_Mutex on one thread and an acquire on the other:
+	 * whatever the main thread wrote before Kick() is visible to the render thread's frame, and whatever that frame wrote
+	 * before it set State::Idle is visible to the main thread once BlockUntilRenderComplete() returns. The renderer's
+	 * per-frame draw data relies on that ordering. The same standard primitives serve Windows, Linux and macOS.
+	 */
 	struct RenderThreadData
 	{
-#ifdef SEDX_PLATFORM_WINDOWS
-	#include <Windows.h>
-
-		CRITICAL_SECTION m_CriticalSection;
-		CONDITION_VARIABLE m_ConditionVariable;
-	
+		std::mutex m_Mutex;
+		std::condition_variable m_ConditionVariable;
 		RenderThread::State m_State = RenderThread::State::Idle;
-	
-#else
-	
-#endif
 	};
 
 	// -------------------------------------------------------
 
 
-	RenderThread::RenderThread(ThreadingPolicy policy) : m_ThreadingPolicy(policy), m_RenderThread("Render Thread")
+	RenderThread::RenderThread(ThreadingPolicy policy)
+		: m_Data(std::make_unique<RenderThreadData>()), m_ThreadingPolicy(policy), m_RenderThread("Render Thread")
 	{
-		m_Data = new RenderThreadData();
-
-		if (m_ThreadingPolicy == ThreadingPolicy::MultiThreaded)
-		{
-			InitializeCriticalSection(&m_Data->m_CriticalSection);
-			InitializeConditionVariable(&m_Data->m_ConditionVariable);
-		}
 	}
 
 	RenderThread::~RenderThread()
 	{
-		if (m_ThreadingPolicy == ThreadingPolicy::MultiThreaded)
-			DeleteCriticalSection(&m_Data->m_CriticalSection);
-
 		s_RenderThreadID = std::thread::id();
 	}
 
@@ -103,13 +96,9 @@ namespace SceneryEditorX
 		if (m_ThreadingPolicy == ThreadingPolicy::SingleThreaded)
 			return;
 
-		EnterCriticalSection(&m_Data->m_CriticalSection);
-		while (m_Data->m_State != waitForState)
-		{
-			// This releases the CS so that another thread can wake it
-			SleepConditionVariableCS(&m_Data->m_ConditionVariable, &m_Data->m_CriticalSection, INFINITE);
-		}
-		LeaveCriticalSection(&m_Data->m_CriticalSection);
+		std::unique_lock lock(m_Data->m_Mutex);
+		// The wait releases the mutex while it sleeps, so the other thread can change the state and wake this one
+		m_Data->m_ConditionVariable.wait(lock, [this, waitForState] { return m_Data->m_State == waitForState; });
 	}
 
 	void RenderThread::WaitAndSet(State waitForState, State setToState)
@@ -117,14 +106,10 @@ namespace SceneryEditorX
 		if (m_ThreadingPolicy == ThreadingPolicy::SingleThreaded)
 			return;
 
-		EnterCriticalSection(&m_Data->m_CriticalSection);
-		while (m_Data->m_State != waitForState)
-		{
-			SleepConditionVariableCS(&m_Data->m_ConditionVariable, &m_Data->m_CriticalSection, INFINITE);
-		}
+		std::unique_lock lock(m_Data->m_Mutex);
+		m_Data->m_ConditionVariable.wait(lock, [this, waitForState] { return m_Data->m_State == waitForState; });
 		m_Data->m_State = setToState;
-		WakeAllConditionVariable(&m_Data->m_ConditionVariable);
-		LeaveCriticalSection(&m_Data->m_CriticalSection);
+		m_Data->m_ConditionVariable.notify_all();
 	}
 
 	void RenderThread::Set(State setToState)
@@ -132,10 +117,10 @@ namespace SceneryEditorX
 		if (m_ThreadingPolicy == ThreadingPolicy::SingleThreaded)
 			return;
 
-		EnterCriticalSection(&m_Data->m_CriticalSection);
+		std::lock_guard lock(m_Data->m_Mutex);
 		m_Data->m_State = setToState;
-		WakeAllConditionVariable(&m_Data->m_ConditionVariable);
-		LeaveCriticalSection(&m_Data->m_CriticalSection);
+		// Woken with the mutex held: a waiter that wakes takes the mutex, and sees the new state, once this returns
+		m_Data->m_ConditionVariable.notify_all();
 	}
 
 	void RenderThread::Tick()

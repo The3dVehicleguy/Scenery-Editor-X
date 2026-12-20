@@ -30,19 +30,43 @@
  */
 #include "thread.h"
 
+#if defined(_WIN32)
+	#ifndef WIN32_LEAN_AND_MEAN
+		#define WIN32_LEAN_AND_MEAN
+	#endif
+	#ifndef NOMINMAX
+		#define NOMINMAX
+	#endif
+	#include <windows.h>
+#elif defined(__linux__) || defined(__APPLE__)
+	#include <pthread.h>
+#endif
+
 // -------------------------------------------------------
 
 namespace SceneryEditorX
 {
-	Thread::Thread(const std::string &name) { this->m_Name = name; }
+	Thread::Thread(const std::string &name) : m_Name(name) {}
 
-    void Thread::SetName(const std::string &name)
+	void Thread::SetName(const std::string &name)
 	{
-	    const HANDLE threadHandle = m_Thread.native_handle();
-		const std::wstring str(name.begin(), name.end());
-		SetThreadDescription(threadHandle, str.c_str());
-        SetThreadAffinityMask(threadHandle, 8);
-        this->m_Name = name;
+		m_Name = name;
+	}
+
+	void Thread::NameCurrentThread(const std::string &name)
+	{
+#if defined(_WIN32)
+		const std::wstring wideName(name.begin(), name.end());
+		SetThreadDescription(GetCurrentThread(), wideName.c_str());
+		SetThreadAffinityMask(GetCurrentThread(), 8);
+#elif defined(__APPLE__)
+		pthread_setname_np(name.c_str());
+#elif defined(__linux__)
+		// Linux refuses a name longer than 15 bytes outright, so it keeps the first 15
+		pthread_setname_np(pthread_self(), name.substr(0, 15).c_str());
+#else
+		(void)name;
+#endif
 	}
 
     void Thread::Join()
@@ -51,16 +75,37 @@ namespace SceneryEditorX
             m_Thread.join();
     }
 
-    ThreadSignal::ThreadSignal(const std::string &name, const bool manualReset)
-    {
-        const std::wstring str(name.begin(), name.end());
-        m_SignalHandle = CreateEventW(nullptr, manualReset ? TRUE : FALSE, FALSE, str.c_str());
-    }
-
-    void ThreadSignal::Wait() const { WaitForSingleObject(m_SignalHandle, INFINITE); }
-    void ThreadSignal::Signal() const { SetEvent(m_SignalHandle); }
-    void ThreadSignal::Reset() const { ResetEvent(m_SignalHandle); }
     std::thread::id Thread::GetThreadID() const { return m_Thread.get_id(); }
+
+    // -------------------------------------------------------
+
+	ThreadSignal::ThreadSignal(const std::string &name, const bool manualReset) : m_Name(name), m_ManualReset(manualReset)
+	{
+	}
+
+	void ThreadSignal::Wait() const
+	{
+		std::unique_lock lock(m_Mutex);
+		m_Condition.wait(lock, [this] { return m_Signaled; });
+		if (!m_ManualReset)
+			m_Signaled = false;
+	}
+
+	void ThreadSignal::Signal() const
+	{
+		std::lock_guard lock(m_Mutex);
+		m_Signaled = true;
+		if (m_ManualReset)
+			m_Condition.notify_all();
+		else
+			m_Condition.notify_one();
+	}
+
+	void ThreadSignal::Reset() const
+	{
+		std::lock_guard lock(m_Mutex);
+		m_Signaled = false;
+	}
 
 }
 
