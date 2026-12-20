@@ -30,6 +30,7 @@
  */
 #pragma once
 #include "vulkan_support.h"
+#include <SceneryEditorX/renderer/attachment_load.h>
 #include <array>
 #include <colors.h>
 #include <limits>
@@ -75,13 +76,10 @@ namespace SceneryEditorX
 	constexpr uint32_t MIP_LIST							= std::numeric_limits<uint32_t>::max();
 	constexpr uint32_t ALL_MIPS							= std::numeric_limits<uint32_t>::max();
 
-	/** Sentinel passed to pso.clear_depth to instruct the pipeline to LOAD existing depth rather than clear it. */
-	inline constexpr float RHI_DEPTH_LOAD				= -1.0f;
-	inline constexpr float DEPTH_LOAD					= RHI_DEPTH_LOAD;
-	inline constexpr float DEPTH_DONT_CARE				= std::numeric_limits<float>::max();
-
-	const Color COLOR_DONT_CARE							= Color(std::numeric_limits<float>::max(), 0.0f, 0.0f, 0.0f);
-	const Color COLOR_LOAD								= Color(std::numeric_limits<float>::infinity(), 0.0f, 0.0f, 0.0f);
+	// RHI_DEPTH_LOAD, DEPTH_LOAD and DEPTH_DONT_CARE, the color sentinels' components and what a pass does with each
+	// clear value are in attachment_load.h, which the unit tests can build without Vulkan.
+	const Color COLOR_DONT_CARE							= Color(COLOR_DONT_CARE_RED, 0.0f, 0.0f, 0.0f);
+	const Color COLOR_LOAD								= Color(COLOR_LOAD_RED, 0.0f, 0.0f, 0.0f);
 
 	inline constexpr uint32_t STENCIL_DONT_CARE			= std::numeric_limits<uint32_t>::max();
 	inline constexpr uint32_t STENCIL_LOAD				= std::numeric_limits<uint32_t>::infinity();

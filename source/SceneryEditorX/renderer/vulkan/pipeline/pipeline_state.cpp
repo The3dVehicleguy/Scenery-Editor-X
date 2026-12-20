@@ -258,17 +258,17 @@ namespace SceneryEditorX
 
 	bool PipelineState::HasClearValues() const
 	{
-		if (clearDepth != RHI_DEPTH_LOAD && clearDepth != DEPTH_DONT_CARE)
+		// Read as BeginRenderPass reads them, so CanContinueRenderPass never continues a pass this pipeline would clear
+		if (GetDepthAttachmentLoad(clearDepth) == AttachmentLoad::Clear)
 			return true;
 
+		// The stencil is loaded or cleared with the depth; a stencil clear value still counts, to be safe
 		if (clearStencil != STENCIL_LOAD && clearStencil != STENCIL_DONT_CARE)
 			return true;
 
 		for (const PipelineStateColor& color : clearColor)
 		{
-			// Only RHI_COLOR_LOAD loads, as BeginRenderPass reads it (GetColorLoadOp): any other color is a clear, even
-			// with a negative alpha, so CanContinueRenderPass never continues a pass this pipeline would clear
-			if (color.r != RHI_COLOR_LOAD.r || color.g != RHI_COLOR_LOAD.g || color.b != RHI_COLOR_LOAD.b || color.a != RHI_COLOR_LOAD.a)
+			if (GetColorAttachmentLoad(color) == AttachmentLoad::Clear)
 				return true;
 		}
 
