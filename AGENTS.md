@@ -186,7 +186,10 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   stored, a second store replaces the first in place, a new pass lets the last one's values go, and the pass number's
   wrap matches no older or unwritten slot), and which draw-data entry a draw call's world matrix is read back from
   (`renderer/draw_data_slot.h`, header only, tag `[draw-data]`: only the entries written this frame, none of another
-  frame's region, and none once the region is full).
+  frame's region, and none once the region is full), and what a render pass does with each clear value
+  (`renderer/attachment_load.h`, header only, tag `[attachment-load]`: the color and depth load / don't-care sentinels,
+  exact matches only, -0 and NaN compared as floats are; `CommandList::BeginRenderPass` and
+  `PipelineState::HasClearValues` both decide through it).
   Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
@@ -350,6 +353,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
 ENV=source/SceneryEditorX/environment
 g++ -std=c++20 -O2 -pthread $INCS source/Tests/environment_tests/ParityScenarioTests.cpp \
     source/Tests/environment_tests/EnvironmentTests.cpp source/Tests/environment_tests/PassCacheTests.cpp \
+    source/Tests/environment_tests/AttachmentLoadTests.cpp \
     $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
     $ENV/surface_weather.cpp $ENV/season_model.cpp $ENV/sky_conditions.cpp $ENV/environment_state.cpp \
     $ENV/environment.cpp $ENV/sky_light.cpp $ENV/atmosphere_params.cpp source/SceneryEditorX/renderer/renderer_quality.cpp \

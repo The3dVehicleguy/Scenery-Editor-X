@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include <SceneryEditorX/renderer/attachment_load.h>
 #include <SceneryEditorX/renderer/renderer_declarations.h>
 #include <SceneryEditorX/renderer/vulkan/render_data.h>
 #include <xMath/includes/colors.h>
@@ -92,35 +93,24 @@ namespace SceneryEditorX
 	};
 
 	// The "load, don't clear" sentinel color: this exact value loads, any other color is cleared to (BeginRenderPass).
-	inline constexpr PipelineStateColor RHI_COLOR_LOAD{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = -1.0f };
-
-	/**
-	 * @brief What a render pass does with an attachment's contents when it begins: keeps them (Load), may discard them
-	 * (DontCare) or clears them to the pipeline state's value (Clear).
-	 */
-	enum class AttachmentLoad : uint8_t
-	{
-		Load,
-		DontCare,
-		Clear
-	};
+	inline constexpr PipelineStateColor RHI_COLOR_LOAD{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = COLOR_LOAD_ALPHA };
 
 	/**
 	 * @brief What a render pass does with a color target, from the pipeline state's clear color for it.
 	 * @param color A PipelineState::clearColor entry.
 	 * @return Load for RHI_COLOR_LOAD and the older COLOR_LOAD, DontCare for COLOR_DONT_CARE, Clear for any other color.
 	 * @note CommandList::BeginRenderPass and PipelineState::HasClearValues both read clear colors through this, so a
-	 * pipeline that would clear a target never continues another pipeline's pass.
+	 * pipeline that would clear a target never continues another pipeline's pass. The rule itself, and
+	 * GetDepthAttachmentLoad for the depth, are in attachment_load.h (EnvironmentTests, tag [attachment-load]).
 	 */
-	[[nodiscard]] AttachmentLoad GetColorAttachmentLoad(const PipelineStateColor &color);
+	[[nodiscard]] constexpr AttachmentLoad GetColorAttachmentLoad(const PipelineStateColor &color) noexcept
+	{
+		return GetColorAttachmentLoad(color.r, color.g, color.b, color.a);
+	}
 
-	/**
-	 * @brief What a render pass does with the depth target (and the stencil, loaded or cleared with it).
-	 * @param depth PipelineState::clearDepth.
-	 * @return Load for DEPTH_LOAD (RHI_DEPTH_LOAD), DontCare for DEPTH_DONT_CARE, Clear for any other depth.
-	 * @note Read by CommandList::BeginRenderPass and PipelineState::HasClearValues alike.
-	 */
-	[[nodiscard]] AttachmentLoad GetDepthAttachmentLoad(float depth);
+	// RHI_COLOR_LOAD is spelled here and recognized in attachment_load.h: keep the two in step
+	static_assert(GetColorAttachmentLoad(RHI_COLOR_LOAD) == AttachmentLoad::Load, "RHI_COLOR_LOAD must load");
+	static_assert(GetColorAttachmentLoad(PipelineStateColor{}) == AttachmentLoad::Clear, "a default PipelineStateColor clears to black");
 
 	/**
 	 * @class PipelineState

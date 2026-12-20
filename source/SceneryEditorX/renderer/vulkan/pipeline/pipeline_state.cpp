@@ -256,27 +256,6 @@ namespace SceneryEditorX
 		(void)Validate(*this);
 	}
 
-	AttachmentLoad GetColorAttachmentLoad(const PipelineStateColor &color)
-	{
-		// Exact matches only: any other color, even one with a negative alpha, is a color to clear to. Compared with ==,
-		// as xMath::Color's != gives the same answer as its ==.
-		const xMath::Color value = color.ToColor();
-		if (value == COLOR_DONT_CARE)
-			return AttachmentLoad::DontCare;
-		if (value == RHI_COLOR_LOAD.ToColor() || value == COLOR_LOAD)
-			return AttachmentLoad::Load;
-		return AttachmentLoad::Clear;
-	}
-
-	AttachmentLoad GetDepthAttachmentLoad(const float depth)
-	{
-		if (depth == DEPTH_DONT_CARE)
-			return AttachmentLoad::DontCare;
-		if (depth == DEPTH_LOAD)
-			return AttachmentLoad::Load;
-		return AttachmentLoad::Clear;
-	}
-
 	bool PipelineState::HasClearValues() const
 	{
 		// Read as BeginRenderPass reads them, so CanContinueRenderPass never continues a pass this pipeline would clear

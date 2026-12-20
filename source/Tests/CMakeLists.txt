@@ -493,6 +493,7 @@ ADD_EXECUTABLE(EnvironmentTests
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/ParityScenarioTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/EnvironmentTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/PassCacheTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/AttachmentLoadTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/parity_scenario.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/solar_position.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/surface_weather.cpp
