@@ -36,7 +36,11 @@
 namespace SceneryEditorX
 {
 
-	static std::thread::id s_RenderThreadID;
+	/**
+	 * @brief The render thread's id, read by IsCurrentThreadRT() on any thread while Run() and Terminate() change it:
+	 * atomic, so no read races a write.
+	 */
+	static std::atomic<std::thread::id> s_RenderThreadID;
 
 	// -------------------------------------------------------
 
@@ -54,8 +58,16 @@ namespace SceneryEditorX
 	{
 		m_IsRunning = true;
 		if (m_ThreadingPolicy == ThreadingPolicy::MultiThreaded)
-			m_RenderThread.Dispatch(Renderer::RenderThreadFunc, this);
+		{
+			// The render thread records its own id before its first frame, so it never asks IsCurrentThreadRT() before
+			// the id is set
+			m_RenderThread.Dispatch([this] {
+				s_RenderThreadID = std::this_thread::get_id();
+				Renderer::RenderThreadFunc(this);
+			});
+		}
 
+		// The same id again, so the main thread sees it as soon as Run() returns (or an empty id when single-threaded)
 		s_RenderThreadID = m_RenderThread.GetThreadID();
 	}
 
@@ -128,13 +140,14 @@ namespace SceneryEditorX
 
 	bool RenderThread::IsCurrentThreadRT()
 	{
-		SEDX_CORE_VERIFY(s_RenderThreadID != std::thread::id());
-		return s_RenderThreadID == std::this_thread::get_id();
+		const std::thread::id renderThreadID = s_RenderThreadID.load();
+		SEDX_CORE_VERIFY(renderThreadID != std::thread::id());
+		return renderThreadID == std::this_thread::get_id();
 	}
 
 	std::thread::id RenderThread::GetRenderThreadID()
 	{
-		return s_RenderThreadID;
+		return s_RenderThreadID.load();
 	}
 
 } // namespace SceneryEditorX

@@ -148,7 +148,7 @@ versions.
 
 ### Fixed
 
-- **The render thread hand-off builds on Linux and macOS** (0.2.241.742). The lock that keeps the main thread's work
+- **The render thread hand-off builds on Linux and macOS** (0.2.242.743). The lock that keeps the main thread's work
   and the render thread's frames from overlapping (`RenderThread::Wait` / `WaitAndSet` / `Set`) was a Win32 critical
   section and condition variable with no other path, so `core/threading/render_thread.cpp` didn't compile on Linux or
   macOS. It now uses `std::mutex` + `std::condition_variable` on every platform, with the same Idle / Kick / Busy
@@ -156,7 +156,8 @@ versions.
   microseconds more, and frame times don't change. `Thread` names its thread on all three platforms, UTF-8 names
   included (pthread on Linux and macOS; on Windows it is still pinned to logical processor 3, now only where the
   process may run on it), `ThreadSignal` is a standard-library event instead of a Win32 named event, `RenderThread`'s
-  running flag is atomic, and its hand-off state is no longer leaked. For developers: the hand-off is
+  running flag and the render thread's id are atomic (the render thread records its id before its first frame), and
+  its hand-off state is no longer leaked. For developers: the hand-off is
   `core/threading/render_handoff.h` (standard library only), and `EnvironmentTests` tests it, `Thread` and
   `ThreadSignal` on Linux, macOS and Windows (`RenderThreadTests.cpp`, tag `[render-thread]`).
 - **Damaged uncompressed DDS textures no longer crash the editor** (0.2.230.731). A 24- or 32-bit DDS whose header

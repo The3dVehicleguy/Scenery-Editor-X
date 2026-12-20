@@ -91,7 +91,8 @@ namespace SceneryEditorX
 		static bool IsCurrentThreadRT();
 
 		/**
-		 * @brief The render thread's id, recorded by Run() before the first frame is kicked.
+		 * @brief The render thread's id, recorded by the render thread itself before its first frame and by Run() before
+		 * it returns; safe to read on any thread.
 		 * @return The id, or an empty std::thread::id when no render thread runs (ThreadingPolicy::SingleThreaded, or
 		 * before Run() and after Terminate()).
 		 */
