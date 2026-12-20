@@ -82,7 +82,12 @@ namespace SceneryEditorX
 	const Color COLOR_LOAD								= Color(COLOR_LOAD_RED, 0.0f, 0.0f, 0.0f);
 
 	inline constexpr uint32_t STENCIL_DONT_CARE			= std::numeric_limits<uint32_t>::max();
-	inline constexpr uint32_t STENCIL_LOAD				= std::numeric_limits<uint32_t>::infinity();
+	/**
+	 * @brief The default PipelineState::clearStencil: no stencil value of the pipeline's own. The stencil is loaded or
+	 * cleared with the depth (CommandList::BeginRenderPass), and a clear writes PipelineState::clearStencil, so this
+	 * must stay 0.
+	 */
+	inline constexpr uint32_t STENCIL_LOAD				= 0;
 
 	/** Maximum simultaneous colour render targets in a PipelineState. */
 	inline constexpr uint32_t MAX_RENDER_TARGET_COUNT	= 8;

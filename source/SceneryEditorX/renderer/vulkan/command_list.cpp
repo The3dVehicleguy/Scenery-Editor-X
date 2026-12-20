@@ -1096,7 +1096,10 @@ namespace SceneryEditorX
 		if (!m_RenderPassActive)
 			return;
 
-		vkCmdEndRendering(m_CmdBuffer);
+		// A pass only opens on this list's buffer (BeginRenderPass), whose handle is set once at allocation, so it is live
+		// here; checked anyway, as the sticky-invalid paths call this while giving up on the list
+		if (m_CmdBuffer != VK_NULL_HANDLE)
+			vkCmdEndRendering(m_CmdBuffer);
 		m_RenderPassActive = false;
 	}
 

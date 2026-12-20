@@ -176,7 +176,10 @@ namespace SceneryEditorX
 		 */
 		VkCommandBuffer GetCommandBuffer() const { return m_CmdBuffer; }
 
-		/* @brief End the current render pass. */
+		/**
+		 * @brief End the current render pass, if one is open.
+		 * @note Safe to call at any time: it does nothing without an open pass, and never records on a null command buffer.
+		 */
 		void EndRenderPass();
 
 		/**
