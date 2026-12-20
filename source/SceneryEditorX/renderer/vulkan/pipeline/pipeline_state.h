@@ -95,6 +95,34 @@ namespace SceneryEditorX
 	inline constexpr PipelineStateColor RHI_COLOR_LOAD{.r = 0.0f, .g = 0.0f, .b = 0.0f, .a = -1.0f };
 
 	/**
+	 * @brief What a render pass does with an attachment's contents when it begins: keeps them (Load), may discard them
+	 * (DontCare) or clears them to the pipeline state's value (Clear).
+	 */
+	enum class AttachmentLoad : uint8_t
+	{
+		Load,
+		DontCare,
+		Clear
+	};
+
+	/**
+	 * @brief What a render pass does with a color target, from the pipeline state's clear color for it.
+	 * @param color A PipelineState::clearColor entry.
+	 * @return Load for RHI_COLOR_LOAD and the older COLOR_LOAD, DontCare for COLOR_DONT_CARE, Clear for any other color.
+	 * @note CommandList::BeginRenderPass and PipelineState::HasClearValues both read clear colors through this, so a
+	 * pipeline that would clear a target never continues another pipeline's pass.
+	 */
+	[[nodiscard]] AttachmentLoad GetColorAttachmentLoad(const PipelineStateColor &color);
+
+	/**
+	 * @brief What a render pass does with the depth target (and the stencil, loaded or cleared with it).
+	 * @param depth PipelineState::clearDepth.
+	 * @return Load for DEPTH_LOAD (RHI_DEPTH_LOAD), DontCare for DEPTH_DONT_CARE, Clear for any other depth.
+	 * @note Read by CommandList::BeginRenderPass and PipelineState::HasClearValues alike.
+	 */
+	[[nodiscard]] AttachmentLoad GetDepthAttachmentLoad(float depth);
+
+	/**
 	 * @class PipelineState
 	 * @brief High-level, API-agnostic descriptor for a graphics or compute pipeline.
 	 *
@@ -113,6 +141,13 @@ namespace SceneryEditorX
 		/* @brief Prepares the pipeline state for use. */
 		void Prepare();
 
+		/**
+		 * @brief Whether beginning a render pass with this pipeline state would clear an attachment.
+		 * @return True when GetDepthAttachmentLoad or GetColorAttachmentLoad gives Clear, or the stencil has a clear value.
+		 * @note Every color slot counts, bound or not, while BeginRenderPass reads only the bound ones. Unset slots hold
+		 * RHI_COLOR_LOAD (the constructor), so only a clear color written to an unbound slot makes this stricter than
+		 * BeginRenderPass: safe, as the pipeline then begins its own pass.
+		 */
 		[[nodiscard]] bool HasClearValues() const;
 		[[nodiscard]] bool IsGraphics() const;
 		[[nodiscard]] bool IsCompute() const;

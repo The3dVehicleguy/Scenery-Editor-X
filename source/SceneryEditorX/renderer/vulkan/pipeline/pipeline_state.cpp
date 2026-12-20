@@ -256,19 +256,40 @@ namespace SceneryEditorX
 		(void)Validate(*this);
 	}
 
+	AttachmentLoad GetColorAttachmentLoad(const PipelineStateColor &color)
+	{
+		// Exact matches only: any other color, even one with a negative alpha, is a color to clear to. Compared with ==,
+		// as xMath::Color's != gives the same answer as its ==.
+		const xMath::Color value = color.ToColor();
+		if (value == COLOR_DONT_CARE)
+			return AttachmentLoad::DontCare;
+		if (value == RHI_COLOR_LOAD.ToColor() || value == COLOR_LOAD)
+			return AttachmentLoad::Load;
+		return AttachmentLoad::Clear;
+	}
+
+	AttachmentLoad GetDepthAttachmentLoad(const float depth)
+	{
+		if (depth == DEPTH_DONT_CARE)
+			return AttachmentLoad::DontCare;
+		if (depth == DEPTH_LOAD)
+			return AttachmentLoad::Load;
+		return AttachmentLoad::Clear;
+	}
+
 	bool PipelineState::HasClearValues() const
 	{
-		if (clearDepth != RHI_DEPTH_LOAD && clearDepth != DEPTH_DONT_CARE)
+		// Read as BeginRenderPass reads them, so CanContinueRenderPass never continues a pass this pipeline would clear
+		if (GetDepthAttachmentLoad(clearDepth) == AttachmentLoad::Clear)
 			return true;
 
+		// The stencil is loaded or cleared with the depth; a stencil clear value still counts, to be safe
 		if (clearStencil != STENCIL_LOAD && clearStencil != STENCIL_DONT_CARE)
 			return true;
 
 		for (const PipelineStateColor& color : clearColor)
 		{
-			// Only RHI_COLOR_LOAD loads, as BeginRenderPass reads it (GetColorLoadOp): any other color is a clear, even
-			// with a negative alpha, so CanContinueRenderPass never continues a pass this pipeline would clear
-			if (color.r != RHI_COLOR_LOAD.r || color.g != RHI_COLOR_LOAD.g || color.b != RHI_COLOR_LOAD.b || color.a != RHI_COLOR_LOAD.a)
+			if (GetColorAttachmentLoad(color) == AttachmentLoad::Clear)
 				return true;
 		}
 
