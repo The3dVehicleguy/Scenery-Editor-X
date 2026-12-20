@@ -62,6 +62,11 @@ namespace SceneryEditorX
 
 		/** @brief Whether the render thread keeps taking frames. Terminate() clears it before it kicks the last one. */
 		bool IsRunning() const { return m_IsRunning; }
+
+		/**
+		 * @brief Stops the render thread: waits for the frame in flight, clears the running flag, kicks one last frame,
+		 * waits for it and joins the thread. Call it once, after Run().
+		 */
 		void Terminate();
 
 		/**
@@ -86,7 +91,16 @@ namespace SceneryEditorX
 
 		void Tick();
 		void BlockUntilRenderComplete();
+
+		/**
+		 * @brief Hands the next frame to the render thread (sets Kick), or renders it at once under
+		 * ThreadingPolicy::SingleThreaded.
+		 * @note Call it only while the render thread is Idle, after BlockUntilRenderComplete(): a kick set while a frame
+		 * is still Busy is overwritten when that frame sets Idle, and is lost.
+		 */
 		void Kick();
+
+		/** @brief One frame in lockstep: Tick(), Kick(), then BlockUntilRenderComplete(). Kick()'s note applies. */
 		void Pump();
 		static bool IsCurrentThreadRT();
 
