@@ -148,7 +148,7 @@ versions.
 
 ### Fixed
 
-- **VIEWPORT 2 no longer overwrites what the previous frame is still drawing** (0.2.232.733). With a second viewport
+- **VIEWPORT 2 no longer overwrites what the previous frame is still drawing** (0.2.236.737). With a second viewport
   open, its draw data (each object's position and material) went to the part of the draw-data buffer the frame before,
   still on the GPU, was reading. Whenever the number of objects drawn changed from one frame to the next (the camera
   moving, an edit), either viewport could draw some objects for a frame with another object's position or material.

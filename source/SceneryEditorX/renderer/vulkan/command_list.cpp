@@ -382,37 +382,21 @@ namespace SceneryEditorX
 	}
 
 	/**
-	 * @brief Convert a color to its corresponding Vulkan attachment load operation.
-	 * @param color the color to convert
-	 * @return the corresponding Vulkan attachment load operation
+	 * @brief The Vulkan load operation for what a pass does with an attachment.
+	 * @param load GetColorAttachmentLoad or GetDepthAttachmentLoad of the pipeline state's clear value, the reading
+	 * PipelineState::HasClearValues makes too.
+	 * @return VK_ATTACHMENT_LOAD_OP_LOAD, _DONT_CARE or _CLEAR.
 	 */
-	static VkAttachmentLoadOp GetColorLoadOp(const Color& color)
+	static VkAttachmentLoadOp GetVkLoadOp(const AttachmentLoad load)
 	{
-		if (color == COLOR_DONT_CARE)
-			return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-
-		// PipelineState marks "load" with RHI_COLOR_LOAD (alpha -1, also its default); COLOR_LOAD is the legacy sentinel
-		if (color == COLOR_LOAD || color == Color(RHI_COLOR_LOAD.r, RHI_COLOR_LOAD.g, RHI_COLOR_LOAD.b, RHI_COLOR_LOAD.a))
-			return VK_ATTACHMENT_LOAD_OP_LOAD;
-
+		switch (load)
+		{
+			case AttachmentLoad::Load:		return VK_ATTACHMENT_LOAD_OP_LOAD;
+			case AttachmentLoad::DontCare:	return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+			case AttachmentLoad::Clear:		break;
+		}
 		return VK_ATTACHMENT_LOAD_OP_CLEAR;
-	};
-
-	/**
-	 * @brief Convert a depth value to its corresponding Vulkan attachment load operation.
-	 * @param depth the depth value to convert
-	 * @return the corresponding Vulkan attachment load operation
-	 */
-	static VkAttachmentLoadOp GetDepthLoadOp(const float depth)
-	{
-		if (depth == DEPTH_DONT_CARE)
-			return VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-
-		if (depth == DEPTH_LOAD)
-			return VK_ATTACHMENT_LOAD_OP_LOAD;
-
-		return VK_ATTACHMENT_LOAD_OP_CLEAR;
-	};
+	}
 
 	/**
 	 * @brief The layout a pipeline state's depth target is attached in.
@@ -2238,9 +2222,7 @@ namespace SceneryEditorX
 					color_attachment.imageView = m_pso.isMultiview && rt->GetRenderTargetView_MultiView()
 						? static_cast<VkImageView>(rt->GetRenderTargetView_MultiView()) : static_cast<VkImageView>(rt->GetRenderTargetView(m_pso.renderTarget_ArrayIndex));
 					color_attachment.imageLayout = GetVkImageLayout(GetImageLayout(rt, 0));
-					// convert PipelineStateColor to Color for GetColorLoadOp
-					Color clearCol{ m_pso.clearColor[i].r, m_pso.clearColor[i].g, m_pso.clearColor[i].b, m_pso.clearColor[i].a };
-					color_attachment.loadOp = m_Load_Color_RenderTargets[i] ? VK_ATTACHMENT_LOAD_OP_LOAD : GetColorLoadOp(clearCol);
+					color_attachment.loadOp = m_Load_Color_RenderTargets[i] ? VK_ATTACHMENT_LOAD_OP_LOAD : GetVkLoadOp(GetColorAttachmentLoad(m_pso.clearColor[i]));
 					color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 					color_attachment.clearValue.color = { m_pso.clearColor[i].r, m_pso.clearColor[i].g, m_pso.clearColor[i].b, m_pso.clearColor[i].a };
 
@@ -2277,7 +2259,7 @@ namespace SceneryEditorX
 				? static_cast<VkImageView>(rt->GetDepthStencilView_MultiView()) : static_cast<VkImageView>(rt->GetDepthStencilView(m_pso.renderTarget_ArrayIndex));
 			attachment_depth_stencil.imageLayout = GetVkImageLayout(GetImageLayout(rt, 0));
 			// depth load op derived from the pso clearDepth sentinel
-			attachment_depth_stencil.loadOp = GetDepthLoadOp(m_pso.clearDepth);
+			attachment_depth_stencil.loadOp = GetVkLoadOp(GetDepthAttachmentLoad(m_pso.clearDepth));
 			attachment_depth_stencil.storeOp = m_pso.depthStencil_State->IsDepthWriteEnabled() ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_NONE;
 			storesDepth = attachment_depth_stencil.storeOp == VK_ATTACHMENT_STORE_OP_STORE;
 			attachment_depth_stencil.clearValue.depthStencil.depth   = m_pso.clearDepth;
@@ -2372,7 +2354,8 @@ namespace SceneryEditorX
 			return false;
 
 		// The stencil ops are the depth ones, chosen by the pass's first pipeline, and stencil state isn't compared here:
-		// a pipeline that tests (and may write) stencil begins its own pass
+		// a pipeline that tests (and may write) stencil begins its own pass. Vulkan reads and writes the stencil only while
+		// the stencil test is on, so this catches every pipeline that uses it.
 		if (next.depthStencil_State && next.depthStencil_State->IsStencilTestEnabled())
 			return false;
 
@@ -2398,6 +2381,8 @@ namespace SceneryEditorX
 				warnedStickyInvalidPipelineState = true;
 			}
 
+			// An open pass never outlives the pipeline state that began it
+			EndRenderPass();
 			m_Pipeline = nullptr;
 			m_NeedsDynamicBind = false;
 			m_ComputePushConstantsSet = false;
@@ -2415,6 +2400,7 @@ namespace SceneryEditorX
 				warnedDescriptorLayoutBuildFailed = true;
 			}
 
+			EndRenderPass();	// as above
 			m_Pipeline = nullptr;
 			m_NeedsDynamicBind = false;
 			m_ComputePushConstantsSet = false;
@@ -2533,6 +2519,9 @@ namespace SceneryEditorX
 				warnedGraphicsPipelineCreate = true;
 			}
 
+			// A pass this pipeline continued closes with it: nothing more is recorded in it, and the state that began it
+			// is cleared below
+			EndRenderPass();
 			m_NeedsDynamicBind = false;
 			m_pso = PipelineState{};
 			return;
