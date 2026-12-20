@@ -184,8 +184,9 @@ namespace SceneryEditorX
 	const uint32_t RESOLUTION_SHADOW_MIN = 128;
 	constexpr uint32_t RENDERER_RESOURCE_FRAME_LIFETIME = MAX_FRAMES_IN_FLIGHT;
 	// A draw-data region per resource index (DrawDataRegionStart): a frame writes its region once BeginFrame has waited
-	// for the frame that wrote it last, while the frame between them may still be on the GPU reading another. So the
-	// lifetime above must stay at least MAX_FRAMES_IN_FLIGHT, a region per frame in flight
+	// for the frame that wrote it last, while the frame between them may still be on the GPU reading another. The first
+	// assert holds by the definition above: it is there for whoever changes that definition
+	static_assert(RENDERER_RESOURCE_FRAME_LIFETIME >= MAX_FRAMES_IN_FLIGHT, "the draw data needs a region per frame in flight");
 	static_assert(static_cast<uint64_t>(RENDERER_RESOURCE_FRAME_LIFETIME) * RENDERER_MAX_DRAW_CALLS <=
 		static_cast<uint64_t>(MAX_DRAW_CALLS) * DRAW_DATA_BUFFER_COUNT, "the draw-data buffer must hold every region");
 
