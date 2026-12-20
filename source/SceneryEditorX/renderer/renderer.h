@@ -252,6 +252,8 @@ namespace SceneryEditorX
 		 * @param isTransparent Whether the mesh is transparent.
 		 * @param pickId Editor pick id of the drawing entity (ScenePicking::GetPickId), 0 when it can't be picked.
 		 * @return Index of the written draw data.
+		 * @note Render thread only, from UpdateDrawCalls: the draw data and its count are plain statics, read by the upload
+		 * and GetDrawCallWorld later in the same Tick.
 		 */
 		static uint32_t WriteDrawData(const xMath::Matrix& transform, const xMath::Matrix &prevTransform = xMath::Matrix::IDENTITY, uint32_t matIndex = 0, uint32_t isTransparent = 0, uint32_t pickId = 0);
 
@@ -260,6 +262,7 @@ namespace SceneryEditorX
 		 * @param drawCall A draw call of the view being recorded.
 		 * @return Its draw data's transform, or its entity's GetMatrix() when the draw data ran out of room.
 		 * @note Saves the walk up the parents GetMatrix() makes again for every draw.
+		 * @note Render thread only, while recording the passes of the Tick that wrote the draw data (WriteDrawData).
 		 */
 		static xMath::Matrix GetDrawCallWorld(const Renderer_DrawCall &drawCall);
 
@@ -1308,8 +1311,7 @@ namespace SceneryEditorX
 		// Bindless
 		// bindless draw data
 		static std::array<ShaderBuffer_DrawData, RENDERER_MAX_DRAW_CALLS> m_DrawData_CPU; // Staging area for draw data written by the CPU; copied to GPU buffer each frame
-		static std::mutex m_MutexRenderables; // Mutex to protect access to m_DrawData_CPU and m_DrawData_Count during scene submission from multiple threads
-		static uint32_t m_DrawData_Count; // Number of draw data entries written for the current frame; used to determine how many to copy to GPU and how many draw calls to issue
+		static uint32_t m_DrawData_Count; // Number of draw data entries written for the current frame; used to determine how many to copy to GPU and how many draw calls to issue. Render thread only, like m_DrawData_CPU (WriteDrawData)
 
 		// Array of pointers to all textures used by the renderer, indexed by material parameters; bound as a bindless array in shaders
 		static std::array<ImageResource*, MAX_MATERIAL_TEXTURES> m_Bindless_Textures;
