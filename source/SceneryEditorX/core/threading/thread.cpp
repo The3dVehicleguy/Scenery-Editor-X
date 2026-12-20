@@ -56,7 +56,15 @@ namespace SceneryEditorX
 	void Thread::NameCurrentThread(const std::string &name)
 	{
 #if defined(_WIN32)
-		const std::wstring wideName(name.begin(), name.end());
+		// The name is UTF-8, as on Linux and macOS; bytes that aren't valid UTF-8 become U+FFFD
+		std::wstring wideName;
+		const int nameBytes = static_cast<int>(name.size());
+		const int wideLength = MultiByteToWideChar(CP_UTF8, 0, name.data(), nameBytes, nullptr, 0);
+		if (wideLength > 0)
+		{
+			wideName.resize(static_cast<size_t>(wideLength));
+			MultiByteToWideChar(CP_UTF8, 0, name.data(), nameBytes, wideName.data(), wideLength);
+		}
 		SetThreadDescription(GetCurrentThread(), wideName.c_str());
 
 		// Pinned to logical processor 3 as Thread always has, but only where the process may run there: with fewer than

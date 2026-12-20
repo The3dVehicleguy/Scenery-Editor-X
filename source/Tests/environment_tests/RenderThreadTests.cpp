@@ -77,9 +77,14 @@ namespace
 		PWSTR description = nullptr;
 		if (FAILED(GetThreadDescription(GetCurrentThread(), &description)))
 			return {};
+		// Back to UTF-8, to compare with the name Thread was given
 		std::string name;
-		for (const wchar_t *character = description; *character != L'\0'; ++character)
-			name += static_cast<char>(*character);
+		const int length = WideCharToMultiByte(CP_UTF8, 0, description, -1, nullptr, 0, nullptr, nullptr);
+		if (length > 1)
+		{
+			name.resize(static_cast<size_t>(length - 1));
+			WideCharToMultiByte(CP_UTF8, 0, description, -1, name.data(), length, nullptr, nullptr);
+		}
 		LocalFree(description);
 		return name;
 #elif defined(__linux__) || defined(__APPLE__)
@@ -278,11 +283,9 @@ TEST_CASE("Thread: a name cut to Linux's 15 bytes keeps whole UTF-8 characters",
 
 #if defined(__linux__)
 	CHECK(insideName == "Render thread ");
-#elif defined(__APPLE__)
+#elif defined(_WIN32) || defined(__APPLE__)
+	// Kept whole: Windows converts it to UTF-16 and back
 	CHECK(insideName == threadName);
-#elif defined(_WIN32)
-	// Windows widens each byte on its own, so only check that the thread was named
-	CHECK(insideName.rfind("Render thread ", 0) == 0);
 #endif
 }
 

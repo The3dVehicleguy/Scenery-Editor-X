@@ -71,8 +71,9 @@ namespace SceneryEditorX
 		}
 
 		/**
-		 * @brief Sets the name the thread takes when Dispatch() starts it.
-		 * @param name The thread's name.
+		 * @brief Sets the name the thread takes when Dispatch() starts it. A thread that is already running keeps the
+		 * name it started with: this does not rename it.
+		 * @param name The thread's name, in UTF-8.
 		 */
 		void SetName(const std::string &name);
 		void Join();
@@ -81,10 +82,10 @@ namespace SceneryEditorX
 
 	private:
 		/**
-		 * @brief Names the calling thread: SetThreadDescription (plus the processor 3 pin where the process may run there)
-		 * on Windows, pthread_setname_np on Linux (at most 15 bytes, all Linux keeps, without splitting a UTF-8
-		 * character) and macOS.
-		 * @param name The thread's name.
+		 * @brief Names the calling thread: SetThreadDescription (converted to UTF-16, plus the processor 3 pin where the
+		 * process may run there) on Windows, pthread_setname_np on Linux (at most 15 bytes, all Linux keeps, without
+		 * splitting a UTF-8 character) and macOS.
+		 * @param name The thread's name, in UTF-8.
 		 */
 		static void NameCurrentThread(const std::string &name);
 
