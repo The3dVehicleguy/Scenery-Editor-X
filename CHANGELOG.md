@@ -159,6 +159,7 @@ versions.
   clone was written, the Project Hub checked its folder again, found the one the clone had just made and showed "already
   exists there" until the project opened. The folder a clone made is now its own while its project opens, and the
   Clone button stays off meanwhile.
+
 ## 0.2.197.698 - 2026-11-30
 
 ### Added
