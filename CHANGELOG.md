@@ -148,6 +148,13 @@ versions.
 
 ### Fixed
 
+- **VIEWPORT 2 no longer overwrites what the previous frame is still drawing** (0.2.236.737). With a second viewport
+  open, its draw data (each object's position and material) went to the part of the draw-data buffer the frame before,
+  still on the GPU, was reading. Whenever the number of objects drawn changed from one frame to the next (the camera
+  moving, an edit), either viewport could draw some objects for a frame with another object's position or material.
+  Every view now writes its own frame's part of the buffer, VIEWPORT 2 after the main viewport. For developers:
+  `Renderer::Tick` chooses the frame's region once, before its first draw call (`DrawDataRegionStart` in
+  `renderer/draw_data_slot.h`; std-only, `EnvironmentTests` tag `[draw-data]`).
 - **Damaged uncompressed DDS textures no longer crash the editor** (0.2.230.731). A 24- or 32-bit DDS whose header
   gives a color channel all 32 bits of the pixel stopped the editor while its scenery pack loaded (a divide by zero),
   and a channel wider than 24 bits or one whose mask has gaps read the wrong brightness. Such a file now reads each
