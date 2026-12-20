@@ -37,6 +37,24 @@
 namespace SceneryEditorX
 {
 	/**
+	 * @brief The buffer index of the first entry of the draw-data region a frame writes (Renderer::Tick).
+	 *
+	 * The frames in flight take turns over regions of the draw-data buffer, by the renderer's resource index. Renderer::Tick
+	 * picks the frame's region once, before the frame's first draw call, and every view the frame draws writes that one
+	 * region: the main view from its first entry, then each extra view (Renderer::RenderExtraViews) after the entries
+	 * before it. Tick advances the resource index between the main view and the extra views, so a region worked out again
+	 * from the index there is another frame's: the one the frame before this one wrote, which may still be on the GPU.
+	 *
+	 * @param resourceIndex The renderer's resource index when the frame began.
+	 * @param capacity The region's entries.
+	 * @return The buffer index of the region's first entry.
+	 */
+	[[nodiscard]] constexpr uint32_t DrawDataRegionStart(const uint32_t resourceIndex, const uint32_t capacity)
+	{
+		return resourceIndex * capacity;
+	}
+
+	/**
 	 * @brief Which entry of this frame's draw-data region holds a draw call's world matrix (Renderer::GetDrawCallWorld).
 	 *
 	 * Renderer::WriteDrawData writes a region of the draw-data buffer per frame in flight and returns each draw call its
