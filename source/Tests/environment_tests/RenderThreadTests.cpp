@@ -265,6 +265,27 @@ TEST_CASE("Thread: Dispatch runs the function with its arguments and names the t
 	thread.Join();
 }
 
+TEST_CASE("Thread: a name cut to Linux's 15 bytes keeps whole UTF-8 characters", "[environment][render-thread]")
+{
+	// "e" with an acute accent (two bytes, C3 A9) sits on bytes 14 and 15: a plain 15-byte cut would keep half of it
+	const std::string threadName = "Render thread \xC3\xA9!";
+	REQUIRE(threadName.size() == 17u);
+
+	std::string insideName;
+	Thread thread(threadName);
+	thread.Dispatch([&] { insideName = GetCurrentThreadName(); });
+	thread.Join();
+
+#if defined(__linux__)
+	CHECK(insideName == "Render thread ");
+#elif defined(__APPLE__)
+	CHECK(insideName == threadName);
+#elif defined(_WIN32)
+	// Windows widens each byte on its own, so only check that the thread was named
+	CHECK(insideName.rfind("Render thread ", 0) == 0);
+#endif
+}
+
 TEST_CASE("Thread: SetName names the next thread Dispatch starts", "[environment][render-thread]")
 {
 	std::string insideName;

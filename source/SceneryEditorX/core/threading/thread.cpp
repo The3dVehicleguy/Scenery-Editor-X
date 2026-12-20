@@ -58,12 +58,23 @@ namespace SceneryEditorX
 #if defined(_WIN32)
 		const std::wstring wideName(name.begin(), name.end());
 		SetThreadDescription(GetCurrentThread(), wideName.c_str());
-		SetThreadAffinityMask(GetCurrentThread(), 8);
+
+		// Pinned to logical processor 3 as Thread always has, but only where the process may run there: with fewer than
+		// 4 logical processors, or a narrower process affinity, the pin would fail and the thread stays unpinned anyway
+		constexpr DWORD_PTR PINNED_PROCESSOR = DWORD_PTR(1) << 3;
+		DWORD_PTR processMask = 0;
+		DWORD_PTR systemMask = 0;
+		if (GetProcessAffinityMask(GetCurrentProcess(), &processMask, &systemMask) && (processMask & PINNED_PROCESSOR) != 0)
+			SetThreadAffinityMask(GetCurrentThread(), PINNED_PROCESSOR);
 #elif defined(__APPLE__)
 		pthread_setname_np(name.c_str());
 #elif defined(__linux__)
-		// Linux refuses a name longer than 15 bytes outright, so it keeps the first 15
-		pthread_setname_np(pthread_self(), name.substr(0, 15).c_str());
+		// Linux refuses a name longer than 15 bytes outright, so it keeps the first 15, cut back to where a UTF-8
+		// character starts so no character is split
+		size_t length = name.size() < 15 ? name.size() : 15;
+		while (length > 0 && length < name.size() && (static_cast<unsigned char>(name[length]) & 0xC0) == 0x80)
+			--length;
+		pthread_setname_np(pthread_self(), name.substr(0, length).c_str());
 #else
 		(void)name;
 #endif

@@ -53,7 +53,8 @@ namespace SceneryEditorX
 		 * @brief Starts the thread, which takes this Thread's name and then runs func(args...).
 		 *
 		 * The new thread names itself before it calls func, because macOS can only name the calling thread. On Windows
-		 * it also pins itself to logical processor 3, as the render thread always has been.
+		 * every Thread also pins itself to logical processor 3, as Thread always has (the render thread is its only
+		 * user), when the process may run on that processor.
 		 * @param func The function the thread runs.
 		 * @param args The arguments, copied into the thread like std::thread's.
 		 */
@@ -80,8 +81,9 @@ namespace SceneryEditorX
 
 	private:
 		/**
-		 * @brief Names the calling thread: SetThreadDescription (plus the processor 3 pin) on Windows, pthread_setname_np
-		 * on Linux (the first 15 bytes, all Linux keeps) and macOS.
+		 * @brief Names the calling thread: SetThreadDescription (plus the processor 3 pin where the process may run there)
+		 * on Windows, pthread_setname_np on Linux (at most 15 bytes, all Linux keeps, without splitting a UTF-8
+		 * character) and macOS.
 		 * @param name The thread's name.
 		 */
 		static void NameCurrentThread(const std::string &name);
