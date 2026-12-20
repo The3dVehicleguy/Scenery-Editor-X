@@ -32,6 +32,7 @@
 #include "xp_apt_geometry.h"
 #include "xp_assets.h"
 #include "xp_block_compress.h"
+#include "xp_dds_format.h"
 #include "xp_dsf.h"
 #include "xp_text.h"
 #include <SceneryEditorX/filesystem/vfs.h>
