@@ -338,6 +338,28 @@ TEST_CASE("Thread: a name cut to Linux's 15 bytes keeps whole UTF-8 characters",
 #endif
 }
 
+TEST_CASE("Thread: a name cut to macOS's 63 bytes keeps whole UTF-8 characters", "[environment][render-thread]")
+{
+	// 62 letters, then "e" with an acute accent (C3 A9) on bytes 63 and 64: macOS leaves a thread unnamed when its name
+	// has 64 bytes or more, and a plain 63-byte cut would keep half of the accented letter
+	const std::string letters(62, 'a');
+	const std::string threadName = letters + "\xC3\xA9xyz";
+	REQUIRE(threadName.size() == 67u);
+
+	std::string insideName;
+	Thread thread(threadName);
+	thread.Dispatch([&] { insideName = GetCurrentThreadName(); });
+	thread.Join();
+
+#if defined(__APPLE__)
+	CHECK(insideName == letters);
+#elif defined(__linux__)
+	CHECK(insideName == letters.substr(0, 15));
+#elif defined(_WIN32)
+	CHECK(insideName == threadName);
+#endif
+}
+
 TEST_CASE("Thread: SetName names the next thread Dispatch starts", "[environment][render-thread]")
 {
 	std::string insideName;

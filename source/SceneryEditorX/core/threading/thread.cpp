@@ -46,6 +46,26 @@
 
 namespace SceneryEditorX
 {
+#if defined(__linux__) || defined(__APPLE__)
+	namespace
+	{
+		/**
+		 * @brief A thread name cut to the bytes the platform keeps, back to where a UTF-8 character starts so that no
+		 * character is split.
+		 * @param name The name, in UTF-8.
+		 * @param maxBytes The longest name the platform takes, not counting its terminating zero.
+		 * @return The whole name if it fits, else its first bytes up to maxBytes, ending on a whole character.
+		 */
+		std::string CutThreadName(const std::string &name, const size_t maxBytes)
+		{
+			size_t length = name.size() < maxBytes ? name.size() : maxBytes;
+			while (length > 0 && length < name.size() && (static_cast<unsigned char>(name[length]) & 0xC0) == 0x80)
+				--length;
+			return name.substr(0, length);
+		}
+	}
+#endif
+
 	Thread::Thread(const std::string &name) : m_Name(name) {}
 
 	void Thread::SetName(const std::string &name)
@@ -75,14 +95,11 @@ namespace SceneryEditorX
 		if (GetProcessAffinityMask(GetCurrentProcess(), &processMask, &systemMask) && (processMask & PINNED_PROCESSOR) != 0)
 			SetThreadAffinityMask(GetCurrentThread(), PINNED_PROCESSOR);
 #elif defined(__APPLE__)
-		pthread_setname_np(name.c_str());
+		// macOS refuses a name of 64 bytes or more outright and leaves the thread unnamed, so it keeps the first 63
+		pthread_setname_np(CutThreadName(name, 63).c_str());
 #elif defined(__linux__)
-		// Linux refuses a name longer than 15 bytes outright, so it keeps the first 15, cut back to where a UTF-8
-		// character starts so no character is split
-		size_t length = name.size() < 15 ? name.size() : 15;
-		while (length > 0 && length < name.size() && (static_cast<unsigned char>(name[length]) & 0xC0) == 0x80)
-			--length;
-		pthread_setname_np(pthread_self(), name.substr(0, length).c_str());
+		// Linux refuses a name longer than 15 bytes outright, so it keeps the first 15
+		pthread_setname_np(pthread_self(), CutThreadName(name, 15).c_str());
 #else
 		(void)name;
 #endif

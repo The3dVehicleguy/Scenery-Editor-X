@@ -7,6 +7,16 @@ versions.
 
 ## Unreleased
 
+### Fixed
+
+- **The render thread's shutdown no longer depends on its caller, and long thread names stay on macOS** (0.2.245.746).
+  `RenderThread::Terminate()` now waits for the frame in flight before it sends the last frame: a frame handed over
+  while another was still being drawn would have been lost, and the editor would have hung on its way out. The
+  editor already waited before stopping the render thread, so this didn't happen; `Terminate()` no longer relies on
+  it. macOS leaves a thread unnamed when its name has 64 bytes or more; `Thread` now keeps the first 63 there, cut
+  where a UTF-8 character starts, as it keeps 15 on Linux. For developers: `Kick()` must only be called while the
+  render thread is Idle (now documented), and `RenderThreadTests.cpp` checks the 63-byte cut.
+
 ## 0.2.244.745 - 2026-12-20
 
 ### Added

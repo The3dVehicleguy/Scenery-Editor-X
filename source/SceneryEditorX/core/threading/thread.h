@@ -83,8 +83,8 @@ namespace SceneryEditorX
 	private:
 		/**
 		 * @brief Names the calling thread: SetThreadDescription (converted to UTF-16, plus the processor 3 pin where the
-		 * process may run there) on Windows, pthread_setname_np on Linux (at most 15 bytes, all Linux keeps, without
-		 * splitting a UTF-8 character) and macOS.
+		 * process may run there) on Windows, pthread_setname_np on Linux and macOS (at most 15 and 63 bytes, the longest
+		 * each takes, cut where a UTF-8 character starts).
 		 * @param name The thread's name, in UTF-8.
 		 */
 		static void NameCurrentThread(const std::string &name);

@@ -73,6 +73,9 @@ namespace SceneryEditorX
 
 	void RenderThread::Terminate()
 	{
+		// The last kick must find the render thread Idle: sent while a frame is still Busy, it would be overwritten when
+		// that frame sets Idle, the render thread would wait for a kick that never comes, and Join() would never return
+		BlockUntilRenderComplete();
 		m_IsRunning = false;
 		Pump();
 
