@@ -7,6 +7,18 @@ versions.
 
 ## Unreleased
 
+### Fixed
+
+- **The render thread's shutdown no longer depends on its caller, and long thread names stay on macOS** (0.2.245.746).
+  `RenderThread::Terminate()` now waits for the frame in flight before it sends the last frame: a frame handed over
+  while another was still being drawn would have been lost, and the editor would have hung on its way out. The
+  editor already waited before stopping the render thread, so this didn't happen; `Terminate()` no longer relies on
+  it. macOS leaves a thread unnamed when its name has 64 bytes or more; `Thread` now keeps the first 63 there, cut
+  where a UTF-8 character starts, as it keeps 15 on Linux. For developers: `Kick()` must only be called while the
+  render thread is Idle (now documented), and `RenderThreadTests.cpp` checks the 63-byte cut.
+
+## 0.2.244.745 - 2026-12-20
+
 ### Added
 
 - **Night lighting reaches across the whole airport** (0.2.203.704, #140). At night every spill light of the airport's art now
@@ -41,6 +53,127 @@ versions.
   set it for one run. A run with a scenario, `--aniso` or `--ao-quality` neither uses nor changes the saved level: it
   starts from X-Plane's 16x and what it asks for. Changing the FSR level
   now also updates the textures' LOD bias at once. Before, the bias was only set at startup.
+
+### Changed
+
+- **The viewport draws faster and uses less graphics memory** (0.2.204.705 to 0.2.227.728, #147). Recording a frame's
+  GPU commands took 5 - 16 ms and now takes 1 - 4 ms, so the test views run 14 - 47 % faster in Release (KORD from the
+  air by day 48.4 -> 59.9 fps, at night 22.6 -> 31.4; KDEN 29.3 -> 43.1 and 19.2 -> 27.3): a render pass no longer
+  ends and reloads its targets when the next pipeline draws into the same ones without clearing them, cull mode and
+  index buffer are set only when they change, and each parent's transform is composed once per walk instead of again
+  for every draw. The scene-light shadow atlas (256 MiB), which nothing draws into yet, stays 1 x 1, and render targets
+  and buffers nothing used are gone: 440 - 535 MiB less VRAM in every view measured. Captures match the previous
+  build, except that CPU-instanced 3D trees, drawn up to 4.5 % too narrow depending on their heading, now have their
+  true width. The light pass no longer writes past the frame's edge or reads shadows and fog from wrong, unbound or
+  stale textures. The **Screen-space shadows** switch now says no pass draws them yet (none ever did). For developers:
+  38 dead shader files (about 11,000 lines) and the C++ / Slang code only they used are removed, unused GPU fields kept
+  as padding at the same offsets; `CommandList::CanContinueRenderPass`, `Entity::GetMatrix(WorldMatrixCache &)` with
+  its slots in `utils/pass_cache.h` (`EnvironmentTests` `[pass-cache]`), `renderer/draw_data_slot.h` (`[draw-data]`);
+  the material table is indexed by ordinal (1,820 entries, not 65,536; exact in the g-buffer up to 2,048 materials);
+  per-pass `Record: ...` CPU timers, and the GPU timer reports 0 for a pass that didn't run in the frame.
+
+### Fixed
+
+- **The editor no longer hangs now and then as it closes** (0.2.243.744). On the way out the main thread stops
+  the render thread and sends it one last frame. If the render thread was between two frames at that moment, it saw
+  the stop and left without taking that frame, and the main thread waited for it forever: the editor stopped
+  responding and never exited. The render thread now looks for the stop only once it has taken a frame, so it always
+  takes the last one. For developers: `Renderer::WaitAndRender` returns whether to keep running, read after the kick, and
+  `RenderThreadTests.cpp` holds the render thread between frames while the stop and the last kick arrive.
+- **The render thread hand-off builds on Linux and macOS** (0.2.242.743). The lock that keeps the main thread's work
+  and the render thread's frames from overlapping (`RenderThread::Wait` / `WaitAndSet` / `Set`) was a Win32 critical
+  section and condition variable with no other path, so `core/threading/render_thread.cpp` didn't compile on Linux or
+  macOS. It now uses `std::mutex` + `std::condition_variable` on every platform, with the same Idle / Kick / Busy
+  states and the same lock release / acquire at every hand-off; on Windows a round trip costs about 0.03 - 0.09
+  microseconds more, and frame times don't change. `Thread` names its thread on all three platforms, UTF-8 names
+  included (pthread on Linux and macOS; on Windows it is still pinned to logical processor 3, now only where the
+  process may run on it), `ThreadSignal` is a standard-library event instead of a Win32 named event, `RenderThread`'s
+  running flag and the render thread's id are atomic (the render thread records its id before its first frame), and
+  its hand-off state is no longer leaked. For developers: the hand-off is
+  `core/threading/render_handoff.h` (standard library only), and `EnvironmentTests` tests it, `Thread` and
+  `ThreadSignal` on Linux, macOS and Windows (`RenderThreadTests.cpp`, tag `[render-thread]`).
+- **VIEWPORT 2 no longer overwrites what the previous frame is still drawing** (0.2.236.737). With a second viewport
+  open, its draw data (each object's position and material) went to the part of the draw-data buffer the frame before,
+  still on the GPU, was reading. Whenever the number of objects drawn changed from one frame to the next (the camera
+  moving, an edit), either viewport could draw some objects for a frame with another object's position or material.
+  Every view now writes its own frame's part of the buffer, VIEWPORT 2 after the main viewport. For developers:
+  `Renderer::Tick` chooses the frame's region once, before its first draw call (`DrawDataRegionStart` in
+  `renderer/draw_data_slot.h`; std-only, `EnvironmentTests` tag `[draw-data]`).
+- **Damaged uncompressed DDS textures no longer crash the editor** (0.2.230.731). A 24- or 32-bit DDS whose header
+  gives a color channel all 32 bits of the pixel stopped the editor while its scenery pack loaded (a divide by zero),
+  and a channel wider than 24 bits or one whose mask has gaps read the wrong brightness. Such a file now reads each
+  channel 0 - 255 like any other, as the asset thumbnails already did. A header claiming more mip levels than the
+  image has (more than log2 of its size + 1) is read only down to 1 x 1 pixel. For developers: both DDS readers share
+  `xplane/xp_dds_format.h` (`DdsChannelMask`, `ClampDdsMipCount`; std-only, `XPlaneFormatTests` tag `[dds]`).
+- **Pavement no longer turns white with the AEP library installed** (0.2.220.721, #156; 0.2.228.729: the texture
+  info and the load log now say a converted decal has alpha). With AEP in `Custom Scenery`, KORD's concrete, asphalt
+  and unpaved pavement drew almost white. AEP's gray detail decals (`Concrete_Decal` and four others) are one-channel
+  PNGs with DXT1 copies beside them; the editor loads the `.dds` in place of the `.png`, as X-Plane does, and DXT1 has
+  no alpha, so these decals, which AEP applies only through their alpha, lightened every texel to white. A decal DDS
+  without alpha (DXT1 without transparent texels, or uncompressed with every texel opaque) now takes its red as alpha,
+  as a one-channel PNG decal's gray already did, and keeps its color. Laminar's default decals that ship as DDS are
+  DXT5 with real alpha and draw as before. A converted 4096 x 4096 decal takes 22 MiB instead of 11 (read from its
+  PNG it would take 85 MiB, as decals aren't compressed on load). For developers: `TextureLoader::Decode`
+  (`GiveDecalRedAsAlpha`) turns DXT1 mips into BC3 with `XPlane::BlockCompress::Bc1ToBc3RedAlpha` (std-only; a
+  three-color block's midpoint texels move by 1/6 of the endpoint distance at most), and the BC1 color decoder moves
+  from `xp_thumbnail.cpp` to `BlockCompress::DecodeColorBlock` (`XPlaneFormatTests` tag `[texture-compression]`).
+- **The X-PLANE LIBRARY fits a narrow side dock** (0.2.222.723, #152). Docked narrow, the Assets tab kept the asset
+  list and the details side by side, the list never under 260 px, so the details and preview were squeezed to almost
+  nothing, and the install and filter bars ran past the right edge. The details and preview now go under the list
+  when the two don't both fit side by side (260 px for the list, 240 px for the details, at 100% UI scale) or the space
+  they share is more than 1.5 times taller than wide; drag the border between them to resize, and each layout keeps its
+  own split. In either layout the list can no longer squeeze the details out. The preview is at most half the details
+  pane's height, so a short pane still shows the asset's name and its action buttons, such as **Place in scene**,
+  **Copy path** and **Show file**. Too narrow for one line, the X-Plane folder path and the search box get a line of
+  their own, their buttons on the next. Wide panels look as before. `--library-float <width>` floats the panel at that
+  width (not saved in the layout) and `--library-select <virtual path>` starts with an asset selected, for captures.
+  For developers: the layout rule and the splitter's limits are in `Editor/panels/library_layout.h` (std-only,
+  `ProjectFormatTests` tag `[library-layout]`).
+- **Orthophoto scenery is drawn in place, not repeated** (0.2.218.719, #149). Terrain whose `.ter` isn't `PROJECTED`
+  (Ortho4XP and other orthophoto meshes) had its photo stretched over a kilometer and repeated across the tile, so the
+  same piece of photo showed up in a grid. The base texture is now mapped by the DSF patch's own s / t, as X-Plane
+  does, clamped at its edges when `BASE_TEX_NOWRAP` so neighboring photos meet without a seam. Water-edge overlay
+  patches of such terrain carry two pairs of s / t (the photo's and the `BORDER_TEX` mask's); both are kept now, the
+  mask's in a companion vertex the g-buffer's vertex stage reads. Every default X-Plane 12 `.ter` is `PROJECTED`, so
+  the default terrain is drawn as before. Those overlay patches also live in DSF point pools of nine planes, which the
+  DSF reader refused as corrupt ("Corrupt 16-bit point pool"), so a whole orthophoto tile with water in it was
+  dropped and the Global Scenery mesh drawn instead; pools of any plane count are read now.
+- **Fly navigation no longer drifts unseen in an orthographic view** (0.2.217.718, #151). In **Fly** navigation W / S
+  move the camera along its view, which an orthographic view doesn't show: the picture stood still while the eye kept
+  traveling, only the light seemed to move (the sun's shadows follow the eye), and switching back to perspective put
+  the camera somewhere else. Fly and orthographic projection now exclude each other: turning on **Fly navigation**
+  switches an orthographic view to perspective, and switching to orthographic (menu, toolbar button, Numpad 5, the
+  3ds Max keymap's `U`, `--camera-ortho`) returns Fly to **Orbit**; each switch is logged under the `Camera` tag.
+  **Orbit** navigation drifted the same way with the right mouse button + W / S or the Up / Down arrows: in an
+  orthographic view the part of a key move along the view now zooms instead, and only the rest moves the camera. So
+  W / S and Up / Down, which did nothing visible there before, zoom in and out, and Q / E zoom as far as the view
+  looks down (fully in a **Top** view, partly in a tilted one). For developers: `ViewportCamera::Controller::SetFly` /
+  `SetOrthographic` keep the two flags apart, `Navigate()` treats a rig with both (an older saved one, say) as Orbit,
+  and `--tools-selftest` checks both switches and that Up held in an orthographic view zooms without moving the pivot
+  along the view.
+- **The gizmo-axes button no longer shows an error, and the left tool strip is gone** (0.2.211.712, #150). Clicking
+  the viewport toolbar's gizmo-axes button (globe / cube) showed ImGui's "conflicting ID" error every time: a toolbar
+  button took its ID from its icon, and with local axes the gizmo button shows the cube, as the projection button
+  further along the same toolbar does in perspective. Buttons whose icon changes with their state (gizmo axes and
+  projection in the viewport toolbar, VIEWPORT 2's projection, the X-PLANE LIBRARY's grid / list toggle) now keep one
+  ID whatever they show. The left tool strip repeated the viewport toolbar's editing tools, orbit / fly, projection and
+  framing; the toolbar is now the only place for them, and the docked panels get the strip's column back. Top view is
+  still in the toolbar's View menu (and Numpad 7), and the manual now describes these buttons in the viewport toolbar.
+  For developers: `EditorUI::StripButton` takes an optional stable `id` (`icon###id`); the `--tools-selftest` step
+  `ToolbarIds` moves the mouse along the toolbar with local axes and perspective on and checks ImGui's ID-conflict
+  detection at each point (self-test 106 passed, 0 failed; with the stable IDs reverted it fails over the gizmo button).
+- **Runway guard lights alternate in pairs** (0.2.203.704, #140). In-pavement hold-short lights and elevated wig-wags
+  (`hold_short_y1` / `y2`, `wigwag_y1` / `y2`) flashed all at once; the `wigwag2` lights are now on while the `wigwag`
+  ones are off, so neighboring lamps along a hold line take turns, as in X-Plane 12 and at real airports.
+- Cloning an airport from the Scenery Gateway no longer warns that the project already exists (0.2.198.699). Once the
+  clone was written, the Project Hub checked its folder again, found the one the clone had just made and showed "already
+  exists there" until the project opened. The folder a clone made is now its own while its project opens, and the
+  Clone button stays off meanwhile.
+
+## 0.2.197.698 - 2026-11-30
+
+### Added
+
 - **Sign kits: your own modular sign art** (0.2.197.698, #116). A project's airport signs can be drawn with a *sign
   kit*, a folder of OBJ pieces and a `signkit.json` manifest, instead of X-Plane's sign atlas (checked against X-Codr's
   AEP taxi signs: the 752 signs AEP-Live generated are laid out and merged piece for piece the same). **PROJECT › SIGN
@@ -113,7 +246,6 @@ versions.
   `Application::SetCloseRequestHandler` lets the editor ask before the window closes, and `EditChanges::Publish` draws a
   project object again when an edit (or its undo) gives it another file (`EditorProjects::RefreshObjectItem`).
   `--lighting-selftest` drives the workspace on a temporary object (64 checks; 71 with `--project`).
-
 - **Airport signs** (0.2.149.650; review follow-up 0.2.150.651: validation columns count characters, not bytes, and the
   sign warnings are logged once; 0.2.153.654: merged with dev after the drape lift fix). Taxiway, runway and
   distance-remaining signs (apt.dat row 20) are drawn as real signs instead of a pink arrow: the editor builds each one
@@ -127,7 +259,6 @@ versions.
   out from glyph cells measured in X-Plane 12.4.4's atlas; `SignTests.cpp` in `XPlaneFormatTests` covers the
   specification's examples and errors, and its `[library-sweep]` case parses every sign in the install's Global
   Airports. First part of #116.
-
 - **Jetways** (#120, 0.2.155.656; review follow-up 0.2.157.658: a row with a non-number heading or length parks
   straight and short instead of passing NaN to the object, cached dataref indices are checked against their names,
   and an `[xplane-install]` test checks the 16 objects against X-Plane 12's library; 0.2.161.662: a tunnel length
@@ -148,60 +279,6 @@ versions.
 
 ### Fixed
 
-- **The render thread's shutdown no longer depends on its caller, and long thread names stay on macOS** (0.2.245.746).
-  `RenderThread::Terminate()` now waits for the frame in flight before it sends the last frame: a frame handed over
-  while another was still being drawn would have been lost, and the editor would have hung on its way out. The
-  editor already waited before stopping the render thread, so this didn't happen; `Terminate()` no longer relies on
-  it. macOS leaves a thread unnamed when its name has 64 bytes or more; `Thread` now keeps the first 63 there, cut
-  where a UTF-8 character starts, as it keeps 15 on Linux. For developers: `Kick()` must only be called while the
-  render thread is Idle (now documented), and `RenderThreadTests.cpp` checks the 63-byte cut.
-- **The editor no longer hangs now and then as it closes** (0.2.243.744). On the way out the main thread stops
-  the render thread and sends it one last frame. If the render thread was between two frames at that moment, it saw
-  the stop and left without taking that frame, and the main thread waited for it forever: the editor stopped
-  responding and never exited. The render thread now looks for the stop only once it has taken a frame, so it always
-  takes the last one. For developers: `Renderer::WaitAndRender` returns whether to keep running, read after the kick, and
-  `RenderThreadTests.cpp` holds the render thread between frames while the stop and the last kick arrive.
-- **The render thread hand-off builds on Linux and macOS** (0.2.242.743). The lock that keeps the main thread's work
-  and the render thread's frames from overlapping (`RenderThread::Wait` / `WaitAndSet` / `Set`) was a Win32 critical
-  section and condition variable with no other path, so `core/threading/render_thread.cpp` didn't compile on Linux or
-  macOS. It now uses `std::mutex` + `std::condition_variable` on every platform, with the same Idle / Kick / Busy
-  states and the same lock release / acquire at every hand-off; on Windows a round trip costs about 0.03 - 0.09
-  microseconds more, and frame times don't change. `Thread` names its thread on all three platforms, UTF-8 names
-  included (pthread on Linux and macOS; on Windows it is still pinned to logical processor 3, now only where the
-  process may run on it), `ThreadSignal` is a standard-library event instead of a Win32 named event, `RenderThread`'s
-  running flag and the render thread's id are atomic (the render thread records its id before its first frame), and
-  its hand-off state is no longer leaked. For developers: the hand-off is
-  `core/threading/render_handoff.h` (standard library only), and `EnvironmentTests` tests it, `Thread` and
-  `ThreadSignal` on Linux, macOS and Windows (`RenderThreadTests.cpp`, tag `[render-thread]`).
-- **VIEWPORT 2 no longer overwrites what the previous frame is still drawing** (0.2.236.737). With a second viewport
-  open, its draw data (each object's position and material) went to the part of the draw-data buffer the frame before,
-  still on the GPU, was reading. Whenever the number of objects drawn changed from one frame to the next (the camera
-  moving, an edit), either viewport could draw some objects for a frame with another object's position or material.
-  Every view now writes its own frame's part of the buffer, VIEWPORT 2 after the main viewport. For developers:
-  `Renderer::Tick` chooses the frame's region once, before its first draw call (`DrawDataRegionStart` in
-  `renderer/draw_data_slot.h`; std-only, `EnvironmentTests` tag `[draw-data]`).
-- **Damaged uncompressed DDS textures no longer crash the editor** (0.2.230.731). A 24- or 32-bit DDS whose header
-  gives a color channel all 32 bits of the pixel stopped the editor while its scenery pack loaded (a divide by zero),
-  and a channel wider than 24 bits or one whose mask has gaps read the wrong brightness. Such a file now reads each
-  channel 0 - 255 like any other, as the asset thumbnails already did. A header claiming more mip levels than the
-  image has (more than log2 of its size + 1) is read only down to 1 x 1 pixel. For developers: both DDS readers share
-  `xplane/xp_dds_format.h` (`DdsChannelMask`, `ClampDdsMipCount`; std-only, `XPlaneFormatTests` tag `[dds]`).
-- **Orthophoto scenery is drawn in place, not repeated** (0.2.218.719, #149). Terrain whose `.ter` isn't `PROJECTED`
-  (Ortho4XP and other orthophoto meshes) had its photo stretched over a kilometer and repeated across the tile, so the
-  same piece of photo showed up in a grid. The base texture is now mapped by the DSF patch's own s / t, as X-Plane
-  does, clamped at its edges when `BASE_TEX_NOWRAP` so neighboring photos meet without a seam. Water-edge overlay
-  patches of such terrain carry two pairs of s / t (the photo's and the `BORDER_TEX` mask's); both are kept now, the
-  mask's in a companion vertex the g-buffer's vertex stage reads. Every default X-Plane 12 `.ter` is `PROJECTED`, so
-  the default terrain is drawn as before. Those overlay patches also live in DSF point pools of nine planes, which the
-  DSF reader refused as corrupt ("Corrupt 16-bit point pool"), so a whole orthophoto tile with water in it was
-  dropped and the Global Scenery mesh drawn instead; pools of any plane count are read now.
-- **Runway guard lights alternate in pairs** (0.2.203.704, #140). In-pavement hold-short lights and elevated wig-wags
-  (`hold_short_y1` / `y2`, `wigwag_y1` / `y2`) flashed all at once; the `wigwag2` lights are now on while the `wigwag`
-  ones are off, so neighboring lamps along a hold line take turns, as in X-Plane 12 and at real airports.
-- Cloning an airport from the Scenery Gateway no longer warns that the project already exists (0.2.198.699). Once the
-  clone was written, the Project Hub checked its folder again, found the one the clone had just made and showed "already
-  exists there" until the project opened. The folder a clone made is now its own while its project opens, and the
-  Clone button stays off meanwhile.
 - Runway and blast pad textures run along the runway the whole way (0.2.188.689, #128; 0.2.194.695: merged with
   dev after the SIGN EDITOR). They were turned to `AptRunway::GetHeading()`, the great-circle heading between the
   runway's ends on a spherical earth, while the runway is drawn between its ends as projected with WGS84's arc
@@ -259,7 +336,6 @@ versions.
   `renderer_passes.cpp` (`Pass_GBuffer`, `Pass_Drape_Depth`, `Pass_Forward_Transparent`), `gbuffer.slang`,
   `forward_transparent.slang`, `vertex_processing.slang` (`drape_key`, `drape_key_covered`); `CommandList::Copy` now
   copies depth images (it took every image as colour).
-
 - Runway blast pads are drawn like X-Plane 12 draws them (issue #121, 0.2.154.655; review follow-up 0.2.158.659: the
   airport scene's row filter maps the pads' overlay kind to their runway too; 0.2.160.661: a runway's chevron meshes
   share one part; nothing drawn changes in either; 0.2.173.674: merged with dev after the jetways; 0.2.178.679: merged with dev after the runway
@@ -280,6 +356,7 @@ versions.
   border reaches past the runway end onto the pad; 0.2.174.675: merged with dev after the jetways; 0.2.179.680: and
   after the stripe sizes below, the stripes starting behind the bar). Before, a displaced
   threshold only moved the threshold stripes in, and nothing marked a threshold behind a blast pad. Now:
+
   - a white **threshold bar** across the full runway width from the threshold on, whenever a blast pad or a displaced
     threshold's area comes before it: 2.45 m deep, less on runways narrower than about 35 m (2.15 m on 30.48 m). The
     threshold stripes then start right behind it, 3.2 m after the threshold instead of 6.1 m, and keep their far end;
@@ -296,16 +373,17 @@ versions.
   arrow is a little shorter). The stripes themselves have X-Plane's sizes and counts since the entry below. For
   developers: `AppendRunwayMarkings` (`xplane/xp_overlay.*`), tests in `OverlayTests.cpp` ("Runway markings from the
   apt.dat marking codes").
-
 - Runway threshold stripes and edge stripes now have X-Plane 12's sizes and counts (0.2.176.677). They followed FAA
   AC 150/5340-1 (1.75 m stripes a stripe's width apart, 12 on a 45 m runway; 0.91 m edge stripes set in from the edge),
   while X-Plane 12 draws, as measured in its close-ups from straight above (KPVD 16 / 34, KGON 23 / 33, LSZH 16) and its
   runway-level shots (LEBL 24R, KGON 05):
+
   - **threshold stripes** 2.0 m wide on a 3.5 m pitch out from a 4 m gap at the centerline, as many each side as end at
     least 1.5 m inside the runway edge: 6 on 30.48 m runways, 10 on 45.72 m, 16 on 60 m (at most 8 a side, its atlas's
     block of long bars), for non-precision and precision codes (FAA and EASA) alike;
   - **edge stripes** flush with the runway edge, 1.10 m wide on 30.48 m runways, 1.23 m on 45.72 m and 1.25 m on 60 m,
     linear in between.
+
   The stripe and edge-stripe sprites are now `RWY_markings_1.dds`'s paint (32 and 20 texels at X-Plane's 16 per meter):
   the old rectangles were the black-bordered `RWY_markings_2.dds`'s narrower paint, so on the default asphalt atlas the
   paint came out 7 % (stripes) and 43 % (edge stripes) wider than asked. On `RWY_markings_2.dds` (concrete) the white
@@ -313,7 +391,6 @@ versions.
   (the same rule carries on: 4 stripes on 23 m, none under 11 m), UK codes 4 / 5 and EASA non-precision 6, the
   stripes' length (still 45.72 m) and where they start. For developers: `AppendRunwayMarkings` in `xplane/xp_overlay.cpp`
   (`GetThresholdBarsPerSide`, `EDGE_STRIPE_WIDTHS`); `OverlayTests.cpp` checks the counts and widths by runway width.
-
 - Ground decals and pavement now sit much closer to the ground, so they hide far less of the objects standing on
   them. At KHVN the concrete base under a taxiway sign (`lib/airport/ground/terrain_FX/taxi_sign_base/...`, an
   `ATTR_draped` OBJ in `LAYER_GROUP markings -5`) was drawn 0.27 m above the grass and cut through the sign; at the
