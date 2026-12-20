@@ -189,7 +189,11 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   frame's region, and none once the region is full), and what a render pass does with each clear value
   (`renderer/attachment_load.h`, header only, tag `[attachment-load]`: the color and depth load / don't-care sentinels,
   exact matches only, -0 and NaN compared as floats are; `CommandList::BeginRenderPass` and
-  `PipelineState::HasClearValues` both decide through it).
+  `PipelineState::HasClearValues` both decide through it), and the frame hand-off between the main thread and the render
+  thread (`RenderThreadTests.cpp`, tag `[render-thread]`: `core/threading/render_handoff.h`, header only, the Idle /
+  Kick / Busy states `RenderThread` waits on, 20,000 frames taking turns with each side seeing the other's writes, every
+  waiter woken; `core/threading/thread.*`, `Thread::Dispatch` passing its arguments and naming the thread on each
+  platform (Linux keeps 15 bytes), `ThreadSignal` in auto- and manual-reset).
   Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
@@ -353,8 +357,8 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
 ENV=source/SceneryEditorX/environment
 g++ -std=c++20 -O2 -pthread $INCS source/Tests/environment_tests/ParityScenarioTests.cpp \
     source/Tests/environment_tests/EnvironmentTests.cpp source/Tests/environment_tests/PassCacheTests.cpp \
-    source/Tests/environment_tests/AttachmentLoadTests.cpp \
-    $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
+    source/Tests/environment_tests/AttachmentLoadTests.cpp source/Tests/environment_tests/RenderThreadTests.cpp \
+    source/SceneryEditorX/core/threading/thread.cpp $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
     $ENV/surface_weather.cpp $ENV/season_model.cpp $ENV/sky_conditions.cpp $ENV/environment_state.cpp \
     $ENV/environment.cpp $ENV/sky_light.cpp $ENV/atmosphere_params.cpp source/SceneryEditorX/renderer/renderer_quality.cpp \
     source/SceneryEditorX/renderer/renderer_features.cpp source/SceneryEditorX/renderer/exposure.cpp \
@@ -399,10 +403,9 @@ and MSYS2 g++ on Windows; it leaves out `[xplane-install]` / `[library-sweep]` c
 (`.github/workflows/unit-tests.yml`) runs it on ubuntu-latest, macos-latest and windows-latest for pull requests into
 `dev` and pushes to `dev` / `master`. When a suite gains an engine source, add it to the script's list as well as to the
 recipe above (test files are picked up from the suite's folder). The same jobs then run `scripts/ci/compile_check.sh`:
-editor sources with per-OS code the suites don't build (`update/update_client.cpp`, which needs libcurl, and the thread
-names in `core/threading/thread.cpp`) are compiled, not linked, with each platform's compiler and its own libcurl
-headers, the logger replaced by `scripts/ci/stubs`. Add a source there when it has per-OS code and needs nothing beyond
-the standard library, the platform's headers or such a library. `SEDX_TEST_CXXFLAGS=-DSEDX_FLOAT_CHARS_FALLBACK
+editor sources the suites can't build because they need a library (`update/update_client.cpp`, libcurl) are compiled,
+not linked, with each platform's compiler and its own libcurl headers, the logger replaced by `scripts/ci/stubs`. Add a
+source there when it has per-OS code and needs only such a library. `SEDX_TEST_CXXFLAGS=-DSEDX_FLOAT_CHARS_FALLBACK
 SEDX_TEST_OUT=build/unit-tests-fallback` runs every suite on the float text fallback the macOS build uses.
 The same workflow runs `cmake -P cmake/tests/triplet_detection.cmake` (CMake only, no compiler or vcpkg): the vcpkg
 triplet `cmake/detect-platform-compiler.cmake` picks when neither the user nor a preset sets one, for each host,

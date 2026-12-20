@@ -29,18 +29,16 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "render_handoff.h"
 #include "thread.h"
 #include <atomic>
 #include <cstdint>
-#include <memory>
 #include <thread>
 
 // -------------------------------------------------------
 
 namespace SceneryEditorX
 {
-	struct RenderThreadData;
-
 	enum class ThreadingPolicy : uint8_t
 	{
 		None = 0,
@@ -52,18 +50,10 @@ namespace SceneryEditorX
 	{
 	public:
 		/**
-		 * @brief Where the frame hand-off between the main thread and the render thread stands.
-		 *
-		 * Idle: no frame in flight, the main thread may build the next one. Kick: the main thread has handed a frame
-		 * over (Kick()) and the render thread has not taken it yet. Busy: the render thread is rendering it, and sets
-		 * Idle when it is done.
+		 * @brief Where the frame hand-off between the main thread and the render thread stands: Idle, Kick (handed over
+		 * by Kick(), not taken yet) or Busy (being rendered). See RenderHandoff::State.
 		 */
-		enum class State : uint8_t
-		{
-			Idle = 0,
-			Busy,
-			Kick
-		};
+		using State = RenderHandoff::State;
 
 		RenderThread(ThreadingPolicy policy);
 		~RenderThread();
@@ -108,7 +98,7 @@ namespace SceneryEditorX
 		static std::thread::id GetRenderThreadID();
 
 	private:
-		std::unique_ptr<RenderThreadData> m_Data;
+		RenderHandoff m_Handoff;
 		ThreadingPolicy m_ThreadingPolicy;
 		Thread m_RenderThread;
 

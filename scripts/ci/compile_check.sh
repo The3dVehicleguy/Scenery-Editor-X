@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Compiles the editor sources whose per-OS code the unit suites (build_unit_tests.sh) don't build, because they need a
-# library the suites don't or no suite covers them, so that code is compiled on Linux, macOS and Windows on every pull
-# request and not first in a user's build: update/update_client.cpp (libcurl) and core/threading/thread.cpp (thread
-# names: Win32 on Windows, pthread on Linux and macOS). Compile only: the editor build links them and the editor runs
+# Compiles the editor sources whose per-OS code the unit suites (build_unit_tests.sh) can't build, because they need a
+# library the suites don't, so that code is compiled on Linux, macOS and Windows on every pull request and not first in
+# a user's build: update/update_client.cpp (libcurl). Compile only: the editor build links them and the editor runs
 # them. The engine logger (spdlog, xMath) is replaced by scripts/ci/stubs, which takes the arguments and does nothing.
 #
 #   bash scripts/ci/compile_check.sh
@@ -34,7 +33,7 @@ fi
 OUT=${SEDX_TEST_OUT:-build/unit-tests}/compile-check
 mkdir -p "$OUT"
 
-SOURCES="source/SceneryEditorX/update/update_client.cpp source/SceneryEditorX/core/threading/thread.cpp"
+SOURCES="source/SceneryEditorX/update/update_client.cpp"
 
 # The workflow signs with RELEASE_PUBLIC_KEY's key; editors trust RELEASE_SIGNING_KEYS: the first must be among the second
 release_key=$(sed -n 's/^ *RELEASE_PUBLIC_KEY: *//p' .github/workflows/release.yml | tr -d '')
