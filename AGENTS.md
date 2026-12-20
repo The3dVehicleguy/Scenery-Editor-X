@@ -85,7 +85,8 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   the overlay builder's ground tiles / objects / facades / fill trees; every shipped autogen parses and lays out, tag
   `[library-sweep]`), and the block compression PNG normal maps load with (`BlockCompressTests.cpp`: `xp_block_compress.*`
   BC4 / BC5 encoding of X-Plane 12's split normal maps, BC5 normal + BC5 blue / alpha, and edge blocks of small mips,
-  decoded with xp_thumbnail's DDS reader; tag `[texture-compression]`), and airport sign text (`SignTests.cpp`: `xp_sign.*`
+  decoded with xp_thumbnail's DDS reader; BC1 color blocks decoded, and a decal DDS's BC1 blocks as BC3 with their red as
+  alpha, `Bc1ToBc3RedAlpha`; tag `[texture-compression]`), and airport sign text (`SignTests.cpp`: `xp_sign.*`
   parses the text of an apt.dat row 20 into colours, sides, glyphs and dividers with the column of every error; the sweep
   parses every sign in X-Plane 12's Global Airports and allows a handful (under 0.01 %) that break the spec's divider
   rules, tag `[library-sweep]`; the sign layout tests measure each glyph cell from the sign atlas), and the SIGN

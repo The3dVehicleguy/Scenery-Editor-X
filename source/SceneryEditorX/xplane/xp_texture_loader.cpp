@@ -704,6 +704,59 @@ namespace SceneryEditorX::XPlane
 			}
 		}
 
+		/**
+		 * @brief True when a DDS's top mip has texels with alpha below ~1.
+		 * @param dds A parsed DDS: block-compressed, or RGBA8 when blockBytes is 0.
+		 * @return BlocksHaveAlpha for block-compressed mips, PixelsHaveAlpha for RGBA8 ones.
+		 */
+		bool DdsHasAlpha(const DdsImage &dds)
+		{
+			if (dds.blockBytes > 0)
+				return BlocksHaveAlpha(dds);
+			return PixelsHaveAlpha(reinterpret_cast<const uint8_t *>(dds.mips.front().bytes.data()), static_cast<size_t>(dds.width) * dds.height);
+		}
+
+		/**
+		 * @brief Gives a decal DDS without alpha its red as alpha (see Decode): BC1 mips become BC3 (Bc1ToBc3RedAlpha),
+		 * RGBA8 mips copy red into alpha. Other formats are left as they are.
+		 * @note Every uncompressed DDS is RGBA8 here: ParseDds turns BGRA and the 24 / 32-bit masked layouts into it.
+		 */
+		void GiveDecalRedAsAlpha(DdsImage &dds)
+		{
+			if (dds.format == VK_FORMAT_BC1_RGBA_UNORM_BLOCK)
+			{
+				for (MipBytes &mip : dds.mips)
+				{
+					const size_t blocks = mip.bytes.size() / 8;
+					std::vector<std::byte> converted(blocks * 16);
+					const auto *source = reinterpret_cast<const uint8_t *>(mip.bytes.data());
+					auto *dest = reinterpret_cast<uint8_t *>(converted.data());
+
+					// A 4096 x 4096 top mip is a million blocks: bands of them across idle workers
+					constexpr size_t BAND_BLOCKS = 16384;
+					const uint32_t bands = static_cast<uint32_t>((blocks + BAND_BLOCKS - 1) / BAND_BLOCKS);
+					ParallelFor(bands, [&](const uint32_t band)
+					{
+						const size_t end = std::min(blocks, (band + 1) * BAND_BLOCKS);
+						for (size_t i = band * BAND_BLOCKS; i < end; ++i)
+							BlockCompress::Bc1ToBc3RedAlpha(source + i * 8, dest + i * 16);
+					});
+					mip.bytes = std::move(converted);
+				}
+				dds.format = VK_FORMAT_BC3_UNORM_BLOCK;
+				dds.blockBytes = 16;
+			}
+			else if (dds.blockBytes == 0)
+			{
+				for (MipBytes &mip : dds.mips)
+				{
+					auto *pixels = reinterpret_cast<uint8_t *>(mip.bytes.data());
+					for (size_t i = 0; i + 3 < mip.bytes.size(); i += 4)
+						pixels[i + 3] = pixels[i];
+				}
+			}
+		}
+
 		Ref<ImageResource> CreateImage(const std::string &name, const uint32_t width, const uint32_t height, const VkFormat format,
 									   std::vector<MipBytes> mips, const bool transparent)
 		{
@@ -870,9 +923,20 @@ namespace SceneryEditorX::XPlane
 				result.fromDds = true;
 				result.width = dds.width;
 				result.height = dds.height;
+				result.hasAlpha = DdsHasAlpha(dds);
+
+				// A decal DDS without alpha (DXT1, or uncompressed with every texel opaque) takes its red as alpha, as a
+				// one-channel decal's gray is its alpha (below): AEP ships its gray decals (Concrete_Decal.png) with DXT1
+				// copies beside them, which ResolveTexturePath picks, and read with an alpha of 1 they'd lighten every
+				// texel of the pavement to white. The RGB stays for the decals that use it (their alpha keys are 0, so
+				// their alpha changes nothing).
+				// Its alpha is now its red: measured again, as the PNG path does once it moves gray into alpha.
+				if (usage == TextureUsage::Decal && !result.hasAlpha)
+				{
+					GiveDecalRedAsAlpha(dds);
+					result.hasAlpha = DdsHasAlpha(dds);
+				}
 				result.format = dds.format;
-				result.hasAlpha = dds.blockBytes > 0 ? BlocksHaveAlpha(dds)
-					: PixelsHaveAlpha(reinterpret_cast<const uint8_t *>(dds.mips.front().bytes.data()), static_cast<size_t>(dds.width) * dds.height);
 
 				// Uncompressed DDS without a stored chain gets one built on the CPU.
 				if (dds.blockBytes == 0 && dds.mips.size() == 1)

@@ -70,7 +70,7 @@ namespace SceneryEditorX::XPlane
 		Normal,
 		Lit,
 		Data,		// Values rather than colours (tile maps, masks, material maps): never compressed
-		Decal,		// A detail decal: a single grey channel is its alpha (X-Plane's A_* modulators), its RGB a neutral 0.5
+		Decal,		// A detail decal: a single gray channel is its alpha (X-Plane's A_* modulators), its RGB a neutral 0.5; a DDS without alpha takes its red as alpha
 		DataAlbedo	// Values in an albedo slot (water maps): flagged transparent like an albedo, never compressed
 	};
 
