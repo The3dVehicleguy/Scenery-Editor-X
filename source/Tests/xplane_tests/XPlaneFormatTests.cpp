@@ -16,9 +16,11 @@
 #include <SceneryEditorX/xplane/xp_lights.h>
 #include <SceneryEditorX/xplane/xp_obj8.h>
 #include <SceneryEditorX/xplane/xp_text.h>
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <vector>
 
 using namespace SceneryEditorX::XPlane;
 using Catch::Approx;
@@ -725,4 +727,125 @@ TEST_CASE("Light flashing, directionality and size follow lights.txt rules", "[x
 	CHECK(GetLightProcessor("sim/graphics/animation/lights/vasi_papi") == LightProcessor::Vasi);
 	CHECK(GetLightProcessor("sim/graphics/animation/lights/strobe") == LightProcessor::Strobe);
 	CHECK(GetLightProcessor("NULL") == LightProcessor::None);
+}
+
+TEST_CASE("Runway guard lights alternate in pairs", "[xplane][lights]")
+{
+	// lights.txt: hold_short_y1 / wigwag_y1 follow .../wigwag, hold_short_y2 / wigwag_y2 follow .../wigwag2 (the spills
+	// the _sp datarefs); 104_hold_short_flash_Y.str alternates the two fixtures along the hold line
+	CHECK(GetLightProcessor("sim/graphics/animation/lights/wigwag") == LightProcessor::WigWag);
+	CHECK(GetLightProcessor("sim/graphics/animation/lights/wigwag_sp") == LightProcessor::WigWag);
+	CHECK(GetLightProcessor("sim/graphics/animation/lights/wigwag2") == LightProcessor::WigWag2);
+	CHECK(GetLightProcessor("sim/graphics/animation/lights/wigwag2_sp") == LightProcessor::WigWag2);
+
+	// One lamp of each pair is lit at any time, wherever the lights sit (the phase seed spreads other lights only)
+	for (const double time : { 0.0, 0.1, 0.49, 0.5, 0.75, 0.99, 1.2, 1234.6 })
+	{
+		for (const float seed : { 0.0f, 0.37f, -2.5f })
+		{
+			const float first = EvaluateProcessor(LightProcessor::WigWag, time, seed);
+			const float second = EvaluateProcessor(LightProcessor::WigWag2, time, seed);
+			CHECK(first + second == 1.0f);
+			CHECK(first == EvaluateProcessor(LightProcessor::WigWag, time, 0.0f));
+		}
+	}
+	CHECK(EvaluateProcessor(LightProcessor::WigWag, 0.25, 0.0f) == 1.0f);
+	CHECK(EvaluateProcessor(LightProcessor::WigWag2, 0.75, 0.0f) == 1.0f);
+}
+
+TEST_CASE("Photometric light billboards follow X-Plane 12's three layers", "[xplane][lights]")
+{
+	// lights/photobb/*: the core, glow and halo layers, at a fixed size on screen
+	const PhotometricBillboardLayer &core = PHOTOMETRIC_BILLBOARD_LAYERS[0];
+	const PhotometricBillboardLayer &glow = PHOTOMETRIC_BILLBOARD_LAYERS[1];
+	const PhotometricBillboardLayer &halo = PHOTOMETRIC_BILLBOARD_LAYERS[2];
+	CHECK(core.sizePixels == Approx(3.4f));
+	CHECK(glow.sizePixels == Approx(96.0f));
+	CHECK(halo.sizePixels == Approx(144.0f));
+
+	// The gain follows the exposure between hack_ev_lo / hi, geometrically, and holds outside
+	CHECK(GetPhotometricBillboardGain(6.0f) == Approx(25000.0f));
+	CHECK(GetPhotometricBillboardGain(15.0f) == Approx(1000000.0f));
+	CHECK(GetPhotometricBillboardGain(-3.0f) == Approx(25000.0f));
+	CHECK(GetPhotometricBillboardGain(20.0f) == Approx(1000000.0f));
+	CHECK(GetPhotometricBillboardGain(10.5f) == Approx(std::sqrt(25000.0f * 1000000.0f)).epsilon(1e-4));
+
+	// Luminance: gain x candela x distance^exponent x attenuation, never above reference x 2^limit
+	const float gain = GetPhotometricBillboardGain(6.0f);
+	const float reference = 1.0f;
+	const PhotometricBillboardSprite close = EvaluatePhotometricBillboard(glow, 1000.0f, 100.0f, gain, reference);
+	CHECK(close.luminance == Approx(gain * 1000.0f * std::pow(100.0f, glow.distanceExponent) * glow.attenuation));
+	CHECK(close.sizePixels == Approx(glow.sizePixels));
+	const PhotometricBillboardSprite capped = EvaluatePhotometricBillboard(core, 100000.0f, 1.0f, gain, reference);
+	CHECK(capped.luminance == Approx(reference * std::exp2(core.exposureLimit)));
+
+	// Fades in size between the low-light cutoffs (0.2 and 0.01 of the reference), and is gone below
+	float faintCandela = 0.0f;
+	{
+		// candela that puts the glow at 0.105 x reference (half way through the cutoff) at 1 km
+		const float perCandela = gain * std::pow(1000.0f, glow.distanceExponent) * glow.attenuation;
+		faintCandela = 0.105f * reference / perCandela;
+	}
+	const PhotometricBillboardSprite faint = EvaluatePhotometricBillboard(glow, faintCandela, 1000.0f, gain, reference);
+	CHECK(faint.sizePixels == Approx(0.5f * glow.sizePixels).epsilon(1e-3));
+	const PhotometricBillboardSprite gone = EvaluatePhotometricBillboard(glow, faintCandela * 0.05f, 1000.0f, gain, reference);
+	CHECK(gone.sizePixels == 0.0f);
+	CHECK(gone.luminance == 0.0f);
+
+	// Distances under a meter count as one; no light, gain or reference gives nothing
+	CHECK(EvaluatePhotometricBillboard(glow, 1000.0f, 0.1f, gain, reference).luminance ==
+		  Approx(EvaluatePhotometricBillboard(glow, 1000.0f, 1.0f, gain, reference).luminance));
+	CHECK(EvaluatePhotometricBillboard(glow, 0.0f, 10.0f, gain, reference).sizePixels == 0.0f);
+	CHECK(EvaluatePhotometricBillboard(glow, 1000.0f, 10.0f, 0.0f, reference).sizePixels == 0.0f);
+	CHECK(EvaluatePhotometricBillboard(glow, 1000.0f, 10.0f, gain, 0.0f).sizePixels == 0.0f);
+
+	// The layers' cells in a 16 x 8 atlas: (8,4) and (8,6) two cells wide, (8,0) four
+	float uv[4] = {};
+	GetPhotometricBillboardUv(core, 16, 8, uv);
+	CHECK(uv[0] == Approx(0.5f));
+	CHECK(uv[1] == Approx(0.5f));
+	CHECK(uv[2] == Approx(0.625f));
+	CHECK(uv[3] == Approx(0.75f));
+	GetPhotometricBillboardUv(halo, 16, 8, uv);
+	CHECK(uv[0] == Approx(0.5f));
+	CHECK(uv[1] == Approx(0.0f));
+	CHECK(uv[2] == Approx(0.75f));
+	CHECK(uv[3] == Approx(0.5f));
+
+	// The beam: smoothstep from the width's cosine to the axis, full all round at width 1
+	LightBillboardSpec beam;
+	beam.intensity = 1500.0f;
+	beam.width = 0.9f;
+	const float axis[3] = { 0.0f, 0.0f, 1.0f };
+	const float halfWay[3] = { 0.0f, std::sqrt(1.0f - 0.95f * 0.95f), 0.95f };
+	CHECK(EvaluateBillboardDirectionality(beam, axis, halfWay) == Approx(0.5f).epsilon(1e-3));
+	const float behind[3] = { 0.0f, 0.0f, -1.0f };
+	beam.width = 1.0f;
+	CHECK(EvaluateBillboardDirectionality(beam, axis, behind) == Approx(1.0f));
+}
+
+TEST_CASE("Light atlas mips average in linear light", "[xplane][lights]")
+{
+	// 2 x 2: black and white texels average to linear 0.5 (sRGB 188), not to sRGB 128
+	const uint8_t checker[16] = { 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255 };
+	const std::vector<std::vector<uint8_t>> mips = BuildLinearLightMips(checker, 2, 2);
+	REQUIRE(mips.size() == 2);
+	CHECK(mips[0].size() == 16);
+	CHECK(std::equal(mips[0].begin(), mips[0].end(), checker));
+	REQUIRE(mips[1].size() == 4);
+	CHECK(mips[1][0] == 188);
+	CHECK(mips[1][1] == 188);
+	CHECK(mips[1][2] == 188);
+	CHECK(mips[1][3] == 255); // alpha averages as it is
+
+	// Odd sizes halve down to 1 x 1, the last row and column reused at the edge
+	std::vector<uint8_t> odd(5 * 3 * 4, 255);
+	const std::vector<std::vector<uint8_t>> oddMips = BuildLinearLightMips(odd.data(), 5, 3);
+	REQUIRE(oddMips.size() == 3);
+	CHECK(oddMips[1].size() == 2 * 1 * 4);
+	CHECK(oddMips[2].size() == 4);
+	CHECK(oddMips[2][0] == 255);
+
+	CHECK(BuildLinearLightMips(nullptr, 4, 4).empty());
+	CHECK(BuildLinearLightMips(checker, 0, 2).empty());
 }

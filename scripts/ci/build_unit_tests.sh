@@ -168,7 +168,7 @@ suite_sources()
 				$SE/xplane/xp_library.cpp $SE/xplane/xp_apt_geometry.cpp $SE/xplane/xp_dsf.cpp $SE/xplane/xp_7z.cpp \
 				$SE/xplane/xp_assets.cpp $SE/xplane/xp_autogen.cpp $SE/xplane/xp_facade.cpp $SE/xplane/xp_overlay.cpp ;;
 		EnvironmentTests)
-			echo std source/Tests/environment_tests/*.cpp \
+			echo std source/Tests/environment_tests/*.cpp $SE/core/threading/thread.cpp \
 				$SE/environment/parity_scenario.cpp $SE/environment/solar_position.cpp \
 				$SE/environment/surface_weather.cpp $SE/environment/season_model.cpp \
 				$SE/environment/sky_conditions.cpp $SE/environment/environment_state.cpp \

@@ -299,7 +299,7 @@ namespace SceneryEditorX
 			if (!cmdList->IsStickyInvalid())
 			{
 				target->SetLayout(Layout::ImageLayout::General, cmdList, 0, 0);
-				cmdList->SetTexture(Renderer_BindingsUav::tex_sss, target);	// the RWTexture2DArray (binding 105)
+				cmdList->SetTexture(Renderer_BindingsUav::tex_cloud_shadows, target);	// the RWTexture2DArray (binding 105)
 				cmdList->Dispatch((target->GetWidth() + 7) / 8, (target->GetHeight() + 7) / 8, 1);
 				s_CloudShadowHash = hash;
 			}
@@ -387,37 +387,41 @@ namespace SceneryEditorX
 			}
 
 			// The casters the CPU draws (instanced, tessellated, everything when the GPU scene is off)
+			// The casters without a cut-out first, then the cut-out ones: a depth-only layer ends the same in any order, and
+			// the pipeline changes once rather than at every switch between the two.
 			if (cpuShader)
 			{
-				Shader *currentFragment = nullptr;
-				bool cpuPipeline = false;
-				for (uint32_t i = 0; i < m_DrawCalls_Shadow_Count; ++i)
+				for (const bool alphaTestedRun : { false, true })
 				{
-					const Renderer_DrawCall &drawCall = m_DrawCalls_Shadow[i];
-					if ((drawCall.shadowCascades & (1u << cascade)) == 0)
-						continue;
-					Renderable *renderable = drawCall.renderable;
-					MaterialAsset *material = renderable->GetMaterialAsset();
-					if (!material)
-						continue;
-
-					// cut-out materials test their texels (as the GPU scene's alpha-tested buckets do), the rest need no fragment shader
-					const bool alphaTested = material->IsAlphaTested() || material->GetProperty(MaterialProperty::AlphaCutoff) > 0.0f;
-					Shader *fragment = alphaTested ? cpuShader : nullptr;
-					if (!cpuPipeline || fragment != currentFragment)
+					bool cpuPipeline = false;
+					for (uint32_t i = 0; i < m_DrawCalls_Shadow_Count; ++i)
 					{
-						if (!setPipeline(cpuShader, fragment))
-							return;
-						cpuPipeline = true;
-						currentFragment = fragment;
-					}
+						const Renderer_DrawCall &drawCall = m_DrawCalls_Shadow[i];
+						if ((drawCall.shadowCascades & (1u << cascade)) == 0)
+							continue;
+						Renderable *renderable = drawCall.renderable;
+						MaterialAsset *material = renderable->GetMaterialAsset();
+						if (!material)
+							continue;
 
-					pushCascade(drawCall.drawData_Index, material->GetIndex());
-					cmdList->SetCullMode(CullMode::None);
-					cmdList->SetVertexBuffer(renderable->GetVertexBuffer(), renderable->GetInstanceBuffer());
-					cmdList->SetIndexBuffer(renderable->GetIndexBuffer());
-					cmdList->DrawIndexed(renderable->GetIndexCount(drawCall.lodIndex), drawCall.instanceCount, renderable->GetIndexOffset(drawCall.lodIndex),
-										 renderable->GetVertexOffset(drawCall.lodIndex), drawCall.instanceIndex);
+						// cut-out materials test their texels (as the GPU scene's alpha-tested buckets do), the rest need no fragment shader
+						const bool alphaTested = material->IsAlphaTested() || material->GetProperty(MaterialProperty::AlphaCutoff) > 0.0f;
+						if (alphaTested != alphaTestedRun)
+							continue;
+						if (!cpuPipeline)
+						{
+							if (!setPipeline(cpuShader, alphaTested ? cpuShader : nullptr))
+								return;
+							cpuPipeline = true;
+						}
+
+						pushCascade(drawCall.drawData_Index, material->GetIndex());
+						cmdList->SetCullMode(CullMode::None);
+						cmdList->SetVertexBuffer(renderable->GetVertexBuffer(), renderable->GetInstanceBuffer());
+						cmdList->SetIndexBuffer(renderable->GetIndexBuffer());
+						cmdList->DrawIndexed(renderable->GetIndexCount(drawCall.lodIndex), drawCall.instanceCount, renderable->GetIndexOffset(drawCall.lodIndex),
+											 renderable->GetVertexOffset(drawCall.lodIndex), drawCall.instanceIndex);
+					}
 				}
 			}
 

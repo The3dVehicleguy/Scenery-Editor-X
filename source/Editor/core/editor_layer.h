@@ -55,10 +55,10 @@ namespace SceneryEditorX
 
 	/**
 	 * @class EditorLayer
-	 * @brief The editor shell: menu bar, tool strips, status bar and the docked panel layout.
+	 * @brief The editor shell: menu bar, panel strip, status bar and the docked panel layout.
 	 *
-	 * The layout follows Adobe Substance 3D Painter: tool strip on the far left, PROPERTIES on the left,
-	 * the VIEWPORT in the middle with the ASSETS shelf (and CONSOLE) under it, OUTLINER top-right with the
+	 * The layout follows Adobe Substance 3D Painter: PROPERTIES on the left,
+	 * the VIEWPORT in the middle (its toolbar holds the editing tools) with the ASSETS shelf (and CONSOLE) under it, OUTLINER top-right with the
 	 * SCENE SETTINGS / CAMERA / RENDERER tabs under it, a panel toggle strip on the far right and a status
 	 * bar along the bottom. Window > Reset Layout rebuilds that arrangement.
 	 *
@@ -97,7 +97,6 @@ namespace SceneryEditorX
 		void ApplyLightingPanels(bool active);
 		void DrawViewportMenu();
 		void DrawStatusBar();
-		void DrawToolStrip();
 		void DrawPanelStrip();
 		void DrawDockSpace();
 		void DrawAboutPopup();
@@ -143,6 +142,7 @@ namespace SceneryEditorX
 		std::vector<std::string> m_StartupAssets;
 		float m_LoggedUtcOffset = 0.0f;				// The world's UTC offset last frame, from ReadStartupObjects on (UpdateEnvironment logs the startup clock's moves)
 		bool m_HasStartupPosition = false;			// --xp-position x,y,z: where the startup objects go (default: origin)
+		bool m_StartupQualityGiven = false;			// --aniso, --ao-quality: the command line chose the quality, the saved levels stay out
 		float m_StartupPosition[3] = { 0.0f, 0.0f, 0.0f };
 
 		// --entity-bench: Entity handle lookup / copy timing and allocation count once the scene has settled

@@ -52,7 +52,7 @@ namespace SceneryEditorX
 			{ "autogen", "Autogen", "The base tile's autogen (houses, blocks, their trees) with the terrain scenery", 10, &F::autogen },
 			{ "weather", "Weather surfaces", "Wetness, puddles, snow and ice applied to the g-buffer", 12, &F::weatherApply },
 			{ "ao", "Ambient occlusion", "FidelityFX CACAO", 8, &F::ao },
-			{ "tiled-lights", "Tiled lights", "Photometric night lighting: tiles of up to 512 lights, spill volumes", 14, &F::tiledLights },
+			{ "tiled-lights", "Tiled lights", "Photometric night lighting: every spill light, read per screen tile (up to 512 lights a tile)", 14, &F::tiledLights },
 			{ "ssr", "Screen-space reflections", "Hierarchical-Z reflections over the probes", 9, &F::ssr },
 			{ "clouds", "Volumetric clouds", "Ray-marched cloud layers", 15, &F::clouds },
 			{ "volumetric-fog", "Volumetric fog", "Froxel ground fog", 15, &F::volumetricFog },
@@ -63,7 +63,7 @@ namespace SceneryEditorX
 			{ "tonemap", "Tone mapping", "Exposure and the AgX output transform; off shows the pre-exposed frame as rendered", 3, &F::tonemap },
 			{ "fxaa", "FXAA", "Post-process anti-aliasing", 5, &F::fxaa },
 			{ "fsr1", "FSR 1", "Spatial upscaling (render below output resolution)", 5, &F::fsr1 },
-			{ "sss", "Screen-space shadows", "Bend contact shadows (X-Plane 12.4 has none)", 7, &F::screenSpaceShadows },
+			{ "sss", "Screen-space shadows", "Screen-space contact shadows (no pass draws them yet; X-Plane 12.4 has none)", 7, &F::screenSpaceShadows },
 			{ "trees-3d", "3D trees", "X-Plane 12 forests' 3D tree meshes near the camera; off: billboards everywhere", 10, &F::trees3d },
 		} };
 	}

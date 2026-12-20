@@ -30,19 +30,62 @@
  */
 #include "thread.h"
 
+#if defined(_WIN32)
+	#ifndef WIN32_LEAN_AND_MEAN
+		#define WIN32_LEAN_AND_MEAN
+	#endif
+	#ifndef NOMINMAX
+		#define NOMINMAX
+	#endif
+	#include <windows.h>
+#elif defined(__linux__) || defined(__APPLE__)
+	#include <pthread.h>
+#endif
+
 // -------------------------------------------------------
 
 namespace SceneryEditorX
 {
-	Thread::Thread(const std::string &name) { this->m_Name = name; }
+	Thread::Thread(const std::string &name) : m_Name(name) {}
 
-    void Thread::SetName(const std::string &name)
+	void Thread::SetName(const std::string &name)
 	{
-	    const HANDLE threadHandle = m_Thread.native_handle();
-		const std::wstring str(name.begin(), name.end());
-		SetThreadDescription(threadHandle, str.c_str());
-        SetThreadAffinityMask(threadHandle, 8);
-        this->m_Name = name;
+		m_Name = name;
+	}
+
+	void Thread::NameCurrentThread(const std::string &name)
+	{
+#if defined(_WIN32)
+		// The name is UTF-8, as on Linux and macOS; bytes that aren't valid UTF-8 become U+FFFD
+		std::wstring wideName;
+		const int nameBytes = static_cast<int>(name.size());
+		const int wideLength = MultiByteToWideChar(CP_UTF8, 0, name.data(), nameBytes, nullptr, 0);
+		if (wideLength > 0)
+		{
+			wideName.resize(static_cast<size_t>(wideLength));
+			MultiByteToWideChar(CP_UTF8, 0, name.data(), nameBytes, wideName.data(), wideLength);
+		}
+		SetThreadDescription(GetCurrentThread(), wideName.c_str());
+
+		// Pinned to logical processor 3 as Thread always has, but only where the process may run there: with fewer than
+		// 4 logical processors, or a narrower process affinity, the pin would fail and the thread stays unpinned anyway
+		constexpr DWORD_PTR PINNED_PROCESSOR = DWORD_PTR(1) << 3;
+		DWORD_PTR processMask = 0;
+		DWORD_PTR systemMask = 0;
+		if (GetProcessAffinityMask(GetCurrentProcess(), &processMask, &systemMask) && (processMask & PINNED_PROCESSOR) != 0)
+			SetThreadAffinityMask(GetCurrentThread(), PINNED_PROCESSOR);
+#elif defined(__APPLE__)
+		pthread_setname_np(name.c_str());
+#elif defined(__linux__)
+		// Linux refuses a name longer than 15 bytes outright, so it keeps the first 15, cut back to where a UTF-8
+		// character starts so no character is split
+		size_t length = name.size() < 15 ? name.size() : 15;
+		while (length > 0 && length < name.size() && (static_cast<unsigned char>(name[length]) & 0xC0) == 0x80)
+			--length;
+		pthread_setname_np(pthread_self(), name.substr(0, length).c_str());
+#else
+		(void)name;
+#endif
 	}
 
     void Thread::Join()
@@ -51,16 +94,37 @@ namespace SceneryEditorX
             m_Thread.join();
     }
 
-    ThreadSignal::ThreadSignal(const std::string &name, const bool manualReset)
-    {
-        const std::wstring str(name.begin(), name.end());
-        m_SignalHandle = CreateEventW(nullptr, manualReset ? TRUE : FALSE, FALSE, str.c_str());
-    }
-
-    void ThreadSignal::Wait() const { WaitForSingleObject(m_SignalHandle, INFINITE); }
-    void ThreadSignal::Signal() const { SetEvent(m_SignalHandle); }
-    void ThreadSignal::Reset() const { ResetEvent(m_SignalHandle); }
     std::thread::id Thread::GetThreadID() const { return m_Thread.get_id(); }
+
+    // -------------------------------------------------------
+
+	ThreadSignal::ThreadSignal(const std::string &name, const bool manualReset) : m_Name(name), m_ManualReset(manualReset)
+	{
+	}
+
+	void ThreadSignal::Wait() const
+	{
+		std::unique_lock lock(m_Mutex);
+		m_Condition.wait(lock, [this] { return m_Signaled; });
+		if (!m_ManualReset)
+			m_Signaled = false;
+	}
+
+	void ThreadSignal::Signal() const
+	{
+		std::lock_guard lock(m_Mutex);
+		m_Signaled = true;
+		if (m_ManualReset)
+			m_Condition.notify_all();
+		else
+			m_Condition.notify_one();
+	}
+
+	void ThreadSignal::Reset() const
+	{
+		std::lock_guard lock(m_Mutex);
+		m_Signaled = false;
+	}
 
 }
 

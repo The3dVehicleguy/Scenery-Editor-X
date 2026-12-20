@@ -56,6 +56,7 @@ import csm_sample;
 import environment_lighting;
 import ssr_common;
 import ocean_common;
+import xp_material;
 
 [[vk::binding(73)]] Texture2D tex_water_opaque : register(t73);	// The frame as composed before the water (pre-exposed)
 
@@ -167,11 +168,6 @@ WaterPixel main_tese(WaterPatch constants, float3 location : SV_DomainLocation, 
 
 // -------------------------------------------------------
 // Shading
-
-static float4 sample_material_texture(uint texture_index, float2 uv, uint sampler_index)
-{
-    return material_textures[pass_get_material_index() + texture_index].Sample(samplers[sampler_index], uv);
-}
 
 /* @brief The water body's colour (linear) and clarity at a ground point: the tile's water map, or the material's colour. */
 float4 water_tile_color(MaterialParameters material, float2 xz)

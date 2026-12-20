@@ -30,6 +30,7 @@
  */
 #pragma once
 #include "vulkan_support.h"
+#include <SceneryEditorX/renderer/attachment_load.h>
 #include <array>
 #include <colors.h>
 #include <limits>
@@ -65,8 +66,9 @@ namespace SceneryEditorX
 	constexpr uint32_t MAX_ARRAY_SIZE					= 16384;
 
 	/**
-	 * Slots in the bindless material texture array (and the material parameter buffer, which is indexed the same way).
-	 * Every material takes 36 slots (9 texture types x 4), so this holds ~1800 distinct materials: enough for an airport
+	 * Slots in the bindless material texture array. Every material takes 36 slots (9 texture types x 4,
+	 * Renderer::MATERIAL_SLOT_STRIDE), so this holds 1820 distinct materials (Renderer::MAX_MATERIALS, the entries of the
+	 * material parameter buffer, which is indexed by index / MATERIAL_SLOT_STRIDE): enough for an airport
 	 * with hundreds of different X-Plane objects. Kept apart from MAX_ARRAY_SIZE, which also sizes the storage image pools.
 	 */
 	constexpr uint32_t MAX_MATERIAL_TEXTURES			= 65536;
@@ -74,16 +76,18 @@ namespace SceneryEditorX
 	constexpr uint32_t MIP_LIST							= std::numeric_limits<uint32_t>::max();
 	constexpr uint32_t ALL_MIPS							= std::numeric_limits<uint32_t>::max();
 
-	/** Sentinel passed to pso.clear_depth to instruct the pipeline to LOAD existing depth rather than clear it. */
-	inline constexpr float RHI_DEPTH_LOAD				= -1.0f;
-	inline constexpr float DEPTH_LOAD					= RHI_DEPTH_LOAD;
-	inline constexpr float DEPTH_DONT_CARE				= std::numeric_limits<float>::max();
-
-	const Color COLOR_DONT_CARE							= Color(std::numeric_limits<float>::max(), 0.0f, 0.0f, 0.0f);
-	const Color COLOR_LOAD								= Color(std::numeric_limits<float>::infinity(), 0.0f, 0.0f, 0.0f);
+	// RHI_DEPTH_LOAD, DEPTH_LOAD and DEPTH_DONT_CARE, the color sentinels' components and what a pass does with each
+	// clear value are in attachment_load.h, which the unit tests can build without Vulkan.
+	const Color COLOR_DONT_CARE							= Color(COLOR_DONT_CARE_RED, 0.0f, 0.0f, 0.0f);
+	const Color COLOR_LOAD								= Color(COLOR_LOAD_RED, 0.0f, 0.0f, 0.0f);
 
 	inline constexpr uint32_t STENCIL_DONT_CARE			= std::numeric_limits<uint32_t>::max();
-	inline constexpr uint32_t STENCIL_LOAD				= std::numeric_limits<uint32_t>::infinity();
+	/**
+	 * @brief The default PipelineState::clearStencil: no stencil value of the pipeline's own. The stencil is loaded or
+	 * cleared with the depth (CommandList::BeginRenderPass), and a clear writes PipelineState::clearStencil, so this
+	 * must stay 0.
+	 */
+	inline constexpr uint32_t STENCIL_LOAD				= 0;
 
 	/** Maximum simultaneous colour render targets in a PipelineState. */
 	inline constexpr uint32_t MAX_RENDER_TARGET_COUNT	= 8;
@@ -95,7 +99,7 @@ namespace SceneryEditorX
 	static_assert(GBUFFER_COLOR_TARGET_COUNT <= MAX_RENDER_TARGET_COUNT, "The g-buffer's colour targets must fit in a pipeline state");
 	static_assert(GBUFFER_COLOR_TARGET_COUNT == VULKAN_REQUIRED_COLOR_ATTACHMENTS, "The startup check (vulkan_support.h) must ask for the g-buffer's colour targets");
 	inline constexpr uint32_t MAX_SHADER_STAGES			= 8;
-	inline constexpr uint32_t RENDERER_MAX_DRAW_CALLS	= 16384;	// An airport with its scenery objects runs to ~10k draws; matches MAX_ARRAY_SIZE (AABBs)
+	inline constexpr uint32_t RENDERER_MAX_DRAW_CALLS	= 16384;	// An airport with its scenery objects runs to ~10k draws
 	inline constexpr uint32_t RENDERER_MAX_WATER_DRAW_CALLS = 256;	// Water bodies (one per terrain tile and kind): Pass_Water
 	inline constexpr uint32_t MAX_MIP_COUNT				= 16;
 	inline constexpr uint32_t MAX_DESCRIPTOR_SET_COUNT	= 512;
@@ -105,6 +109,9 @@ namespace SceneryEditorX
 	static constexpr uint32_t MAX_INSTANCE_COUNT		= 1024;  // Maximum number of instances per draw call; used to size instance data buffers and limit draw calls to avoid GPU timeouts
 	static constexpr uint32_t MAX_RESOURCE_LIFETIME		= 100;	 // Maximum number of frames a resource can live; used to manage resource lifetimes and avoid GPU timeouts
 	static constexpr uint32_t DRAW_DATA_BUFFER_COUNT	= 4;	 // Matches the command list pool size to avoid cpu-gpu memcpy races
+	static constexpr uint32_t LIGHT_TABLE_REGIONS		= DRAW_DATA_BUFFER_COUNT; // Light tables of MAX_ARRAY_SIZE lights the CPU writes in turn (Renderer::UpdateLights)
+	// The table being written must not be one a frame still on the GPU reads: one region per frame in flight, plus the new one
+	static_assert(LIGHT_TABLE_REGIONS >= MAX_FRAMES_IN_FLIGHT + 1, "the light buffer needs a region per frame in flight plus one");
 
 #pragma endregion
 

@@ -79,26 +79,12 @@ msgid "File"
 msgstr "Datei"
 
 #: source/Editor/core/editor_layer.cpp
-msgid ""
-"Fly navigation\n"
-"WASD move, Q/E down/up (no button needed), RMB look\n"
-"Q/W/E pick no tools in this mode"
-msgstr ""
-"Flugnavigation\n"
-"WASD bewegen, Q/E runter/hoch (ohne Maustaste), RMT umsehen\n"
-"Q/W/E wählen in diesem Modus keine Werkzeuge"
-
-#: source/Editor/core/editor_layer.cpp
 msgid "Frame Airport"
 msgstr "Flughafen einpassen"
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Frame Selection"
 msgstr "Auswahl einpassen"
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Frame all (Home)"
-msgstr "Alles einpassen (Pos1)"
 
 #: source/Editor/core/editor_layer.cpp
 #: source/Editor/core/facade_tool.cpp
@@ -162,16 +148,8 @@ msgid "Opens VIEWPORT 2: its own camera, a top view to start with. Drag its tab 
 msgstr "Öffnet VIEWPORT 2: eigene Kamera, zu Beginn in Draufsicht. Seinen Tab aus dem Fenster ziehen, um ihn auf einen anderen Monitor zu legen"
 
 #: source/Editor/core/editor_layer.cpp
-msgid "Orthographic projection (Numpad 5)"
-msgstr "Orthografische Projektion (Num 5)"
-
-#: source/Editor/core/editor_layer.cpp
 msgid "Outliner"
 msgstr "Gliederung"
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Perspective projection (Numpad 5)"
-msgstr "Perspektivische Projektion (Num 5)"
 
 #: source/Editor/core/editor_layer.cpp
 msgctxt "main-menu"
@@ -252,10 +230,6 @@ msgstr "X-Plane-12-Ordner festlegen..."
 #: source/Editor/core/editor_layer.cpp
 msgid "Sign Editor"
 msgstr ""
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Top view (Numpad 7)"
-msgstr "Draufsicht (Num 7)"
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Track Library Folder..."
@@ -3626,10 +3600,9 @@ msgstr "Die gewählten Knoten löschen (Entf)"
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
 "Fly navigation\n"
-"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera\n"
+"Switches an orthographic view to perspective"
 msgstr ""
-"Flugnavigation\n"
-"RMT umsehen, RMT halten + WASD bewegen, Q/E runter/hoch; das Mausrad bewegt die Kamera"
 
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
@@ -4291,6 +4264,10 @@ msgstr "Die Standardwerte von X-Plane 12 für Desktop-Vulkan (vkmtl_async): was 
 #: source/Editor/panels/settings_panels.cpp
 msgid "X-Plane 12: its display transform and grade (the parity look); the others are ungraded, for comparison"
 msgstr "X-Plane 12: dessen Anzeigetransformation und Grading (der Vergleichslook); die anderen sind ohne Grading, zum Vergleich"
+
+#: source/Editor/panels/settings_panels.cpp
+msgid "X-Plane's Anisotropic Filtering: textures stay sharp on surfaces seen at a low angle, such as pavement and markings into the distance. 1x is plain trilinear filtering."
+msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/settings_panels.cpp
@@ -5263,6 +5240,34 @@ msgstr "Alle Spalten an Inhalt anpassen"
 msgctxt "imgui"
 msgid "Size column to fit"
 msgstr "Spalte an Inhalt anpassen"
+
+#~ msgid ""
+#~ "Fly navigation\n"
+#~ "RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+#~ msgstr ""
+#~ "Flugnavigation\n"
+#~ "RMT umsehen, RMT halten + WASD bewegen, Q/E runter/hoch; das Mausrad bewegt die Kamera"
+
+#~ msgid ""
+#~ "Fly navigation\n"
+#~ "WASD move, Q/E down/up (no button needed), RMB look\n"
+#~ "Q/W/E pick no tools in this mode"
+#~ msgstr ""
+#~ "Flugnavigation\n"
+#~ "WASD bewegen, Q/E runter/hoch (ohne Maustaste), RMT umsehen\n"
+#~ "Q/W/E wählen in diesem Modus keine Werkzeuge"
+
+#~ msgid "Frame all (Home)"
+#~ msgstr "Alles einpassen (Pos1)"
+
+#~ msgid "Orthographic projection (Numpad 5)"
+#~ msgstr "Orthografische Projektion (Num 5)"
+
+#~ msgid "Perspective projection (Numpad 5)"
+#~ msgstr "Perspektivische Projektion (Num 5)"
+
+#~ msgid "Top view (Numpad 7)"
+#~ msgstr "Draufsicht (Num 7)"
 
 #~ msgid "Hidden items stay in the project but aren't exported to X-Plane (and aren't drawn)"
 #~ msgstr "Ausgeblendete Elemente bleiben im Projekt, werden aber nicht nach X-Plane exportiert (und nicht gezeichnet)"

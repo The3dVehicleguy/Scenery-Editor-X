@@ -31,6 +31,7 @@
 // ReSharper disable CppInconsistentNaming
 #pragma once
 #include "camera.h"
+#include <span>
 #include <unordered_map>
 #include <vector>
 #include <SceneryEditorX/core/identifiers/uuid.h>
@@ -95,6 +96,20 @@ namespace SceneryEditorX
 		 */
 		static const std::vector<Entity*> &GetRenderableEntities();
 		static const std::vector<Entity*> &GetLightEntities();
+
+		/**
+		 * @brief The world matrices of GetLightEntities()[indices[i]] as UpdateSceneChanges(ComponentType::Light) last read
+		 * them, copied under one take of the entity lock, so a pass right after doesn't walk the lights' parent chains
+		 * again.
+		 * @note Meant for the pass that follows the change check on the same thread (Renderer::UpdateLights on the render
+		 * thread). A light that moved since that check is copied where the check saw it; its next check finds the move,
+		 * marks the lights changed and uploads it again.
+		 * @param indices Indices into GetLightEntities().
+		 * @param worlds Receives the matrix for each index; as many entries as indices.
+		 * @param found Receives 1 where a matrix was copied, 0 where the light wasn't active at the check or the list has
+		 * changed since (the caller reads that light's matrix itself); as many entries as indices.
+		 */
+		static void GetLightWorldMatrices(std::span<const size_t> indices, std::span<xMath::Matrix> worlds, std::span<uint8_t> found);
 
 		/* @brief The distinct materials of GetRenderableEntities() (cached the same way). */
 		static const std::vector<MaterialAsset*> &GetRenderableMaterials();

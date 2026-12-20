@@ -100,6 +100,7 @@ namespace SceneryEditorX::ToolsSelfTest
 			WaitPick,
 			Visibility,
 			OutlinerIds,
+			ToolbarIds,
 			OrthoTop,
 			OrthoPick,
 			OrthoWaitPick,
@@ -343,6 +344,16 @@ namespace SceneryEditorX::ToolsSelfTest
 			size_t idPoint = 0;
 			int idHovered[3] = {};					// Points per column that hovered an item of the list
 			int idConflicts = 0;
+			// Viewport toolbar IDs (issue 150): local gizmo axes and perspective both show the cube icon, the scripted mouse
+			// along the strip, ImGui's ID check after each point
+			int tbPhase = 0;
+			ImGuiID tbWindow = 0;					// The viewport's toolbar (a child window)
+			std::vector<ImVec2> tbPoints;
+			size_t tbPoint = 0;
+			int tbHovered = 0;						// Points that hovered an item of the toolbar
+			int tbConflicts = 0;
+			bool tbLocalBefore = false;
+			bool tbOrthoBefore = false;
 
 			// SIGN EDITOR into the scene (issue 116, SignPlacement): --sign-selftest
 			bool signOnly = false;
@@ -1594,7 +1605,7 @@ namespace SceneryEditorX::ToolsSelfTest
 					if (ImGuiWindow *focused = s.idFocused != 0 ? ImGui::FindWindowByID(s.idFocused) : nullptr)
 						ImGui::FocusWindow(focused);	// The later steps' scripted keys go where they did before
 					s.wait = 10;
-					s.step = Step::OrthoTop;
+					s.step = Step::ToolbarIds;
 				};
 				if (s.idPhase == 0)
 				{
@@ -1673,6 +1684,91 @@ namespace SceneryEditorX::ToolsSelfTest
 				}
 				++s.idPoint;
 				s.idPhase = 2;
+				break;
+			}
+
+			case Step::ToolbarIds:
+			{
+				// Issue 150: the gizmo-axes button took its ImGui ID from its icon, and with local axes that is the cube the
+				// projection button shows in perspective, so hovering either showed ImGui's "conflicting ID" error. With both
+				// showing the cube, the mouse goes along the viewport's toolbar; at each point ImGui's own check must find no
+				// other item with the hovered item's ID
+				ImGuiContext &g = *GImGui;
+				TransformTool::Settings &settings = TransformTool::GetSettings();
+				const auto finish = [&s, &settings]()
+				{
+					UI::SetScriptedMouse(std::nullopt);
+					settings.localSpace = s.tbLocalBefore;
+					EditorCamera::SetProjection(s.tbOrthoBefore ? CameraType::Orthographic : CameraType::Perspective);
+					s.wait = 10;
+					s.step = Step::OrthoTop;
+				};
+				if (s.tbPhase == 0)
+				{
+					s.tbLocalBefore = settings.localSpace;
+					s.tbOrthoBefore = EditorCamera::IsProjection(CameraType::Orthographic);
+					settings.localSpace = true;
+					EditorCamera::SetProjection(CameraType::Perspective);
+					s.tbPhase = 1;
+					s.wait = 5;
+					break;
+				}
+				if (s.tbPhase == 1)
+				{
+					const ImGuiWindow *toolbar = nullptr;
+					for (const ImGuiWindow *window : g.Windows)
+					{
+						if ((window->Flags & ImGuiWindowFlags_ChildWindow) && window->Active && std::strstr(window->Name, "##ViewportToolbar"))
+							toolbar = window;
+					}
+					Check(g.IO.ConfigDebugHighlightIdConflicts, "toolbar IDs: ImGui's ID conflict check is on");
+					Check(toolbar != nullptr && toolbar->InnerRect.GetWidth() > ImGui::GetTextLineHeight() * 10.0f, "toolbar IDs: the viewport's toolbar is showing");
+					if (!toolbar || toolbar->InnerRect.GetWidth() <= ImGui::GetTextLineHeight() * 10.0f || !g.IO.ConfigDebugHighlightIdConflicts)
+					{
+						finish();
+						break;
+					}
+
+					// Points every few pixels across the strip's middle, snapped to pixels (ImGui floors the mouse position)
+					const float y = std::floor((toolbar->InnerRect.Min.y + toolbar->InnerRect.Max.y) * 0.5f);
+					const float step = std::max(3.0f, std::floor(ImGui::GetTextLineHeight() * 0.25f));
+					s.tbWindow = toolbar->ID;
+					s.tbPoints.clear();
+					for (float x = toolbar->InnerRect.Min.x + 1.0f; x < toolbar->InnerRect.Max.x - 1.0f; x += step)
+						s.tbPoints.emplace_back(std::floor(x), y);
+					EDITOR_INFO_TAG(LOG_TAG, "Toolbar IDs: {} points along the viewport's toolbar", s.tbPoints.size());
+					s.tbPhase = 2;
+					break;
+				}
+				if (s.tbPhase == 2)
+				{
+					if (s.tbPoint >= s.tbPoints.size())
+					{
+						EDITOR_INFO_TAG(LOG_TAG, "Toolbar IDs: {} points over a button, {} with a conflicting ID", s.tbHovered, s.tbConflicts);
+						Check(s.tbHovered >= 8, "toolbar IDs: the mouse hovered the toolbar's buttons");
+						Check(s.tbConflicts == 0, "toolbar IDs: no viewport toolbar button shares the hovered one's ImGui ID (issue 150)");
+						finish();
+						break;
+					}
+					UI::SetScriptedMouse(s.tbPoints[s.tbPoint], false);
+					s.wait = 3;	// Queued next frame, hovered the one after, counted the next, reported by the following NewFrame
+					s.tbPhase = 3;
+					break;
+				}
+
+				// The mouse has been still for a few frames: what it hovers and whether ImGui found other items with that ID
+				const ImVec2 &point = s.tbPoints[s.tbPoint];
+				if (g.HoveredIdPreviousFrame != 0 && g.HoveredWindow && g.HoveredWindow->ID == s.tbWindow)
+				{
+					++s.tbHovered;
+					if (g.DebugDrawIdConflictsId != 0)
+					{
+						if (++s.tbConflicts <= 3)
+							EDITOR_WARN_TAG(LOG_TAG, "Toolbar IDs: at ({:.0f}, {:.0f}) the hovered item's ID 0x{:08X} is used by {} items", point.x, point.y, g.DebugDrawIdConflictsId, g.DebugDrawIdConflictsCount);
+					}
+				}
+				++s.tbPoint;
+				s.tbPhase = 2;
 				break;
 			}
 
@@ -1954,12 +2050,40 @@ namespace SceneryEditorX::ToolsSelfTest
 					--s.flyPhase;	// W held for 20 frames
 				else if (phase == 21)
 					UI::SetScriptedKeys({});
-				else
+				else if (phase == 22)
 				{
 					const auto forward = s.flyFrom.Forward();
 					const double moved = (rig.pivot.x - s.flyFrom.pivot.x) * forward.x + (rig.pivot.y - s.flyFrom.pivot.y) * forward.y + (rig.pivot.z - s.flyFrom.pivot.z) * forward.z;
 					EDITOR_INFO_TAG(LOG_TAG, "Fly navigation: W flew {:.2f} m", moved);
 					Check(moved > 0.5 && turned(s.flyFrom) < 1e-6, "fly navigation: W flies forward without a mouse button");
+
+					// An orthographic view can't fly (issue 151): orthographic returns FLY to ORBIT, FLY switches to perspective
+					EditorCamera::SetProjection(CameraType::Orthographic);
+					Check(EditorCamera::IsProjection(CameraType::Orthographic) && EditorCamera::IsMode(ORBIT), "fly navigation: orthographic goes back to orbit navigation");
+					EditorCamera::SetMode(FLY);
+					Check(EditorCamera::IsProjection(CameraType::Perspective) && EditorCamera::IsMode(FLY), "fly navigation: turning it on switches orthographic to perspective");
+
+					// Orthographic ORBIT: the move keys' part along the view zooms instead of moving the camera unseen. The
+					// arrows take the same path as right mouse + W A S D (Up is forward) and need no button
+					EditorCamera::SetProjection(CameraType::Orthographic);
+					EditorCamera::GetRig(s.flyFrom);
+					s.flyFrames = 0;
+					UI::SetScriptedMouse(middle, false);
+					UI::SetScriptedKeys({ ImGuiKey_UpArrow });
+				}
+				else if (phase == 23 && ++s.flyFrames < 20)
+					--s.flyPhase;	// Up held for 20 frames
+				else if (phase == 23)
+					UI::SetScriptedKeys({});
+				else
+				{
+					const auto forward = s.flyFrom.Forward();
+					const double eyeAlong = (rig.Eye().x - s.flyFrom.Eye().x) * forward.x + (rig.Eye().y - s.flyFrom.Eye().y) * forward.y + (rig.Eye().z - s.flyFrom.Eye().z) * forward.z;
+					const double pivotAlong = (rig.pivot.x - s.flyFrom.pivot.x) * forward.x + (rig.pivot.y - s.flyFrom.pivot.y) * forward.y + (rig.pivot.z - s.flyFrom.pivot.z) * forward.z;
+					EDITOR_INFO_TAG(LOG_TAG, "Orthographic view: Up zoomed the view height {:.2f} -> {:.2f} m, moved the pivot {:.3g} m along the view",
+						s.flyFrom.OrthographicHeight(EditorCamera::GetAspect()), rig.OrthographicHeight(EditorCamera::GetAspect()), pivotAlong);
+					Check(rig.orthographic && rig.distance < s.flyFrom.distance * 0.95 && std::abs(pivotAlong) < 1e-6 && eyeAlong > 0.0,
+						"orthographic view: Up zooms in instead of moving the camera along the view");
 					finish();
 				}
 				break;

@@ -160,6 +160,8 @@ namespace SceneryEditorX
 			m_MappedData = other.m_MappedData;
 			m_ExplicitlyMapped = other.m_ExplicitlyMapped;
 			m_DeviceAddress = other.m_DeviceAddress;
+			// Another VkBuffer is another object to the caches keyed by ID: CommandList would skip binding it
+			RenewObjectId();
 	
 			other.m_Buffer = VK_NULL_HANDLE;
 			other.m_Allocation = VK_NULL_HANDLE;
@@ -391,6 +393,8 @@ namespace SceneryEditorX
 		m_Buffer = VK_NULL_HANDLE;
 		m_Allocation = VK_NULL_HANDLE;
 		m_DeviceAddress = 0;
+		// The ID names the VkBuffer just released: whatever this object holds next is another one to CommandList's cache
+		RenewObjectId();
 	}
 
 	void Buffer::DestroyDeferred()
@@ -417,6 +421,7 @@ namespace SceneryEditorX
 		m_Buffer = VK_NULL_HANDLE;
 		m_Allocation = VK_NULL_HANDLE;
 		m_DeviceAddress = 0;
+		RenewObjectId();	// as Destroy() does
 	}
 
 	void Buffer::Update(CommandList *cmdList, void *dataCPU, const uint32_t size)

@@ -36,7 +36,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   `RefCounted` part, expired by the last owner of any type, multiple and virtual inheritance). Fully green,
   a few seconds for every case.
 - **`XPlaneFormatTests`** (`source/Tests/xplane_tests`) — OBJ8 parsing/animation evaluation, the
-  `library.txt` / `scenery_packs.ini` parsers + library index, the `lights.txt` light catalog, and the
+  `library.txt` / `scenery_packs.ini` parsers + library index, the `lights.txt` light catalog (with X-Plane 12's
+  three-layer photometric billboards, the light atlas' linear-light mips and runway guard lights alternating in pairs,
+  tag `[lights]`), and the
   apt.dat 12.00 parser/writer, airport geometry, airport index, Scenery Gateway JSON records and airport search, the DSF
   reader and writer (`DsfWriterTests.cpp`: 16-bit pool quantization, MD5 footer, airport filters, per-tile
   split, road networks as 32-bit pools of junction-to-junction segments), the .pol/.lin/.str/.for/.fac/.agp
@@ -63,7 +65,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   X-Plane 12 install listed it is compared against `Resources/brdf_lookup`, tag `[xplane-install]`, about a second), and
   asset thumbnails (`ThumbnailTests.cpp`: `xp_thumbnail.*` BC1-BC5 DDS decoding and mip choice, the software rasterizer's
   framing / depth / draped painter's order / cutout, WorldEditor-style previews per kind; with an X-Plane 12 install listed it
-  draws default library assets, tag `[xplane-install]`, and `SEDX_THUMBNAIL_DUMP=<folder>` writes them as PNGs), and the
+  draws default library assets, tag `[xplane-install]`, and `SEDX_THUMBNAIL_DUMP=<folder>` writes them as PNGs), the DDS
+  header helpers both DDS readers share (`DdsFormatTests.cpp`: `xp_dds_format.h` channel masks of any width, 32 bits and
+  masks with holes included, and mip counts clamped to the image's chain; tag `[dds]`), and the
   base terrain (`TerrainTests.cpp`: `xp_7z.*` LZMA / LZMA2 against liblzma fixtures and one-file 7-zip archives, DSF terrain
   patches and rasters (`xp_dsf.*` DsfReadOptions, an area keeping only its triangles and the overlay placements reaching
   into it, overlays read only from base meshes, sim/exclude_* zones as boxes and X-Plane 12 polygons), `.ter` terrain types
@@ -83,7 +87,8 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   the overlay builder's ground tiles / objects / facades / fill trees; every shipped autogen parses and lays out, tag
   `[library-sweep]`), and the block compression PNG normal maps load with (`BlockCompressTests.cpp`: `xp_block_compress.*`
   BC4 / BC5 encoding of X-Plane 12's split normal maps, BC5 normal + BC5 blue / alpha, and edge blocks of small mips,
-  decoded with xp_thumbnail's DDS reader; tag `[texture-compression]`), and airport sign text (`SignTests.cpp`: `xp_sign.*`
+  decoded with xp_thumbnail's DDS reader; BC1 color blocks decoded, and a decal DDS's BC1 blocks as BC3 with their red as
+  alpha, `Bc1ToBc3RedAlpha`; tag `[texture-compression]`), and airport sign text (`SignTests.cpp`: `xp_sign.*`
   parses the text of an apt.dat row 20 into colours, sides, glyphs and dividers with the column of every error; the sweep
   parses every sign in X-Plane 12's Global Airports and allows a handful (under 0.01 %) that break the spec's divider
   rules, tag `[library-sweep]`; the sign layout tests measure each glyph cell from the sign atlas), and the SIGN
@@ -139,7 +144,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   rectangles / circles counter-clockwise from their front, curved walls cut into 0.5 - 0.8 m pieces (the 3D sidewalk
   recipe), squared corners, front wall, offsets, wall types moved by name), Frame Selection's fit (`ViewFramingTests.cpp`:
   `scene/view_framing.*` boxes that leave bad bounds out, every corner in view at the fitted distance and none at a nearer
-  one, perspective / orthographic / wide / narrow lenses, the nearest corner kept in front of the eye, spheres), the cross-platform VFS (`VfsTests.cpp`: `filesystem/vfs.*` mounts, virtual
+  one, perspective / orthographic / wide / narrow lenses, the nearest corner kept in front of the eye, spheres), the X-PLANE
+  LIBRARY panel's list / details layout (`LibraryLayoutTests.cpp`: `Editor/panels/library_layout.h`, header only, side by side or
+  stacked by width, aspect and UI scale, the splitter's range leaving the details pane its minimum, tag `[library-layout]`), the cross-platform VFS (`VfsTests.cpp`: `filesystem/vfs.*` mounts, virtual
   paths, portable names, case-insensitive lookups, atomic writes, platform folders; the twin-spelling case only
   runs on a case-sensitive disk) and scenery packs (`SceneryPackTests.cpp`: `project/scenery_pack.*` new airport
   projects, coordinate parsing, export to apt.dat + DSF tiles + copied art) (`SceneryEditorX/project/*` plus
@@ -171,8 +178,24 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   ground-and-wall scene), and the CPU half of the water (`renderer/ocean.*`, tag `[ocean]`: the FFT ocean's cascades covering
   every wave number once, the sea state X-Plane's `water/spectrum/*` controls make of a wave amplitude, JONSWAP / TMA /
   dispersion, directional spreading that integrates to 1, cascades normalized to the requested significant height, the
-  GPU's 256-point inverse FFT against a direct sum, the water's clarity, wave scale and tessellation factors). Standard
-  library plus `dependency/json`, fully green.
+  GPU's 256-point inverse FFT against a direct sum, the water's clarity, wave scale and tessellation factors), and the CPU
+  half of the tiled lights (`renderer/light_tiles.h`, header only, tag `[lights]`: the 16 x 16 tile grid and the buffer
+  layout `light_tile.slang` writes, which lights go through the tiles, spot cones' bounding spheres holding all they
+  reach, a tile's two depth slices in its list of up to 512), and the per-pass cache behind the renderer's draw-list and
+  light walks (`PassCacheTests.cpp`: `utils/pass_cache.h`, header only, tag `[pass-cache]`: a pass finds only what it
+  stored, a second store replaces the first in place, a new pass lets the last one's values go, and the pass number's
+  wrap matches no older or unwritten slot), and which draw-data entry a draw call's world matrix is read back from
+  (`renderer/draw_data_slot.h`, header only, tag `[draw-data]`: only the entries written this frame, none of another
+  frame's region, and none once the region is full), and what a render pass does with each clear value
+  (`renderer/attachment_load.h`, header only, tag `[attachment-load]`: the color and depth load / don't-care sentinels,
+  exact matches only, -0 and NaN compared as floats are; `CommandList::BeginRenderPass` and
+  `PipelineState::HasClearValues` both decide through it), and the frame hand-off between the main thread and the render
+  thread (`RenderThreadTests.cpp`, tag `[render-thread]`: `core/threading/render_handoff.h`, header only, the Idle /
+  Kick / Busy states `RenderThread` waits on, 20,000 frames taking turns with each side seeing the other's writes, every
+  waiter woken, a stop that comes between frames still taking its last kick, as `RenderThread::Terminate()` needs;
+  `core/threading/thread.*`, `Thread::Dispatch` passing its arguments and naming the thread on each
+  platform (Linux keeps 15 bytes, cut where a UTF-8 character starts), `ThreadSignal` in auto- and manual-reset).
+  Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
   settings files read and written through the VFS: value types and conversions, groups never replaced by values,
@@ -290,6 +313,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/Tests/xplane_tests/Obj8WriterTests.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/xplane_tests/BrdfLutTests.cpp source/SceneryEditorX/environment/brdf_lut.cpp source/SceneryEditorX/environment/season_model.cpp \
     source/Tests/xplane_tests/ThumbnailTests.cpp source/SceneryEditorX/xplane/xp_thumbnail.cpp \
+    source/Tests/xplane_tests/DdsFormatTests.cpp \
     source/Tests/xplane_tests/BlockCompressTests.cpp source/SceneryEditorX/xplane/xp_block_compress.cpp \
     source/Tests/xplane_tests/TerrainTests.cpp source/Tests/xplane_tests/AutogenTests.cpp source/SceneryEditorX/xplane/xp_7z.cpp \
     source/SceneryEditorX/xplane/xp_terrain.cpp source/SceneryEditorX/xplane/xp_terrain_mesh.cpp \
@@ -310,6 +334,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/Tests/project_tests/SplineEditTests.cpp source/SceneryEditorX/project/spline_edit.cpp \
     source/Tests/project_tests/FacadeEditTests.cpp source/SceneryEditorX/project/facade_edit.cpp \
     source/Tests/project_tests/ViewFramingTests.cpp source/SceneryEditorX/scene/view_framing.cpp \
+    source/Tests/project_tests/LibraryLayoutTests.cpp \
     source/Tests/project_tests/VfsTests.cpp source/Tests/project_tests/SceneryPackTests.cpp \
     source/SceneryEditorX/filesystem/vfs.cpp source/SceneryEditorX/project/scenery_pack.cpp \
     source/SceneryEditorX/xplane/xp_airport_document.cpp source/SceneryEditorX/xplane/xp_airport_index.cpp \
@@ -332,7 +357,9 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
 # 6. EnvironmentTests (fully green; run from the repo root so the shipped scenario file is checked)
 ENV=source/SceneryEditorX/environment
 g++ -std=c++20 -O2 -pthread $INCS source/Tests/environment_tests/ParityScenarioTests.cpp \
-    source/Tests/environment_tests/EnvironmentTests.cpp $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
+    source/Tests/environment_tests/EnvironmentTests.cpp source/Tests/environment_tests/PassCacheTests.cpp \
+    source/Tests/environment_tests/AttachmentLoadTests.cpp source/Tests/environment_tests/RenderThreadTests.cpp \
+    source/SceneryEditorX/core/threading/thread.cpp $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
     $ENV/surface_weather.cpp $ENV/season_model.cpp $ENV/sky_conditions.cpp $ENV/environment_state.cpp \
     $ENV/environment.cpp $ENV/sky_light.cpp $ENV/atmosphere_params.cpp source/SceneryEditorX/renderer/renderer_quality.cpp \
     source/SceneryEditorX/renderer/renderer_features.cpp source/SceneryEditorX/renderer/exposure.cpp \

@@ -90,11 +90,14 @@ namespace SceneryEditorX
 	struct Renderer_LightBillboard
 	{
 		float position[3] = { 0.0f, 0.0f, 0.0f };	// World-space center
-		float radius = 0.0f;						// World-space half size
+		float radius = 0.0f;						// Half size: meters, pixels for photometric sprites
 		float color[3] = { 1.0f, 1.0f, 1.0f };		// Linear HDR tint, brightness included
 		float uv[4] = { 0.0f, 0.0f, 1.0f, 1.0f };	// s0 t0 s1 t1 (t = 0 is the texture's first row)
-		bool tintLuminance = false;					// Tint the texel's brightness instead of its color
 		bool useAlpha = false;						// Weight by the texel's alpha (sprites cut from a color texture)
+		bool linearTexture = false;					// The texture is in an sRGB format: its samples are linear already
+		// X-Plane 12's photometric sprites: color is in cd/m^2 rather than in units of the shader's BILLBOARD_NITS, and
+		// radius in pixels rather than meters (they keep their size on screen)
+		bool photometric = false;
 	};
 
 	/* @brief Light billboards sharing one texture. The batch keeps the texture alive while it is drawn. */
@@ -249,8 +252,19 @@ namespace SceneryEditorX
 		 * @param isTransparent Whether the mesh is transparent.
 		 * @param pickId Editor pick id of the drawing entity (ScenePicking::GetPickId), 0 when it can't be picked.
 		 * @return Index of the written draw data.
+		 * @note Render thread only, from UpdateDrawCalls: the draw data and its count are plain statics, read by the upload
+		 * and GetDrawCallWorld later in the same Tick.
 		 */
 		static uint32_t WriteDrawData(const xMath::Matrix& transform, const xMath::Matrix &prevTransform = xMath::Matrix::IDENTITY, uint32_t matIndex = 0, uint32_t isTransparent = 0, uint32_t pickId = 0);
+
+		/**
+		 * @brief The world matrix (row-vector) a draw call of this frame was given in UpdateDrawCalls.
+		 * @param drawCall A draw call of the view being recorded.
+		 * @return Its draw data's transform, or its entity's GetMatrix() when the draw data ran out of room.
+		 * @note Saves the walk up the parents GetMatrix() makes again for every draw.
+		 * @note Render thread only, while recording the passes of the Tick that wrote the draw data (WriteDrawData).
+		 */
+		static xMath::Matrix GetDrawCallWorld(const Renderer_DrawCall &drawCall);
 
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		/// Render Context Management                                                                                     ///
@@ -279,16 +293,19 @@ namespace SceneryEditorX
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 		/**
-		 * @brief Function executed by the render thread.
+		 * @brief Function executed by the render thread: renders a frame for each kick until a kick finds the
+		 * RenderThread stopping, and renders that frame as the last one.
 		 * @param renderThread Pointer to the RenderThread instance.
 		 */
 		static void RenderThreadFunc(RenderThread* renderThread);
 
 		/**
-		 * @brief Wait for the render thread to complete its work and then render the next frame.
+		 * @brief Waits for the main thread's kick, renders the frame and sets the render thread Idle again.
 		 * @param renderThread Pointer to the RenderThread instance.
+		 * @return Whether the render thread keeps running after this frame: RenderThread::IsRunning() as read once the
+		 * kick was taken, false for the last kick RenderThread::Terminate() sends. The single-threaded Kick() ignores it.
 		 */
-		static void WaitAndRender(RenderThread *renderThread);
+		static bool WaitAndRender(RenderThread *renderThread);
 
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		/// Swapchain Management                                                                                          ///
@@ -480,6 +497,13 @@ namespace SceneryEditorX
 		static void UpdateShadowAtlas();
 
 		/**
+		 * @brief Whether a pass draws the scene lights' shadow maps into shadow_atlas. None does yet (the sun's shadows are
+		 * the cascades of renderer_shadows.cpp), so the atlas is 1 x 1, UpdateShadowAtlas doesn't run and no light
+		 * uploads its shadowed flag: light.slang would otherwise compare against depths nothing wrote.
+		 */
+		static constexpr bool SCENE_LIGHT_SHADOWS_DRAWN = false;
+
+		/**
 		 * @brief Create depth-stencil states used for depth testing and stencil operations in the renderer.
 		 */
 		static void CreateDepthStencilStates();
@@ -518,6 +542,12 @@ namespace SceneryEditorX
 		/* @brief X-Plane's quality levels the passes follow (shadows, AO, clouds, FSR...); defaults = X-Plane's vkmtl_async. */
 		static const RendererQualityPreset &GetQualityPreset();
 		static void SetQualityPreset(const RendererQualityPreset &preset);
+
+		/**
+		 * @brief The GPU's most anisotropic filtering (VkPhysicalDeviceLimits::maxSamplerAnisotropy).
+		 * @return The factor, or 0 before a device exists
+		 */
+		static float GetMaxSamplerAnisotropy();
 
 		/* @brief The curve Tone mapping uses: 1 AgX (X-Plane 12.2+, default), 2 ACES fit, 3 Reinhard (A/B only). */
 		static int GetToneCurve();
@@ -789,10 +819,17 @@ namespace SceneryEditorX
 		 * @brief Creates all Vulkan samplers used by the renderer.
 		 *
 		 * Non-anisotropic samplers are created once on first call and guarded by Ref validity.
-		 * The anisotropic sampler is recreated whenever the output/render resolution ratio
-		 * changes so that the negative mip LOD bias can be updated accordingly.
+		 * The anisotropic sampler comes from UpdateAnisotropicSampler.
 		 */
 		static void CreateSamplers();
+
+		/**
+		 * @brief Makes the textures' sampler (Anisotropic_wrap) again when what it filters with changed: the QUALITY
+		 * anisotropic filtering level (clamped to the GPU's limit), the render / output resolution ratio's negative mip
+		 * bias or the FSR level's texture LOD bias.
+		 * @return true when it was made again: the bindless samplers must be written again
+		 */
+		static bool UpdateAnisotropicSampler();
 
 		/**
 		 * @brief Creates standard meshes used by the renderer.
@@ -997,6 +1034,13 @@ namespace SceneryEditorX
 #pragma endregion
 #pragma region Lighting passes
 
+		/**
+		 * @brief Builds the light tiles of this view (plan Phase 14; XP12: light_transform, light_tile): the tiled lights in
+		 * view (light_tile.slang LIGHT_CULL), then each 16 x 16 pixel tile's list of the lights reaching its two depth
+		 * slices, which Pass_Light reads. Does nothing with the tiled-lights switch off or no tiled lights in the table.
+		 * @param cmdList The command list to record into.
+		 */
+		static void Pass_LightTiles(CommandList *cmdList);
 		static void Pass_Light(CommandList *cmdList, const bool isTransparentPass);
 		static void Pass_Light_Composition(CommandList *cmdList, const bool isTransparentPass);
 
@@ -1081,7 +1125,6 @@ namespace SceneryEditorX
 #pragma region Screen-space effects (async-compute passes)
 
 		static void Pass_ScreenSpaceAO(CommandList *cmdList);
-		static void Pass_ScreenSpaceShadows(CommandList *cmdList);
 
 #pragma endregion
 
@@ -1104,18 +1147,6 @@ namespace SceneryEditorX
 		 * @brief Returns the pre-built DepthStencilState object for the given preset.
 		 */
 		static DepthStencilState *GetDepthStencilState(Renderer_DepthStencilState type);
-
-		/**
-		 * @brief Returns true when the given draw call should be submitted via the CPU-driven path.
-		 * GPU-indirect draws are handled separately and should be skipped in CPU loops.
-		 */
-		static bool IsCpuDrivenDraw(const Renderer_DrawCall &drawCall, const class MaterialAsset *material);
-
-		/**
-		 * @brief Rotates the per-frame buffers to avoid CPU-GPU race conditions without stalling.
-		 * @note This allows the CPU to write to one buffer while the GPU reads from another, with a safe number of buffers in flight as a cushion.
-		 */
-		static void RotateFrameBuffers();
 
 		/**
 		 * @brief Binds the common per-frame textures (noise, depth, etc.) that every pass needs.
@@ -1242,11 +1273,9 @@ namespace SceneryEditorX
 
 	private:
 
-		// line and icon rendering
-		static Ref<Buffer> m_Lines_VertexBuffer;
+		// debug lines (DrawLine): gathered each frame and cleared; no pass draws them
 		static std::vector<Vertex_PosCol> m_Lines_Vertices;
 		static std::vector<PersistentLine> m_Persistent_Lines;
-		static std::vector<std::tuple<ImageResource*, xMath::Vec3>> m_Icons;
 
 		// -------------------------------------------------------
 
@@ -1257,16 +1286,20 @@ namespace SceneryEditorX
 		static void UpdateMaterials(CommandList* cmdList);
 
 		/**
+		 * @brief The bindless texture slots of one material: 9 texture types of MaterialAsset::SLOTS_PER_TEXTURE each
+		 * (resources.slang material_slot_stride). A material's index is the first of its slots; its parameters are entry
+		 * index / MATERIAL_SLOT_STRIDE of the material table, the ordinal the g-buffer stores.
+		 */
+		static constexpr uint32_t MATERIAL_SLOT_STRIDE = 36;
+
+		/** @brief The materials the bindless texture table holds, and so the entries of the material table (1820). */
+		static constexpr uint32_t MAX_MATERIALS = MAX_MATERIAL_TEXTURES / MATERIAL_SLOT_STRIDE;
+
+		/**
 		 * @brief Update lights for the current frame.
 		 * @param cmdList Command list to record the update commands.
 		 */
 		static void UpdateLights(CommandList* cmdList);
-
-		/**
-		 * @brief Update bounding boxes for the current frame.
-		 * @param cmdList Command list to record the update commands.
-		 */
-		static void UpdateBoundingBoxes(CommandList* cmdList);
 
 		CommandList *m_CurrentCmdList; // Set at the beginning of each frame, used for resource updates and utility functions.
 		AssetManager *m_AssetManager;  // Set during Init, used for loading models, textures, etc.
@@ -1281,8 +1314,7 @@ namespace SceneryEditorX
 		// Bindless
 		// bindless draw data
 		static std::array<ShaderBuffer_DrawData, RENDERER_MAX_DRAW_CALLS> m_DrawData_CPU; // Staging area for draw data written by the CPU; copied to GPU buffer each frame
-		static std::mutex m_MutexRenderables; // Mutex to protect access to m_DrawData_CPU and m_DrawData_Count during scene submission from multiple threads
-		static uint32_t m_DrawData_Count; // Number of draw data entries written for the current frame; used to determine how many to copy to GPU and how many draw calls to issue
+		static uint32_t m_DrawData_Count; // Number of draw data entries written for the current frame; used to determine how many to copy to GPU and how many draw calls to issue. Render thread only, like m_DrawData_CPU (WriteDrawData)
 
 		// Array of pointers to all textures used by the renderer, indexed by material parameters; bound as a bindless array in shaders
 		static std::array<ImageResource*, MAX_MATERIAL_TEXTURES> m_Bindless_Textures;
@@ -1290,9 +1322,6 @@ namespace SceneryEditorX
 
 		// Array of light data for all active lights in the scene, indexed by a per-light index; bound as a bindless array in shaders
 		static std::array<ShaderBuffer_Light, MAX_ARRAY_SIZE> m_Bindless_Lights; 
-
-		// Array of AABB data for all renderables, indexed by a per-renderable index; used for GPU-driven culling and other operations
-		static std::array<ShaderBuffer_Aabb, MAX_ARRAY_SIZE> m_Bindless_Aabbs;
 
 		static Flag m_BindlessSamplers_Dirty; // Flag to indicate when bindless samplers need to be updated in shaders, set whenever sampler states change (e.g., anisotropy level changes)
 
@@ -1332,7 +1361,6 @@ namespace SceneryEditorX
 		static uint32_t m_DrawCalls_Prepass_Count;
 		static uint32_t m_DrawCalls_Shadow_Count;
 		static uint32_t m_DrawCalls_Water_Count;
-		static uint32_t m_Indirect_DrawCount;
 		static bool     m_Transparents_Present;
 
 		static CommandList *m_CmdList_Compute;
@@ -1351,22 +1379,6 @@ namespace SceneryEditorX
 		static uint32_t m_SwapchainImageIndex;   // Current swapchain image
 		static bool m_FrameInProgress;           // True between BeginFrame and EndFrame
 
-		/**
-		 * @struct IndirectFrameResource
-		 * @brief Holds per-frame GPU resources to avoid race conditions between in-flight frames.
-		 */
-		struct IndirectFrameResource
-		{
-			Ref<Buffer> m_DrawArgs;
-			Ref<Buffer> m_DrawData;
-			Ref<Buffer> m_DrawArgs_Out;
-			Ref<Buffer> m_DrawData_Out;
-			Ref<Buffer> m_DrawCount;
-		};
-		static std::array<IndirectFrameResource, DRAW_DATA_BUFFER_COUNT> m_FrameResources;
-		static uint32_t m_FrameResource_Index;
-		static std::array<ShaderBuffer_IndirectDrawArgs, MAX_ARRAY_SIZE> m_Indirect_DrawArgs;
-		static std::array<ShaderBuffer_DrawData, MAX_ARRAY_SIZE> m_Indirect_DrawData;
 		static std::vector<ShadowSlice> m_ShadowSlices;
 
 		/* Active camera providing view / projection for every frame */
@@ -1382,6 +1394,7 @@ namespace SceneryEditorX
 		static std::array<void*, MAX_FRAMES_IN_FLIGHT> m_CameraUboMapped;
 
 		static uint32_t m_Count_ActiveLights;
+		static uint32_t m_Count_GlobalLights; // the first lights of the table, which the light pass loops over for every pixel; the rest go through the tiles
 		static bool m_Has_DirectionalLight; // false: light composition supplies a placeholder sun and sky
 
 		/* 

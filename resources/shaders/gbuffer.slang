@@ -23,7 +23,7 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
  * THE SOFTWARE.
  * -------------------------------------------------------
- * g_buffer.slang
+ * gbuffer.slang
  * -------------------------------------------------------
  * Created: 06/03/2026
  * -------------------------------------------------------
@@ -34,8 +34,6 @@ import tesselation;
 import vertex_processing;
 import resources;
 import noise;
-import math;
-import luminance;
 import position;
 import transforms;
 import structs;
@@ -81,11 +79,6 @@ static float2 rotate_uv(float2 uv, float angle)
     float sin_a = sin(angle);
     float2 centered = uv - 0.5f;
     return float2(centered.x * cos_a - centered.y * sin_a, centered.x * sin_a + centered.y * cos_a) + 0.5f;
-}
-
-static float4 sample_material_texture(uint texture_index, float2 uv)
-{
-    return material_textures[pass_get_material_index() + texture_index].Sample(samplers[sampler_anisotropic_wrap], uv);
 }
 
 static float4 sample_reduce_tiling(uint texture_index, float2 uv, float3 world_pos)
@@ -161,15 +154,9 @@ gbuffer_vertex main_vs(uint vertex_id: SV_VertexID, uint base_vertex: SV_StartVe
 {
     const uint instance_id = gpu_scene_load_draw(draw_instance, base_instance);
     Vertex_PosUvNorTan input = pull_vertex(vertex_id + base_vertex);
-#elif defined(INDIRECT_DRAW)
-[shader("vertex")]
-gbuffer_vertex main_vs(uint vertex_id: SV_VertexID, uint base_vertex: SV_StartVertexLocation, uint instance_id: SV_InstanceID, [[vk::builtin("DrawIndex")]] uint draw_id: DRAW_INDEX)
-{
-    _draw = indirect_draw_data_out[draw_id];
-    Vertex_PosUvNorTan input = pull_vertex(vertex_id + base_vertex);
 #else
 [shader("vertex")]
-gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, uint instance_id: SV_InstanceID)
+gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, uint base_vertex: SV_StartVertexLocation, uint instance_id: SV_InstanceID)
 {
     _draw = draw_data[buffer_pass.draw_index];
 #endif
@@ -177,16 +164,21 @@ gbuffer_vertex main_vs(Vertex_PosUvNorTan input, uint vertex_id: SV_VertexID, ui
     float3 position_world = 0.0f;
     float3 position_world_previous = 0.0f;
     gbuffer_vertex vertex = transform_to_world_space(input, instance_id, _draw.transform, position_world, position_world_previous);
+
+    // An orthophoto's overlay patch: the border s / t is in the companion vertex that follows (xp_terrain_shade's
+    // border_uv; height_percent and the instance id are grass and flower data, which terrain has none of)
+    if (xp_terrain_border_uv_follows(GetMaterial()))
+        vertex.uv_misc.zw = pull_vertex(vertex_id + base_vertex + 1).uv;
     vertex.material_index = _draw.material_index;
     vertex.pick_id = _draw.pick_id;
-    vertex.drape_key = drape_key(_draw.drape_rank, vertex_id);	// the GPU scene's and indirect draws are never drapes (rank 0)
+    vertex.drape_key = drape_key(_draw.drape_rank, vertex_id);	// the GPU scene's draws are never drapes (rank 0)
     return transform_to_clip_space(vertex, position_world, position_world_previous);
 }
 
 [shader("fragment")]
 gbuffer main_frag(gbuffer_vertex vertex, bool is_front_face: SV_IsFrontFace)
 {
-    // restore material index from vertex output (works for both indirect and cpu-driven draws)
+    // restore material index from vertex output (works for both GPU scene and CPU draws)
     pass_load_draw_data_from_vertex(vertex.material_index);
 
     // material setup
@@ -211,7 +203,7 @@ gbuffer main_frag(gbuffer_vertex vertex, bool is_front_face: SV_IsFrontFace)
     if (xp_lod_switch_discard(material, position_world, vertex.position.xy))	// a forest's billboards or 3D trees
         discard;
     float3 camera_to_pixel = position_world - get_camera_position();
-    float distance = fast_sqrt(dot(camera_to_pixel, camera_to_pixel));
+    float distance = length(camera_to_pixel);
 
     // world space uv transformation
     if (any(material.world_space_uv))
@@ -232,7 +224,8 @@ gbuffer main_frag(gbuffer_vertex vertex, bool is_front_face: SV_IsFrontFace)
     XpTerrainSurface terrain_surface;
     if (xp_terrain)
     {
-        terrain_surface = xp_terrain_shade(material, pass_get_material_index(), position_world, vertex.normal, vertex.uv_misc.xy, distance);
+        const float2 border_uv = xp_terrain_border_uv_follows(material) ? vertex.uv_misc.zw : vertex.uv_misc.xy;
+        terrain_surface = xp_terrain_shade(material, pass_get_material_index(), position_world, vertex.normal, vertex.uv_misc.xy, border_uv, distance);
         if (terrain_surface.cut)
             discard;
     }
@@ -334,7 +327,7 @@ gbuffer main_frag(gbuffer_vertex vertex, bool is_front_face: SV_IsFrontFace)
 
             tangent_normal.xy = rotated_xy;
             float2 tangent_xy_sq = tangent_normal.xy * tangent_normal.xy;
-            tangent_normal.z = fast_sqrt(max(0.0f, 1.0f - tangent_xy_sq.x - tangent_xy_sq.y));
+            tangent_normal.z = sqrt(max(0.0f, 1.0f - tangent_xy_sq.x - tangent_xy_sq.y));
 
             // flip if normal points down
             tangent_normal *= sign(tangent_normal.z);
@@ -402,7 +395,7 @@ gbuffer main_frag(gbuffer_vertex vertex, bool is_front_face: SV_IsFrontFace)
         float variance = (dot(dndu, dndu) + dot(dndv, dndv)) / max(0.001f, dot(normal, normal));
         float adaptive = lerp(1.0f, 0.3f, saturate(distance * 0.1f));
         float roughness2 = roughness * roughness;
-        roughness = fast_sqrt(saturate(roughness2 + min(variance * adaptive, 0.02f)));
+        roughness = sqrt(saturate(roughness2 + min(variance * adaptive, 0.02f)));
     }
 
     // Double-sided geometry (ATTR_no_cull, two-sided facade walls) seen from behind: its normal faces the camera too, as
@@ -431,7 +424,7 @@ gbuffer main_frag(gbuffer_vertex vertex, bool is_front_face: SV_IsFrontFace)
     // output
     gbuffer g_buffer;
     g_buffer.albedo = albedo;
-    g_buffer.normal = float4(normal, pass_get_material_index());
+    g_buffer.normal = float4(normal, pass_get_material_index() / material_slot_stride);	// the ordinal: exact in FP16 up to 2048
     g_buffer.material = float4(0.0f, roughness, metalness, occlusion);
     g_buffer.velocity = velocity;
     g_buffer.pick = vertex.pick_id;

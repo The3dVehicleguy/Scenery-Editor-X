@@ -351,6 +351,7 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/InstallFinderTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BrdfLutTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/ThumbnailTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/DdsFormatTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TerrainTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/AutogenTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BlockCompressTests.cpp
@@ -429,6 +430,7 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/GatewayCloneTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitProjectTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitExportTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/LibraryLayoutTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/spline_edit.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/facade_edit.cpp
@@ -490,6 +492,10 @@ MESSAGE(STATUS "Generating Environment Unit Tests")
 ADD_EXECUTABLE(EnvironmentTests
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/ParityScenarioTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/EnvironmentTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/PassCacheTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/AttachmentLoadTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/RenderThreadTests.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/core/threading/thread.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/parity_scenario.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/solar_position.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/surface_weather.cpp

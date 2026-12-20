@@ -38,7 +38,7 @@
 namespace SceneryEditorX
 {
 	
-	Sampler::Sampler(const SamplerSpec& spec) : spec(spec)
+	Sampler::Sampler(const SamplerSpec& spec) : m_Spec(spec)
 	{
 	    m_SamplerAddrMode = spec.addressMode;
 	

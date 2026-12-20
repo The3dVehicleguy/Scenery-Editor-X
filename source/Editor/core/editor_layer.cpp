@@ -312,7 +312,13 @@ namespace SceneryEditorX
 		// The user's snapping and gizmo options (user:/editor_settings.cfg); scripted self-tests start from the defaults
 		// and leave the file alone
 		if (!ToolsSelfTest::IsEnabled())
+		{
 			EditorSettingsSerializer::Init();
+			// The saved renderer quality, unless the command line or a scenario chose it: parity captures start from
+			// X-Plane's defaults and what they ask for
+			if (!m_StartupQualityGiven && !EditorScenario::GetActive())
+				EditorSettingsSerializer::ApplyRendererQuality();
+		}
 		RegisterPanels();
 		// Commands the menus offer (menu bar, right-click quad menu, Space hotbox), and the menus themselves
 		ViewportMenus::RegisterCommands();
@@ -491,7 +497,6 @@ namespace SceneryEditorX
 		// Order matters: each side bar shrinks the viewport work area the dockspace then fills.
 		DrawMenuBar();
 		DrawStatusBar();
-		DrawToolStrip();
 		DrawPanelStrip();
 		DrawDockSpace();
 		if (LightingEditor::ConsumeLayoutRequest())
@@ -1017,67 +1022,11 @@ namespace SceneryEditorX
 		ImGui::End();
 	}
 
-	void EditorLayer::DrawToolStrip()
-	{
-		using namespace EditorTheme;
-		const float dpi = ImGui::GetStyle().FontScaleDpi;
-		const float width = ToolStripWidth * dpi;
-		const float padding = 4.0f * dpi;
-
-		ImGui::PushStyleColor(ImGuiCol_WindowBg, ToStyle(Palette::ToolStrip));
-		ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, 8.0f * dpi));
-		ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(padding, 4.0f * dpi));
-		const bool open = ImGui::BeginViewportSideBar("##ToolStrip", ImGui::GetMainViewport(), ImGuiDir_Left, width, SIDE_BAR_FLAGS);
-		ImGui::PopStyleVar(2);
-		ImGui::PopStyleColor();
-
-		if (open)
-		{
-			const float buttonSize = width - padding * 2.0f;
-
-			// Editing tools first, as in Substance's tool strip
-			for (int t = 0; t < static_cast<int>(EditorTools::Tool::Count); ++t)
-			{
-				const EditorTools::Tool tool = static_cast<EditorTools::Tool>(t);
-				ImGui::PushID(t);
-				if (EditorUI::StripButton(EditorTools::GetToolIcon(tool), EditorTools::GetToolTooltip(tool), EditorTools::GetTool() == tool, buttonSize))
-					EditorTools::SetTool(tool);
-				ImGui::PopID();
-			}
-
-			ImGui::Separator();
-			ImGui::BeginDisabled(EditorCamera::Get() == nullptr);
-
-			const std::string orbitTip = std::string("Orbit navigation\n") + ViewportCamera::GetKeymapSummary(EditorPreferences::Get().keymap);
-			if (EditorUI::StripButton(SEDX_ICON_REFRESH, orbitTip.c_str(), EditorCamera::IsMode(ORBIT), buttonSize))
-				EditorCamera::SetMode(ORBIT);
-			if (EditorUI::StripButton(SEDX_ICON_VIDEO_CAMERA, "Fly navigation\nWASD move, Q/E down/up (no button needed), RMB look\nQ/W/E pick no tools in this mode", EditorCamera::IsMode(FLY), buttonSize))
-				EditorCamera::SetMode(FLY);
-
-			ImGui::Separator();
-
-			if (EditorUI::StripButton(SEDX_ICON_CUBE, "Perspective projection (Numpad 5)", EditorCamera::IsProjection(CameraType::Perspective), buttonSize))
-				EditorCamera::SetProjection(CameraType::Perspective);
-			if (EditorUI::StripButton(SEDX_ICON_TH_LARGE, "Orthographic projection (Numpad 5)", EditorCamera::IsProjection(CameraType::Orthographic), buttonSize))
-				EditorCamera::SetProjection(CameraType::Orthographic);
-			if (EditorUI::StripButton(SEDX_ICON_ARROW_DOWN, "Top view (Numpad 7)", EditorCamera::GetViewPreset() == ViewportCamera::ViewPreset::Top, buttonSize))
-				EditorCamera::SetViewPreset(ViewportCamera::ViewPreset::Top);
-
-			ImGui::Separator();
-
-			if (EditorUI::StripButton(SEDX_ICON_CROSSHAIRS, "Frame all (Home)", false, buttonSize))
-				EditorCamera::FrameAll();
-
-			ImGui::EndDisabled();
-		}
-		ImGui::End();
-	}
-
 	void EditorLayer::DrawPanelStrip()
 	{
 		using namespace EditorTheme;
 		const float dpi = ImGui::GetStyle().FontScaleDpi;
-		const float width = ToolStripWidth * dpi;
+		const float width = PanelStripWidth * dpi;
 		const float padding = 4.0f * dpi;
 
 		ImGui::PushStyleColor(ImGuiCol_WindowBg, ToStyle(Palette::ToolStrip));
@@ -1369,6 +1318,15 @@ namespace SceneryEditorX
 				RendererQualityPreset preset = Renderer::GetQualityPreset();
 				preset.ao = std::clamp(std::atoi(args[++i].c_str()), 0, AO_LEVELS - 1);
 				Renderer::SetQualityPreset(preset);
+				m_StartupQualityGiven = true;
+			}
+			else if (args[i] == "--aniso")
+			{
+				// --aniso <1|2|4|8|16>: the QUALITY anisotropic filtering (X-Plane's renopt_ANISO; other values round down)
+				RendererQualityPreset preset = Renderer::GetQualityPreset();
+				preset.anisotropy = NormalizeAnisotropy(std::atoi(args[++i].c_str()));
+				Renderer::SetQualityPreset(preset);
+				m_StartupQualityGiven = true;
 			}
 			else if (args[i] == "--debug-view")
 			{

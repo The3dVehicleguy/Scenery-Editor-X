@@ -79,26 +79,12 @@ msgid "File"
 msgstr "ファイル"
 
 #: source/Editor/core/editor_layer.cpp
-msgid ""
-"Fly navigation\n"
-"WASD move, Q/E down/up (no button needed), RMB look\n"
-"Q/W/E pick no tools in this mode"
-msgstr ""
-"フライナビゲーション\n"
-"WASD で移動、Q/E で下降/上昇（ボタン不要）、右ボタンで見回し\n"
-"このモードでは Q/W/E でツールを選択しません"
-
-#: source/Editor/core/editor_layer.cpp
 msgid "Frame Airport"
 msgstr "空港をフレーム表示"
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Frame Selection"
 msgstr "選択をフレーム表示"
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Frame all (Home)"
-msgstr "すべてをフレーム表示 (Home)"
 
 #: source/Editor/core/editor_layer.cpp
 #: source/Editor/core/facade_tool.cpp
@@ -162,16 +148,8 @@ msgid "Opens VIEWPORT 2: its own camera, a top view to start with. Drag its tab 
 msgstr "ビューポート 2 を開きます：専用のカメラを持ち、最初はトップビューです。タブをウィンドウの外へドラッグすると別のモニターに置けます"
 
 #: source/Editor/core/editor_layer.cpp
-msgid "Orthographic projection (Numpad 5)"
-msgstr "平行投影 (Numpad 5)"
-
-#: source/Editor/core/editor_layer.cpp
 msgid "Outliner"
 msgstr "アウトライナー"
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Perspective projection (Numpad 5)"
-msgstr "透視投影 (Numpad 5)"
 
 #: source/Editor/core/editor_layer.cpp
 msgctxt "main-menu"
@@ -252,10 +230,6 @@ msgstr "X-Plane 12 フォルダーを設定..."
 #: source/Editor/core/editor_layer.cpp
 msgid "Sign Editor"
 msgstr ""
-
-#: source/Editor/core/editor_layer.cpp
-msgid "Top view (Numpad 7)"
-msgstr "トップビュー (Numpad 7)"
 
 #: source/Editor/core/editor_layer.cpp
 msgid "Track Library Folder..."
@@ -3611,10 +3585,9 @@ msgstr "選択したノードを削除 (Del)"
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
 "Fly navigation\n"
-"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+"RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera\n"
+"Switches an orthographic view to perspective"
 msgstr ""
-"フライナビゲーション\n"
-"右ボタンで見回し、右ボタン + WASD で移動、Q/E で下降/上昇。ホイールでカメラを移動"
 
 #: source/Editor/panels/scene_viewport.cpp
 msgid ""
@@ -4276,6 +4249,10 @@ msgstr "デスクトップ Vulkan 向けの X-Plane 12 の既定値 (vkmtl_async
 #: source/Editor/panels/settings_panels.cpp
 msgid "X-Plane 12: its display transform and grade (the parity look); the others are ungraded, for comparison"
 msgstr "X-Plane 12：その表示変換とグレーディング（比較用の見た目）。その他はグレーディングなしの比較用です"
+
+#: source/Editor/panels/settings_panels.cpp
+msgid "X-Plane's Anisotropic Filtering: textures stay sharp on surfaces seen at a low angle, such as pavement and markings into the distance. 1x is plain trilinear filtering."
+msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/settings_panels.cpp
@@ -5246,6 +5223,34 @@ msgstr "すべての列を内容に合わせる"
 msgctxt "imgui"
 msgid "Size column to fit"
 msgstr "列を内容に合わせる"
+
+#~ msgid ""
+#~ "Fly navigation\n"
+#~ "RMB look, hold RMB + WASD move, Q/E down/up; the wheel moves the camera"
+#~ msgstr ""
+#~ "フライナビゲーション\n"
+#~ "右ボタンで見回し、右ボタン + WASD で移動、Q/E で下降/上昇。ホイールでカメラを移動"
+
+#~ msgid ""
+#~ "Fly navigation\n"
+#~ "WASD move, Q/E down/up (no button needed), RMB look\n"
+#~ "Q/W/E pick no tools in this mode"
+#~ msgstr ""
+#~ "フライナビゲーション\n"
+#~ "WASD で移動、Q/E で下降/上昇（ボタン不要）、右ボタンで見回し\n"
+#~ "このモードでは Q/W/E でツールを選択しません"
+
+#~ msgid "Frame all (Home)"
+#~ msgstr "すべてをフレーム表示 (Home)"
+
+#~ msgid "Orthographic projection (Numpad 5)"
+#~ msgstr "平行投影 (Numpad 5)"
+
+#~ msgid "Perspective projection (Numpad 5)"
+#~ msgstr "透視投影 (Numpad 5)"
+
+#~ msgid "Top view (Numpad 7)"
+#~ msgstr "トップビュー (Numpad 7)"
 
 #~ msgid "Hidden items stay in the project but aren't exported to X-Plane (and aren't drawn)"
 #~ msgstr "非表示の項目はプロジェクトに残りますが、X-Plane にはエクスポートされません（描画もされません）"

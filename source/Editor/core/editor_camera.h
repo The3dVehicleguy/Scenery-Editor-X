@@ -42,7 +42,7 @@ namespace SceneryEditorX
 namespace SceneryEditorX::EditorCamera
 {
 	/**
-	 * Editor-side camera actions shared by the viewport toolbar, the tool strip and the menus, and the main viewport's
+	 * Editor-side camera actions shared by the viewport toolbar and the menus, and the main viewport's
 	 * navigation (ViewportCamera::Controller with the user's keymap). They act on the scene camera (Scene::GetCamera()
 	 * and the primary camera entity the renderer draws through) and are safe to call while building the UI: the render
 	 * thread, which ticks the camera, is idle while the main thread runs.
@@ -63,13 +63,19 @@ namespace SceneryEditorX::EditorCamera
 	/* @brief Restores the view captured by CaptureHome(). */
 	void Reset();
 
-	/* @brief Switches between ORBIT and FLY navigation, keeping the current view in place. */
+	/**
+	 * @brief Switches between ORBIT and FLY navigation, keeping the current view in place.
+	 * @note FLY switches an orthographic view to perspective: an orthographic view can't fly (issue 151).
+	 */
 	void SetMode(CameraMode mode);
 
 	/* @brief True when the camera navigates in the given mode. */
 	bool IsMode(CameraMode mode);
 
-	/* @brief Switches the projection between perspective and orthographic, keeping the framing at the orbit pivot. */
+	/**
+	 * @brief Switches the projection between perspective and orthographic, keeping the framing at the orbit pivot.
+	 * @note Orthographic returns FLY navigation to ORBIT (issue 151).
+	 */
 	void SetProjection(CameraType projection);
 
 	/* @brief True when the camera uses the given projection. */

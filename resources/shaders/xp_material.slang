@@ -64,6 +64,16 @@ public static const uint xp_slot_material_map = material_texture_index_roughness
  */
 public static const uint xp_slot_normal_companion = material_texture_index_normal + 3;
 
+/**
+ * @brief One of the drawn material's textures (texture_index: a material_texture_index_* slot plus its layer), with
+ * the anisotropic wrapping sampler unless sampler_index names another. The g-buffer, the forward transparent pass and
+ * the water pass sample through it.
+ */
+public float4 sample_material_texture(uint texture_index, float2 uv, uint sampler_index = sampler_anisotropic_wrap)
+{
+    return material_textures[pass_get_material_index() + texture_index].Sample(samplers[sampler_index], uv);
+}
+
 /* @brief Whether a material's surface reads a material_gloss / gloss map (sample xp_slot_material_map for it). */
 public bool xp_has_material_map(MaterialParameters material)
 {

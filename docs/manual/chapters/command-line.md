@@ -30,6 +30,8 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
 | `--library-search <text>` | Starts the X-PLANE LIBRARY with this search. |
 | `--library-grid` | Starts the X-PLANE LIBRARY in thumbnail grid view. |
+| `--library-select <virtual path>` | Starts the X-PLANE LIBRARY with this asset selected (for example `lib/airport/Ramp_Equipment/Air_Start_1.obj`), its preview and details showing. |
+| `--library-float <width>` | Floats the **X-PLANE LIBRARY** this many pixels wide and nearly as tall as the editor window, centered, and brings it to the front. A capture aid for its narrow, stacked layout; the floating panel isn't saved in the layout, so the next start finds it docked as before. |
 | `--welcome` | Shows the first-launch keymap window even if you've already chosen. |
 | `--project-hub [recent\|new\|gateway]` | Shows the Project Hub at startup, on the page given (Recent Projects by default), even when other options are given or **Show at startup** is off. |
 
@@ -88,9 +90,10 @@ Without these options the editor starts at 10:00 local time on July 15, in clear
 
 | Option | Effect |
 |---|---|
-| `--no-<feature>` / `--with-<feature>` | Turns one X-Plane 12 emulation pass off or on: `atmosphere`, `aerial-perspective`, `env-probes`, `cloud-shadows`, `csm`, `ao`, `auto-exposure`, `exposure-fusion`, `bloom`, `tonemap`, `fxaa`, `sss`. |
+| `--no-<feature>` / `--with-<feature>` | Turns one X-Plane 12 emulation pass off or on: `atmosphere`, `aerial-perspective`, `env-probes`, `cloud-shadows`, `csm`, `ao`, `tiled-lights`, `auto-exposure`, `exposure-fusion`, `bloom`, `tonemap`, `fxaa`, `sss`. |
 | `--all-features-off` | Every switchable pass off. |
-| `--ao-quality <0–4>` | The ambient occlusion quality level (0 off … 4 highest). |
+| `--ao-quality <0–4>` | The ambient occlusion quality level (0 off … 4 highest). The saved quality isn't used or changed. |
+| `--aniso <1, 2, 4, 8 or 16>` | The anisotropic filtering level (1 off … 16 highest). The saved quality isn't used or changed. |
 | `--ao-gtao` | The older GTAO ambient occlusion instead of CACAO, for comparison. |
 | `--debug-view <n or name>` | Starts with a RENDERER debug view (albedo, normals…). |
 | `--no-gpu-scene` | Draws without the GPU-driven scene (one draw call per object), for comparison. |

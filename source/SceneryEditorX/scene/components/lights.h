@@ -78,8 +78,6 @@ namespace SceneryEditorX
 	enum LightFlags : uint32_t
 	{
 		Shadows				= BIT(0),
-		ShadowsScreenSpace	= BIT(1),
-		Volumetric			= BIT(2),
 		DayNightCycle		= BIT(3) // only affects directional lights
 	};
 
@@ -178,10 +176,6 @@ namespace SceneryEditorX
 		// Index
 		void SetIndex(const uint32_t index) { m_Index = index; }
 		uint32_t GetIndex() const           { return m_Index; }
-
-		// Screen Space Shadows - Slice Index
-		void SetScreenSpaceShadowsSliceIndex(const uint32_t index) { m_Index = index; }
-		uint32_t GetScreenSpaceShadowsSliceIndex() const           { return m_Index; }
 
 		// Misc
 		bool NeedsSkysphereUpdate() const;

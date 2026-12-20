@@ -44,6 +44,7 @@
 #include "vulkan/image_resource.h"
 #include "vulkan/rasterizer.h"
 #include "vulkan/sampler.h"
+#include <cmath>
 #include <SceneryEditorX/asset/import/texture_importer.h>
 #include <SceneryEditorX/core/resource/resource_cache.h>
 #include <SceneryEditorX/scene/material.h>
@@ -102,7 +103,6 @@ namespace SceneryEditorX
 	uint32_t           Renderer::m_DrawCalls_Prepass_Count  = 0;
 	uint32_t           Renderer::m_DrawCalls_Shadow_Count   = 0;
 	uint32_t           Renderer::m_DrawCalls_Water_Count    = 0;
-	uint32_t           Renderer::m_Indirect_DrawCount       = 0;
 	bool               Renderer::m_Transparents_Present     = false;
 
 	// Additional static member definitions centralized here
@@ -110,19 +110,14 @@ namespace SceneryEditorX
 	std::array<Renderer_DrawCall, RENDERER_MAX_DRAW_CALLS> Renderer::m_DrawCalls_Prepass;
 	std::array<Renderer_DrawCall, RENDERER_MAX_DRAW_CALLS> Renderer::m_DrawCalls_Shadow;
 	std::array<Renderer_DrawCall, RENDERER_MAX_WATER_DRAW_CALLS> Renderer::m_DrawCalls_Water;
-	std::array<ShaderBuffer_IndirectDrawArgs, MAX_ARRAY_SIZE> Renderer::m_Indirect_DrawArgs;
-	std::array<ShaderBuffer_DrawData, MAX_ARRAY_SIZE> Renderer::m_Indirect_DrawData;
 
 	// Debug primitives and bindless arrays
 	std::vector<Vertex_PosCol> Renderer::m_Lines_Vertices;
-	Ref<Buffer> Renderer::m_Lines_VertexBuffer;
 	std::vector<PersistentLine> Renderer::m_Persistent_Lines;
-	std::vector<std::tuple<ImageResource*, xMath::Vec3>> Renderer::m_Icons;
 
 	std::array<ImageResource*, MAX_MATERIAL_TEXTURES> Renderer::m_Bindless_Textures;
 	uint32_t Renderer::m_Bindless_TextureCount = 0;
 	std::array<ShaderBuffer_Light, MAX_ARRAY_SIZE> Renderer::m_Bindless_Lights;
-	std::array<ShaderBuffer_Aabb, MAX_ARRAY_SIZE> Renderer::m_Bindless_Aabbs;
 
 	/**
 	 * @brief Helper function to access resources by enum type without needing to static_cast every time.
@@ -192,7 +187,8 @@ namespace SceneryEditorX
 			}
 #pragma endregion
 #pragma region G-Buffer Render Targets
-			// g-buffer (concurrent sharing: read by async compute for ssao/sss)
+			// g-buffer (concurrent sharing, so async compute can read it for ssao; every pass records on the graphics queue
+			// for now)
 			{
 				uint32_t flags = RenderTargetViews | ShaderViews | BlitClear | QueueShare;
 
@@ -244,8 +240,6 @@ namespace SceneryEditorX
 				s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::light_specular)]   = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthRender, heightRender, 1, 1, VK_FORMAT_B10G11R11_UFLOAT_PACK32, flags, "light_specular"});
 				SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::light_specular)] != nullptr, "Failed to create light_specular render target");
 				
-				s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::light_volumetric)] = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthRender, heightRender, 1, 1, VK_FORMAT_B10G11R11_UFLOAT_PACK32, flags, "light_volumetric"});
-				SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::light_volumetric)] != nullptr, "Failed to create light_volumetric render target");
 			}
 #pragma endregion
 #pragma region Occlusion Render Targets
@@ -264,9 +258,6 @@ namespace SceneryEditorX
 			}
 #pragma endregion
 			// misc
-			s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::sss)]                = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2DArray, widthRender, heightRender, 4, 1, VK_FORMAT_R16_SFLOAT, UnorderedAccessView | ShaderViews | BlitClear | QueueShare, "sss"});
-			SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::sss)] != nullptr, "Failed to create Screen Space Shadows (SSS) render target");
-
 			s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::reflections)]        = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthRender, heightRender, 1, 1, VK_FORMAT_R16G16B16A16_SFLOAT, UnorderedAccessView | ShaderViews | BlitClear, "reflections"});
 			SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::reflections)] != nullptr, "Failed to create reflections render target");
 
@@ -307,7 +298,9 @@ namespace SceneryEditorX
 
 			if (!s_CreatingViewTargets)	// Every view draws its shadows into the same atlas
 			{
-				s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::shadow_atlas)] = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, 8192, 8192, 1, 1, VK_FORMAT_D32_SFLOAT, RenderTargetViews | ShaderViews | BlitClear, "shadow_atlas"});
+				// 8192 x 8192 D32 is 256 MB: a placeholder until a pass draws into it (SCENE_LIGHT_SHADOWS_DRAWN)
+				constexpr uint32_t atlasSize = SCENE_LIGHT_SHADOWS_DRAWN ? 8192 : 1;
+				s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::shadow_atlas)] = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, atlasSize, atlasSize, 1, 1, VK_FORMAT_D32_SFLOAT, RenderTargetViews | ShaderViews | BlitClear, "shadow_atlas"});
 				SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::shadow_atlas)] != nullptr, "Failed to create shadow_atlas render target");
 			}
 		}
@@ -347,9 +340,6 @@ namespace SceneryEditorX
 			s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::bloom)]                       = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthOutput, heightOutput, 1, mipCount, VK_FORMAT_R16G16B16A16_SFLOAT, UnorderedAccessView | ShaderViews | PerMipViews, "bloom"});
 			SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::bloom)] != nullptr, "Failed to create bloom render target");
 
-			s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::outline)]                     = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthOutput, heightOutput, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, UnorderedAccessView | ShaderViews | RenderTargetViews, "outline"});
-			SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::outline)] != nullptr, "Failed to create outline render target");
-
 			s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::gbuffer_depth_opaque_output)] = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, widthOutput, heightOutput, 1, 1, VK_FORMAT_D32_SFLOAT, ShaderViews | RenderTargetViews | BlitClear, "depth_opaque_output"});
 			SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::gbuffer_depth_opaque_output)] != nullptr, "Failed to create depth_opaque_output render target");
 		}
@@ -382,10 +372,6 @@ namespace SceneryEditorX
 			lut(Renderer_RenderTarget::lut_aerial_transmittance, ImageType::Type3D, 32, 32, 32, 1, VK_FORMAT_B10G11R11_UFLOAT_PACK32, "lut_aerial_transmittance");
 			lut(Renderer_RenderTarget::env_probes, ImageType::TypeCubeArray, ENV_PROBE_SIZE, ENV_PROBE_SIZE, ENV_PROBE_COUNT * 6, ENV_PROBE_MIPS,
 				VK_FORMAT_R16G16B16A16_SFLOAT, "env_probes");
-
-			// Misc
-			s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::blur)] = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, 4096, 4096, 1, 1, VK_FORMAT_R16G16B16A16_SFLOAT, UnorderedAccessView | ShaderViews, "blur_scratch"});
-			SEDX_CORE_ASSERT(s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::blur)] != nullptr, "Failed to create blur render target");
 
 			// Auto-Exposure
 			s_RenderTargets[static_cast<uint8_t>(Renderer_RenderTarget::auto_exposure)]          = CreateRef<ImageResource>(ImgResourceSpec{ImageType::Type2D, 1, 1, 1, 1, VK_FORMAT_R32_SFLOAT, UnorderedAccessView | ShaderViews | BlitClear, "auto_exposure_1"});
@@ -532,40 +518,65 @@ namespace SceneryEditorX
 		}
 #pragma endregion
 
-#pragma region Anisotropic sampler
-		// Recreated when upscaling resolution changes to apply negative mip bias
-		{
-			float mipBiasNew = 0.0f;
-			if (GetOutputResolution().x > GetRendererResolution().x)
-			{
-				mipBiasNew = log2f(GetRendererResolution().x / GetOutputResolution().x) - 1.0f;
-			}
-			// FSR 1 asks for its preset's texture LOD bias (plan TASK-044; applied when the samplers are made)
-			const FsrQuality fsr = GetFsrQuality(GetQualityPreset().fsr);
-			if (GetFeatures().fsr1 && fsr.enabled)
-				mipBiasNew += fsr.textureLodBias;
-
-			static float mipBias = std::numeric_limits<float>::max();
-			if (mipBiasNew != mipBias)
-			{
-				mipBias = mipBiasNew;
-				s_Samplers[static_cast<uint8_t>(Renderer_Sampler::Anisotropic_wrap)] = CreateRef<Sampler>(SamplerSpec{
-					.min         = VK_FILTER_LINEAR,
-					.mag         = VK_FILTER_LINEAR,
-					.mipMap      = VK_SAMPLER_MIPMAP_MODE_LINEAR,
-					.addressMode = VK_SAMPLER_ADDRESS_MODE_REPEAT,
-					.compareFunc = VK_COMPARE_OP_ALWAYS,
-					.anisotropy  = 16.0f,
-					.mipLodBias  = mipBias
-				});
-				SEDX_CORE_ASSERT(s_Samplers[static_cast<uint8_t>(Renderer_Sampler::Anisotropic_wrap)] != nullptr, "Failed to create sampler: Anisotropic_wrap");
-				SEDX_CORE_TRACE_TAG("Renderer", "Anisotropic sampler created (mip bias: {:.4f}, anisotropy: {:.1f})", mipBias, 16.0f);
-			}
-		}
-#pragma endregion
-
+		UpdateAnisotropicSampler();
 		m_BindlessSamplers_Dirty.SetDirty();
 		SEDX_CORE_TRACE_TAG("Renderer", "Sampler setup complete");
+	}
+
+	float Renderer::GetMaxSamplerAnisotropy()
+	{
+		const Ref<RenderContext> context = RenderContext::Get();
+		if (!context)
+			return 0.0f;
+		const Ref<Device> device = context->GetDevice();
+		return device ? device->GetDeviceProperties().limits.maxSamplerAnisotropy : 0.0f;
+	}
+
+	bool Renderer::UpdateAnisotropicSampler()
+	{
+		// The negative mip bias of a render resolution below the output's
+		float mipBias = 0.0f;
+		if (GetOutputResolution().x > GetRendererResolution().x)
+			mipBias = log2f(GetRendererResolution().x / GetOutputResolution().x) - 1.0f;
+		// FSR 1 asks for its preset's texture LOD bias (plan TASK-044)
+		const FsrQuality fsr = GetFsrQuality(GetQualityPreset().fsr);
+		if (GetFeatures().fsr1 && fsr.enabled)
+			mipBias += fsr.textureLodBias;
+		// renopt_ANISO, at most what the GPU can do: 1x (or a GPU without 2x) is plain trilinear filtering
+		const int factor = NormalizeAnisotropy(GetQualityPreset().anisotropy);
+		const float deviceMaximum = GetMaxSamplerAnisotropy();
+		const float anisotropy = GetSamplerAnisotropy(factor, deviceMaximum);
+
+		// Made again for another anisotropy, or a mip bias 1/16 of a mip level or more from the one it has (the coarsest
+		// LOD step Vulkan allows: mipLodPrecisionBits is at least 4). A window resize doesn't move the bias: the viewport
+		// sets the render and output resolution to the same size, and with FSR at a lower render resolution both would
+		// scale together, the ratio drifting only by rounding, well under 1/16
+		Ref<Sampler> &sampler = s_Samplers[static_cast<uint8_t>(Renderer_Sampler::Anisotropic_wrap)];
+		if (sampler)
+		{
+			const SamplerSpec &current = sampler->GetSpec();
+			if (current.anisotropy == anisotropy && std::abs(current.mipLodBias - mipBias) < 1.0f / 16.0f)
+				return false;
+		}
+
+		// The one it replaces goes to the deletion queue, which frees it once no frame in flight can use it
+		sampler = CreateRef<Sampler>(SamplerSpec{
+			.min         = VK_FILTER_LINEAR,
+			.mag         = VK_FILTER_LINEAR,
+			.mipMap      = VK_SAMPLER_MIPMAP_MODE_LINEAR,
+			.addressMode = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+			.compareFunc = VK_COMPARE_OP_ALWAYS,
+			.anisotropy  = anisotropy,
+			.mipLodBias  = mipBias
+		});
+		SEDX_CORE_ASSERT(sampler != nullptr, "Failed to create sampler: Anisotropic_wrap");
+		if (anisotropy > 0.0f)
+			SEDX_CORE_INFO_TAG("Renderer", "Texture sampler: {:.0f}x anisotropic filtering ({}x asked, the GPU's most {:.0f}x), mip bias {:.4f}",
+				anisotropy, factor, deviceMaximum, mipBias);
+		else
+			SEDX_CORE_INFO_TAG("Renderer", "Texture sampler: trilinear, no anisotropic filtering ({}x asked, the GPU's most {:.0f}x), mip bias {:.4f}",
+				factor, deviceMaximum, mipBias);
+		return true;
 	}
 
 	void Renderer::CreateStandardMeshes()
@@ -610,8 +621,6 @@ namespace SceneryEditorX
 
 			s_StandardMeshes[static_cast<uint8_t>(type)] = mesh;
 		}
-
-		m_Lines_VertexBuffer = CreateRef<Buffer>();
 	}
 
 	void Renderer::CreateFonts()
@@ -758,41 +767,20 @@ namespace SceneryEditorX
 			const std::array<float, EXPOSURE_STATE_FLOATS> state{};
 			At(s_Buffers, Renderer_Buffer::ExposureState) = CreateRef<Buffer>(sizeof(float), EXPOSURE_STATE_FLOATS, state.data(), true, "exposure_state");
 		}
-		At(s_Buffers, Renderer_Buffer::MaterialParameters) = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Material)), MAX_MATERIAL_TEXTURES, nullptr, true, "materials");
-		At(s_Buffers, Renderer_Buffer::LightParameters)    = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Light)), MAX_ARRAY_SIZE, nullptr, true, "lights");
+		At(s_Buffers, Renderer_Buffer::MaterialParameters) = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Material)), MAX_MATERIALS, nullptr, true, "materials");
+		// one light table per region (LIGHT_TABLE_REGIONS): UpdateLights writes each new table to the next, so a frame
+		// still on the GPU keeps reading its own; the frame constants say which (light_base)
+		At(s_Buffers, Renderer_Buffer::LightParameters)    = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Light)), MAX_ARRAY_SIZE * LIGHT_TABLE_REGIONS, nullptr, true, "lights");
 		At(s_Buffers, Renderer_Buffer::DummyInstance)      = CreateRef<Buffer>(sizeof(Instance), static_cast<uint32_t>(identity.size()), &identity, true, "dummy_instance_buffer");
 		At(s_Buffers, Renderer_Buffer::GeometryInfo)       = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_GeometryInfo)), MAX_ARRAY_SIZE, nullptr, true, "geometry_info");
 
-		// single draw data and aabb buffers large enough for all frames; each frame writes to its
-		// own offset region so the bindless descriptors never change, eliminating the race where
+		// one draw data buffer large enough for all frames; each frame writes to its own offset
+		// region so the bindless descriptor never changes, eliminating the race where
 		// vkUpdateDescriptorSets (host-side, instantly visible under UPDATE_AFTER_BIND) would
 		// change the buffer pointer while in-flight gpu commands were still reading from it
 		At(s_Buffers, Renderer_Buffer::DrawData) = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_DrawData)), MAX_DRAW_CALLS * DRAW_DATA_BUFFER_COUNT, nullptr, true, "draw_data");
-		At(s_Buffers, Renderer_Buffer::AABBs) = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Aabb)), MAX_ARRAY_SIZE * DRAW_DATA_BUFFER_COUNT, nullptr, true, "aabbs");
-
-		// per-frame rotated buffers
-		uint32_t drawCountInit = 0;
-		for (uint32_t i = 0; i < DRAW_DATA_BUFFER_COUNT; i++)
-		{
-			IndirectFrameResource& fr = m_FrameResources[i];
-
-			fr.m_DrawArgs = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_IndirectDrawArgs)), MAX_ARRAY_SIZE, nullptr, true, (std::string("indirect_draw_args_") + std::to_string(i)).c_str());
-			fr.m_DrawData = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_DrawData)), MAX_ARRAY_SIZE, nullptr, true, (std::string("indirect_draw_data_") + std::to_string(i)).c_str());
-
-			fr.m_DrawArgs_Out = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_IndirectDrawArgs)), MAX_ARRAY_SIZE, nullptr, true, (std::string("indirect_draw_args_out_") + std::to_string(i)).c_str());
-			fr.m_DrawData_Out = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_DrawData)), MAX_ARRAY_SIZE, nullptr, true, (std::string("indirect_draw_data_out_") + std::to_string(i)).c_str());
-
-			fr.m_DrawCount = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(uint32_t)), 1, &drawCountInit, true, (std::string("indirect_draw_count_") + std::to_string(i)).c_str());
-
-		}
-
-		// point the active buffer slots at frame 0
-		const IndirectFrameResource& fr = m_FrameResources[0];
-		At(s_Buffers, Renderer_Buffer::IndirectDrawArgs)    = fr.m_DrawArgs;
-		At(s_Buffers, Renderer_Buffer::IndirectDrawData)    = fr.m_DrawData;
-		At(s_Buffers, Renderer_Buffer::IndirectDrawArgsOut) = fr.m_DrawArgs_Out;
-		At(s_Buffers, Renderer_Buffer::IndirectDrawDataOut) = fr.m_DrawData_Out;
-		At(s_Buffers, Renderer_Buffer::IndirectDrawCount)   = fr.m_DrawCount;
+		// a placeholder for the bindless aabbs slot (no shader reads it; Renderer::Tick binds it once)
+		At(s_Buffers, Renderer_Buffer::AABBs) = CreateRef<Buffer>(static_cast<uint32_t>(sizeof(ShaderBuffer_Aabb)), 1, nullptr, true, "aabbs");
 
 		// particle buffers
 		constexpr uint32_t particleMax = 100000;
@@ -951,26 +939,6 @@ namespace SceneryEditorX
 		return s_StandardMeshes[index].Get();
 	}
 
-	bool Renderer::IsCpuDrivenDraw(const Renderer_DrawCall& drawCall, const MaterialAsset* material)
-	{
-		bool isTessellated = material->GetProperty(MaterialProperty::Tessellation) > 0.0f;
-		bool isInstanced = drawCall.instanceCount > 1;
-		bool isAlphaTested = material->IsAlphaTested();
-		bool isNonStandardCull = static_cast<CullMode>(material->GetProperty(MaterialProperty::CullMode)) != CullMode::Back;
-		return isTessellated || isInstanced || isAlphaTested || isNonStandardCull;
-	}
-
-	void Renderer::RotateFrameBuffers()
-	{
-		m_FrameResource_Index = (m_FrameResource_Index + 1) % DRAW_DATA_BUFFER_COUNT;
-		const IndirectFrameResource& fr = m_FrameResources[m_FrameResource_Index];
-
-		s_Buffers[static_cast<uint8_t>(Renderer_Buffer::IndirectDrawArgs)]    = fr.m_DrawArgs;
-		s_Buffers[static_cast<uint8_t>(Renderer_Buffer::IndirectDrawData)]    = fr.m_DrawData;
-		s_Buffers[static_cast<uint8_t>(Renderer_Buffer::IndirectDrawArgsOut)] = fr.m_DrawArgs_Out;
-		s_Buffers[static_cast<uint8_t>(Renderer_Buffer::IndirectDrawDataOut)] = fr.m_DrawData_Out;
-		s_Buffers[static_cast<uint8_t>(Renderer_Buffer::IndirectDrawCount)]   = fr.m_DrawCount;
-	}
 
 }
 

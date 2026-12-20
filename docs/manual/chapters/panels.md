@@ -158,7 +158,7 @@ See [Navigating the viewport](viewport-navigation.md#the-camera-panel).
 | **ATMOSPHERE** | Haze layer, aerial perspective range, airglow, stars, reflection blur |
 | **SHADOWS** | Soft edges and bias settings |
 | **AMBIENT OCCLUSION** | Technique, follow camera height, radius, strength, power, horizon angle, sharpness |
-| **QUALITY** | X-Plane 12's shadow, ambient occlusion, cloud, FSR and draw distance levels; FXAA; X-Plane defaults |
+| **QUALITY** | X-Plane 12's shadow, ambient occlusion, cloud, FSR, draw distance and anisotropic filtering levels; FXAA; X-Plane defaults |
 | **DEBUG VIEW** | One ingredient of the frame instead of the result |
 | **GPU TIMINGS** | Time per pass |
 | **GPU MEMORY** | Memory used, allocations, buffers, images |

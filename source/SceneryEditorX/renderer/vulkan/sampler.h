@@ -64,6 +64,8 @@ namespace SceneryEditorX
 		virtual ~Sampler() override;
 
 		VkSampler Get()								const { return m_Sampler; }
+		/** @brief What the sampler was made with. */
+		const SamplerSpec &GetSpec()				const { return m_Spec; }
 		VkFilter GetFilterMin()						const { return m_Spec.min; }
 		VkFilter GetFilterMag()						const { return m_Spec.mag; }
 		VkSamplerMipmapMode GetFilterMipmap()		const { return m_Spec.mipMap; }
@@ -73,7 +75,6 @@ namespace SceneryEditorX
 		bool GetComparisonEnabled()                 const { return m_Spec.compareEnabled; }
 	protected:
 		VkSamplerAddressMode m_SamplerAddrMode = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-		const SamplerSpec &spec;
 
 	private:
 		SamplerSpec m_Spec;

@@ -213,8 +213,16 @@ namespace SceneryEditorX::XPlane
 		 */
 		static std::shared_ptr<const LightCatalog> GetLightCatalog(const std::filesystem::path &objectPath = {});
 
-		/* @brief The lights.txt billboard texture (nullptr when missing); info receives its size. Main thread. */
+		/* @brief The lights.txt billboard texture (nullptr when missing), as other textures load; info receives its size. Main thread. */
 		static Ref<ImageResource> GetLightTexture(TextureInfo *info = nullptr);
+
+		/**
+		 * @brief The same texture for drawing billboards: in an sRGB format with its mips averaged in linear light, so a
+		 * far sprite keeps its light. Falls back to GetLightTexture() when the file can't be decoded on the CPU. Main thread.
+		 * @param info Receives its size and format (optional).
+		 * @param linear Receives whether it is that sRGB copy, whose samples are linear light (optional).
+		 */
+		static Ref<ImageResource> GetLightBillboardTexture(TextureInfo *info = nullptr, bool *linear = nullptr);
 
 		ObjectAsset() = default;
 		~ObjectAsset() override;
