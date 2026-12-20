@@ -232,6 +232,55 @@ TEST_CASE("Render hand-off: frames alternate and each side sees the other's writ
 	CHECK(handoff.GetState() == State::Idle);
 }
 
+TEST_CASE("Render hand-off: a stop that comes between frames still gets its last frame", "[environment][render-thread]")
+{
+	// RenderThread::Terminate() clears the running flag and then kicks one last frame. The render thread may be between
+	// frames then, past its Set(Idle) but not yet waiting. It reads the flag only once it has taken a kick, as
+	// Renderer::WaitAndRender does, so it takes that kick and answers with Idle. A render thread that read the flag
+	// before waiting would leave without the kick, and Terminate() would wait for Idle forever.
+	RenderHandoff handoff;
+	std::atomic<bool> isRunning = true;
+	ThreadSignal resume("between frames");
+	std::atomic<int> framesRendered = 0;
+
+	std::thread renderThread([&] {
+		bool keepRunning = true;
+		while (keepRunning)
+		{
+			handoff.WaitAndSet(State::Kick, State::Busy);
+			keepRunning = isRunning.load();
+			++framesRendered;
+			handoff.Set(State::Idle);
+			// Held between frames after the first one until the main thread has stopped and kicked
+			if (framesRendered.load() == 1)
+				resume.Wait();
+		}
+	});
+
+	// One ordinary frame
+	handoff.Set(State::Kick);
+	handoff.Wait(State::Idle);
+
+	// Terminate(): the flag, then the last kick, while the render thread is between frames
+	isRunning = false;
+	handoff.Set(State::Kick);
+	resume.Signal();
+
+	// Polled with a deadline rather than Wait(State::Idle), so a lost kick fails the test instead of hanging it
+	bool lastFrameDone = false;
+	for (int attempt = 0; attempt < 2000 && !lastFrameDone; ++attempt)
+	{
+		lastFrameDone = framesRendered.load() == 2 && handoff.GetState() == State::Idle;
+		if (!lastFrameDone)
+			std::this_thread::sleep_for(std::chrono::milliseconds(1));
+	}
+	renderThread.join();
+
+	CHECK(lastFrameDone);
+	CHECK(framesRendered.load() == 2);
+	CHECK(handoff.GetState() == State::Idle);
+}
+
 // -------------------------------------------------------
 
 TEST_CASE("Thread: Dispatch runs the function with its arguments and names the thread", "[environment][render-thread]")

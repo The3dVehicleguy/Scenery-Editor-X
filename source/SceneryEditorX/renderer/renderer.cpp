@@ -1879,13 +1879,14 @@ namespace SceneryEditorX
 
 	void Renderer::RenderThreadFunc(RenderThread *renderThread)
 	{
-		while (renderThread->IsRunning())
+		// The running flag is read inside WaitAndRender, after each kick, never before waiting for one: Terminate()
+		// clears it and then kicks a last frame, which this loop must take, or Terminate() would wait for Idle forever
+		while (WaitAndRender(renderThread))
 		{
-			WaitAndRender(renderThread);
 		}
 	}
-	
-	void Renderer::WaitAndRender(RenderThread* renderThread)
+
+	bool Renderer::WaitAndRender(RenderThread* renderThread)
 	{
 		auto& performanceTimers = Application::Get().m_PerformanceTimers;
 
@@ -1895,6 +1896,10 @@ namespace SceneryEditorX
 			renderThread->WaitAndSet(RenderThread::State::Kick, RenderThread::State::Busy);
 			performanceTimers.RenderThreadWaitTime = waitTimer.ElapsedMillis();
 		}
+
+		// Read once the kick is taken, so it is the flag as it was when that kick was sent: Terminate()'s last kick
+		// carries the cleared flag, and this frame is then the last one
+		const bool keepRunning = renderThread->IsRunning();
 
 		Timer workTimer; // Measure the time spent doing rendering work this frame (between kick and completion)
 
@@ -1917,6 +1922,7 @@ namespace SceneryEditorX
 		renderThread->Set(RenderThread::State::Idle);
 
 		performanceTimers.RenderThreadWorkTime = workTimer.ElapsedMillis();
+		return keepRunning;
 	}
 
 #pragma endregion

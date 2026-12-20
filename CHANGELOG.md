@@ -148,6 +148,12 @@ versions.
 
 ### Fixed
 
+- **The editor no longer hangs now and then as it closes** (0.2.243.744). On the way out the main thread stops
+  the render thread and sends it one last frame. If the render thread was between two frames at that moment, it saw
+  the stop and left without taking that frame, and the main thread waited for it forever: the editor stopped
+  responding and never exited. The render thread now looks for the stop only once it has taken a frame, so it always
+  takes the last one. For developers: `Renderer::WaitAndRender` returns whether to keep running, read after the kick, and
+  `RenderThreadTests.cpp` holds the render thread between frames while the stop and the last kick arrive.
 - **The render thread hand-off builds on Linux and macOS** (0.2.242.743). The lock that keeps the main thread's work
   and the render thread's frames from overlapping (`RenderThread::Wait` / `WaitAndSet` / `Set`) was a Win32 critical
   section and condition variable with no other path, so `core/threading/render_thread.cpp` didn't compile on Linux or

@@ -192,7 +192,8 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   `PipelineState::HasClearValues` both decide through it), and the frame hand-off between the main thread and the render
   thread (`RenderThreadTests.cpp`, tag `[render-thread]`: `core/threading/render_handoff.h`, header only, the Idle /
   Kick / Busy states `RenderThread` waits on, 20,000 frames taking turns with each side seeing the other's writes, every
-  waiter woken; `core/threading/thread.*`, `Thread::Dispatch` passing its arguments and naming the thread on each
+  waiter woken, a stop that comes between frames still taking its last kick, as `RenderThread::Terminate()` needs;
+  `core/threading/thread.*`, `Thread::Dispatch` passing its arguments and naming the thread on each
   platform (Linux keeps 15 bytes, cut where a UTF-8 character starts), `ThreadSignal` in auto- and manual-reset).
   Standard library plus `dependency/json`, fully green.
 

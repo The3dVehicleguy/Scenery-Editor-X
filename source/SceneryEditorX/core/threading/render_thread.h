@@ -103,7 +103,10 @@ namespace SceneryEditorX
 		ThreadingPolicy m_ThreadingPolicy;
 		Thread m_RenderThread;
 
-		/** @brief Read by the render thread between frames while Terminate() may clear it on the main thread. */
+		/**
+		 * @brief Read by the render thread each time it takes a kick; Terminate() clears it on the main thread before it
+		 * sends the last kick.
+		 */
 		std::atomic<bool> m_IsRunning = false;
 		std::atomic<uint32_t> m_AppThreadFrame = 0;
 	};

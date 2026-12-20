@@ -293,16 +293,19 @@ namespace SceneryEditorX
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 		/**
-		 * @brief Function executed by the render thread.
+		 * @brief Function executed by the render thread: renders a frame for each kick until a kick finds the
+		 * RenderThread stopping, and renders that frame as the last one.
 		 * @param renderThread Pointer to the RenderThread instance.
 		 */
 		static void RenderThreadFunc(RenderThread* renderThread);
 
 		/**
-		 * @brief Wait for the render thread to complete its work and then render the next frame.
+		 * @brief Waits for the main thread's kick, renders the frame and sets the render thread Idle again.
 		 * @param renderThread Pointer to the RenderThread instance.
+		 * @return Whether the render thread keeps running after this frame: RenderThread::IsRunning() as read once the
+		 * kick was taken, false for the last kick RenderThread::Terminate() sends. The single-threaded Kick() ignores it.
 		 */
-		static void WaitAndRender(RenderThread *renderThread);
+		static bool WaitAndRender(RenderThread *renderThread);
 
 		/////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 		/// Swapchain Management                                                                                          ///
