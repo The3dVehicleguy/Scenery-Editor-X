@@ -351,6 +351,7 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/InstallFinderTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BrdfLutTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/ThumbnailTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/DdsFormatTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TerrainTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/AutogenTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BlockCompressTests.cpp

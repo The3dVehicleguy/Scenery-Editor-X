@@ -65,7 +65,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   X-Plane 12 install listed it is compared against `Resources/brdf_lookup`, tag `[xplane-install]`, about a second), and
   asset thumbnails (`ThumbnailTests.cpp`: `xp_thumbnail.*` BC1-BC5 DDS decoding and mip choice, the software rasterizer's
   framing / depth / draped painter's order / cutout, WorldEditor-style previews per kind; with an X-Plane 12 install listed it
-  draws default library assets, tag `[xplane-install]`, and `SEDX_THUMBNAIL_DUMP=<folder>` writes them as PNGs), and the
+  draws default library assets, tag `[xplane-install]`, and `SEDX_THUMBNAIL_DUMP=<folder>` writes them as PNGs), the DDS
+  header helpers both DDS readers share (`DdsFormatTests.cpp`: `xp_dds_format.h` channel masks of any width, 32 bits and
+  masks with holes included, and mip counts clamped to the image's chain; tag `[dds]`), and the
   base terrain (`TerrainTests.cpp`: `xp_7z.*` LZMA / LZMA2 against liblzma fixtures and one-file 7-zip archives, DSF terrain
   patches and rasters (`xp_dsf.*` DsfReadOptions, an area keeping only its triangles and the overlay placements reaching
   into it, overlays read only from base meshes, sim/exclude_* zones as boxes and X-Plane 12 polygons), `.ter` terrain types
@@ -303,6 +305,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/Tests/xplane_tests/Obj8WriterTests.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/xplane_tests/BrdfLutTests.cpp source/SceneryEditorX/environment/brdf_lut.cpp source/SceneryEditorX/environment/season_model.cpp \
     source/Tests/xplane_tests/ThumbnailTests.cpp source/SceneryEditorX/xplane/xp_thumbnail.cpp \
+    source/Tests/xplane_tests/DdsFormatTests.cpp \
     source/Tests/xplane_tests/BlockCompressTests.cpp source/SceneryEditorX/xplane/xp_block_compress.cpp \
     source/Tests/xplane_tests/TerrainTests.cpp source/Tests/xplane_tests/AutogenTests.cpp source/SceneryEditorX/xplane/xp_7z.cpp \
     source/SceneryEditorX/xplane/xp_terrain.cpp source/SceneryEditorX/xplane/xp_terrain_mesh.cpp \

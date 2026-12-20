@@ -148,6 +148,12 @@ versions.
 
 ### Fixed
 
+- **Damaged uncompressed DDS textures no longer crash the editor** (0.2.230.731). A 24- or 32-bit DDS whose header
+  gives a color channel all 32 bits of the pixel stopped the editor while its scenery pack loaded (a divide by zero),
+  and a channel wider than 24 bits or one whose mask has gaps read the wrong brightness. Such a file now reads each
+  channel 0 - 255 like any other, as the asset thumbnails already did. A header claiming more mip levels than the
+  image has (more than log2 of its size + 1) is read only down to 1 x 1 pixel. For developers: both DDS readers share
+  `xplane/xp_dds_format.h` (`DdsChannelMask`, `ClampDdsMipCount`; std-only, `XPlaneFormatTests` tag `[dds]`).
 - **Orthophoto scenery is drawn in place, not repeated** (0.2.218.719, #149). Terrain whose `.ter` isn't `PROJECTED`
   (Ortho4XP and other orthophoto meshes) had its photo stretched over a kilometer and repeated across the tile, so the
   same piece of photo showed up in a grid. The base texture is now mapped by the DSF patch's own s / t, as X-Plane
