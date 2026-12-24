@@ -326,16 +326,20 @@ namespace SceneryEditorX::XPlane
 				}
 			}
 
-			/** @brief The nodes of the main part of the network: the group with the longest lines among those given. */
-			[[nodiscard]] std::vector<uint32_t> LongestGroup(const std::vector<uint32_t> &groups) const
+			/**
+			 * @brief The main part of the network: of groups of nodes, the one with the longest lines inside it.
+			 * @param groups Each node's group, TAXI_NONE for a node in none.
+			 * @return The group, TAXI_NONE when no line has both its ends in the same one.
+			 */
+			[[nodiscard]] uint32_t LongestGroup(const std::vector<uint32_t> &groups) const
 			{
 				std::map<uint32_t, double> lengths;
 				for (const TaxiGraphEdge &edge : aircraft.GetEdges())
 				{
-					if (groups[edge.from] == groups[edge.to])
+					if (groups[edge.from] != TAXI_NONE && groups[edge.from] == groups[edge.to])
 						lengths[groups[edge.from]] += edge.length;
 				}
-				uint32_t longest = 0;
+				uint32_t longest = TAXI_NONE;
 				double best = -1.0;
 				for (const auto &[group, length] : lengths)
 				{
@@ -345,19 +349,13 @@ namespace SceneryEditorX::XPlane
 						best = length;
 					}
 				}
-				std::vector<uint32_t> nodes;
-				for (uint32_t i = 0; i < groups.size(); ++i)
-				{
-					if (groups[i] == longest)
-						nodes.push_back(i);
-				}
-				return nodes;
+				return longest;
 			}
 
 			void CheckConnections()
 			{
 				const std::vector<uint32_t> pieces = aircraft.GetPieces();
-				const uint32_t mainPiece = pieces[LongestGroup(pieces).front()];
+				const uint32_t mainPiece = LongestGroup(pieces);
 				std::vector<bool> apart(pieces.size());
 				for (size_t i = 0; i < pieces.size(); ++i)
 					apart[i] = pieces[i] != TAXI_NONE && pieces[i] != mainPiece;
@@ -372,7 +370,15 @@ namespace SceneryEditorX::XPlane
 					if (apart[i])
 						loops[i] = TAXI_NONE;
 				}
-				const std::vector<uint32_t> mainLoop = LongestGroup(loops);
+				std::vector<uint32_t> mainLoop;		// Stays empty when aircraft can't taxi in circles anywhere: nothing is a trap then
+				if (const uint32_t longest = LongestGroup(loops); longest != TAXI_NONE)
+				{
+					for (uint32_t i = 0; i < loops.size(); ++i)
+					{
+						if (loops[i] == longest)
+							mainLoop.push_back(i);
+					}
+				}
 				const std::vector<bool> entered = aircraft.GetReachable(mainLoop), left = aircraft.GetReachable(mainLoop, 0, true);
 				std::vector<bool> trap(loops.size());
 				for (size_t i = 0; i < loops.size(); ++i)

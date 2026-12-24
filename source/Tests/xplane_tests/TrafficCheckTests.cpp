@@ -295,6 +295,33 @@ TEST_CASE("Checks find taxi lines that don't join up", "[xplane][traffic]")
 		REQUIRE_FALSE(problem.elements.empty());
 		CHECK(problem.elements[0] == TrafficElement{ Kind::Edge, in });
 	}
+	SECTION("one-way lines with no way out beside cut-off lines longer than the rest together")
+	{
+		const int x = field.Node(1500, 500);
+		const uint32_t in = static_cast<uint32_t>(field.Next());
+		field.Edge(field.b1, x, "T", "taxiway_E", true);
+		field.Ramp("Stand 9", 1500, 510, 0.0f, "C", "tie_down");
+		field.Edge(field.Node(0, 3000), field.Node(4000, 3000), "Y");
+		field.Edge(field.Node(0, 4000), field.Node(4000, 4000), "Z");
+		const std::vector<TrafficProblem> problems = field.Check();
+		REQUIRE(std::count_if(problems.begin(), problems.end(), [](const TrafficProblem &problem) { return problem.check == TrafficCheck::CutOff; }) == 2);
+		const auto trap = std::find_if(problems.begin(), problems.end(), [](const TrafficProblem &problem) { return problem.check == TrafficCheck::OneWayTrap; });
+		REQUIRE(trap != problems.end());
+		CHECK(trap->elements == std::vector<TrafficElement>{ { Kind::Edge, in } });
+	}
+}
+
+TEST_CASE("One-way lines that never lead back aren't traps of each other", "[xplane][traffic]")
+{
+	// No part of this network is one aircraft can keep taxiing in, whichever end the nodes are listed from
+	const bool forward = GENERATE(true, false);
+	Field field;
+	std::vector<int> nodes;
+	for (int i = 0; i < 4; ++i)
+		nodes.push_back(field.Node(500.0 * i, 0));
+	for (size_t i = 0; i + 1 < nodes.size(); ++i)
+		field.Edge(forward ? nodes[i] : nodes[i + 1], forward ? nodes[i + 1] : nodes[i], "A", "taxiway_E", true);
+	CHECK_FALSE(Found(CheckTraffic(field.airport, field.projection)).contains(TrafficCheck::OneWayTrap));
 }
 
 TEST_CASE("Checks find runways traffic can't use", "[xplane][traffic]")

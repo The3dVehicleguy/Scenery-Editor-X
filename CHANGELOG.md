@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Airport traffic checks, taxi route test and overlay** (0.2.246.747, the first part of #145). The new **TRAFFIC**
+- **Airport traffic checks, taxi route test and overlay** (0.2.247.748, the first part of #145). The new **TRAFFIC**
   panel, docked next to AIRPORTS, finds what keeps X-Plane 12's AI aircraft and ground trucks from using the open
   airport: taxi lines cut off from the rest, ending nowhere or crossing without a node, runways without a taxi line or a
   way to the ramp, missing or misplaced active zones, ramp starts that can't reach a runway, block a taxi line or have
