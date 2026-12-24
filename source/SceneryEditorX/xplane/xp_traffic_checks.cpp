@@ -797,15 +797,15 @@ namespace SceneryEditorX::XPlane
 				{
 					for (const AptWindRule &rule : flow.windRules)
 					{
-						directions.insert(((rule.minDirection % 360) + 360) % 360);
-						directions.insert((((rule.maxDirection + 1) % 360) + 360) % 360);
+						directions.insert(WrapAround(rule.minDirection, 360));
+						directions.insert(WrapAround(rule.maxDirection + 1, 360));
 						if (rule.maxSpeedKnots >= WEAKEST_WIND && rule.maxSpeedKnots < STRONGEST_WIND)
 							speeds.insert(rule.maxSpeedKnots + 1);
 					}
 					for (const AptTimeRule &rule : flow.timeRules)
 					{
-						times.insert(rule.startUtc % 2400);
-						times.insert(rule.endUtc % 2400);
+						times.insert(WrapAround(rule.startUtc, 2400));
+						times.insert(WrapAround(rule.endUtc, 2400));
 					}
 					for (const AptCeilingRule &rule : flow.ceilingRules)
 					{

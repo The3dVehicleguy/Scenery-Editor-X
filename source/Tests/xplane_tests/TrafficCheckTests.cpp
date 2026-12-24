@@ -201,6 +201,19 @@ TEST_CASE("A flow passes when one rule of every kind it has does", "[xplane][tra
 		flow.timeRules = { { 0, 2400 } };
 		CHECK(FlowPasses(flow, weather));
 	}
+	SECTION("a time under zero is one before midnight, as a direction under zero is one before north")
+	{
+		flow.timeRules = { { -200, 600 } };		// 2200 to 0600
+		weather.timeUtc = 2300;
+		CHECK(FlowPasses(flow, weather));
+		weather.timeUtc = -100;
+		CHECK(FlowPasses(flow, weather));
+		weather.timeUtc = 2100;
+		CHECK_FALSE(FlowPasses(flow, weather));
+		flow.timeRules = { { 2200, 600 } };
+		weather.timeUtc = -100;
+		CHECK(FlowPasses(flow, weather));
+	}
 }
 
 TEST_CASE("The first flow that passes is in use", "[xplane][traffic]")
@@ -580,7 +593,10 @@ TEST_CASE("Checks find weather no flow takes", "[xplane][traffic]")
 	SECTION("a time of day")
 	{
 		field.airport.flows[0].timeRules = { { 600, 2200 } };
-		CHECK_THAT(Only(field.Check(), TrafficCheck::FlowWindGap).message, ContainsSubstring("000") && ContainsSubstring("2200") && ContainsSubstring("0600"));
+		const std::string message = Only(field.Check(), TrafficCheck::FlowWindGap).message;
+		CHECK_THAT(message, ContainsSubstring("000") && ContainsSubstring("2200") && ContainsSubstring("0600"));
+		field.airport.flows[0].timeRules = { { 600, -200 } };		// The same time in a damaged row
+		CHECK(Only(field.Check(), TrafficCheck::FlowWindGap).message == message);
 	}
 	SECTION("low clouds and visibility")
 	{

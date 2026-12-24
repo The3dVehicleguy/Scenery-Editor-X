@@ -49,15 +49,14 @@ namespace SceneryEditorX::XPlane
 				return false;
 			if (weather.windSpeedKnots <= 0 || rule.maxDirection - rule.minDirection >= 359)
 				return true;
-			const auto wrap = [](const int degrees) { return ((degrees % 360) + 360) % 360; };
-			return InRange(wrap(weather.windDirection), wrap(rule.minDirection), wrap(rule.maxDirection));
+			return InRange(WrapAround(weather.windDirection, 360), WrapAround(rule.minDirection, 360), WrapAround(rule.maxDirection, 360));
 		}
 
 		bool TimePasses(const AptTimeRule &rule, const TrafficWeather &weather)
 		{
-			const int start = rule.startUtc % 2400, end = rule.endUtc % 2400;
+			const int time = WrapAround(weather.timeUtc, 2400), start = WrapAround(rule.startUtc, 2400), end = WrapAround(rule.endUtc, 2400);
 			// The end isn't part of it; the same start and end is the whole day
-			return start == end || (InRange(weather.timeUtc % 2400, start, end) && weather.timeUtc % 2400 != end);
+			return start == end || (InRange(time, start, end) && time != end);
 		}
 
 		/** @brief True without rules, or when one passes. */

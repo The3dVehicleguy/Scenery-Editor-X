@@ -50,6 +50,9 @@ namespace SceneryEditorX::XPlane
 		int timeUtc = 1200;				// hhmm
 	};
 
+	/** @brief A value on a circle of that size, negative ones included: degrees on 360, hhmm times on 2400. */
+	[[nodiscard]] constexpr int WrapAround(const int value, const int size) { return (value % size + size) % size; }
+
 	/** @brief No flow. */
 	inline constexpr int NO_TRAFFIC_FLOW = -1;
 
