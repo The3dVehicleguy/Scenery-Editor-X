@@ -31,6 +31,7 @@
 #include "xp_terrain_scene.h"
 #include "xp_7z.h"
 #include "xp_assets.h"
+#include "xp_base_mesh.h"
 #include "xp_library_manager.h"
 #include "xp_overlay_scene.h"
 #include "xp_overlay_shading.h"
@@ -309,37 +310,6 @@ namespace SceneryEditorX::XPlane
 		}
 
 		/**
-		 * @brief A tile's DSFs in the enabled scenery packs, highest priority first (custom scenery in scenery_packs.ini
-		 * order, then the Global Scenery folders; the demo areas last).
-		 */
-		std::vector<fs::path> FindTileFiles(const int lat, const int lon)
-		{
-			const std::shared_ptr<const LibraryIndex> index = LibraryManager::GetIndex();
-			std::vector<const LibraryPackage *> packages;
-			for (const LibraryPackage &package : index->GetPackages())
-			{
-				if (package.enabledInSim && (package.source == PackageSource::CustomScenery || package.source == PackageSource::GlobalScenery))
-					packages.push_back(&package);
-			}
-			std::stable_sort(packages.begin(), packages.end(), [](const LibraryPackage *a, const LibraryPackage *b)
-			{
-				// The demo areas' meshes are a subset of the Global Scenery's
-				const bool demoA = a->name.find("Demo Areas") != std::string::npos, demoB = b->name.find("Demo Areas") != std::string::npos;
-				if (demoA != demoB)
-					return !demoA;
-				return a->priority < b->priority;
-			});
-
-			std::vector<fs::path> files;
-			for (const LibraryPackage *package : packages)
-			{
-				if (std::optional<fs::path> found = VFS::FindCaseInsensitive(GetDsfTilePath(package->path, lat + 0.5, lon + 0.5)))
-					files.push_back(std::move(*found));
-			}
-			return files;
-		}
-
-		/**
 		 * @brief The DSF holding a tile's base mesh: the first of its files (FindTileFiles) that isn't an overlay. Reads it
 		 * with terrain and rasters (limited to the area), and collects the exclusion zones of the overlays above it (Global
 		 * Airports, custom scenery). Files read ahead are read from there.
@@ -347,7 +317,7 @@ namespace SceneryEditorX::XPlane
 		bool ReadBaseMesh(const int lat, const int lon, const DsfReadOptions &options, const ReadAhead &readAhead, DsfFile &out, fs::path &file,
 						  std::vector<DsfExclusion> &exclusions)
 		{
-			for (const fs::path &found : FindTileFiles(lat, lon))
+			for (const fs::path &found : FindTileFiles(LibraryManager::GetIndex()->GetPackages(), lat, lon))
 			{
 				DsfFile dsf;
 				std::string error;
@@ -1395,7 +1365,7 @@ namespace SceneryEditorX::XPlane
 		options.rasters = true;
 		options.rasterNames.assign(Environment::DSF_SEASON_RASTERS.begin(), Environment::DSF_SEASON_RASTERS.end());
 		const int lat = static_cast<int>(std::floor(latitude)), lon = static_cast<int>(std::floor(longitude));
-		for (const fs::path &file : FindTileFiles(lat, lon))
+		for (const fs::path &file : FindTileFiles(LibraryManager::GetIndex()->GetPackages(), lat, lon))
 		{
 			// Unpacked once: the rasters come from these bytes, and so does the terrain the next Load() builds
 			std::string bytes, error;

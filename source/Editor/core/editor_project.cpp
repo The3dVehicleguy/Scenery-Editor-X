@@ -1120,6 +1120,7 @@ namespace SceneryEditorX::EditorProjects
 				CloseNow(nullptr);
 		}
 		ProjectHub::Shutdown();
+		ProjectDialogs::Shutdown();
 		EditorAirports::SetProjectSaveHandler(nullptr);
 		state.document.SetCache(nullptr);
 		state.cache.reset();

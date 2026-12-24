@@ -251,6 +251,20 @@ TEST_CASE("Lookups forgive the case Windows-made packs get wrong", "[vfs][case]"
 	}
 }
 
+TEST_CASE("A folder is the same however it is written", "[vfs]")
+{
+	const fs::path here = fs::current_path();
+	CHECK(VFS::NormalizeFolder("").empty());
+	CHECK(VFS::NormalizeFolder("", here).empty());
+	CHECK(VFS::NormalizeFolder(here / "Packs" / "Mesh" / "") == here / "Packs" / "Mesh");
+	CHECK(VFS::NormalizeFolder(here / "Packs" / "." / "Mesh" / ".." / "Other" / "") == here / "Packs" / "Other");
+	CHECK(VFS::NormalizeFolder("Mesh") == here / "Mesh");
+	CHECK(VFS::NormalizeFolder("./Mesh/", here / "Packs") == here / "Packs" / "Mesh");
+	CHECK(VFS::NormalizeFolder("..", here / "Packs") == here);
+	CHECK(VFS::NormalizeFolder(here / "Mesh", here / "Packs") == here / "Mesh");	// An absolute folder starts nowhere else
+	CHECK(VFS::NormalizeFolder(here.root_path()) == here.root_path());
+}
+
 TEST_CASE("Path keys and case-forgiving checks", "[vfs][case]")
 {
 	CHECK(VFS::PathKey("a/b/../c/") == VFS::PathKey("a/c"));

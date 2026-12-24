@@ -396,6 +396,13 @@ namespace SceneryEditorX::VFS
 		return true;
 	}
 
+	fs::path NormalizeFolder(const fs::path &folder, const fs::path &base)
+	{
+		if (folder.empty())
+			return {};
+		return Normalized(base.empty() ? folder : base / folder);	// (an absolute folder stays what it is)
+	}
+
 	std::string PathKey(const fs::path &path)
 	{
 		const std::u8string text = path.lexically_normal().generic_u8string();
@@ -549,7 +556,12 @@ namespace SceneryEditorX::VFS
 			return false;
 		fs::copy_file(from, to, overwrite ? fs::copy_options::overwrite_existing : fs::copy_options::none, ec);
 		if (ec)
-			return Fail(error, "Could not copy " + ToUtf8(from) + " to " + ToUtf8(to) + ": " + ec.message());
+		{
+			const std::string reason = ec.message();
+			if (!overwrite && ec != std::errc::file_exists)
+				fs::remove(to, ec);		// Half a file (disk full?), where there was none
+			return Fail(error, "Could not copy " + ToUtf8(from) + " to " + ToUtf8(to) + ": " + reason);
+		}
 		return true;
 	}
 

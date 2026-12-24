@@ -29,9 +29,11 @@
  * -------------------------------------------------------
  */
 #include "xp_airport_document.h"
+#include "xp_base_mesh.h"
 #include "xp_text.h"
 #include <algorithm>
 #include <fstream>
+#include <optional>
 
 // -------------------------------------------------------
 
@@ -262,31 +264,132 @@ namespace SceneryEditorX::XPlane
 		return key.starts_with(PathKey(xplaneRoot / "Global Scenery")) || key.starts_with(PathKey(xplaneRoot / "Resources"));
 	}
 
-	bool RegisterSceneryPack(const fs::path &xplaneRoot, const fs::path &packageFolder, std::string *error)
+	namespace
 	{
-		const fs::path iniPath = xplaneRoot / "Custom Scenery" / "scenery_packs.ini";
-		std::string text;
-		if (!ReadTextFile(iniPath, text))
-			return Fail(error, "Could not read " + iniPath.string());
-
-		std::vector<SceneryPackEntry> entries;
-		if (!ParseSceneryPacks(text, xplaneRoot, entries, error))
-			return false;
-
-		const std::string key = PathKey(packageFolder);
-		for (const SceneryPackEntry &entry : entries)
+		/* @brief Custom Scenery/scenery_packs.ini, read for adding a pack. */
+		struct PackList
 		{
-			if (PathKey(entry.path) == key)
-				return true;	// Already listed
+			fs::path file;
+			std::string text;
+			std::vector<SceneryPackEntry> entries;
+			std::vector<SceneryPackEntry>::iterator listed;	// The pack, when it is in the list already, enabled or not
+			std::string line;								// The pack's own line, with the file's line ending
+		};
+
+		bool ReadPackList(const fs::path &xplaneRoot, const fs::path &packageFolder, PackList &list, std::string *error)
+		{
+			list.file = xplaneRoot / "Custom Scenery" / "scenery_packs.ini";
+			if (!ReadTextFile(list.file, list.text))
+				return Fail(error, "Could not read " + VFS::ToUtf8(list.file));
+			if (!ParseSceneryPacks(list.text, xplaneRoot, list.entries, error))
+				return false;
+			const fs::path folder = VFS::NormalizeFolder(packageFolder);
+			const std::string key = PathKey(folder);
+			list.listed = std::ranges::find_if(list.entries, [&key](const SceneryPackEntry &entry) { return PathKey(entry.path) == key; });
+
+			// X-Plane writes paths relative to its folder when the pack sits under it.
+			const std::string relative = VFS::ToGenericUtf8(folder.lexically_relative(VFS::NormalizeFolder(xplaneRoot)));
+			list.line = "SCENERY_PACK " + (!relative.empty() && !relative.starts_with("..") ? relative : VFS::ToGenericUtf8(folder)) + "/";
+			list.line += list.text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
+			return true;
 		}
 
-		// X-Plane writes paths relative to its folder when the pack sits under it.
-		std::string line = "SCENERY_PACK ";
-		const fs::path relative = packageFolder.lexically_relative(xplaneRoot);
-		if (!relative.empty() && !relative.generic_string().starts_with(".."))
-			line += relative.generic_string() + "/";
-		else
-			line += packageFolder.generic_string() + "/";
+		/* @brief Where each entry's line starts in the list's text, in the entries' order, then where the last one ends. */
+		std::vector<size_t> FindPackLines(const std::string &text)
+		{
+			std::vector<size_t> lines;
+			size_t end = text.size();
+			for (size_t start = 0; start < text.size();)
+			{
+				const size_t next = std::min(text.find('\n', start), text.size() - 1) + 1;
+				const std::string_view line = std::string_view(text).substr(start, next - start);
+				const size_t first = line.find_first_not_of(" \t");
+				if (first != std::string_view::npos && line.substr(first).starts_with("SCENERY_PACK"))
+				{
+					const size_t value = line.find_first_of(" \t", first);
+					if (value != std::string_view::npos && line.find_first_not_of(" \t\r\n", value) != std::string_view::npos)
+					{
+						lines.push_back(start);
+						end = next;
+					}
+				}
+				start = next;
+			}
+			lines.push_back(end);
+			return lines;
+		}
+	}
+
+	bool RegisterMeshPack(const fs::path &xplaneRoot, const fs::path &packageFolder, std::string *error, MeshPackListing *listing)
+	{
+		if (listing)
+			*listing = MeshPackListing();
+		PackList list;
+		if (!ReadPackList(xplaneRoot, packageFolder, list, error))
+			return false;
+
+		std::vector<fs::path> tiles;	// "+40-130/+47-123.dsf"
+		std::error_code ec;
+		const fs::path navData = packageFolder / "Earth nav data";
+		for (fs::recursive_directory_iterator it(navData, ec), end; !ec && it != end; it.increment(ec))
+		{
+			if (it->path().extension() == ".dsf")
+				tiles.push_back(it->path().lexically_relative(navData));
+		}
+		const auto hasTiles = [&tiles](const SceneryPackEntry &entry, const bool overlays)
+		{
+			return std::ranges::any_of(tiles, [&entry, overlays](const fs::path &tile)
+			{
+				const std::optional<fs::path> file = VFS::FindCaseInsensitive(entry.path / "Earth nav data" / tile);
+				bool overlay = false;
+				return file && ReadIsOverlay(*file, overlay) && overlay == overlays;
+			});
+		};
+
+		if (list.listed != list.entries.end())
+		{
+			if (listing)
+			{
+				listing->enabled = list.listed->enabled;
+				const auto hidden = std::find_if(list.listed + 1, list.entries.end(), [&hasTiles](const SceneryPackEntry &entry) { return entry.enabled && hasTiles(entry, true); });
+				if (listing->enabled && hidden != list.entries.end())
+					listing->hides = VFS::ToUtf8(VFS::NormalizeFolder(hidden->path).filename());
+			}
+			return true;
+		}
+
+		const std::vector<size_t> lines = FindPackLines(list.text);
+		if (lines.size() != list.entries.size() + 1)
+			return Fail(error, VFS::ToUtf8(list.file) + " has lines the editor doesn't understand");
+		// A pack that is switched off hides nothing: it only counts where it lies on the terrain replaced
+		size_t above = static_cast<size_t>(std::ranges::find_if(list.entries, [&hasTiles](const SceneryPackEntry &entry) { return entry.enabled && hasTiles(entry, false); }) -
+			list.entries.begin());
+		while (above > 0 && !list.entries[above - 1].enabled && hasTiles(list.entries[above - 1], false))
+			--above;
+		size_t at = lines[above];
+		if (at > 0 && list.text[at - 1] != '\n')
+		{
+			// The last line has no end yet
+			const std::string newline = list.line.ends_with("\r\n") ? "\r\n" : "\n";
+			list.text.insert(at, newline);
+			at += newline.size();
+		}
+		list.text.insert(at, list.line);
+		if (!VFS::WriteFileAtomic(VFS::ResolveCase(list.file), list.text, error))
+			return false;
+		if (listing)
+			listing->added = true;
+		return true;
+	}
+
+	bool RegisterSceneryPack(const fs::path &xplaneRoot, const fs::path &packageFolder, std::string *error)
+	{
+		PackList list;
+		if (!ReadPackList(xplaneRoot, packageFolder, list, error))
+			return false;
+		if (list.listed != list.entries.end())
+			return true;
+		std::string &text = list.text;
 
 		// Insert after the SCENERY line (the first pack listed has the highest priority).
 		const size_t sceneryRow = text.find("SCENERY");
@@ -305,11 +408,10 @@ namespace SceneryEditorX::XPlane
 		if (insertAt == std::string::npos)
 			insertAt = text.size();
 
-		const char *newline = text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
-		text.insert(insertAt, line + newline);
+		text.insert(insertAt, list.line);
 
 		// Atomic: X-Plane refuses to start on a truncated scenery_packs.ini
-		return VFS::WriteFileAtomic(VFS::ResolveCase(iniPath), text, error);
+		return VFS::WriteFileAtomic(VFS::ResolveCase(list.file), text, error);
 	}
 
 	AptAirport MakeNewAirport(std::string id, std::string name, const double latitude, const double longitude, const AirportType type, const int elevationFt)

@@ -43,7 +43,8 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--new-scenery-project "Name;lat;lon[;folder]"` | Creates a scenery project. Leave the coordinates empty for a project without a reference point. |
 | `--show-dialog new` / `export` | Opens the New Project or Export dialog at startup. |
 | `--gateway-clone "<scenery id>[;folder]"` | Downloads a Scenery Gateway submission, clones it into a project folder (in the folder given, else where the last clone went, else `Documents/Scenery Editor X/Projects`) and opens the project. |
-| `--export-scenery [folder]` | Exports the opened project as a scenery pack (into its own folder, or the folder given) once it has loaded. |
+| `--export-scenery [folder]` | Exports the opened project as a scenery pack (into its own folder, or the folder given) once it has loaded. A relative folder starts where the command is run. |
+| `--export-mesh "<lat>;<lon>;<folder>"` | Writes the terrain X-Plane draws at this place, the whole 1 × 1 degree tile with its forests, roads and beaches, as a custom mesh pack in the folder given (a relative one starts where the command is run); no project is needed. The tile is a copy of the original, unchanged, that other tools can edit. Terrain art the source pack keeps in its own folder is copied along. Files that are there already are never replaced: the export stops if one differs. In a folder directly in Custom Scenery the pack is also listed in `scenery_packs.ini`, below the airports and above the terrain it replaces; X-Plane itself would put a new pack at the top, where a mesh hides the scenery of every airport in the tile. A pack that is listed already stays where it is. The log says what was written, and what X-Plane will miss. |
 | `--project-autosave <seconds>` | How often unsaved changes are written to the recovery file (60 by default). |
 
 ## Camera

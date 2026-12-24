@@ -117,6 +117,13 @@ namespace SceneryEditorX::VFS
 	bool IsInside(const std::filesystem::path &path, const std::filesystem::path &folder);
 
 	/**
+	 * @brief A folder as the user gave it, made absolute, without "." and ".." and without a slash at its end (whose
+	 * parent would be the folder itself). Empty stays empty.
+	 * @param base Where a relative folder starts: the folder a command was run in; empty for the working directory.
+	 */
+	std::filesystem::path NormalizeFolder(const std::filesystem::path &folder, const std::filesystem::path &base = {});
+
+	/**
 	 * @brief A key two spellings of one path share: normal, '/' separators, no trailing slash, lower-case (ASCII) on
 	 * the platforms whose file systems ignore case (Windows, macOS). For sets and maps of folders.
 	 */

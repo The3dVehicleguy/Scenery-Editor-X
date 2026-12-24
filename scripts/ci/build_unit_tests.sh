@@ -162,6 +162,7 @@ suite_sources()
 				$SE/project/scenery_project.cpp $SE/project/project_edx.cpp $SE/project/project_sex.cpp \
 				$SE/project/project_wed.cpp $SE/project/xml_document.cpp $SE/project/project_io.cpp \
 				$SE/project/project_cache.cpp $SE/project/project_document.cpp $SE/project/project_dsf.cpp $SE/project/gateway_clone.cpp \
+				$SE/project/mesh_pack.cpp $SE/project/pack_art.cpp $SE/xplane/xp_base_mesh.cpp $SE/xplane/xp_terrain.cpp \
 				$SE/filesystem/vfs.cpp \
 				$SE/xplane/xp_airport_document.cpp $SE/xplane/xp_airport_index.cpp $SE/xplane/xp_apt.cpp $SE/xplane/xp_sign.cpp \
 				$SE/xplane/xp_sign_kit.cpp $SE/xplane/xp_obj8.cpp $SE/xplane/xp_obj8_writer.cpp \

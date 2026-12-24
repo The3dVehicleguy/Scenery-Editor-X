@@ -41,7 +41,11 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   tag `[lights]`), and the
   apt.dat 12.00 parser/writer, airport geometry, airport index, Scenery Gateway JSON records and airport search, the DSF
   reader and writer (`DsfWriterTests.cpp`: 16-bit pool quantization, MD5 footer, airport filters, per-tile
-  split, road networks as 32-bit pools of junction-to-junction segments), the .pol/.lin/.str/.for/.fac/.agp
+  split, road networks as 32-bit pools of junction-to-junction segments), base meshes written (`BaseMeshTests.cpp`:
+  a hand-encoded tile read, written and read again with every terrain corner bit for bit the same, corners shared by
+  patches staying one place, new and moved corners within the documented rounding, rasters of every cell type, what a
+  partial read left out refused, `FindDsfDifference`; with an X-Plane 12 install listed three Global Scenery tiles, tag
+  `[xplane-install]`, a few seconds), the .pol/.lin/.str/.for/.fac/.agp
   and .net (road types, virtual types, draped strips) asset parsers and the overlay geometry builder (roads
   drawn as their road type's strips; `.lin` lines blended with their X-Plane material; the light fixtures, runway
   lights and tire rubber X-Plane builds from apt.dat rows) and facades (`FacadeTests.cpp`: `xp_facade.*` WALL_RULE / SEGMENT_CURVED /
@@ -123,6 +127,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   BuildProjectDsf, written and read tiles within the pool quantization), Scenery Gateway submissions cloned into a project
   folder (`GatewayCloneTests.cpp`: `project/gateway_clone.*` the airport and its DSF placements as items, the folder's
   files, names / folders / hostile archive names checked before writing, several tiles merged with `XPlane::AppendDsf`),
+  a tile's terrain as a custom mesh pack (`MeshPackTests.cpp`, tag `[mesh-pack]`: `project/mesh_pack.*` the tile and its
+  pack's own art, found by `project/pack_art.*`, nothing on disk ever replaced, a failed export taken back;
+  `xplane/xp_base_mesh.*` the base mesh X-Plane draws for a tile; `RegisterMeshPack`'s place in `scenery_packs.ini`),
   sign kits in projects (`SignKitProjectTests.cpp`: the project's kits, an airport's default kit and a sign's kit and
   padding through .edX / .sex, a kit-less project byte for byte as the editor wrote it before kits, older files and readers,
   apt.dat rows without the kit, `ResolveSignKitId`, WED export as X-Plane's signs with a warning) and in scenery pack
@@ -309,7 +316,7 @@ g++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=undefin
 # 4. XPlaneFormatTests (fully green)
 g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cpp \
     source/Tests/xplane_tests/AirportTests.cpp source/Tests/xplane_tests/OverlayTests.cpp \
-    source/Tests/xplane_tests/DsfWriterTests.cpp source/Tests/xplane_tests/FacadeTests.cpp \
+    source/Tests/xplane_tests/DsfWriterTests.cpp source/Tests/xplane_tests/BaseMeshTests.cpp source/Tests/xplane_tests/FacadeTests.cpp \
     source/Tests/xplane_tests/FacadeWriterTests.cpp source/Tests/xplane_tests/InstallFinderTests.cpp \
     source/Tests/xplane_tests/SignTests.cpp \
     source/Tests/xplane_tests/SignKitTests.cpp source/SceneryEditorX/xplane/xp_sign_kit.cpp \
@@ -350,6 +357,8 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/SceneryEditorX/xplane/xp_sign.cpp source/SceneryEditorX/xplane/xp_sign_kit.cpp \
     source/SceneryEditorX/xplane/xp_obj8.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/project_tests/DsfImportTests.cpp source/Tests/project_tests/GatewayCloneTests.cpp \
+    source/Tests/project_tests/MeshPackTests.cpp source/SceneryEditorX/project/mesh_pack.cpp \
+    source/SceneryEditorX/project/pack_art.cpp source/SceneryEditorX/xplane/xp_base_mesh.cpp source/SceneryEditorX/xplane/xp_terrain.cpp \
     source/Tests/project_tests/SignKitProjectTests.cpp source/Tests/project_tests/SignKitExportTests.cpp \
     source/SceneryEditorX/project/gateway_clone.cpp \
     source/SceneryEditorX/xplane/xp_library.cpp source/SceneryEditorX/xplane/xp_apt_geometry.cpp \

@@ -34,7 +34,13 @@
 #include "editor_tools.h"
 #include "editor_ui.h"
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <exception>
+#include <functional>
+#include <future>
+#include <memory>
 #include <optional>
 #include <portable-file-dialogs.h>
 #include <SceneryEditorX/core/application/application.h>
@@ -42,6 +48,7 @@
 #include <SceneryEditorX/filesystem/file_system.h>
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/logging/logging.hpp>
+#include <SceneryEditorX/project/mesh_pack.h>
 #include <SceneryEditorX/project/scenery_pack.h>
 #include <SceneryEditorX/i18n/tr.h>
 #include <SceneryEditorX/renderer/font/font_awesome.h>
@@ -49,6 +56,7 @@
 #include <SceneryEditorX/renderer/ui/source/imgui/misc/cpp/imgui_stdlib.h>
 #include <SceneryEditorX/xplane/xp_airport_document.h>
 #include <SceneryEditorX/xplane/xp_airport_scene.h>
+#include <SceneryEditorX/xplane/xp_base_mesh.h>
 #include <SceneryEditorX/xplane/xp_library_manager.h>
 
 // -------------------------------------------------------
@@ -107,6 +115,24 @@ namespace SceneryEditorX::ProjectDialogs
 			std::string error;
 		};
 
+		/** @brief --export-mesh: the terrain of one tile, written as a scenery pack on a job thread. */
+		struct MeshExport
+		{
+			struct Result
+			{
+				bool exported = false;
+				MeshPackReport report;
+				fs::path source;
+				std::string error;
+			};
+
+			double latitude = 0.0;
+			double longitude = 0.0;
+			fs::path folder;
+			std::atomic<bool> cancel = false;
+			std::future<Result> job;		// Not valid until the library index is there
+		};
+
 		struct State
 		{
 			bool openNew = false;
@@ -119,6 +145,7 @@ namespace SceneryEditorX::ProjectDialogs
 			bool exportOnStartup = false;	// --export-scenery
 			std::string startupExportFolder;
 			int startupExportFrames = 0;
+			std::unique_ptr<MeshExport> mesh;
 
 			fs::path mountedXPlane;
 			fs::path mountedProject;
@@ -222,6 +249,121 @@ namespace SceneryEditorX::ProjectDialogs
 			}
 		}
 
+		/** @brief True for a folder X-Plane loads as a scenery pack: directly in Custom Scenery. */
+		bool IsInCustomScenery(const fs::path &folder)
+		{
+			const fs::path root = XPlaneRoot();
+			const fs::path customScenery = root.empty() ? fs::path() : VFS::GetCustomSceneryFolder(root), parent = VFS::NormalizeFolder(folder).parent_path();
+			return !customScenery.empty() && VFS::IsInside(parent, customScenery) && VFS::IsInside(customScenery, parent);
+		}
+
+		/** @brief A folder from the command line. The process may have moved to the install folder since it started: a relative one is the launcher's. */
+		fs::path FolderFromCommandLine(const std::string &text)
+		{
+			const PlatformContext *platform = Application::Get().GetPlatformContext();
+			return VFS::NormalizeFolder(VFS::FromUtf8(text), platform ? platform->GetLaunchDirectory() : fs::path());
+		}
+
+		/** @brief X-Plane's own scenery folders, which exports never write into. */
+		std::vector<fs::path> GetProtectedFolders()
+		{
+			const fs::path root = XPlaneRoot();
+			return root.empty() ? std::vector<fs::path>() : std::vector<fs::path>{ root / "Global Scenery", root / "Resources" };
+		}
+
+		/** @brief Tells library paths from a pack's own; empty when there is no library index to tell by. */
+		std::function<bool(std::string_view)> MakeLibraryTest()
+		{
+			const std::shared_ptr<const XPlane::LibraryIndex> index = XPlane::LibraryManager::GetIndex();
+			if (!index || index->GetAssets().empty())
+				return {};
+			return [index](const std::string_view path) { return index->Find(path) != nullptr; };
+		}
+
+		/** @brief --export-mesh "latitude;longitude;folder". */
+		std::unique_ptr<MeshExport> ParseMeshExport(const std::string &text, std::string &error)
+		{
+			const size_t first = text.find(';'), second = first == std::string::npos ? first : text.find(';', first + 1);
+			if (second == std::string::npos || second + 1 == text.size())
+			{
+				error = "wants \"latitude;longitude;folder\", the folder being the new scenery pack's";
+				return nullptr;
+			}
+			auto mesh = std::make_unique<MeshExport>();
+			if (!ParseCoordinate(text.substr(0, first), true, mesh->latitude, &error) || !ParseCoordinate(text.substr(first + 1, second - first - 1), false, mesh->longitude, &error))
+				return nullptr;
+			mesh->folder = FolderFromCommandLine(text.substr(second + 1));
+			return mesh;
+		}
+
+		/** @brief Once per frame: starts the mesh export when the library index is there, and logs what came of it. */
+		void TickMeshExport()
+		{
+			std::unique_ptr<MeshExport> &mesh = S().mesh;
+			if (!mesh)
+				return;
+			if (!mesh->job.valid())
+			{
+				if (XPlane::LibraryManager::GetGeneration() == 0 && XPlane::LibraryManager::GetScanState() != XPlane::ScanState::Failed && !XPlaneRoot().empty())
+					return;
+				MeshPackOptions options;
+				options.protectedFolders = GetProtectedFolders();
+				options.isLibraryPath = MakeLibraryTest();
+				options.cancel = &mesh->cancel;
+				mesh->job = std::async(std::launch::async, [index = XPlane::LibraryManager::GetIndex(), options, latitude = mesh->latitude, longitude = mesh->longitude, folder = mesh->folder]
+				{
+					MeshExport::Result result;
+					try
+					{
+						const int south = static_cast<int>(std::floor(latitude)), west = static_cast<int>(std::floor(longitude));
+						result.exported = index && XPlane::FindBaseMesh(index->GetPackages(), south, west, folder, result.source, &result.error) &&
+							ExportMeshPack(result.source, folder, options, result.report, &result.error);
+					}
+					catch (const std::exception &exception)
+					{
+						result.exported = false;
+						result.error = exception.what();
+					}
+					return result;
+				});
+			}
+			if (mesh->job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+				return;
+
+			const std::unique_ptr<MeshExport> done = std::move(mesh);
+			const MeshExport::Result result = done->job.get();
+			if (!result.exported)
+			{
+				EDITOR_ERROR_TAG(LOG_TAG, "Mesh export to {} failed: {}", VFS::ToUtf8(done->folder), result.error);
+				return;
+			}
+			const MeshPackReport &report = result.report;
+			EDITOR_INFO_TAG(LOG_TAG, "Exported the terrain of {} to {}: {} patches, {} triangles, {} rasters, {} objects, {} polygons, {} roads ({:.1f} MB), {} art files, {} files written",
+				VFS::ToUtf8(result.source), VFS::ToUtf8(report.tile), report.patches, report.triangles, report.rasters, report.objects, report.polygons, report.roads,
+				static_cast<double>(report.tileBytes) / (1024.0 * 1024.0), report.art, report.written.size());
+			for (const std::string &warning : report.warnings)
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: {}", warning);
+
+			// X-Plane would put a new pack above the airports, and leave out everything below a tile's terrain
+			if (!IsInCustomScenery(done->folder))
+			{
+				EDITOR_INFO_TAG(LOG_TAG, "Mesh export: to fly it, move the folder into Custom Scenery and list it in scenery_packs.ini below the airports");
+				return;
+			}
+			std::string error;
+			XPlane::MeshPackListing listing;
+			if (!XPlane::RegisterMeshPack(XPlaneRoot(), done->folder, &error, &listing))
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: not listed in scenery_packs.ini ({}); X-Plane would put it above the airports and hide them", error);
+			else if (listing.added)
+				EDITOR_INFO_TAG(LOG_TAG, "Mesh export: listed in scenery_packs.ini, below the airports");
+			else if (!listing.enabled)
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already, and switched off there");
+			else if (!listing.hides.empty())
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already, above {}, whose scenery in this tile it hides: move it below the airports", listing.hides);
+			else
+				EDITOR_INFO_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already");
+		}
+
 		/* @brief Exports the open project; logs and keeps the report. */
 		bool RunExport(const fs::path &folder, ExportOptions options, const bool registerPack, ExportReport &report, std::string &error)
 		{
@@ -233,11 +375,8 @@ namespace SceneryEditorX::ProjectDialogs
 			}
 			EditorProjects::NotifySceneEdited();	// What was moved in the scene belongs in the export
 
-			const fs::path root = XPlaneRoot();
-			if (!root.empty())
-				options.protectedFolders = { root / "Global Scenery", root / "Resources" };
-			if (const std::shared_ptr<const XPlane::LibraryIndex> index = XPlane::LibraryManager::GetIndex(); index && !index->GetAssets().empty())
-				options.isLibraryPath = [index](const std::string_view path) { return index->Find(path) != nullptr; };
+			options.protectedFolders = GetProtectedFolders();
+			options.isLibraryPath = MakeLibraryTest();
 			if (!ExportSceneryPack(document->GetProject(), EditorProjects::GetProjectFolder(), folder, options, report, &error))
 			{
 				EDITOR_ERROR_TAG(LOG_TAG, "Export to {} failed: {}", VFS::ToUtf8(folder), error);
@@ -245,11 +384,10 @@ namespace SceneryEditorX::ProjectDialogs
 			}
 
 			// Listed in scenery_packs.ini so X-Plane (and the airport index) order it first
-			const fs::path customScenery = root.empty() ? fs::path() : VFS::GetCustomSceneryFolder(root);
-			if (registerPack && !customScenery.empty() && VFS::IsInside(folder.parent_path(), customScenery) && VFS::IsInside(customScenery, folder.parent_path()))
+			if (registerPack && IsInCustomScenery(folder))
 			{
 				std::string reason;
-				if (!XPlane::RegisterSceneryPack(root, folder, &reason))
+				if (!XPlane::RegisterSceneryPack(XPlaneRoot(), folder, &reason))
 					report.warnings.push_back("Not listed in scenery_packs.ini: " + reason);
 			}
 
@@ -698,10 +836,8 @@ namespace SceneryEditorX::ProjectDialogs
 			}
 			const fs::path folder = VFS::FromUtf8(exporter.folder);
 			const fs::path projectFolder = EditorProjects::GetProjectFolder();
-			const fs::path root = XPlaneRoot();
-			const fs::path customScenery = root.empty() ? fs::path() : VFS::GetCustomSceneryFolder(root);
 			const bool sameFolder = !projectFolder.empty() && VFS::IsInside(folder, projectFolder) && VFS::IsInside(projectFolder, folder);
-			const bool inCustomScenery = !customScenery.empty() && VFS::IsInside(folder.parent_path(), customScenery) && VFS::IsInside(customScenery, folder.parent_path());
+			const bool inCustomScenery = IsInCustomScenery(folder);
 			const char *where = sameFolder ? (inCustomScenery ? "The project's own folder, in Custom Scenery: X-Plane loads it from here" : "The project's own folder")
 				: (inCustomScenery ? "A pack in Custom Scenery" : "Outside Custom Scenery: move the folder there to fly it");
 			ImGui::TextColored(Color(EditorTheme::Palette::TextLabel), "%s", where);
@@ -907,6 +1043,22 @@ namespace SceneryEditorX::ProjectDialogs
 				if (i + 1 < args.size() && !args[i + 1].starts_with("--"))
 					S().startupExportFolder = args[++i];
 			}
+			else if (args[i] == "--export-mesh" && i + 1 < args.size())
+			{
+				std::string error;
+				S().mesh = ParseMeshExport(args[++i], error);
+				if (!S().mesh)
+					EDITOR_ERROR_TAG(LOG_TAG, "--export-mesh: {}", error);
+			}
+		}
+	}
+
+	void Shutdown()
+	{
+		if (std::unique_ptr<MeshExport> &mesh = S().mesh)
+		{
+			mesh->cancel.store(true, std::memory_order_relaxed);	// It stops at its next file and takes back what it wrote
+			mesh.reset();		// The job's future waits for that
 		}
 	}
 
@@ -914,6 +1066,7 @@ namespace SceneryEditorX::ProjectDialogs
 	{
 		(void)context;
 		UpdateMounts();
+		TickMeshExport();
 
 		// --show-dialog: once the editor is up (the export dialog once a project is open)
 		State &s = S();
@@ -939,7 +1092,7 @@ namespace SceneryEditorX::ProjectDialogs
 		s.exportOnStartup = false;
 		ExportReport report;
 		std::string error;
-		const fs::path folder = s.startupExportFolder.empty() ? EditorProjects::GetProjectFolder() : VFS::FromUtf8(s.startupExportFolder);
+		const fs::path folder = s.startupExportFolder.empty() ? EditorProjects::GetProjectFolder() : FolderFromCommandLine(s.startupExportFolder);
 		RunExport(folder, ExportOptions(), false, report, error);
 	}
 
@@ -1002,10 +1155,7 @@ namespace SceneryEditorX::ProjectDialogs
 		ExportReport report;
 		std::string error;
 		const fs::path folder = VFS::FromUtf8(s.exporter.folder);
-		const fs::path root = XPlaneRoot();
-		const fs::path customScenery = root.empty() ? fs::path() : VFS::GetCustomSceneryFolder(root);
-		const bool inCustomScenery = !customScenery.empty() && VFS::IsInside(folder.parent_path(), customScenery) && VFS::IsInside(customScenery, folder.parent_path());
-		if (!RunExport(folder, s.exporter.options, s.exporter.registerPack && inCustomScenery, report, error))
+		if (!RunExport(folder, s.exporter.options, s.exporter.registerPack && IsInCustomScenery(folder), report, error))
 			return false;
 		s.exporter.report = std::move(report);
 		return true;

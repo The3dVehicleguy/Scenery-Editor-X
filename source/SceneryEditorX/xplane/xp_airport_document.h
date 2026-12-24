@@ -133,6 +133,23 @@ namespace SceneryEditorX::XPlane
 	 */
 	bool RegisterSceneryPack(const std::filesystem::path &xplaneRoot, const std::filesystem::path &packageFolder, std::string *error = nullptr);
 
+	/** @brief Where RegisterMeshPack left a pack. */
+	struct MeshPackListing
+	{
+		bool added = false;			// Not listed before
+		bool enabled = true;		// False when it was listed and switched off, as it still is
+		std::string hides;			// Listed before: the first pack below it that X-Plane now leaves out, an overlay for one of its tiles
+	};
+
+	/**
+	 * @brief Lists a base mesh pack in Custom Scenery/scenery_packs.ini when it isn't listed: below the overlays, since
+	 * X-Plane leaves out everything ranked under a tile's base mesh, but just above the first pack switched on that has
+	 * terrain for one of its tiles, which it replaces. A pack X-Plane finds by itself goes to the top, over the airports.
+	 * One that is listed stays where it is: @p listing says what that means.
+	 */
+	bool RegisterMeshPack(const std::filesystem::path &xplaneRoot, const std::filesystem::path &packageFolder, std::string *error = nullptr,
+		MeshPackListing *listing = nullptr);
+
 	/**
 	 * @brief A new airport ready to edit: metadata, one runway (land) / water runway (seaplane) / helipad (heliport)
 	 * centered on the datum, a windsock and a beacon.

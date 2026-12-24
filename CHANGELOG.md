@@ -7,6 +7,22 @@ versions.
 
 ## Unreleased
 
+### Added
+
+- **A tile's terrain as a custom mesh pack** (0.2.254.755, #146). The first step toward editing X-Plane 12's landscape:
+  the editor can now write a base mesh, not only read one. `--export-mesh "<lat>;<lon>;<folder>"` finds the terrain
+  X-Plane draws for a 1 x 1 degree tile and writes the whole tile, with its forests, beaches, roads, objects, raster
+  layers and properties, as a scenery pack of its own, together with any terrain art the source pack keeps in its own
+  folder. An unedited tile comes out the same: 436 tiles (Global Scenery and custom meshes) read back with every
+  terrain corner bit for bit where it was. The export reads its own tile back and compares it before anything is
+  written, never replaces a file that is there already, and takes back what it wrote when it fails. In Custom Scenery
+  the pack is listed in `scenery_packs.ini` below the airports and above the terrain it replaces. The written tile isn't
+  compressed, so it is several times the size of a Global Scenery one. For developers: `WriteDsf` writes terrain patches
+  and rasters and puts points back on the scales of the file they came from (`DsfFile::poolScales`); new terrain corners
+  are kept within about half an inch (13 mm) in place and a quarter inch (6 mm) in height, and corners at one place always stay
+  together; a DSF read in part says so (`DsfFile::leftOut`) and isn't written; `FindDsfDifference` compares two DSFs;
+  `project/mesh_pack.*`, `project/pack_art.*`, `xplane/xp_base_mesh.*`.
+
 ### Changed
 
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
@@ -15,6 +31,16 @@ versions.
 
 ### Fixed
 
+- **Scenery pack exports copy all the art their art names** (0.2.254.755). An export now follows decal libraries
+  (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
+  ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,400
+  more files found, and none lost.
+- **A damaged terrain tile no longer crashes the editor** (0.2.254.755). Opening an airport on a DSF whose point pool
+  has no planes read from address zero, and a pool or road chain with a damaged count could ask for gigabytes of
+  memory. The first is skipped and named as left out, the others are refused or cut to what the file holds.
+- **`--export-scenery` takes a relative folder from where the command is run** (0.2.254.755), as `--project` does, not
+  from the editor's own folder; and a folder with a slash at its end is recognized as being in Custom Scenery, so its
+  pack is listed in `scenery_packs.ini`.
 - **Minimizing the editor no longer hangs it** (0.2.252.753). Once minimized, the editor stopped reading its window's
   events, so it never learned that it was restored or closed: the window couldn't be brought back, it kept a processor
   core busy, and only ending the process helped. It now reads events all the time and sleeps between them while
