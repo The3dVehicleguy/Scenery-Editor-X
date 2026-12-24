@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include "application.h"
+#include "frame_pacing.h"
 #include <SceneryEditorX/core/frame_profiler.h>
 #include <SceneryEditorX/core/input/input.h>
 #include <SceneryEditorX/core/localization.h>
@@ -101,7 +102,6 @@ namespace SceneryEditorX
 		
 		// Set event callback before renderer init (so it can handle any initialization events)
 		m_Window->SetEventCallback([this](Event &e) { OnEvent(e); });
-		m_IsMinimized = false;
 
 		// Initialize RenderContext first so device/instance exist for Renderer
 		RenderContext::Init();
@@ -261,6 +261,7 @@ namespace SceneryEditorX
 		OnInit(); // Call user-defined initialization function
 
 		static uint64_t frameCount = 0;
+		auto lastFrame = std::chrono::steady_clock::now();
 
 		// Main application loop
 		while (m_IsRunning && !m_Window->GetShouldClose())
@@ -275,28 +276,49 @@ namespace SceneryEditorX
 			}
 			Perf::EndFrame();
 
-			if (!m_IsMinimized)
+			std::chrono::milliseconds eventWait{0};
 			{
 				SEDX_PERF_SCOPE("Main: update + UI");
 
-				// Poll events
+				// Poll events on every pass, minimized or not: the one that restores or closes the window arrives here
 				ProcessEvents();
 
-				for (size_t i = 0; i < m_LayerStack.Size(); ++i)
+				// The window's own state, not its last minimize event: Window::Minimize() queues that event even when the
+				// window manager turns the minimize down, and no restore event would follow it
+				eventWait = FramePacing::GetEventWait({
+					.closing = !m_IsRunning || Window::GetShouldClose(),
+					.minimized = Window::IsMinimized(),
+					.panelWindowShowing = m_UILayer && m_UILayer->HasPanelWindowShowing(),
+					.sinceLastFrame = std::chrono::steady_clock::now() - lastFrame,
+				});
+
+				if (eventWait == std::chrono::milliseconds::zero())
 				{
-					m_LayerStack[i]->Tick();
+					for (size_t i = 0; i < m_LayerStack.Size(); ++i)
+					{
+						m_LayerStack[i]->Tick();
+					}
+
+					OnUpdate();
+					OnRender();
+					Tick();
+
+					// Start rendering previous frame
+					m_RenderThread.Kick();
+					m_CurrentFrameIndex = (m_CurrentFrameIndex + 1) % 2;
+					m_PerformanceTimers.MainThreadWorkTime = timer.ElapsedMillis();
+
+					frameCount++;
+					lastFrame = std::chrono::steady_clock::now();
 				}
+			}
 
-				OnUpdate();
-				OnRender();
-				Tick();
-
-				// Start rendering previous frame
-				m_RenderThread.Kick();
-				m_CurrentFrameIndex = (m_CurrentFrameIndex + 1) % 2;
-				m_PerformanceTimers.MainThreadWorkTime = timer.ElapsedMillis();
-
-				frameCount++;
+			// Minimized: sleep until an event arrives or the next frame is due. Nothing was kicked, so the render thread
+			// stays idle and the next pass's wait for it returns at once
+			if (eventWait > std::chrono::milliseconds::zero())
+			{
+				SEDX_PERF_SCOPE("Main: wait while minimized");
+				Window::WaitForEvent(eventWait);
 			}
 		}
 
@@ -415,7 +437,6 @@ namespace SceneryEditorX
 	{
 		EventDispatcher dispatcher(event);
 		dispatcher.Dispatch<WindowResizeEvent>([this](const WindowResizeEvent& e) { return OnWindowResize(e); });
-		dispatcher.Dispatch<WindowMinimizeEvent>([this](const WindowMinimizeEvent& e) { return OnWindowMinimize(e); });
 		dispatcher.Dispatch<WindowCloseEvent>([this](WindowCloseEvent& e) { return OnWindowClose(e); });
 		
 		for (auto it = m_LayerStack.End(); it != m_LayerStack.Begin(); )
@@ -444,17 +465,9 @@ namespace SceneryEditorX
 		const uint32_t height = e.GetHeight();
 		if (const uint32_t width = e.GetWidth(); width == 0 || height == 0)
 		{
-			//m_IsMinimized = true;
 			return false;
 		}
-		//m_IsMinimized = false;
 
-		return false;
-	}
-
-	bool Application::OnWindowMinimize(const WindowMinimizeEvent& e)
-	{
-		m_IsMinimized = e.IsMinimized();
 		return false;
 	}
 
@@ -463,6 +476,8 @@ namespace SceneryEditorX
 		if (m_CloseRequestHandler && !m_CloseRequestHandler())
 		{
 			Window::SetShouldClose(false);	// The handler asks first and quits once answered
+			if (Window::IsMinimized())
+				Window::Restore();			// Closed from the taskbar: its question is in the window
 			return true;					// Nothing else hears of a close that didn't happen
 		}
 		Stop();

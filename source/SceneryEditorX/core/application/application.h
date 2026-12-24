@@ -139,7 +139,6 @@ namespace SceneryEditorX
 		void ProcessEvents();
 
 		static bool OnWindowResize(const WindowResizeEvent &e);
-		bool OnWindowMinimize(const WindowMinimizeEvent &e);
 		bool OnWindowClose(WindowCloseEvent &e);
 
 		// -------------------------------------------------------
@@ -196,7 +195,6 @@ namespace SceneryEditorX
 		DeltaTime m_FrameTime;
 		float m_LastFrameTime = 0.0f;
 		bool m_IsRunning = true;
-		bool m_IsMinimized = false;
 		bool m_ShowStats = true;
 
 		const PlatformContext* m_PlatformContext = nullptr;

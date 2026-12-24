@@ -1340,6 +1340,10 @@ namespace SceneryEditorX
 		if (Window::IsMinimized() || !isValidResolution)
 		{
 			SEDX_CORE_TRACE_TAG("Renderer", "Window is minimized or resolution is invalid ({}x{})", s_RendererResolution.x, s_RendererResolution.y);
+
+			// A skipped frame waits for no older one, but the UI's frames go on (a detached panel, the minimized editor's
+			// frame a second) and free their descriptors a few frames later: finish what the GPU still has here
+			QueueManager::WaitIdleAll();
 			return false;
 		}
 

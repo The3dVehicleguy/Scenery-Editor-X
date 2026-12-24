@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include <chrono>
 #include <functional>
 #include <SDL3/SDL.h>
 
@@ -145,6 +146,12 @@ namespace SceneryEditorX
 		static void WaitEvents();
 
 		/**
+		 * @brief Sleeps until an event arrives or the time is over. The event stays queued for ProcessEvents().
+		 * @param timeout The longest time to wait.
+		 */
+		static void WaitForEvent(std::chrono::milliseconds timeout);
+
+		/**
 		 * @brief Gets the time elapsed since the last frame.
 		 * @return The delta time in seconds.
 		 */
@@ -238,6 +245,9 @@ namespace SceneryEditorX
 
 		/* @brief Minimizes the window. */
 		static void Minimize();
+
+		/* @brief Brings a minimized window back as it was before, maximized if it was. */
+		static void Restore();
 
 		/**
 		 * @brief Checks if the window is minimized.
