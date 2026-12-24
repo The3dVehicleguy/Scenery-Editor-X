@@ -133,12 +133,19 @@ namespace SceneryEditorX::XPlane
 	 */
 	bool RegisterSceneryPack(const std::filesystem::path &xplaneRoot, const std::filesystem::path &packageFolder, std::string *error = nullptr);
 
-	/** @brief Where RegisterMeshPack left a pack. */
+	/** @brief Where RegisterMeshPack left a pack, and which packs that gets in the way of. */
 	struct MeshPackListing
 	{
+		struct Clash
+		{
+			std::string pack;		// Its folder's name; empty when there is none
+			std::string tile;		// The first tile they share, "+47-123"
+		};
+
 		bool added = false;			// Not listed before
 		bool enabled = true;		// False when it was listed and switched off, as it still is
-		std::string hides;			// Listed before: the first pack below it that X-Plane now leaves out, an overlay for one of its tiles
+		Clash hides;				// The first pack below it with an overlay for one of its tiles, which X-Plane leaves out
+		Clash hiddenBy;				// The first pack above it with terrain for one of its tiles, which X-Plane draws instead
 	};
 
 	/**

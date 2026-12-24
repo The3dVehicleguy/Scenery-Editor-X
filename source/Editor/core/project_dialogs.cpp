@@ -354,14 +354,17 @@ namespace SceneryEditorX::ProjectDialogs
 			XPlane::MeshPackListing listing;
 			if (!XPlane::RegisterMeshPack(XPlaneRoot(), done->folder, &error, &listing))
 				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: not listed in scenery_packs.ini ({}); X-Plane would put it above the airports and hide them", error);
-			else if (listing.added)
-				EDITOR_INFO_TAG(LOG_TAG, "Mesh export: listed in scenery_packs.ini, below the airports");
 			else if (!listing.enabled)
 				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already, and switched off there");
-			else if (!listing.hides.empty())
-				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already, above {}, whose scenery in this tile it hides: move it below the airports", listing.hides);
 			else
-				EDITOR_INFO_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already");
+			{
+				if (listing.hides.pack.empty() && listing.hiddenBy.pack.empty())
+					EDITOR_INFO_TAG(LOG_TAG, "Mesh export: {}", listing.added ? "listed in scenery_packs.ini, below the airports" : "the pack is listed in scenery_packs.ini already");
+				if (!listing.hiddenBy.pack.empty())
+					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: X-Plane draws the terrain of {} for the tile {}, not the new pack's: move the new pack above it in scenery_packs.ini", listing.hiddenBy.pack, listing.hiddenBy.tile);
+				if (!listing.hides.pack.empty())
+					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini above {}, whose scenery in the tile {} it hides: move the terrain below the airports", listing.hides.pack, listing.hides.tile);
+			}
 		}
 
 		/* @brief Exports the open project; logs and keeps the report. */

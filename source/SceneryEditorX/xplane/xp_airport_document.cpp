@@ -336,14 +336,28 @@ namespace SceneryEditorX::XPlane
 			if (it->path().extension() == ".dsf")
 				tiles.push_back(it->path().lexically_relative(navData));
 		}
-		const auto hasTiles = [&tiles](const SceneryPackEntry &entry, const bool overlays)
+		std::ranges::sort(tiles);
+		const auto findTile = [&tiles](const SceneryPackEntry &entry, const bool overlays)
 		{
-			return std::ranges::any_of(tiles, [&entry, overlays](const fs::path &tile)
+			return std::ranges::find_if(tiles, [&entry, overlays](const fs::path &tile)
 			{
 				const std::optional<fs::path> file = VFS::FindCaseInsensitive(entry.path / "Earth nav data" / tile);
 				bool overlay = false;
 				return file && ReadIsOverlay(*file, overlay) && overlay == overlays;
 			});
+		};
+		const auto hasTiles = [&](const SceneryPackEntry &entry, const bool overlays) { return findTile(entry, overlays) != tiles.end(); };
+		using Entry = std::vector<SceneryPackEntry>::const_iterator;
+		const auto findClash = [&](Entry entry, const Entry end, const bool overlays)
+		{
+			for (; entry != end; ++entry)
+			{
+				if (!entry->enabled)
+					continue;
+				if (const auto tile = findTile(*entry, overlays); tile != tiles.end())
+					return MeshPackListing::Clash{ VFS::ToUtf8(VFS::NormalizeFolder(entry->path).filename()), VFS::ToUtf8(tile->stem()) };
+			}
+			return MeshPackListing::Clash();
 		};
 
 		if (list.listed != list.entries.end())
@@ -351,9 +365,11 @@ namespace SceneryEditorX::XPlane
 			if (listing)
 			{
 				listing->enabled = list.listed->enabled;
-				const auto hidden = std::find_if(list.listed + 1, list.entries.end(), [&hasTiles](const SceneryPackEntry &entry) { return entry.enabled && hasTiles(entry, true); });
-				if (listing->enabled && hidden != list.entries.end())
-					listing->hides = VFS::ToUtf8(VFS::NormalizeFolder(hidden->path).filename());
+				if (listing->enabled)
+				{
+					listing->hides = findClash(list.listed + 1, list.entries.end(), true);
+					listing->hiddenBy = findClash(list.entries.begin(), list.listed, false);
+				}
 			}
 			return true;
 		}
@@ -378,7 +394,11 @@ namespace SceneryEditorX::XPlane
 		if (!VFS::WriteFileAtomic(VFS::ResolveCase(list.file), list.text, error))
 			return false;
 		if (listing)
+		{
+			// Below terrain that hid them before, for one
 			listing->added = true;
+			listing->hides = findClash(list.entries.begin() + static_cast<std::ptrdiff_t>(above), list.entries.end(), true);
+		}
 		return true;
 	}
 

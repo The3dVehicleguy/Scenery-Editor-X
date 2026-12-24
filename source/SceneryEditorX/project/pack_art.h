@@ -47,7 +47,7 @@ namespace SceneryEditorX::ProjectFile
 	/**
 	 * @brief Files a text art asset names, relative to its own folder or as library paths: textures, decals and weather
 	 * masks, a terrain type's (.ter) borders and composites, the textures of a decal library (.dcl) or particle system
-	 * (.pss), and the art an .agp / .str / .fac places. One for each row that names a file.
+	 * (.pss), and the art an .agp / .str / .fac places, in the order of its rows.
 	 * @param path The asset's path or name, for its type.
 	 */
 	std::vector<std::string> FindArtReferences(std::string_view path, const std::string &text);

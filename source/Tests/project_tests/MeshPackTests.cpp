@@ -85,6 +85,7 @@ namespace
 	}
 
 	constexpr const char *TILE = "Earth nav data/+40-130/+47-123.dsf";
+	constexpr const char *OTHER = "Earth nav data/+50+000/+51+000.dsf";
 	constexpr const char *ORTHO = "terrain/ortho.ter";
 
 	/* @brief Tile +47-123: one square of an orthophoto and one of library grass, an elevation raster, a house and a forest. */
@@ -194,7 +195,8 @@ TEST_CASE("A tile becomes a mesh pack with the art of its own pack", "[mesh-pack
 		REQUIRE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
 		CHECK(report.written.empty());
 		CHECK(report.art == 5);
-		CHECK(fs::last_write_time(pack / TILE) == before);
+		const bool untouched = fs::last_write_time(pack / TILE) == before;	// (libc++'s file times can't be printed by CHECK)
+		CHECK(untouched);
 	}
 	SECTION("A folder with a slash at its end is the same folder")
 	{
@@ -395,6 +397,24 @@ TEST_CASE("A mesh pack export says what X-Plane will miss", "[mesh-pack]")
 	}
 }
 
+TEST_CASE("A failed mesh pack export leaves a link to a missing folder alone", "[mesh-pack]")
+{
+	const Scratch scratch;
+	const fs::path source = scratch.path / "Source", pack = scratch.path / "My Mesh";
+	WriteTile(source / TILE, MakeMesh());
+	WriteText(source / ORTHO, "A\n800\nTERRAIN\n\nBASE_TEX_NOWRAP ortho.dds\n");
+	std::error_code ec;
+	fs::create_directory_symlink(scratch.path / "Unplugged Drive", pack, ec);
+	if (ec)
+		SKIP("This account can't make symbolic links");
+
+	MeshPackReport report;
+	std::string error;
+	CHECK_FALSE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
+	CHECK(report.written.empty());
+	CHECK(fs::is_symlink(fs::symlink_status(pack)));
+}
+
 // -------------------------------------------------------
 
 TEST_CASE("The files a terrain type names", "[mesh-pack]")
@@ -415,6 +435,21 @@ TEST_CASE("The files other art names", "[mesh-pack]")
 	CHECK(FindArtReferences("a.fac", "OBJ Cars/Car_Random.obj\t\t#0\nDECAL_LIB lib/g10/decals/apt.dcl\n") == Names{ "Cars/Car_Random.obj", "lib/g10/decals/apt.dcl" });
 	CHECK(FindArtReferences("a.agp", "TEXTURE_TERRAIN 1.0 1.0 texture/blank.PNG\nVEGETATION trees.for\nTILE 0 0 1 1\n") == Names{ "texture/blank.PNG", "trees.for" });
 	CHECK(FindArtReferences("a.obj", "TEXTURE\nTEXTURE none\n# TEXTURE a.png\nVT 1 2 3 0 1 0 0 0\n").empty());
+	CHECK(FindArtReferences("a.obj", "EXPORT lib/cars/car.obj cars/car.obj\nTEXTURE_NORMAL 1,000000 car_NML.png\n") == Names{ "car_NML.png" });
+
+	// Numbers that belong to the name, and numbers that belong to the row
+	CHECK(FindArtReferences("747.obj", "TEXTURE 747 tail.png\nTEXTURE_LIT 747 tail_LIT.png\nTEXTURE_NORMAL 0.5 747 tail_NML.png\nTEXTURE_MAP gloss 747 gloss.png\n") ==
+		Names{ "747 tail.png", "747 tail_LIT.png", "747 tail_NML.png", "747 gloss.png" });
+	CHECK(FindArtReferences("a.agp", "OBJECT 10 ft fence.obj\nFACADE 2 story house.fac\nTEXTURE_TERRAIN 1 1 2 lawns.png\n") ==
+		Names{ "10 ft fence.obj", "2 story house.fac", "2 lawns.png" });
+	CHECK(FindArtReferences("a.str", "OBJECT 0 90 10 ft pole.obj\n") == Names{ "10 ft pole.obj" });
+	CHECK(FindArtReferences("a.bch", "BASE_TEX my sand.png\nDECAL_PARAMS 4 0.8 22 -28.6 0 0 0 2.5 -50 82 -5 0.0 0 -8.5 3 shells.png\n") == Names{ "my sand.png", "3 shells.png" });
+	CHECK(FindArtReferences("a.dcl", "NORMAL_DECAL_PARAMS 8.0 0 0 0 0 0 1 2 gravel.png 1.0\n") == Names{ "2 gravel.png" });
+
+	// Two objects in a row, and the line ends of an old exporter
+	CHECK(FindArtReferences("a.fac", "FACADE_SCRAPER_MODEL base.obj ../tower.obj -14.7 2.1\nFACADE_SCRAPER_MODEL_OFFSET 0 0 0 base2.obj 1 1 0 0 0 tower2.obj 1 1\n") ==
+		Names{ "base.obj", "../tower.obj", "base2.obj", "tower2.obj" });
+	CHECK(FindArtReferences("a.obj", "A\r800\rOBJ\r\rTEXTURE old.png\rTEXTURE_LIT old_LIT.png\r") == Names{ "old.png", "old_LIT.png" });
 }
 
 TEST_CASE("The base mesh X-Plane draws for a tile", "[mesh-pack]")
@@ -473,10 +508,11 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	WriteTile(custom / "New Mesh" / TILE, MakeMesh());
 	WriteTile(custom / "Airport" / TILE, MakeOverlay());
 	WriteTile(custom / "zOrtho" / TILE, MakeMesh());
-	WriteTile(custom / "Other Tile" / "Earth nav data/+50+000/+51+000.dsf", MakeMesh());
+	WriteTile(custom / "Other Tile" / OTHER, MakeMesh());
 	WriteTile(scratch.path / "Global Scenery/Global Airports" / TILE, MakeOverlay());
 	std::string error;
 	MeshPackListing listing;
+	const auto clash = [](const MeshPackListing::Clash &found) { return found.pack + found.tile; };
 	fs::path folder = custom / "New Mesh";
 	const auto registered = [&](const std::string &text)
 	{
@@ -491,6 +527,11 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 
 	CHECK(registered(head + airports + ortho) == head + airports + mine + ortho);
 	CHECK(listing.added);
+	CHECK(clash(listing.hides) == "");
+	CHECK(clash(listing.hiddenBy) == "");
+	CHECK(registered(head + ortho + airports) == head + mine + ortho + airports);			// The terrain replaced hid the airport before
+	CHECK(listing.added);
+	CHECK(clash(listing.hides) == "Airport+47-123");
 	CHECK(registered(head + airports + off) == head + airports + mine + off);
 	CHECK(registered(head + off + airports) == head + off + airports + mine);				// Switched off, at the top where X-Plane puts new packs
 	CHECK(registered(head + off + airports + ortho) == head + off + airports + mine + ortho);
@@ -499,17 +540,29 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	CHECK(registered(head + airports + mine + ortho) == head + airports + mine + ortho);
 	CHECK_FALSE(listing.added);
 	CHECK(listing.enabled);
-	CHECK(listing.hides.empty());
+	CHECK(clash(listing.hides) == "");
+	CHECK(clash(listing.hiddenBy) == "");
+	CHECK(registered(head + airports + ortho + mine) == head + airports + ortho + mine);
+	CHECK(clash(listing.hiddenBy) == "zOrtho+47-123");		// X-Plane draws that one
+	CHECK(registered(head + airports + off + mine) == head + airports + off + mine);
+	CHECK(clash(listing.hiddenBy) == "");
 	CHECK(registered(head + airports) == head + airports + mine);
 	CHECK(registered(head) == head + mine);
 	CHECK(registered(head + airports.substr(0, airports.size() - 1)) == head + airports + mine);
 	CHECK(registered(head + mine + airports + ortho) == head + mine + airports + ortho);	// Where the user put it
 	CHECK_FALSE(listing.added);
-	CHECK(listing.hides == "Airport");
+	CHECK(clash(listing.hides) == "Airport+47-123");
+	CHECK(clash(listing.hiddenBy) == "");
 	const std::string switchedOff = "SCENERY_PACK_DISABLED Custom Scenery/New Mesh/\n";
 	CHECK(registered(head + switchedOff + airports + ortho) == head + switchedOff + airports + ortho);
 	CHECK_FALSE(listing.enabled);
-	CHECK(listing.hides.empty());
+	CHECK(clash(listing.hides) == "");
+
+	// A pack with two tiles: the clash names the one it is about
+	WriteTile(custom / "New Mesh" / OTHER, MakeMesh());
+	CHECK(registered(head + airports + mine + ortho) == head + airports + mine + ortho);
+	CHECK(clash(listing.hiddenBy) == "Other Tile+51+000");
+	fs::remove(custom / "New Mesh" / OTHER);
 
 	std::string windows = head + airports + ortho, expected = head + airports + mine + ortho;
 	for (std::string *text : { &windows, &expected })

@@ -745,6 +745,79 @@ TEST_CASE("Moved objects may have any heading", "[dsf][write]")
 	CHECK(FindDsfDifference(edited, off, DsfMatch::Written) == "object 1: another place, heading or elevation");
 }
 
+TEST_CASE("Objects and polygons on whole numbers move like the others", "[dsf][write]")
+{
+	// All of them on longitude 139: whole numbers, which are stored in steps of one
+	DsfFile dsf = MakeNewTile();
+	dsf.objectDefinitions = { "house.obj" };
+	dsf.polygonDefinitions = { "wood.for" };
+	for (const double latitude : { 35.25, 35.5 })
+		dsf.objects.push_back({ .definition = 0, .longitude = 139.0, .latitude = latitude, .heading = 90.0 });
+	DsfPolygonPlacement polygon;
+	polygon.planes = 2;
+	polygon.windings.resize(1);
+	for (const double latitude : { 35.25, 35.3, 35.35 })
+		polygon.windings[0].push_back({ { 139.0, latitude }, 2 });
+	dsf.polygons.push_back(polygon);
+	const DsfFile source = Read(Write(dsf));
+	REQUIRE(std::ranges::any_of(source.poolScales, [](const DsfPoolScale &scale) { return scale.planes[0].scale == 65535.0f; }));
+
+	DsfFile edited = source;
+	const double by = GENERATE(0.0001, 0.0009, 0.0011, -0.0005);
+	edited.objects[1].longitude += by;
+	edited.objects[1].heading += by;
+	edited.polygons[0].windings[0][1].v[0] += by;
+	const DsfFile again = Read(Write(edited));
+	CHECK_THAT(again.objects[1].longitude, WithinAbs(139.0 + by, 1e-7));
+	CHECK_THAT(again.objects[1].heading, WithinAbs(90.0 + by, 1e-7));
+	CHECK_THAT(again.polygons[0].windings[0][1].v[0], WithinAbs(139.0 + by, 1e-7));
+	CHECK(again.objects[0].longitude == 139.0);
+	CHECK(FindDsfDifference(edited, again, DsfMatch::Written) == "");
+	CHECK(FindDsfDifference(source, again, DsfMatch::Written) == "object 1: another place, heading or elevation");
+	DsfFile off = again;
+	off.objects = source.objects;
+	CHECK(FindDsfDifference(source, off, DsfMatch::Written) == "polygon 0: point 1 of winding 0 differs in plane 0");
+}
+
+TEST_CASE("Headings stored as they are keep to whole degrees only", "[dsf][write]")
+{
+	DsfFile dsf = MakeNewTile();
+	dsf.objectDefinitions = { "house.obj" };
+	dsf.poolScales = { { DsfPoolScale::Content::Overlay, { { 1.0f, -123.0f }, { 1.0f, 47.0f }, { 0.0f, 0.0f } } } };
+	const double heading = GENERATE(90.0, 90.00000001, 89.9999, 90.0009, 90.4);
+	dsf.objects.push_back({ .definition = 0, .longitude = -122.0 - 1.0 / 65535.0, .latitude = 47.0, .heading = heading });
+	const DsfFile again = Read(Write(dsf));
+	REQUIRE(again.objects.size() == 1);
+	CHECK_THAT(again.objects[0].heading, WithinAbs(heading, 1e-5));
+	CHECK(FindDsfDifference(dsf, again, DsfMatch::Written) == "");
+}
+
+TEST_CASE("Every placement is held to the steps of its own pool", "[dsf][write]")
+{
+	// Objects with headings and heights beside a polygon with bezier control points, all in pools of four planes
+	DsfFile dsf = MakeNewTile();
+	dsf.objectDefinitions = { "mast.obj" };
+	dsf.polygonDefinitions = { "apron.pol" };
+	for (int i = 0; i < 50; ++i)
+	{
+		dsf.objects.push_back({ .definition = 0, .longitude = -122.51 + 0.0001 * i, .latitude = 47.51, .heading = 7.3 * i, .elevation = 61.7 * i,
+			.mode = DsfObjectPlacement::Mode::Msl });
+	}
+	DsfPolygonPlacement polygon;
+	polygon.planes = 4;
+	polygon.windings.resize(1);
+	for (const auto &[lon, lat] : { std::pair{ 0.0, 0.0 }, { 0.0011, 0.0003 }, { 0.0007, 0.0013 } })
+		polygon.windings[0].push_back({ { -122.5 + lon, 47.5 + lat, -122.4999 + lon, 47.5001 + lat }, 4 });
+	dsf.polygons.push_back(polygon);
+	const DsfFile again = Read(Write(dsf));
+	CHECK(FindDsfDifference(dsf, again, DsfMatch::Written) == "");
+
+	DsfFile off = again;
+	const size_t plane = GENERATE(0u, 1u, 2u, 3u);
+	off.polygons[0].windings[0][1].v[plane] += 1e-6;	// 4 inches
+	CHECK(FindDsfDifference(dsf, off, DsfMatch::Written) == "polygon 0: point 1 of winding 0 differs in plane " + std::to_string(plane));
+}
+
 TEST_CASE("A new mesh is written within half an inch", "[dsf][write][terrain]")
 {
 	// 300 x 300 points over the whole tile from below sea level to 9,000 m, more than one pool holds; as seven planes with
@@ -912,6 +985,18 @@ TEST_CASE("Raster layers are written with their cells", "[dsf][write][raster]")
 		DsfFile off = again;
 		off.rasters[0].values[2] += 0.01f;
 		CHECK(FindDsfDifference(dsf, off, DsfMatch::Written).find("cell 2") != std::string::npos);
+	}
+	SECTION("large whole numbers are told apart as far as a float holds them")
+	{
+		dsf.rasters[0].bytesPerPixel = 4;
+		dsf.rasters[0].flags = GENERATE(uint16_t{ 5 }, uint16_t{ 6 });	// Signed and unsigned
+		dsf.rasters[0].values = { 0.0f, 1.0e6f, 2.0e6f, 4.0e6f };
+		const DsfFile again = Read(Write(dsf));
+		CHECK(FindDsfDifference(dsf, again, DsfMatch::Written) == "");
+		const size_t cell = GENERATE(1u, 2u, 3u);
+		DsfFile off = again;
+		off.rasters[0].values[cell] += 1.0f;
+		CHECK(FindDsfDifference(dsf, off, DsfMatch::Written).find("cell " + std::to_string(cell)) != std::string::npos);
 	}
 	SECTION("cells that hold any number keep it")
 	{

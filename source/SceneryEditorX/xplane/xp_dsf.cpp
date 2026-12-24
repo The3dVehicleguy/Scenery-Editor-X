@@ -39,6 +39,7 @@
 #include <limits>
 #include <map>
 #include <optional>
+#include <span>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -1650,20 +1651,26 @@ namespace SceneryEditorX::XPlane
 			std::map<uint32_t, size_t> m_Open;
 		};
 
-		// How far, in steps of its scale, a number may lie from a raw value and still be that value: what a last-digit rounding
-		// comes to. A number read from the DSF is tried without any slack first.
-		constexpr double SAME_POINT = 1e-3;
-		constexpr double NEAREST = 0.5 + 1e-6;		// Any number within the scale's range
+		/* @brief How far a number may lie from a raw value and still be stored as that value. */
+		enum class Fit : uint8_t
+		{
+			Exact,			// The very same number, as one read from the DSF is
+			LastDigits,		// What a last-digit rounding comes to
+			Nearest			// Any number within the scale's range: at most half a step off
+		};
+
+		constexpr double SAME_POINT = 1e-3;			// Fit::LastDigits in steps ...
+		constexpr double LAST_DIGITS = 1e-8;		// ... and never more than this: 0.04 inch (1 mm) in degrees, where a step can be a whole one
+		constexpr double NEAREST = 0.5 + 1e-6;		// Fit::Nearest in steps
 		constexpr double HALF_STEP = 5e-7;			// How far below a half step, in steps, a number still counts as one
 		constexpr double TERRAIN_BAND = 771.0;		// Meters (2,530 ft) the heights of new terrain corners are scaled to: steps of 771 / 65535 = 1/85 m (0.46 inch)
 
 		/**
 		 * @brief The raw pool value for a number.
 		 * @param top The largest raw value: 65535, or 4294967295 in a 32-bit pool.
-		 * @param slack How far off the value may decode, in steps of the scale (0: the very same number).
-		 * @return False when the scale has no such value.
+		 * @return False when the scale has no value that fits.
 		 */
-		bool FindRaw(const double value, const DsfPlaneScale &scale, const double top, const double slack, uint32_t &raw)
+		bool FindRaw(const double value, const DsfPlaneScale &scale, const double top, const Fit fit, uint32_t &raw)
 		{
 			const double span = scale.scale, offset = scale.offset;
 			// Half steps go up, and so does what lies a last digit below one: patches may hold the same corner in pools of
@@ -1672,7 +1679,8 @@ namespace SceneryEditorX::XPlane
 			if (!(nearest >= 0.0 && nearest <= top))
 				return false;
 			const double step = span != 0.0 ? std::abs(span) / top : 1.0;
-			if (!(std::abs(DecodeValue(nearest, span, offset, 1.0 / top) - value) <= slack * step))
+			const double off = fit == Fit::Exact ? 0.0 : fit == Fit::LastDigits ? std::min(SAME_POINT * step, LAST_DIGITS) : NEAREST * step;
+			if (!(std::abs(DecodeValue(nearest, span, offset, 1.0 / top) - value) <= off))
 				return false;
 			raw = static_cast<uint32_t>(nearest);
 			return true;
@@ -1854,7 +1862,7 @@ namespace SceneryEditorX::XPlane
 				if (m_Scales.empty() || points.empty() || points.size() > POOL_POINTS)
 					return nullptr;
 				const std::vector<DsfPlaneScale> *found = nullptr;
-				for (const double slack : { 0.0, SAME_POINT })
+				for (const Fit fit : { Fit::Exact, Fit::LastDigits })
 				{
 					const auto holds = [&](const uint32_t entry)
 					{
@@ -1867,7 +1875,7 @@ namespace SceneryEditorX::XPlane
 							for (uint8_t plane = 0; plane < planes; ++plane)
 							{
 								uint32_t value = 0;
-								if (!FindRaw(point.v[plane], scales[plane], 65535.0, slack, value))
+								if (!FindRaw(point.v[plane], scales[plane], 65535.0, fit, value))
 									return false;
 								raw.push_back(static_cast<uint16_t>(value));
 							}
@@ -1879,6 +1887,41 @@ namespace SceneryEditorX::XPlane
 						return found;
 				}
 				return nullptr;
+			}
+
+			/**
+			 * @brief True when points became others by being written: one of these scales holds the others, and none of them lies
+			 * further from its own number than that scale rounds. Every item is held to the scale it is on, since the same plane is
+			 * a heading in one pool and a longitude in the next.
+			 * @param heading Plane 2 is a heading, written as 0 up to 360.
+			 */
+			[[nodiscard]] bool IsRounded(const std::span<const DsfPoint> from, const std::span<const DsfPoint> to, const uint8_t planes, const bool heading) const
+			{
+				if (to.empty() || from.size() != to.size())
+					return false;
+				return m_Index.Find(to[0].v[0], to[0].v[1], [&](const uint32_t entry)
+				{
+					const std::vector<DsfPlaneScale> &scales = *m_Scales[entry];
+					if (scales.size() != planes)
+						return false;
+					for (size_t i = 0; i < to.size(); ++i)
+					{
+						for (uint8_t plane = 0; plane < planes; ++plane)
+						{
+							uint32_t raw = 0;
+							if (!FindRaw(to[i].v[plane], scales[plane], 65535.0, Fit::Exact, raw))
+								return false;
+							const double step = scales[plane].scale != 0.0f ? std::abs(static_cast<double>(scales[plane].scale)) / 65535.0 : 1.0;
+							double off = from[i].v[plane] - to[i].v[plane];
+							if (heading && plane == 2)
+								off = std::remainder(off, 360.0);
+							// Steps of one are for whole numbers only (ChoosePlaneScale), which aren't rounded
+							if (!(std::abs(off) <= (step == 1.0 ? LAST_DIGITS : NEAREST * step) + 1e-12 * std::max(1.0, std::abs(to[i].v[plane]))))
+								return false;
+						}
+					}
+					return true;
+				});
 			}
 
 		private:
@@ -1935,8 +1978,8 @@ namespace SceneryEditorX::XPlane
 				{
 					const Cell &cell = m_Cells[entry];
 					uint16_t longitude = 0, latitude = 0;
-					const bool same = Store(point[0], cell.longitude, 0.0, longitude) && Store(point[1], cell.latitude, 0.0, latitude);
-					if (!same && !(Store(point[0], cell.longitude, SAME_POINT, longitude) && Store(point[1], cell.latitude, SAME_POINT, latitude)))
+					const bool same = Store(point[0], cell.longitude, Fit::Exact, longitude) && Store(point[1], cell.latitude, Fit::Exact, latitude);
+					if (!same && !(Store(point[0], cell.longitude, Fit::LastDigits, longitude) && Store(point[1], cell.latitude, Fit::LastDigits, latitude)))
 						return false;
 					if (m_Holding.empty() || (same && !exact))
 					{
@@ -1963,7 +2006,7 @@ namespace SceneryEditorX::XPlane
 						const double cells = std::round((to - from) / DSF_TERRAIN_CELL);
 						const double number = std::clamp(std::floor((inside - from) / DSF_TERRAIN_CELL), 0.0, std::max(cells - 1.0, 0.0));
 						scale = { static_cast<float>(DSF_TERRAIN_CELL), static_cast<float>(from + number * DSF_TERRAIN_CELL) };
-						return Store(inside, scale, NEAREST, stored);
+						return Store(inside, scale, Fit::Nearest, stored);
 					};
 					if (!place(point[0], m_West, m_East, scales[0], raw[0]) || !place(point[1], m_South, m_North, scales[1], raw[1]))
 					{
@@ -1995,10 +2038,10 @@ namespace SceneryEditorX::XPlane
 
 			static bool Same(const DsfPlaneScale &a, const DsfPlaneScale &b) { return a.scale == b.scale && a.offset == b.offset; }
 
-			static bool Store(const double value, const DsfPlaneScale &scale, const double slack, uint16_t &raw)
+			static bool Store(const double value, const DsfPlaneScale &scale, const Fit fit, uint16_t &raw)
 			{
 				uint32_t stored = 0;
-				if (!FindRaw(value, scale, 65535.0, slack, stored))
+				if (!FindRaw(value, scale, 65535.0, fit, stored))
 					return false;
 				raw = static_cast<uint16_t>(stored);
 				return true;
@@ -2007,7 +2050,7 @@ namespace SceneryEditorX::XPlane
 			/* @brief A plane on one of the scales the cells holding the place have for it. */
 			bool StoreKnown(const double value, const size_t plane, DsfPlaneScale &scale, uint16_t &raw) const
 			{
-				for (const double slack : { 0.0, SAME_POINT })
+				for (const Fit fit : { Fit::Exact, Fit::LastDigits })
 				{
 					for (const Cell *cell : m_Holding)
 					{
@@ -2015,7 +2058,7 @@ namespace SceneryEditorX::XPlane
 							continue;
 						for (const DsfPlaneScale &known : cell->planes[plane])
 						{
-							if (Store(value, known, slack, raw))
+							if (Store(value, known, fit, raw))
 							{
 								scale = known;
 								return true;
@@ -2047,7 +2090,7 @@ namespace SceneryEditorX::XPlane
 					scale = { 1.0f, static_cast<float>(std::floor(value)) };		// Textures that repeat
 				else
 					return false;
-				return Store(value, scale, NEAREST, raw);
+				return Store(value, scale, Fit::Nearest, raw);
 			}
 
 			double m_West, m_South, m_East, m_North;
@@ -2510,20 +2553,20 @@ namespace SceneryEditorX::XPlane
 			{
 				if (known.content != DsfPoolScale::Content::Road || known.planes.size() != 4)
 					continue;
-				const auto holds = [&known](const DsfPoint &point, const double slack)
+				const auto holds = [&known](const DsfPoint &point, const Fit fit)
 				{
 					uint32_t raw = 0;
 					for (size_t plane = 0; plane < 4; ++plane)
 					{
-						if (!FindRaw(point.v[plane], known.planes[plane], 4294967295.0, plane < 2 ? slack : 0.0, raw))
+						if (!FindRaw(point.v[plane], known.planes[plane], 4294967295.0, plane < 2 ? fit : Fit::Exact, raw))
 							return false;
 					}
 					return true;
 				};
-				if (!std::ranges::all_of(roadPoints, [&holds](const DsfPoint &point) { return holds(point, NEAREST); }))
+				if (!std::ranges::all_of(roadPoints, [&holds](const DsfPoint &point) { return holds(point, Fit::Nearest); }))
 					continue;
-				const int ends = (holds(roadPoints.front(), 0.0) ? 1 : 0) + (holds(roadPoints.back(), 0.0) ? 1 : 0);
-				const bool all = ends == 2 && std::ranges::all_of(roadPoints, [&holds](const DsfPoint &point) { return holds(point, 0.0); });
+				const int ends = (holds(roadPoints.front(), Fit::Exact) ? 1 : 0) + (holds(roadPoints.back(), Fit::Exact) ? 1 : 0);
+				const bool all = ends == 2 && std::ranges::all_of(roadPoints, [&holds](const DsfPoint &point) { return holds(point, Fit::Exact); });
 				if (const int fit = all ? 4 : 1 + ends; fit > best)
 				{
 					best = fit;
@@ -2728,28 +2771,15 @@ namespace SceneryEditorX::XPlane
 		{
 			return x == y || std::abs(x - y) <= rounding + 1e-12 * std::max({ 1.0, std::abs(x), std::abs(y) });
 		};
-		// What writing rounds a number by: half a step of the coarsest scale its plane has in the file written ...
-		using Rounding = std::array<double, 8>;
-		const auto findRounding = [&](const DsfPoolScale::Content content, const size_t planes, const double steps)
+		// What writing rounds a number by: half a step of the scale in the file written that an object or polygon is on, of the
+		// coarsest one for roads (less than the last digits of a place) ...
+		const OverlayScales overlay(b.poolScales);
+		std::array<double, 2> road{};
+		for (const DsfPoolScale &scale : b.poolScales)
 		{
-			Rounding rounding{};
-			for (const DsfPoolScale &scale : b.poolScales)
-			{
-				if (match != DsfMatch::Written || scale.content != content || scale.planes.size() != planes)
-					continue;
-				for (size_t plane = 0; plane < std::min(planes, rounding.size()); ++plane)
-				{
-					// Steps of one are for whole numbers only (ChoosePlaneScale), which aren't rounded
-					const double step = std::abs(static_cast<double>(scale.planes[plane].scale)) / steps;
-					rounding[plane] = std::max(rounding[plane], (step == 1.0 ? SAME_POINT : NEAREST) * step);
-				}
-			}
-			return rounding;
-		};
-		std::array<Rounding, 9> overlay{};
-		for (size_t planes = 2; planes < overlay.size(); ++planes)
-			overlay[planes] = findRounding(DsfPoolScale::Content::Overlay, planes, 65535.0);
-		const Rounding road = findRounding(DsfPoolScale::Content::Road, 4, 4294967295.0);
+			for (size_t plane = 0; plane < road.size() && match == DsfMatch::Written && scale.content == DsfPoolScale::Content::Road && scale.planes.size() == 4; ++plane)
+				road[plane] = std::max(road[plane], NEAREST * std::abs(static_cast<double>(scale.planes[plane].scale)) / 4294967295.0);
+		}
 		// ... and in the terrain, where a tile's own scales can be far coarser than those new points get, half of theirs
 		const auto terrainRounding = [match](const size_t plane)
 		{
@@ -2758,11 +2788,7 @@ namespace SceneryEditorX::XPlane
 			const double scale = plane < 2 ? DSF_TERRAIN_CELL : plane == 2 ? TERRAIN_BAND : plane < 5 ? 2.0 : 1.0;	// Then normals, then textures, however many
 			return NEAREST * scale / 65535.0;
 		};
-		// A heading is written as 0 up to 360
-		const auto sameHeading = [&](const double x, const double y, const double rounding)
-		{
-			return same(x, y, rounding) || (match == DsfMatch::Written && std::abs(std::remainder(x - y, 360.0)) <= rounding + 1e-9);
-		};
+
 		const auto counts = [](const std::string &what, const size_t x, const size_t y) { return std::to_string(x) + " " + what + " against " + std::to_string(y); };
 		const auto numbered = [](const std::string &what, const size_t index) { return what + " " + std::to_string(index) + ": "; };
 
@@ -2792,9 +2818,16 @@ namespace SceneryEditorX::XPlane
 			const DsfObjectPlacement &x = a.objects[i], &y = b.objects[i];
 			if (x.definition != y.definition || x.mode != y.mode || x.filter != y.filter)
 				return numbered("object", i) + "another definition, elevation mode or airport filter";
-			const Rounding &rounding = overlay[x.mode == DsfObjectPlacement::Mode::Draped ? 3 : 4];
-			if (!same(x.longitude, y.longitude, rounding[0]) || !same(x.latitude, y.latitude, rounding[1]) || !sameHeading(x.heading, y.heading, rounding[2]) ||
-				!same(x.elevation, y.elevation, rounding[3]))
+			if (same(x.longitude, y.longitude) && same(x.latitude, y.latitude) && same(x.heading, y.heading) && same(x.elevation, y.elevation))
+				continue;
+			const auto point = [](const DsfObjectPlacement &object)
+			{
+				DsfPoint place;
+				place.v = { object.longitude, object.latitude, object.heading, object.elevation };
+				return place;
+			};
+			const DsfPoint from = point(x), to = point(y);
+			if (match != DsfMatch::Written || !overlay.IsRounded({ &from, 1 }, { &to, 1 }, x.mode == DsfObjectPlacement::Mode::Draped ? 3 : 4, true))
 				return numbered("object", i) + "another place, heading or elevation";
 		}
 
@@ -2807,18 +2840,35 @@ namespace SceneryEditorX::XPlane
 				return numbered("polygon", i) + "another definition, parameter, airport filter or number of planes";
 			if (!std::ranges::equal(x.windings, y.windings, {}, &std::vector<DsfPoint>::size, &std::vector<DsfPoint>::size))
 				return numbered("polygon", i) + "other windings";
-			const Rounding &rounding = overlay[std::min<size_t>(x.planes, overlay.size() - 1)];
+			size_t winding = 0, furthest = 0, coordinate = 0;	// The point furthest off, and how far
+			double off = 0.0;
 			for (size_t w = 0; w < x.windings.size(); ++w)
 			{
 				for (size_t p = 0; p < x.windings[w].size(); ++p)
 				{
 					for (uint8_t plane = 0; plane < x.planes && plane < x.windings[w][p].v.size(); ++plane)
 					{
-						if (!same(x.windings[w][p].v[plane], y.windings[w][p].v[plane], rounding[plane]))
-							return numbered("polygon", i) + "point " + std::to_string(p) + " of winding " + std::to_string(w) + " differs in plane " + std::to_string(plane);
+						const double from = x.windings[w][p].v[plane], to = y.windings[w][p].v[plane];
+						if (same(from, to) || std::abs(from - to) <= off)
+							continue;
+						off = std::abs(from - to);
+						winding = w;
+						furthest = p;
+						coordinate = plane;
 					}
 				}
 			}
+			if (off == 0.0)
+				continue;
+			// All the windings of a polygon are in one pool
+			std::vector<DsfPoint> from, to;
+			for (size_t w = 0; w < x.windings.size(); ++w)
+			{
+				from.insert(from.end(), x.windings[w].begin(), x.windings[w].end());
+				to.insert(to.end(), y.windings[w].begin(), y.windings[w].end());
+			}
+			if (match != DsfMatch::Written || !overlay.IsRounded(from, to, x.planes, false))
+				return numbered("polygon", i) + "point " + std::to_string(furthest) + " of winding " + std::to_string(winding) + " differs in plane " + std::to_string(coordinate);
 		}
 
 		if (a.roads.size() != b.roads.size())
@@ -2882,14 +2932,16 @@ namespace SceneryEditorX::XPlane
 			if (x.name != y.name || x.version != y.version || x.bytesPerPixel != y.bytesPerPixel || x.flags != y.flags || x.width != y.width || x.height != y.height ||
 				x.scale != y.scale || x.offset != y.offset)
 				return what + "another name, size or cell format";
-			// Whole-number cells are rounded to their steps; a cell's number is a float, scale and offset too
+			// Whole-number cells are rounded to their steps, and read as the float nearest to their number; the others are divided
+			// and multiplied as floats, by a scale and offset that are floats too
 			const auto sameCell = [&](const float p, const float q)
 			{
 				if (p == q || match != DsfMatch::Written)
 					return p == q;
-				const double step = (x.flags & 3u) != 0 ? NEAREST * std::abs(static_cast<double>(x.scale)) : 0.0;
-				const double digits = 4.0 * std::numeric_limits<float>::epsilon() * std::max({ std::abs(p), std::abs(q), std::abs(x.offset) });
-				return std::abs(static_cast<double>(p) - static_cast<double>(q)) <= step + digits;
+				const bool whole = (x.flags & 3u) != 0;
+				const double step = whole ? NEAREST * std::abs(static_cast<double>(x.scale)) : 0.0;
+				const double digits = std::numeric_limits<float>::epsilon() * std::max({ std::abs(p), std::abs(q), std::abs(x.offset) });
+				return std::abs(static_cast<double>(p) - static_cast<double>(q)) <= step + (whole ? 1.0 : 4.0) * digits;
 			};
 			if (x.values.size() != y.values.size())
 				return what + counts("values", x.values.size(), y.values.size());

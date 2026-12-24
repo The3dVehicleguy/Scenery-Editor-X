@@ -48,7 +48,6 @@ namespace SceneryEditorX::ProjectFile
 	namespace
 	{
 		constexpr const char *SOURCE = "source";	// The source tile's scenery pack, read-only
-		constexpr const char *PACK = "pack";		// The pack being written
 		constexpr const char *WATER = "terrain_Water";	// X-Plane's own water: not a file
 
 		bool Fail(std::string *error, std::string message)
@@ -117,7 +116,8 @@ namespace SceneryEditorX::ProjectFile
 			{
 				std::error_code ec;
 				std::vector<fs::path> missing;
-				for (fs::path path = folder; !path.empty() && !fs::exists(path, ec); path = path.parent_path())
+				// A link whose target is missing (a drive that isn't connected) is there all the same, and stays
+				for (fs::path path = folder; !path.empty() && !fs::exists(fs::symlink_status(path, ec)); path = path.parent_path())
 				{
 					missing.push_back(path);
 					if (path == path.parent_path())

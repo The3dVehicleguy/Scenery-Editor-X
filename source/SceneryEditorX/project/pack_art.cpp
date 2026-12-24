@@ -30,6 +30,7 @@
  */
 #include "pack_art.h"
 #include <SceneryEditorX/xplane/xp_terrain.h>
+#include <SceneryEditorX/xplane/xp_text.h>
 #include <algorithm>
 
 // -------------------------------------------------------
@@ -51,12 +52,10 @@ namespace SceneryEditorX::ProjectFile
 			return lower;
 		}
 
-		bool IsSpace(const char c) { return c == ' ' || c == '\t' || c == '\r'; }
-
-		/** @brief True for a row's scales, offsets and ratios, which stand between its keyword and the file it names. */
+		/** @brief True for a row's scales, offsets and ratios, some of them written with a decimal comma. */
 		bool IsNumber(const std::string_view word)
 		{
-			return word.find_first_of("0123456789") != std::string_view::npos && word.find_first_not_of("+-.0123456789eE") == std::string_view::npos;
+			return word.find_first_of("0123456789") != std::string_view::npos && word.find_first_not_of("+-.,0123456789eE") == std::string_view::npos;
 		}
 
 		/** @brief True for a file name an art file may name. */
@@ -67,13 +66,32 @@ namespace SceneryEditorX::ProjectFile
 			return std::ranges::any_of(EXTENSIONS, [&lower](const std::string_view extension) { return lower.ends_with(extension); });
 		}
 
-		/** @brief True for the rows whose file name comes last but for numbers, spaces and all ("TEXTURE_NORMAL 1.0 my wall.png"). */
+		/** @brief True for the rows that name one file, spaces and all ("TEXTURE_NORMAL 1.0 my wall.png"). */
 		bool TakesSpaces(const std::string_view keyword)
 		{
-			static constexpr std::string_view FAMILIES[] = { "TEXTURE", "DECAL", "NORMAL_DECAL", "WEATHER", "RUNWAY_" };
+			static constexpr std::string_view FAMILIES[] = { "TEXTURE", "BASE_TEX", "NORMAL_TEX", "LIT_TEX", "BORDER_TEX", "COMPOSITE_", "DECAL", "NORMAL_DECAL", "WEATHER", "RUNWAY_" };
 			static constexpr std::string_view ROWS[] = { "OBJECT", "OBJ", "FACADE", "VEGETATION", "PARTICLE_SYSTEM" };
 			return std::ranges::any_of(FAMILIES, [keyword](const std::string_view family) { return keyword.starts_with(family); }) ||
 				std::ranges::find(ROWS, keyword) != std::end(ROWS);
+		}
+
+		/** @brief How many numbers such a row has before its file at most. The others have none: "TEXTURE 747 tail.png" names "747 tail.png". */
+		size_t CountNumbers(const std::string_view keyword, const std::string_view extension)
+		{
+			struct Row
+			{
+				std::string_view keyword;
+				size_t numbers;
+			};
+			static constexpr Row ROWS[] = { { "TEXTURE_NORMAL", 1 }, { "TEXTURE_NORMAL_NOWRAP", 1 }, { "TEXTURE_DRAPED_NORMAL", 1 }, { "NORMAL_TEX", 1 }, { "NORMAL_TEX_NOWRAP", 1 },
+				{ "TEXTURE_TERRAIN", 2 }, { "TEXTURE_TILE", 4 }, { "RUNWAY_TILE", 4 }, { "RUNWAY_MARKINGS", 4 }, { "DECAL", 1 }, { "DECAL_RGBA", 1 }, { "DECAL_KEYED", 14 },
+				{ "DECAL_PARAMS", 14 }, { "DECAL_PARAMS_PROJ", 15 }, { "NORMAL_DECAL_PARAMS", 7 }, { "NORMAL_DECAL_PARAMS_PROJ", 8 } };
+			if (extension == ".net" && (keyword == "TEXTURE" || keyword == "TEXTURE_BRIDGE"))
+				return 1;	// The texture's number
+			if (extension == ".str" && keyword == "OBJECT")
+				return 2;	// Offset and heading
+			const auto row = std::ranges::find(ROWS, keyword, &Row::keyword);
+			return row != std::end(ROWS) ? row->numbers : 0;
 		}
 
 		void Collect(const VFS::FileSystem &vfs, const std::string_view mount, const std::string &relative, std::set<std::string> &seen, std::vector<std::string> &files,
@@ -130,41 +148,33 @@ namespace SceneryEditorX::ProjectFile
 			return files;
 		}
 
-		const bool network = ToLowerAscii(path).ends_with(".net");
+		const std::string extension = ToLowerAscii(path.substr(std::min(path.rfind('.'), path.size())));
 		std::vector<std::string> out;
-		size_t start = 0;
-		while (start < text.size())
+		std::vector<std::string_view> tokens;	// The keyword, then the words
+		XPlane::LineReader lines(text);
+		for (std::string_view line; lines.Next(line);)
 		{
-			const size_t end = std::min(text.find('\n', start), text.size());
-			const std::string_view line = std::string_view(text).substr(start, end - start);
-			start = end + 1;
-
-			// The keyword, then the words
-			std::vector<std::string_view> tokens;
-			for (size_t i = 0; i < line.size();)
-			{
-				while (i < line.size() && IsSpace(line[i]))
-					++i;
-				const size_t from = i;
-				while (i < line.size() && !IsSpace(line[i]))
-					++i;
-				if (i > from)
-					tokens.push_back(line.substr(from, i - from));
-			}
-			if (tokens.size() < 2 || tokens[0].starts_with('#'))
+			XPlane::Tokenize(line, tokens);
+			// Exporters leave the art's own name behind, in the library and in the pack ("EXPORT lib/cars/car.obj cars/car.obj")
+			if (tokens.size() < 2 || tokens[0].starts_with('#') || tokens[0].starts_with("EXPORT"))
 				continue;
+			if (!TakesSpaces(tokens[0]))
+			{
+				// Names among other words, perhaps more than one ("FACADE_SCRAPER_MODEL base.obj tower.obj -14 2 ...")
+				for (size_t i = 1; i < tokens.size(); ++i)
+				{
+					if (IsArt(tokens[i]))
+						out.emplace_back(tokens[i]);
+				}
+				continue;
+			}
 			const auto last = std::find_if(tokens.begin() + 1, tokens.end(), IsArt);
 			if (last == tokens.end())
 				continue;
-			auto first = last;
-			if (TakesSpaces(tokens[0]))
-			{
-				// "TEXTURE 747 tail.png" has no numbers of its own, but in a road network; "TEXTURE_MAP normal my wall.png"
-				// says what the map is for
-				first = tokens.begin() + (tokens[0] == "TEXTURE_MAP" && last - tokens.begin() > 1 ? 2 : 1);
-				if (tokens[0] != "TEXTURE" || network)
-					first = std::find_if_not(first, last, IsNumber);
-			}
+			// "TEXTURE_MAP normal my wall.png" says what the map is for
+			auto first = tokens.begin() + (tokens[0] == "TEXTURE_MAP" && last - tokens.begin() > 1 ? 2 : 1);
+			for (size_t numbers = CountNumbers(tokens[0], extension); numbers > 0 && first != last && IsNumber(*first); --numbers)
+				++first;
 			out.emplace_back(first->data(), last->data() + last->size());
 		}
 		return out;

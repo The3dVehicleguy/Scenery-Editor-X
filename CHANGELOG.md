@@ -33,7 +33,7 @@ versions.
 
 - **Scenery pack exports copy all the art their art names** (0.2.254.755). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
-  ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,400
+  ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500
   more files found, and none lost.
 - **A damaged terrain tile no longer crashes the editor** (0.2.254.755). Opening an airport on a DSF whose point pool
   has no planes read from address zero, and a pool or road chain with a damaged count could ask for gigabytes of
