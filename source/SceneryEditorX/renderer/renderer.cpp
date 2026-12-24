@@ -1341,9 +1341,7 @@ namespace SceneryEditorX
 		{
 			SEDX_CORE_TRACE_TAG("Renderer", "Window is minimized or resolution is invalid ({}x{})", s_RendererResolution.x, s_RendererResolution.y);
 
-			// A skipped frame waits for no older one, but the UI's frames go on (a detached panel, the minimized editor's
-			// frame a second) and free their descriptors a few frames later: finish what the GPU still has here
-			QueueManager::WaitIdleAll();
+			SkipFrame();
 			return false;
 		}
 
@@ -1449,6 +1447,33 @@ namespace SceneryEditorX
 		SEDX_CORE_TRACE_TAG("Renderer", "Command buffer recording begun for frame {}", m_CurrentFrameIndex);
 		m_FrameInProgress = true;
 		return true;
+	}
+
+	void Renderer::SkipFrame()
+	{
+		if (m_CurrentFrameIndex >= s_FenceHandles.size() || s_FenceHandles[m_CurrentFrameIndex] == VK_NULL_HANDLE)
+			return;
+
+		const Ref<Device> device = RenderContext::Get()->GetDevice();
+		if (!device.IsValid() || !device->GetQueueManager())
+			return;
+
+		const Ref<Queue> *queue = device->GetQueueManager()->GetQueue(Graphics);
+		if (!queue || !*queue)
+			return;
+
+		const VkFence fence = s_FenceHandles[m_CurrentFrameIndex];
+		vkWaitForFences(device->GetLogicalDevice(), 1, &fence, VK_TRUE, UINT64_MAX);
+		vkResetFences(device->GetLogicalDevice(), 1, &fence);
+
+		// No command buffers: the fence signals once everything submitted to the queue before it has finished, the
+		// detached panels the main thread drew for this frame included
+		const VkResult result = vkQueueSubmit((*queue)->GetQueue(), 0, nullptr, fence);
+		if (result == VK_ERROR_DEVICE_LOST)
+			Device::SetDeviceLost();
+		SEDX_VK_RESULT_ASSERT(result, "vkQueueSubmit failed for a skipped frame");
+
+		m_CurrentFrameIndex = (m_CurrentFrameIndex + 1) % MAX_FRAMES_IN_FLIGHT;
 	}
 
 	void Renderer::EndFrame()

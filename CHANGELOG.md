@@ -9,7 +9,7 @@ versions.
 
 ### Fixed
 
-- **Minimizing the editor no longer hangs it** (0.2.250.751). Once minimized, the editor stopped reading its window's
+- **Minimizing the editor no longer hangs it** (0.2.251.752). Once minimized, the editor stopped reading its window's
   events, so it never learned that it was restored or closed: the window couldn't be brought back, it kept a processor
   core busy, and only ending the process helped. It now reads events all the time and sleeps between them while
   minimized. One frame a second still runs, so autosave, an airport that is loading, Scenery Gateway transfers and the
