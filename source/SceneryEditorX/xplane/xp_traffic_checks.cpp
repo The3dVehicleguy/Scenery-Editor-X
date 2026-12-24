@@ -126,7 +126,7 @@ namespace SceneryEditorX::XPlane
 		std::string Number(const double value)
 		{
 			char text[32];
-			snprintf(text, sizeof(text), "%.6g", value);
+			std::snprintf(text, sizeof(text), "%.6g", value);
 			return text;
 		}
 
@@ -139,14 +139,14 @@ namespace SceneryEditorX::XPlane
 		std::string Degrees(const int direction)
 		{
 			char text[16];
-			snprintf(text, sizeof(text), "%03d", direction);
+			std::snprintf(text, sizeof(text), "%03d", direction);
 			return text;
 		}
 
 		std::string Time(const int hhmm)
 		{
 			char text[16];
-			snprintf(text, sizeof(text), "%04d", hhmm);
+			std::snprintf(text, sizeof(text), "%04d", hhmm);
 			return text;
 		}
 

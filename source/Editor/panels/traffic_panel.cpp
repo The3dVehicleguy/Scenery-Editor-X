@@ -459,7 +459,7 @@ namespace SceneryEditorX
 		EditorUI::PropertyLabel("Time (UTC)");
 		int minutes = weather.timeUtc / 100 * 60 + weather.timeUtc % 100;
 		char time[16];
-		snprintf(time, sizeof(time), "%02d:%02d", minutes / 60, minutes % 60);
+		std::snprintf(time, sizeof(time), "%02d:%02d", minutes / 60, minutes % 60);
 		if (ImGui::SliderInt("##Time", &minutes, 0, 24 * 60 - 1, time, ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput))
 			weather.timeUtc = minutes / 60 * 100 + minutes % 60;
 
