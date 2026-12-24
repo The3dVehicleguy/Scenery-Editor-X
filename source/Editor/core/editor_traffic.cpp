@@ -1,0 +1,431 @@
+/**
+ * -------------------------------------------------------
+ * Scenery Editor X
+ * -------------------------------------------------------
+ * Copyright (c) 2026 Thomas Ray
+ * Copyright (c) 2026 Coalition of Freeware Developers
+ * -------------------------------------------------------
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ * and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ * -------------------------------------------------------
+ * editor_traffic.cpp
+ * -------------------------------------------------------
+ * Created: 24/12/2026
+ * -------------------------------------------------------
+ */
+#include "editor_traffic.h"
+#include "editor_airports.h"
+#include "editor_camera.h"
+#include "editor_selection.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <optional>
+#include <SceneryEditorX/core/application/application.h>
+#include <SceneryEditorX/logging/logging.hpp>
+#include <SceneryEditorX/xplane/xp_airport_scene.h>
+#include <SceneryEditorX/xplane/xp_terrain_scene.h>
+
+// -------------------------------------------------------
+
+namespace SceneryEditorX::EditorTraffic
+{
+	using namespace XPlane;
+
+	namespace
+	{
+		constexpr const char *LOG_TAG = "Traffic";
+		constexpr double GROUND_STEP = 60.0;		// Meters between the points a line follows the ground with
+		constexpr double MIN_FRAME = 150.0;			// Meters framed around a problem: the gate and what is around it
+
+		struct State
+		{
+			Overlays overlays;
+
+			// What the rest was made from
+			const AirportDocument *document = nullptr;
+			std::string airportId;
+			uint64_t revision = ~0ull;
+			bool terrain = false;
+			float groundCheck = 0.0f;				// The ground's height at the first node: moves when terrain loads
+
+			TaxiGraph graphs[2];					// TrafficNetwork
+			std::vector<GroundLine> lines[2];
+			std::vector<TrafficProblem> problems;
+			int selectedProblem = -1;
+			uint64_t selectionRevision = 0;			// EditorSelection's when the problem was picked
+
+			RouteTest test;
+			std::string testRamp;					// The name of the test's ramp start: edits renumber them
+			TaxiRoute route;
+			std::vector<Point3> routeLine;
+			int widestRouteClass = -1;
+
+			TrafficWeather weather;
+
+			std::string startupRamp, startupRunway;	// --traffic-route
+			bool startupArrival = false;
+			int startupProblem = 0;					// --traffic-problem, from 1
+		};
+
+		State &S()
+		{
+			static State state;
+			return state;
+		}
+
+		Point3 OnGround(const Point2 &point)
+		{
+			return { point.x, ViewportView::GroundHeight(point.x, point.z), point.z };
+		}
+
+		/** @brief Adds the points from one place to another that follow the ground, the first one only when nothing is there yet. */
+		void AddGroundLine(std::vector<Point3> &line, const Point2 &from, const Point2 &to)
+		{
+			if (line.empty())
+				line.push_back(OnGround(from));
+			const double length = std::hypot(to.x - from.x, to.z - from.z);
+			const int steps = std::max(1, static_cast<int>(std::ceil(length / GROUND_STEP)));
+			for (int i = 1; i <= steps; ++i)
+			{
+				const double t = static_cast<double>(i) / steps;
+				line.push_back(OnGround({ from.x + (to.x - from.x) * t, from.z + (to.z - from.z) * t }));
+			}
+		}
+
+		void BuildLines(State &s)
+		{
+			for (int network = 0; network < 2; ++network)
+			{
+				const TaxiGraph &graph = s.graphs[network];
+				s.lines[network].assign(graph.GetEdges().size(), {});
+				for (size_t i = 0; i < graph.GetEdges().size(); ++i)
+					AddGroundLine(s.lines[network][i].points, graph.GetNodes()[graph.GetEdges()[i].from].position, graph.GetNodes()[graph.GetEdges()[i].to].position);
+			}
+			s.routeLine.clear();
+			for (size_t i = 0; i + 1 < s.route.points.size(); ++i)
+				AddGroundLine(s.routeLine, s.route.points[i], s.route.points[i + 1]);
+		}
+
+		void FindRoute(State &s)
+		{
+			s.route = {};
+			s.routeLine.clear();
+			s.widestRouteClass = -1;
+			const AirportDocument *document = EditorAirports::GetDocument();
+			if (!document || s.test.runway.empty() || s.test.rampStart < 0 || s.test.rampStart >= static_cast<int>(document->airport.startups.size()))
+				return;
+			const AptStartup &startup = document->airport.startups[static_cast<size_t>(s.test.rampStart)];
+			RampRouteRequest request;
+			request.ramp = SceneAirports::GetProjection().ToLocal(startup.latitude, startup.longitude);
+			request.runway = s.test.runway;
+			request.departure = s.test.departure;
+			request.widthClass = GetRouteWidthClass();
+			const TaxiGraph &graph = s.graphs[static_cast<int>(TrafficNetwork::Aircraft)];
+			s.route = graph.FindRampRoute(request);
+			while (!s.route.found && request.widthClass > 0)
+			{
+				--request.widthClass;
+				if (graph.FindRampRoute(request).found)
+				{
+					s.widestRouteClass = request.widthClass;
+					break;
+				}
+			}
+			for (size_t i = 0; i + 1 < s.route.points.size(); ++i)
+				AddGroundLine(s.routeLine, s.route.points[i], s.route.points[i + 1]);
+		}
+
+		std::optional<EditorSelection::Target> GetTarget(const TrafficElement &element)
+		{
+			AirportElementKind kind = AirportElementKind::Airport;
+			switch (element.kind)
+			{
+				case TrafficElement::Kind::RampStart:			kind = AirportElementKind::Startup; break;
+				case TrafficElement::Kind::TruckParking:		kind = AirportElementKind::TruckParking; break;
+				case TrafficElement::Kind::TruckDestination:	kind = AirportElementKind::TruckDestination; break;
+				case TrafficElement::Kind::Runway:				kind = AirportElementKind::Runway; break;
+				case TrafficElement::Kind::Node:				// Every taxi line is one row in the scene: the overlay marks the place
+				case TrafficElement::Kind::Edge:
+				case TrafficElement::Kind::Flow:				return std::nullopt;
+			}
+			const uint64_t entity = SceneAirports::FindEntity(kind, element.index);
+			return entity ? std::optional(EditorSelection::Target::ForElement(kind, element.index, entity)) : std::nullopt;
+		}
+
+		void AddPoint(ViewFraming::Box &box, const Point3 &point)
+		{
+			box.Add(ViewFraming::Point{ point.x, point.y, point.z });
+		}
+	}
+
+	void Init()
+	{
+		const PlatformContext *platform = Application::Get().GetPlatformContext();
+		if (!platform)
+			return;
+		State &s = S();
+		const std::vector<std::string> &args = platform->GetCommandLineArgs();
+		for (size_t i = 0; i + 1 < args.size(); ++i)
+		{
+			if (args[i] == "--traffic-overlay")
+				s.overlays.show = std::atoi(args[++i].c_str()) != 0;
+			else if (args[i] == "--traffic-problem")
+				s.startupProblem = std::atoi(args[++i].c_str());
+			else if (args[i] == "--traffic-route")
+			{
+				// The ramp start's name may hold commas itself: the runway is after the last one
+				std::string text = args[++i];
+				if (text.ends_with(",in"))
+				{
+					s.startupArrival = true;
+					text.resize(text.size() - 3);
+				}
+				if (const size_t comma = text.rfind(','); comma != std::string::npos)
+				{
+					s.startupRamp = text.substr(0, comma);
+					s.startupRunway = text.substr(comma + 1);
+				}
+			}
+		}
+	}
+
+	void Tick(EditorContext *context)
+	{
+		State &s = S();
+		if (!EditorAirports::GetDocument())
+			Update();		// Lets go of a closed airport at once: the next one may be opened at the same address
+		if ((s.startupRunway.empty() && s.startupProblem <= 0) || !EditorAirports::GetDocument() || !SceneAirports::GetRootId())
+			return;
+		Update();
+		if (s.startupProblem > static_cast<int>(s.problems.size()))
+			EDITOR_WARN_TAG(LOG_TAG, "--traffic-problem: {} has {} problems", s.airportId, s.problems.size());
+		else if (s.startupProblem > 0)
+		{
+			SelectProblem(context, s.startupProblem - 1);
+			EDITOR_INFO_TAG(LOG_TAG, "--traffic-problem: {}", s.problems[static_cast<size_t>(s.selectedProblem)].message);
+		}
+		s.startupProblem = 0;
+		if (s.startupRunway.empty())
+			return;
+		const std::vector<AptStartup> &startups = EditorAirports::GetDocument()->airport.startups;
+		const auto startup = std::find_if(startups.begin(), startups.end(), [&](const AptStartup &other) { return other.name == s.startupRamp; });
+		if (startup == startups.end())
+			EDITOR_WARN_TAG(LOG_TAG, "--traffic-route: {} has no ramp start named {}", s.airportId, s.startupRamp);
+		else
+		{
+			SetRouteTest({ static_cast<int>(startup - startups.begin()), s.startupRunway, !s.startupArrival, -1 });
+			s.overlays.show = true;
+			EDITOR_INFO_TAG(LOG_TAG, "--traffic-route: {} {} {}: {}", s.startupRamp, s.startupArrival ? "from" : "to", s.startupRunway,
+				s.route.found ? std::to_string(std::lround(s.route.length)) + " m, " + std::to_string(s.route.holds.size()) + " places to hold short" : std::string("no route"));
+		}
+		s.startupRunway.clear();
+	}
+
+	void Update()
+	{
+		State &s = S();
+		const AirportDocument *document = EditorAirports::GetDocument();
+		if (!document)
+		{
+			if (s.document || !s.airportId.empty())
+			{
+				const Overlays overlays = s.overlays;
+				const TrafficWeather weather = s.weather;
+				s = {};
+				s.overlays = overlays;
+				s.weather = weather;
+			}
+			return;
+		}
+
+		const bool opened = s.document != document || s.airportId != document->airport.id;
+		if (opened || s.revision != document->GetRevision())
+		{
+			if (!opened && ImGui::IsMouseDown(ImGuiMouseButton_Left))
+				return;		// A drag edits every frame
+			if (opened)
+			{
+				s.test = {};
+				s.selectedProblem = -1;
+			}
+			// Edits renumber the list: the problem picked is the one that still says the same
+			const std::string selected = s.selectedProblem >= 0 ? s.problems[static_cast<size_t>(s.selectedProblem)].message : std::string();
+			const GeoProjection &projection = SceneAirports::GetProjection();
+			s.document = document;
+			s.airportId = document->airport.id;
+			s.revision = document->GetRevision();
+			s.graphs[static_cast<int>(TrafficNetwork::Aircraft)] = TaxiGraph(document->airport, projection, TrafficNetwork::Aircraft);
+			s.graphs[static_cast<int>(TrafficNetwork::GroundTrucks)] = TaxiGraph(document->airport, projection, TrafficNetwork::GroundTrucks);
+			s.problems = CheckTraffic(document->airport, projection);
+			const auto same = std::find_if(s.problems.begin(), s.problems.end(), [&](const TrafficProblem &problem) { return problem.message == selected; });
+			s.selectedProblem = selected.empty() || same == s.problems.end() ? -1 : static_cast<int>(same - s.problems.begin());
+			if (opened)
+			{
+				const auto errors = std::count_if(s.problems.begin(), s.problems.end(), [](const TrafficProblem &problem) { return problem.severity == TrafficSeverity::Error; });
+				EDITOR_INFO_TAG(LOG_TAG, "{}: {} taxi lines, {} truck routes, {} errors and {} warnings in the traffic setup", s.airportId,
+					s.graphs[0].GetEdges().size(), s.graphs[1].GetEdges().size(), errors, static_cast<std::ptrdiff_t>(s.problems.size()) - errors);
+			}
+			const std::vector<AptStartup> &startups = document->airport.startups;
+			if (s.test.rampStart >= 0 && (s.test.rampStart >= static_cast<int>(startups.size()) || startups[static_cast<size_t>(s.test.rampStart)].name != s.testRamp))
+			{
+				const auto moved = std::find_if(startups.begin(), startups.end(), [&](const AptStartup &startup) { return startup.name == s.testRamp; });
+				s.test.rampStart = moved == startups.end() ? -1 : static_cast<int>(moved - startups.begin());
+			}
+			FindRoute(s);
+			s.terrain = !SceneTerrain::IsLoaded();	// Below
+		}
+
+		const std::vector<TaxiGraphNode> &nodes = s.graphs[0].GetNodes();
+		const float ground = nodes.empty() ? 0.0f : SceneTerrain::GetHeight(nodes.front().position.x, nodes.front().position.z);
+		if (s.terrain != SceneTerrain::IsLoaded() || s.groundCheck != ground)
+		{
+			s.terrain = SceneTerrain::IsLoaded();
+			s.groundCheck = ground;
+			BuildLines(s);
+		}
+	}
+
+	Overlays &GetOverlays()
+	{
+		return S().overlays;
+	}
+
+	const TaxiGraph &GetGraph(const TrafficNetwork network)
+	{
+		return S().graphs[static_cast<int>(network)];
+	}
+
+	const std::vector<GroundLine> &GetGroundLines(const TrafficNetwork network)
+	{
+		return S().lines[static_cast<int>(network)];
+	}
+
+	const std::vector<TrafficProblem> &GetProblems()
+	{
+		return S().problems;
+	}
+
+	int GetSelectedProblem()
+	{
+		return S().selectedProblem;
+	}
+
+	void SelectProblem(EditorContext *context, const int problem)
+	{
+		State &s = S();
+		if (problem < 0 || problem >= static_cast<int>(s.problems.size()))
+		{
+			s.selectedProblem = -1;
+			return;
+		}
+		s.selectedProblem = problem;
+		s.overlays.show = true;
+		s.overlays.problems = true;
+		const TrafficProblem &picked = s.problems[static_cast<size_t>(problem)];
+		if (!picked.elements.empty())
+		{
+			if (const std::optional<EditorSelection::Target> target = GetTarget(picked.elements.front()))
+				EditorSelection::Select(context, *target);
+		}
+		s.selectionRevision = EditorSelection::GetRevision();
+		if (ViewFraming::Box box; GetFrameBox(box) && EditorCamera::Get())
+			EditorCamera::Frame(box);
+	}
+
+	bool GetFrameBox(ViewFraming::Box &box)
+	{
+		const State &s = S();
+		if (s.selectedProblem < 0 || s.selectionRevision != EditorSelection::GetRevision())
+			return false;
+		ViewFraming::Box found;
+		for (const Point2 &point : s.problems[static_cast<size_t>(s.selectedProblem)].points)
+			AddPoint(found, OnGround(point));
+		if (!found.IsValid())
+			return false;
+		found.Inflate(MIN_FRAME);
+		box = found;
+		return true;
+	}
+
+	const RouteTest &GetRouteTest()
+	{
+		return S().test;
+	}
+
+	void SetRouteTest(const RouteTest &test)
+	{
+		State &s = S();
+		s.test = test;
+		const AirportDocument *document = EditorAirports::GetDocument();
+		const bool valid = document && test.rampStart >= 0 && test.rampStart < static_cast<int>(document->airport.startups.size());
+		s.testRamp = valid ? document->airport.startups[static_cast<size_t>(test.rampStart)].name : std::string();
+		FindRoute(s);
+	}
+
+	int GetRouteWidthClass()
+	{
+		const State &s = S();
+		if (s.test.widthClass >= 0)
+			return s.test.widthClass;
+		const AirportDocument *document = EditorAirports::GetDocument();
+		if (!document || s.test.rampStart < 0 || s.test.rampStart >= static_cast<int>(document->airport.startups.size()))
+			return 0;
+		const AptStartup &startup = document->airport.startups[static_cast<size_t>(s.test.rampStart)];
+		return startup.hasMetadata ? std::max(0, GetWidthClass(startup.widthCode)) : 0;
+	}
+
+	const TaxiRoute &GetRoute()
+	{
+		return S().route;
+	}
+
+	const std::vector<Point3> &GetRouteLine()
+	{
+		return S().routeLine;
+	}
+
+	int GetWidestRouteClass()
+	{
+		return S().widestRouteClass;
+	}
+
+	void FrameRoute()
+	{
+		ViewFraming::Box box;
+		for (const Point3 &point : S().routeLine)
+			AddPoint(box, point);
+		if (!box.IsValid() || !EditorCamera::Get())
+			return;
+		box.Inflate(MIN_FRAME);
+		EditorCamera::Frame(box);
+	}
+
+	TrafficWeather &GetWeather()
+	{
+		return S().weather;
+	}
+
+	int GetFlow()
+	{
+		const AirportDocument *document = EditorAirports::GetDocument();
+		return document ? PickTrafficFlow(document->airport, S().weather) : NO_TRAFFIC_FLOW;
+	}
+}
+
+// -------------------------------------------------------

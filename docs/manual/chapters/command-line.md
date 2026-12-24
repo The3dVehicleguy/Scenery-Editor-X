@@ -26,8 +26,11 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--sign-editor-float <width>` | Floats the SIGN EDITOR as a window this many pixels wide, centered in the editor window. A capture aid for looking at the wide and compact layouts. |
 | `--project-float <width>` | Floats the **PROJECT** panel this many pixels wide and nearly as tall as the editor window, centered, and brings it to the front. A capture aid for its sections (**SIGN KITS** and the rest) when its dock is short; the floating panel isn't saved in the layout, so the next start finds it docked as before. |
 | `--lighting-editor <file.obj>` | Opens the [Lighting Editor](lighting-editor.md) on an object file. |
+| `--traffic-overlay <0\|1>` | Draws the open airport's [traffic setup](airport-traffic.md) over the viewport from the start (`1`), or not (`0`). |
+| `--traffic-problem <n>` | Picks the *n*th problem (from 1) the [TRAFFIC](airport-traffic.md) panel lists once the airport is open: shows, selects and frames it. |
+| `--traffic-route "<ramp start>,<runway end>[,in]"` | Tests the taxi route from a ramp start to a runway end once the airport is open, for example `--traffic-route "Gate A1,22R"`; `,in` tests the way in after landing. The result is logged, and drawn with `--traffic-overlay 1`. |
 | `--viewport2` | Opens VIEWPORT 2 at startup. |
-| `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
+| `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `Traffic`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
 | `--library-search <text>` | Starts the X-PLANE LIBRARY with this search. |
 | `--library-grid` | Starts the X-PLANE LIBRARY in thumbnail grid view. |
 | `--library-select <virtual path>` | Starts the X-PLANE LIBRARY with this asset selected (for example `lib/airport/Ramp_Equipment/Air_Start_1.obj`), its preview and details showing. |
