@@ -228,10 +228,18 @@ namespace SceneryEditorX::XPlane
 		constexpr double REDUCE16 = 1.0 / 65535.0;
 		constexpr double REDUCE32 = 1.0 / 4294967295.0;
 
-		/* @brief The number a raw pool value stands for. Reading and writing share it: a point goes back on its scale when this gives the very same number. */
+		/**
+		 * @brief The number a raw pool value stands for. Reading and writing share it: a point goes back on its scale when this gives the very same number.
+		 * @note Compilers for processors with fused multiply-add (Apple silicon, newer x86-64) would add the offset to the product
+		 * before it is rounded: whole numbers such as a road's level come out a last digit off then, and tiles read differently
+		 * from one platform to the next. The volatile product is rounded first everywhere.
+		 */
 		double DecodeValue(const double raw, const double scale, const double offset, const double reduce)
 		{
-			return scale != 0.0 ? raw * scale * reduce + offset : raw;
+			if (scale == 0.0)
+				return raw;
+			const volatile double product = raw * scale * reduce;
+			return product + offset;
 		}
 
 		/* @brief Counts what a read doesn't keep, for DsfFile::leftOut. */

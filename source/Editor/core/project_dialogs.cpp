@@ -272,9 +272,8 @@ namespace SceneryEditorX::ProjectDialogs
 		}
 
 		/** @brief Tells library paths from a pack's own; empty when there is no library index to tell by. */
-		std::function<bool(std::string_view)> MakeLibraryTest()
+		std::function<bool(std::string_view)> MakeLibraryTest(const std::shared_ptr<const XPlane::LibraryIndex> &index)
 		{
-			const std::shared_ptr<const XPlane::LibraryIndex> index = XPlane::LibraryManager::GetIndex();
 			if (!index || index->GetAssets().empty())
 				return {};
 			return [index](const std::string_view path) { return index->Find(path) != nullptr; };
@@ -306,17 +305,23 @@ namespace SceneryEditorX::ProjectDialogs
 			{
 				if (XPlane::LibraryManager::GetGeneration() == 0 && XPlane::LibraryManager::GetScanState() != XPlane::ScanState::Failed && !XPlaneRoot().empty())
 					return;
+				const std::shared_ptr<const XPlane::LibraryIndex> index = XPlane::LibraryManager::GetIndex();	// One for the packs and their art: a rescan may bring another
 				MeshPackOptions options;
 				options.protectedFolders = GetProtectedFolders();
-				options.isLibraryPath = MakeLibraryTest();
+				options.isLibraryPath = MakeLibraryTest(index);
 				options.cancel = &mesh->cancel;
-				mesh->job = std::async(std::launch::async, [index = XPlane::LibraryManager::GetIndex(), options, latitude = mesh->latitude, longitude = mesh->longitude, folder = mesh->folder]
+				mesh->job = std::async(std::launch::async, [index, options, latitude = mesh->latitude, longitude = mesh->longitude, folder = mesh->folder]
 				{
 					MeshExport::Result result;
+					if (!index)
+					{
+						result.error = "X-Plane's scenery packs haven't been read";
+						return result;
+					}
 					try
 					{
 						const int south = static_cast<int>(std::floor(latitude)), west = static_cast<int>(std::floor(longitude));
-						result.exported = index && XPlane::FindBaseMesh(index->GetPackages(), south, west, folder, result.source, &result.error) &&
+						result.exported = XPlane::FindBaseMesh(index->GetPackages(), south, west, folder, result.source, &result.error) &&
 							ExportMeshPack(result.source, folder, options, result.report, &result.error);
 					}
 					catch (const std::exception &exception)
@@ -379,7 +384,7 @@ namespace SceneryEditorX::ProjectDialogs
 			EditorProjects::NotifySceneEdited();	// What was moved in the scene belongs in the export
 
 			options.protectedFolders = GetProtectedFolders();
-			options.isLibraryPath = MakeLibraryTest();
+			options.isLibraryPath = MakeLibraryTest(XPlane::LibraryManager::GetIndex());
 			if (!ExportSceneryPack(document->GetProject(), EditorProjects::GetProjectFolder(), folder, options, report, &error))
 			{
 				EDITOR_ERROR_TAG(LOG_TAG, "Export to {} failed: {}", VFS::ToUtf8(folder), error);

@@ -422,6 +422,8 @@ editor sources the suites can't build because they need a library (`update/updat
 not linked, with each platform's compiler and its own libcurl headers, the logger replaced by `scripts/ci/stubs`. Add a
 source there when it has per-OS code and needs only such a library. `SEDX_TEST_CXXFLAGS=-DSEDX_FLOAT_CHARS_FALLBACK
 SEDX_TEST_OUT=build/unit-tests-fallback` runs every suite on the float text fallback the macOS build uses.
+`SEDX_TEST_CXXFLAGS=-mfma SEDX_TEST_OUT=build/unit-tests-fma` runs them with fused multiply-add, as Apple silicon does:
+numbers that have to come out the same on every platform must not depend on how `a * b + c` is rounded.
 The same workflow runs `cmake -P cmake/tests/triplet_detection.cmake` (CMake only, no compiler or vcpkg): the vcpkg
 triplet `cmake/detect-platform-compiler.cmake` picks when neither the user nor a preset sets one, for each host,
 generator and compiler hint. Add a case there when that logic changes.

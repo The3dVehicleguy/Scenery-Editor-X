@@ -39,8 +39,6 @@ namespace SceneryEditorX::ProjectFile
 {
 	namespace
 	{
-		constexpr int DEEPEST = 8;		// An autogen block's .agp's facade's object's decal library's texture, and some
-
 		std::string ToLowerAscii(const std::string_view text)
 		{
 			std::string lower(text);
@@ -94,45 +92,12 @@ namespace SceneryEditorX::ProjectFile
 			return row != std::end(ROWS) ? row->numbers : 0;
 		}
 
-		void Collect(const VFS::FileSystem &vfs, const std::string_view mount, const std::string &relative, std::set<std::string> &seen, std::vector<std::string> &files,
-			std::vector<std::string> *outside, const int depth)
+		/** @brief A file still to look at. */
+		struct Named
 		{
-			bool escaped = false;
-			const std::string normalized = VFS::NormalizeRelative(relative, &escaped);
-			if (escaped)
-			{
-				std::string path = relative;
-				std::ranges::replace(path, '\\', '/');
-				path = VFS::ToGenericUtf8(VFS::FromUtf8(path).lexically_normal());
-				if (outside && seen.insert(ToLowerAscii(path)).second)
-					outside->push_back(path);
-				return;
-			}
-			if (normalized.empty() || !seen.insert(ToLowerAscii(normalized)).second || depth > DEEPEST)
-				return;
-			const std::string file = VFS::MakeVirtualPath(mount, normalized);
-			if (!vfs.Exists(file) || vfs.IsDirectory(file))
-				return;		// The twin of a texture, or a library file
-			files.push_back(normalized);
-
-			const std::string lower = ToLowerAscii(normalized);
-			std::string text;
-			if (lower.ends_with(".png") || lower.ends_with(".dds") || !vfs.Read(file, text))
-				return;
-			const size_t slash = normalized.rfind('/');
-			const std::string folder = slash == std::string::npos ? std::string() : normalized.substr(0, slash + 1);
-			for (const std::string &reference : FindArtReferences(normalized, text))
-			{
-				const std::string path = folder + reference;
-				Collect(vfs, mount, path, seen, files, outside, depth + 1);
-				// X-Plane loads foo.dds in place of foo.png (and the other way round) when it's there
-				const std::string extension = ToLowerAscii(path.size() > 4 ? path.substr(path.size() - 4) : std::string());
-				if (extension == ".png")
-					Collect(vfs, mount, path.substr(0, path.size() - 4) + ".dds", seen, files, nullptr, depth + 1);
-				else if (extension == ".dds")
-					Collect(vfs, mount, path.substr(0, path.size() - 4) + ".png", seen, files, nullptr, depth + 1);
-			}
-		}
+			std::string path;
+			bool twin = false;		// Only looked for beside the texture that is named: it isn't missed outside of the pack
+		};
 	}
 
 	std::vector<std::string> FindArtReferences(const std::string_view path, const std::string &text)
@@ -183,7 +148,49 @@ namespace SceneryEditorX::ProjectFile
 	void CollectArt(const VFS::FileSystem &vfs, const std::string_view mount, const std::string &relative, std::set<std::string> &seen, std::vector<std::string> &files,
 		std::vector<std::string> *outside)
 	{
-		Collect(vfs, mount, relative, seen, files, outside, 0);
+		// The last one is next. A file is looked at once, so however long a chain is and wherever it closes, this ends
+		std::vector<Named> open = { { relative } };
+		while (!open.empty())
+		{
+			const Named next = std::move(open.back());
+			open.pop_back();
+			bool escaped = false;
+			const std::string normalized = VFS::NormalizeRelative(next.path, &escaped);
+			if (escaped)
+			{
+				std::string path = next.path;
+				std::ranges::replace(path, '\\', '/');
+				path = VFS::ToGenericUtf8(VFS::FromUtf8(path).lexically_normal());
+				if (outside && !next.twin && seen.insert(ToLowerAscii(path)).second)
+					outside->push_back(path);
+				continue;
+			}
+			if (normalized.empty() || !seen.insert(ToLowerAscii(normalized)).second)
+				continue;
+			const std::string file = VFS::MakeVirtualPath(mount, normalized);
+			if (!vfs.Exists(file) || vfs.IsDirectory(file))
+				continue;	// The twin of a texture, or a library file
+			files.push_back(normalized);
+
+			const std::string lower = ToLowerAscii(normalized);
+			std::string text;
+			if (lower.ends_with(".png") || lower.ends_with(".dds") || !vfs.Read(file, text))
+				continue;
+			const size_t slash = normalized.rfind('/'), first = open.size();
+			const std::string folder = slash == std::string::npos ? std::string() : normalized.substr(0, slash + 1);
+			for (const std::string &reference : FindArtReferences(normalized, text))
+			{
+				const std::string path = folder + reference;
+				open.push_back({ path });
+				// X-Plane loads foo.dds in place of foo.png (and the other way round) when it's there
+				const std::string extension = ToLowerAscii(path.size() > 4 ? path.substr(path.size() - 4) : std::string());
+				if (extension == ".png")
+					open.push_back({ path.substr(0, path.size() - 4) + ".dds", true });
+				else if (extension == ".dds")
+					open.push_back({ path.substr(0, path.size() - 4) + ".png", true });
+			}
+			std::reverse(open.begin() + static_cast<std::ptrdiff_t>(first), open.end());
+		}
 	}
 }
 

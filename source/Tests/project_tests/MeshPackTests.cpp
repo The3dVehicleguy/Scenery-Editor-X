@@ -240,6 +240,50 @@ TEST_CASE("A tile becomes a mesh pack with the art of its own pack", "[mesh-pack
 	}
 }
 
+TEST_CASE("Art is followed as far as it goes, whichever way it is reached", "[mesh-pack]")
+{
+	// A chain of 40 pieces of art, each naming the next; the last one names the first again
+	const Scratch scratch;
+	const fs::path source = scratch.path / "Own Art";
+	constexpr int CHAIN = 40;
+	std::vector<std::string> expected = { "chain/end.png", "chain/shared.pol", "chain/shared.png" };
+	for (int i = 0; i < CHAIN; ++i)
+	{
+		expected.push_back("chain/" + std::to_string(i) + ".agp");
+		std::string text = "A\n1000\nAG_POINT\n\nOBJECT " + (i + 1 < CHAIN ? std::to_string(i + 1) + ".agp" : std::string("0.agp\nTEXTURE end.png")) + "\n";
+		if (i == 8 || i == 20)
+			text += "OBJECT shared.pol\n";
+		WriteText(source / expected.back(), text);
+	}
+	WriteText(source / "chain/shared.pol", "A\n850\nDRAPED_POLYGON\n\nTEXTURE_NOWRAP shared.png\n");
+	WriteText(source / "chain/shared.png", "shared");
+	WriteText(source / "chain/end.png", "end");
+	WriteText(source / "objects/house.obj", "I\n800\nOBJ\n");
+
+	WriteText(source / ORTHO, "A\n800\nTERRAIN\n");
+
+	// "shared.pol" is on the chain and in the tile itself, before and after it
+	const std::vector<std::vector<std::string>> orders = { { "chain/0.agp", "chain/shared.pol" }, { "chain/shared.pol", "chain/0.agp" } };
+	for (const std::vector<std::string> &definitions : orders)
+	{
+		INFO(definitions.front());
+		const fs::path pack = scratch.path / ("Mesh from " + definitions.front().substr(6));
+		DsfFile tile = MakeMesh();
+		tile.polygonDefinitions = definitions;
+		WriteTile(source / TILE, tile);
+		MeshPackReport report;
+		std::string error;
+		REQUIRE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
+		for (const std::string &file : expected)
+		{
+			INFO(file);
+			CHECK(ReadText(pack / file) == ReadText(source / file));
+		}
+		CHECK(report.art == expected.size() + 2);		// And the terrain type and the object
+		CHECK(report.warnings == std::vector<std::string>());
+	}
+}
+
 TEST_CASE("A mesh pack gets the art its art names", "[mesh-pack]")
 {
 	const Scratch scratch;

@@ -53,7 +53,7 @@ namespace SceneryEditorX::ProjectFile
 	std::vector<std::string> FindArtReferences(std::string_view path, const std::string &text);
 
 	/**
-	 * @brief Lists a piece of art and everything it names (and those name, a few levels deep) that a pack has.
+	 * @brief Lists a piece of art and everything it names (and those name, and so on) that a pack has.
 	 * A .png brings its .dds twin along and the other way round: X-Plane loads either.
 	 * @param mount The pack's mount in @p vfs.
 	 * @param relative The art's path in the pack.
