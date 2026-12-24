@@ -246,8 +246,12 @@ namespace SceneryEditorX
 		/* @brief Minimizes the window. */
 		static void Minimize();
 
-		/* @brief Brings a minimized window back as it was before, maximized if it was. */
-		static void Restore();
+		/**
+		 * @brief Shows the window to the user: brings it back as it was if it is minimized, then in front of the others.
+		 * @note The desktop has the last word. Windows may flash the taskbar button instead, and on Wayland the compositor
+		 * decides whether a minimized window comes back.
+		 */
+		static void BringToFront();
 
 		/**
 		 * @brief Checks if the window is minimized.

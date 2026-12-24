@@ -55,7 +55,7 @@ namespace SceneryEditorX::UI
 		 * Image descriptors handed to ImGui::Image() live for this many UI frames before they are freed.
 		 * When the main thread builds UI frame N the render thread has already waited on the fence of frame
 		 * N - 1 - MAX_FRAMES_IN_FLIGHT, so anything older than that is no longer referenced by the GPU. A frame it
-		 * skips (minimized) waits for its fence too (Renderer::SkipFrame()).
+		 * skips (minimized, or no size to render at) waits for its fence too (Renderer::SkipFrame()).
 		 */
 		constexpr uint32_t IMAGE_DESCRIPTOR_LIFETIME = MAX_FRAMES_IN_FLIGHT + 2;
 

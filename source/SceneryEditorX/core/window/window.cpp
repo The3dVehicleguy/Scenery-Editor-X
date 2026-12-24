@@ -690,11 +690,16 @@ namespace SceneryEditorX
 		SDL_PushEvent(&event);
 	}
 
-	void Window::Restore()
+	void Window::BringToFront()
 	{
 		SEDX_CORE_ASSERT(s_Window, "Window is not initialized");
 
-		SDL_RestoreWindow(s_Window);	// SDL sends the restored event itself
+		if (IsMinimized())
+			SDL_RestoreWindow(s_Window);	// SDL sends the restored event itself
+
+		// Wayland has no way to take a minimize back, and SDL hears there only of those the editor asked for itself. The
+		// raise is a request to the compositor, which shows the window or marks it as wanting attention
+		SDL_RaiseWindow(s_Window);
 	}
 
 	void Window::Show()

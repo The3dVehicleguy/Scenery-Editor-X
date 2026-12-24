@@ -436,7 +436,6 @@ namespace SceneryEditorX
 	void Application::OnEvent(Event& event)
 	{
 		EventDispatcher dispatcher(event);
-		dispatcher.Dispatch<WindowResizeEvent>([this](const WindowResizeEvent& e) { return OnWindowResize(e); });
 		dispatcher.Dispatch<WindowCloseEvent>([this](WindowCloseEvent& e) { return OnWindowClose(e); });
 		
 		for (auto it = m_LayerStack.End(); it != m_LayerStack.Begin(); )
@@ -460,24 +459,12 @@ namespace SceneryEditorX
 
 	}
 
-	bool Application::OnWindowResize(const WindowResizeEvent& e)
-	{
-		const uint32_t height = e.GetHeight();
-		if (const uint32_t width = e.GetWidth(); width == 0 || height == 0)
-		{
-			return false;
-		}
-
-		return false;
-	}
-
 	bool Application::OnWindowClose(WindowCloseEvent& e)
 	{
 		if (m_CloseRequestHandler && !m_CloseRequestHandler())
 		{
 			Window::SetShouldClose(false);	// The handler asks first and quits once answered
-			if (Window::IsMinimized())
-				Window::Restore();			// Closed from the taskbar: its question is in the window
+			Window::BringToFront();			// Closed from the taskbar: its question is in the window
 			return true;					// Nothing else hears of a close that didn't happen
 		}
 		Stop();

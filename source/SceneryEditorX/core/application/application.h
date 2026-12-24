@@ -138,7 +138,6 @@ namespace SceneryEditorX
 		void SyncEvents();
 		void ProcessEvents();
 
-		static bool OnWindowResize(const WindowResizeEvent &e);
 		bool OnWindowClose(WindowCloseEvent &e);
 
 		// -------------------------------------------------------
