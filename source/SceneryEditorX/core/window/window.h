@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include <chrono>
 #include <functional>
 #include <SDL3/SDL.h>
 
@@ -145,6 +146,12 @@ namespace SceneryEditorX
 		static void WaitEvents();
 
 		/**
+		 * @brief Sleeps until an event arrives or the time is over. The event stays queued for ProcessEvents().
+		 * @param timeout The longest time to wait.
+		 */
+		static void WaitForEvent(std::chrono::milliseconds timeout);
+
+		/**
 		 * @brief Gets the time elapsed since the last frame.
 		 * @return The delta time in seconds.
 		 */
@@ -238,6 +245,13 @@ namespace SceneryEditorX
 
 		/* @brief Minimizes the window. */
 		static void Minimize();
+
+		/**
+		 * @brief Shows the window to the user: brings it back as it was if it is minimized, then in front of the others.
+		 * @note The desktop has the last word. Windows may flash the taskbar button instead, and on Wayland the compositor
+		 * decides whether a minimized window comes back.
+		 */
+		static void BringToFront();
 
 		/**
 		 * @brief Checks if the window is minimized.

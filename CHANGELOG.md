@@ -9,6 +9,15 @@ versions.
 
 ### Fixed
 
+- **Minimizing the editor no longer hangs it** (0.2.252.753). Once minimized, the editor stopped reading its window's
+  events, so it never learned that it was restored or closed: the window couldn't be brought back, it kept a processor
+  core busy, and only ending the process helped. It now reads events all the time and sleeps between them while
+  minimized. One frame a second still runs, so autosave, an airport that is loading, Scenery Gateway transfers and the
+  update check carry on, more slowly. A panel dragged out into its own window keeps working at full speed while the main
+  window is minimized; the 3D view in such a window stands still until the main window is back. Closing the minimized
+  editor from the taskbar with unsaved light edits brings the window back, so its question can be seen. For developers:
+  `FramePacing::GetEventWait()` (`core/application/frame_pacing.h`, std-only, `EnvironmentTests` tag `[frame-pacing]`),
+  `Window::WaitForEvent()`, `Window::BringToFront()`.
 - **The render thread's shutdown no longer depends on its caller, and long thread names stay on macOS** (0.2.245.746).
   `RenderThread::Terminate()` now waits for the frame in flight before it sends the last frame: a frame handed over
   while another was still being drawn would have been lost, and the editor would have hung on its way out. The

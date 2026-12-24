@@ -198,8 +198,9 @@ namespace SceneryEditorX
 		 * Far more than the frames whose command buffers can still be executing: NextCommandList() waits for a list's
 		 * previous submission before it records the list again, and there are QueueConfig::cmdListsPerQueue of them.
 		 * It is the minimum wait the queue always had (it used to free everything only after its size stayed unchanged
-		 * for 100 frames). Only rendered frames count: while nothing renders (minimized), nothing is freed, and nothing
-		 * is submitted or replaced either.
+		 * for 100 frames). Only rendered frames count: while the main window is minimized nothing is freed, and what the
+		 * main thread replaces meanwhile (a frame a second, or every frame while a detached panel shows) waits until the
+		 * window is back.
 		 *
 		 * Kept at 100 after measuring what it holds (issue #69, 2026-11-08, Debug build at ~13 fps, so ~8 s of frames;
 		 * `--perf-log` counters "deletion queue entries / MB"): flying 250 m/s 60 m up with `--camera-fly`, the 3D trees

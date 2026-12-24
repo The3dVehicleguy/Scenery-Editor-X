@@ -197,6 +197,22 @@ namespace SceneryEditorX
 		}
 	}
 
+	bool UILayer::HasPanelWindowShowing() const
+	{
+		if (!m_Initialized)
+			return false;
+
+		// The first viewport is the main window. The others are asked now: ImGui's own minimized flags are a frame old
+		const ImGuiPlatformIO &platform = ImGui::GetPlatformIO();
+		for (int i = 1; i < platform.Viewports.Size; ++i)
+		{
+			ImGuiViewport *viewport = platform.Viewports[i];
+			if (viewport->PlatformWindowCreated && !(platform.Platform_GetWindowMinimized && platform.Platform_GetWindowMinimized(viewport)))
+				return true;
+		}
+		return false;
+	}
+
 	void UILayer::AllowInputEvents(const bool allowEvents)
 	{
 		m_AllowInput = allowEvents;
