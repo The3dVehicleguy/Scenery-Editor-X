@@ -7,6 +7,12 @@ versions.
 
 ## Unreleased
 
+### Changed
+
+- **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
+  372 commits after the one of 2026-11-27 used before. SDL opens the editor's windows and reads the mouse, the keyboard
+  and the clipboard; this brings its fixes for Windows, X11, Wayland and macOS.
+
 ### Fixed
 
 - **The render thread's shutdown no longer depends on its caller, and long thread names stay on macOS** (0.2.245.746).
