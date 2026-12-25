@@ -33,12 +33,11 @@
 #include "editor_camera.h"
 #include "editor_selection.h"
 #include "editor_traffic.h"
+#include "option_values.h"
 #include "traffic_models.h"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <utility>
 #include <SceneryEditorX/core/application/application.h>
@@ -277,29 +276,53 @@ namespace SceneryEditorX::TrafficPlayer
 			return;
 		State &s = S();
 		const std::vector<std::string> &args = platform->GetCommandLineArgs();
-		for (size_t i = 0; i + 1 < args.size(); ++i)
+		for (size_t i = 0; i < args.size(); ++i)
 		{
+			// The numbers after an option. Without all of them it changes nothing, and the log says so
+			const auto read = [&](const char *takes, auto &...numbers)
+			{
+				const std::string &option = args[i];
+				const bool given = i + 1 < args.size() && !args[i + 1].starts_with("--");
+				if (given && OptionValues::ReadNumbers(args[++i], numbers...))
+					return true;
+				EDITOR_WARN_TAG(LOG_TAG, "{} takes {}, not {}: it is ignored", option, takes, given ? "'" + args[i] + "'" : std::string("nothing"));
+				return false;
+			};
+			int first = 0, second = 0;
+			uint32_t number = 0;
 			if (args[i] == "--traffic-scenario")
 			{
-				unsigned int seed = s.scenario.seed;
-				(void)std::sscanf(args[++i].c_str(), "%d,%d,%u", &s.scenario.arrivalsPerHour, &s.scenario.departuresPerHour, &seed);
-				s.scenario.arrivalsPerHour = std::clamp(s.scenario.arrivalsPerHour, 0, 120);
-				s.scenario.departuresPerHour = std::clamp(s.scenario.departuresPerHour, 0, 120);
-				s.scenario.seed = seed;
+				if (read("<arrivals>,<departures>,<seed>", first, second, number))
+				{
+					s.scenario.arrivalsPerHour = std::clamp(first, 0, 120);
+					s.scenario.departuresPerHour = std::clamp(second, 0, 120);
+					s.scenario.seed = number;
+				}
 			}
 			else if (args[i] == "--traffic-wind")
 			{
-				TrafficWeather &weather = EditorTraffic::GetWeather();
-				(void)std::sscanf(args[++i].c_str(), "%d,%d", &weather.windDirection, &weather.windSpeedKnots);
-				weather.windDirection = WrapAround(weather.windDirection, 360);
-				weather.windSpeedKnots = std::clamp(weather.windSpeedKnots, 0, 60);
+				if (read("<degrees>,<knots>", first, second))
+				{
+					TrafficWeather &weather = EditorTraffic::GetWeather();
+					weather.windDirection = WrapAround(first, 360);
+					weather.windSpeedKnots = std::clamp(second, 0, 60);
+				}
 			}
 			else if (args[i] == "--traffic-time")
-				s.startupTime = std::max(0.0, static_cast<double>(std::atoi(args[++i].c_str())));
+			{
+				if (read("a whole number of seconds", number))
+					s.startupTime = number;
+			}
 			else if (args[i] == "--traffic-speed")
-				s.startupSpeed = std::clamp(static_cast<double>(std::atoi(args[++i].c_str())), 0.0, 60.0);
+			{
+				if (read("a speed from 1 to 60", number))
+					s.startupSpeed = std::clamp(static_cast<double>(number), 1.0, 60.0);
+			}
 			else if (args[i] == "--traffic-aircraft")
-				s.startupAircraft = static_cast<uint32_t>(std::max(0, std::atoi(args[++i].c_str())));
+			{
+				if (read("the number of an aircraft", number))
+					s.startupAircraft = number;
+			}
 		}
 	}
 
