@@ -76,6 +76,13 @@
 #elif defined(__APPLE__) || defined(__MACH__) || (defined(VK_USE_PLATFORM_IOS_MVK) || defined(VK_USE_PLATFORM_MACOS_MVK) || defined(VK_USE_PLATFORM_METAL_EXT))
 	#define SEDX_PLATFORM_APPLE
 	#define SEDX_PLATFORM_NAME "MacOS"
+	/**
+	 * portable-file-dialogs.h defines _POSIX_C_SOURCE, which hides macOS's own names (flock()'s LOCK_EX, for one) in
+	 * every system header included after it. This keeps them, and has to come before the first of those headers.
+	 */
+	#ifndef _DARWIN_C_SOURCE
+		#define _DARWIN_C_SOURCE
+	#endif
 	#include <TargetConditionals.h>
 	/**
 	 * TARGET_OS_MAC exists on all the platforms

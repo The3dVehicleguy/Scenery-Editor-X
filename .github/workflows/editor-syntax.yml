@@ -71,3 +71,11 @@ jobs:
       - name: Release
         if: ${{ !cancelled() }}
         run: bash scripts/ci/editor_syntax_check.sh --release
+
+      - name: Keep the error logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: editor-syntax-logs-${{ matrix.os }}
+          path: build/editor-syntax/*/logs/
+          retention-days: 7
