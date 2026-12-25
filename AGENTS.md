@@ -275,6 +275,10 @@ SDK; `VulkanSmokeTests` (opt-in via `SEDX_ENABLE_VULKAN_SMOKE_TESTS`) needs the 
   26.0", the macOS build targets 13.3, so a direct call doesn't compile there. The wrappers call the standard functions
   wherever they exist and a fallback that reads and writes the same text everywhere else. Integer `std::from_chars` /
   `to_chars` are fine.
+- **xMath, edX and X-PlaneSceneryLibrary are fetched at fixed commits**, `SEDX_XMATH_COMMIT`, `SEDX_EDX_COMMIT` and
+  `SEDX_XPSCENERYLIB_COMMIT` in `CMakeLists.txt`. A change in one of them reaches the editor only once its commit is
+  changed there. If configuring an existing build folder then stops with "Failed to unstash changes", configure it once
+  with `cmake --fresh` (it fetches the copies again, so save edits made in `build/_deps` first).
 - **macOS 13.3 is the oldest macOS supported** (`cmake/toolchains/sedx-mac.cmake`, `CMakePresets.json` and the scripts in
   `scripts/ci`): `std::format` needs its floating point `to_chars`, so no source of the editor compiles for an older one.
 - **`RefTests` thread-safety tests follow two rules.** Worker threads never call Catch2 assertions (they are not
@@ -500,7 +504,7 @@ install CMake + Vulkan SDK, set `VULKAN_SDK`/`XPLANE_12_SDK`, and use the `windo
 | `validate-github-forms.yml` | changes under `.github/` | `python .github/scripts/validate_github_forms.py` (forms, labels, triage map; a tab in a form breaks it on GitHub) and actionlint. |
 | `sync-labels.yml` | `labels.json` changes, or run by hand | Creates and recolours labels; never deletes. |
 | `unit-tests.yml` | pull requests into `dev` / `release`, pushes to `dev` / `master` / `release`, called by `release.yml` | The standard-library Catch2 suites on Linux, macOS and Windows (`scripts/ci/build_unit_tests.sh`). |
-| `editor-syntax.yml` | pull requests into `dev` and pushes to `dev` touching `source/`, `dependency/` or the check | Checks that g++ on Linux and Apple clang on macOS accept every source of the editor (`scripts/ci/editor_syntax_check.sh`); nothing is linked or run. |
+| `editor-syntax.yml` | pull requests into `dev` and pushes to `dev` touching `source/`, `dependency/`, `CMakeLists.txt` or the check | Checks that g++ on Linux and Apple clang on macOS accept every source of the editor (`scripts/ci/editor_syntax_check.sh`); nothing is linked or run. |
 | `release.yml` | a pushed `v*` tag; pull requests changing the release pipeline (dry run) | The release gate (`scripts/ci/release_gate.sh`: tag `v<SEDX_VERSION_STRING>` on the `release` branch, newer than every release, a `## <version>` CHANGELOG section), the unit tests, the Windows Release build + installer (`scripts/ci/build_release_windows.ps1`), then a GitHub release with the setup and its SHA-256, which the editor's update check offers. Dry runs publish nothing. See `docs/RELEASING.md`. |
 | `vcpkg-packages.yml` | pushes to `dev` / `release` / `master` changing `vcpkg.json` or the vcpkg submodule, Mondays, by hand, dependency pull requests | Builds the vcpkg ports once and uploads them as the artifact `vcpkg-x64-windows` (`scripts/ci/vcpkg_prebuilt.ps1`); the release job restores the newest set from a push / schedule / manual run on `dev` / `release` / `master`, read-only. Spec: `spec/spec-process-cicd-vcpkg-packages.md`. |
 | `localization.yml` | pull requests into `dev` touching `source/`, `resources/locale/`, `tools/i18n/` | Tests `tools/i18n` on the three platforms; extracts the strings, updates the catalogs, lists added / removed text in the run summary, runs `check` and `lint`, and commits the refreshed `resources/locale` files to the pull request's branch (pull before pushing again). |
