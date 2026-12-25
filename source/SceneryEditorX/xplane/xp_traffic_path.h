@@ -87,6 +87,9 @@ namespace SceneryEditorX::XPlane
 		/** @brief The place at a distance along the path, held to its ends. */
 		[[nodiscard]] TrafficPoint At(int64_t along) const;
 
+		/** @brief At(), but before the path's start the place that far straight back from it, where an aircraft's tail is. */
+		[[nodiscard]] TrafficPoint GetPointBehind(int64_t along) const;
+
 		/**
 		 * @brief True heading of an aircraft with its nose wheel on the path, degrees clockwise from north (0 - 360): the
 		 * main wheels follow on the path behind it, before its start on a line straight back.
