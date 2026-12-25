@@ -10,7 +10,7 @@ on:
     paths:
       - source/**
       - dependency/**
-      - cmake/patch_xmath.cmake
+      - CMakeLists.txt
       - scripts/ci/editor_syntax_check.sh
       - .github/workflows/editor-syntax.yml
   push:
@@ -18,7 +18,7 @@ on:
     paths:
       - source/**
       - dependency/**
-      - cmake/patch_xmath.cmake
+      - CMakeLists.txt
       - scripts/ci/editor_syntax_check.sh
       - .github/workflows/editor-syntax.yml
   workflow_dispatch:
