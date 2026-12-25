@@ -69,6 +69,15 @@ namespace SceneryEditorX::XPlane
 
 		constexpr size_t KNOWN_WIDTH = 4;
 		static_assert(KNOWN.size() % KNOWN_WIDTH == 0);
+		static_assert([]
+		{
+			for (size_t i = KNOWN_WIDTH; i < KNOWN.size(); i += KNOWN_WIDTH)
+			{
+				if (KNOWN.substr(i - KNOWN_WIDTH, KNOWN_WIDTH) >= KNOWN.substr(i, KNOWN_WIDTH))
+					return false;
+			}
+			return true;
+		}(), "IsKnownAirline() looks codes up by halves: keep them in order, each once");
 
 		/** @brief IATA codes of well-known airlines with their ICAO codes. */
 		constexpr std::pair<std::string_view, std::string_view> IATA[] = {

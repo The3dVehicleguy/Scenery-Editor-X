@@ -62,6 +62,9 @@ versions.
 
 ### Fixed
 
+- **Clicking a position or heading in PROPERTIES no longer rounds it** (0.2.263.764). Leaving the field of an airport row
+  without typing set the value to the digits it shows. It now keeps the value it had, and text that isn't a number is
+  turned down.
 - **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.261.762). Only MSVC had been
   building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
   X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or

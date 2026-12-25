@@ -31,6 +31,7 @@
 #include "properties_panel.h"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <Editor/core/edit_changes.h>
 #include <Editor/core/editor_commands.h>
 #include <Editor/core/editor_scene.h>
@@ -43,6 +44,8 @@
 #include <Editor/core/facade_tool.h>
 #include <Editor/core/node_tool.h>
 #include <Editor/core/sign_placement.h>
+#include <optional>
+#include <string_view>
 #include <SceneryEditorX/renderer/font/font_awesome.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/misc/cpp/imgui_stdlib.h>
 #include <SceneryEditorX/renderer/gpu_scene.h>
@@ -92,12 +95,32 @@ namespace SceneryEditorX
 		// Airport elements (apt.dat rows): edits go straight into the open document
 		// -------------------------------------------------------
 
+		/**
+		 * @brief Whether a number field changed its value. ImGui reads the text back when the field is left, typed in or not:
+		 * a value that shows the same keeps all its digits, and what isn't a number is turned down.
+		 * @param before What the value was before the field was drawn.
+		 */
+		template <typename Number>
+		bool IsNumberEdited(Number &value, const Number before, const char *format)
+		{
+			if (value == before)
+				return false;
+			char shown[64], typed[64];
+			snprintf(shown, sizeof(shown), format, static_cast<double>(before));
+			snprintf(typed, sizeof(typed), format, static_cast<double>(value));
+			if (std::isfinite(value) && std::string_view(shown) != typed)
+				return true;
+			value = before;
+			return false;
+		}
+
 		bool PropertyDouble(const char *label, double &value, const char *format = "%.8f")
 		{
 			EditorUI::PropertyLabel(label);
 			ImGui::PushID(label);
+			const double before = value;
 			ImGui::InputDouble("##Value", &value, 0.0, 0.0, format);
-			const bool edited = ImGui::IsItemDeactivatedAfterEdit();
+			const bool edited = IsNumberEdited(value, before, format) && ImGui::IsItemDeactivatedAfterEdit();
 			ImGui::PopID();
 			return edited;
 		}
@@ -106,8 +129,9 @@ namespace SceneryEditorX
 		{
 			EditorUI::PropertyLabel(label);
 			ImGui::PushID(label);
+			const float before = value;
 			ImGui::InputFloat("##Value", &value, 0.0f, 0.0f, format);
-			const bool edited = ImGui::IsItemDeactivatedAfterEdit();
+			const bool edited = IsNumberEdited(value, before, format) && ImGui::IsItemDeactivatedAfterEdit();
 			ImGui::PopID();
 			return edited;
 		}
@@ -432,14 +456,50 @@ namespace SceneryEditorX
 				"default\". Signs that choose X-Plane or a kit of their own keep theirs");
 		}
 
-		/* "AIRPORT" section for an entity that draws an apt.dat row of the open airport. */
-		void DrawAirportElement(EditorContext *context, const uint64_t selected)
+		/**
+		 * @brief Records what the fields of a ramp start did to it as one undo step.
+		 * @param done True when a field is done with an edit, or none is active any more.
+		 * @param geometry True when its meshes are to be rebuilt.
+		 * @return False when they did nothing, or aren't done.
+		 */
+		bool RecordRampStart(RampStartEdit &edit, const XPlane::AptStartup &startup, const uint32_t index, const bool done, const bool geometry)
+		{
+			std::optional<XPlane::AptStartup> before = edit.End(startup, done);
+			if (!before)
+				return false;
+			EditChanges::ChangeSet changes = EditChanges::Begin();
+			changes.rows.push_back({ XPlane::AirportElementKind::Startup, index, std::move(*before), startup, geometry });
+			EditChanges::Record("Edit ramp start", std::move(changes));
+			return true;
+		}
+
+		/** @brief While a ramp start's fields don't show: the one that was being typed in can't say that it is done any more. */
+		void FinishRampStart(EditorContext *context, RampStartEdit &edit)
+		{
+			using namespace XPlane;
+			const AirportElementComponent *element = EditorAirports::GetSelectedElement(context);
+			const AirportDocument *document = EditorAirports::GetDocument();
+			if (!element || !document || element->kind != AirportElementKind::Startup || element->index >= document->airport.startups.size())
+				return;
+			const AptStartup &startup = document->airport.startups[element->index];
+			edit.Begin(startup);
+			if (RecordRampStart(edit, startup, element->index, true, true))
+				EditorAirports::MarkEdited(true);
+		}
+
+		/**
+		 * @brief "AIRPORT" section for an entity that draws an apt.dat row of the open airport.
+		 * @param rampStartEdit What the ramp start on show was before it is edited.
+		 */
+		void DrawAirportElement(EditorContext *context, const uint64_t selected, RampStartEdit &rampStartEdit)
 		{
 			using namespace XPlane;
 			const AirportElementComponent *element = EditorAirports::GetSelectedElement(context);
 			AirportDocument *document = EditorAirports::GetDocument();
-			if (!element || !document || !EditorUI::SectionHeader("AIRPORT"))
+			if (!element || !document)
 				return;
+			if (!EditorUI::SectionHeader("AIRPORT"))
+				return FinishRampStart(context, rampStartEdit);
 
 			AptAirport &airport = document->airport;
 			const AirportElementKind kind = element->kind;
@@ -697,17 +757,8 @@ namespace SceneryEditorX
 					case AirportElementKind::Startup:
 					{
 						if (index >= airport.startups.size()) { stale("startup location"); break; }
-						// As it was when no field was active: text fields write to it as you type
-						static std::string s_Airport;
-						static uint32_t s_Index = 0;
-						static AirportEdit::Snapshot s_Before;
-						if (s_Airport != airport.id || s_Index != index)
-						{
-							s_Airport = airport.id;
-							s_Index = index;
-							s_Before = AirportEdit::Capture(airport, kind, index);
-						}
 						AptStartup &startup = airport.startups[index];
+						rampStartEdit.Begin(startup);
 						geometry |= PropertyText("Name", startup.name);
 						moved |= PropertyPosition(startup.latitude, startup.longitude);
 						moved |= PropertyFloat("Heading", startup.heading);
@@ -722,17 +773,11 @@ namespace SceneryEditorX
 							geometry |= PropertyText("Airlines", startup.airlines);
 							EditorUI::ItemTooltip("Space separated ICAO airline codes (asa dlh ...)");
 						}
-						// What was typed may be what it was
-						if (const AptStartup *before = std::get_if<AptStartup>(&s_Before); before && *before == startup)
+						// What was typed may be what it was, and a field that was hidden while it was typed in never says that it is done
+						const bool reported = geometry || moved;
+						geometry |= !reported;
+						if (!RecordRampStart(rampStartEdit, startup, index, reported || !ImGui::IsAnyItemActive(), geometry))
 							geometry = moved = false;
-						if (geometry || moved)
-						{
-							EditChanges::ChangeSet changes = EditChanges::Begin();
-							changes.rows.push_back({ kind, index, s_Before, AirportEdit::Capture(airport, kind, index), geometry });
-							EditChanges::Record("Edit ramp start", std::move(changes));
-						}
-						if (geometry || moved || !ImGui::IsAnyItemActive())
-							s_Before = AirportEdit::Capture(airport, kind, index);
 						break;
 					}
 					case AirportElementKind::LegacyStartup:
@@ -1093,7 +1138,7 @@ namespace SceneryEditorX
 				}
 
 				DrawXPlaneObject(m_Context, m_Context ? m_Context->selectedEntity : 0);
-				DrawAirportElement(m_Context, m_Context ? m_Context->selectedEntity : 0);
+				DrawAirportElement(m_Context, m_Context ? m_Context->selectedEntity : 0, m_RampStartEdit);
 				if (locked)
 					ImGui::EndDisabled();
 
@@ -1118,6 +1163,8 @@ namespace SceneryEditorX
 				}
 			}
 		}
+		else
+			FinishRampStart(m_Context, m_RampStartEdit);
 		EditorUI::EndPanel();
 	}
 

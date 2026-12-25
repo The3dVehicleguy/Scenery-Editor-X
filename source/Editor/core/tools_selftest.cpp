@@ -411,6 +411,7 @@ namespace SceneryEditorX::ToolsSelfTest
 			double trafficSeconds = 0.0;			// Where the run was at the last look
 			uint64_t trafficAirport = 0;			// EditorTraffic's airport revision before an edit
 			AirportEdit::Snapshot trafficRow;		// The ramp start before it is moved
+			float trafficHeading = 0.0f;			// Its heading with more digits than PROPERTIES shows
 			EditorTraffic::Overlays trafficOverlays;		// The panel's before (put back after)
 			std::string trafficPicked;				// The airline picked before (put back after)
 			std::vector<XPlane::AirlineTraffic> trafficAirlines;
@@ -5524,7 +5525,16 @@ namespace SceneryEditorX::ToolsSelfTest
 
 					case 18:
 					{
-						ImGui::GetIO().AddInputCharactersUTF8("zz");
+						// A letter at a time: one undo has to take back both
+						ImGui::GetIO().AddInputCharactersUTF8("z");
+						s.trafficPhase = 26;
+						s.wait = 5;
+						break;
+					}
+
+					case 26:
+					{
+						ImGui::GetIO().AddInputCharactersUTF8("z");
 						s.trafficPhase = 19;
 						s.wait = 5;
 						break;
@@ -5552,7 +5562,7 @@ namespace SceneryEditorX::ToolsSelfTest
 						Check(!parked || parked->rampStart != static_cast<int>(s.trafficRamp), std::format("traffic: ... and the {} aircraft there is gone", s.trafficAirline));
 						EditorHistory::Undo();
 						const XPlane::AptStartup *before = std::get_if<XPlane::AptStartup>(&s.trafficRow);
-						Check(before && airport->airport.startups[s.trafficRamp].airlines == before->airlines, "traffic: undo gives the ramp start its airlines back");
+						Check(before && airport->airport.startups[s.trafficRamp].airlines == before->airlines, "traffic: one undo gives the ramp start its airlines back");
 						s.trafficPhase = 20;
 						s.wait = 5;
 						break;
@@ -5633,7 +5643,92 @@ namespace SceneryEditorX::ToolsSelfTest
 						Check(back, "traffic: ... undo brings it back where it was");
 						const bool restored = back && EditorHistory::Undo() && before && startups[s.trafficRamp] == *before;
 						Check(restored, "traffic: ... and the undo before that changes that one, not the one after it");
-						s.trafficPhase = restored ? 15 : 9;
+						s.trafficPhase = restored ? 27 : 9;
+						s.wait = 20;
+						break;
+					}
+
+					case 27:
+					{
+						// A heading with more digits than PROPERTIES shows
+						EditorSelection::Select(context, EditorSelection::Target::ForElement(AirportElementKind::Startup, s.trafficRamp));
+						TransformTool::TransformSelection(0.0, 0.0, 0.1234, 1.0);
+						s.trafficHeading = airport->airport.startups[s.trafficRamp].heading;
+						s.trafficPhase = 28;
+						s.wait = 20;
+						break;
+					}
+
+					case 28:
+					{
+						// ... whose field is clicked and left again
+						const ImGuiWindow *panel = ImGui::FindWindowByName("PROPERTIES###Properties");
+						const ImGuiID grid = panel ? const_cast<ImGuiWindow *>(panel)->GetID("##AirportElement") : 0;
+						ImGui::ActivateItemByID(ImGui::GetIDWithSeed("##Value", nullptr, ImGui::GetIDWithSeed("Heading", nullptr, grid)));
+						s.trafficPhase = 29;
+						s.wait = 5;
+						break;
+					}
+
+					case 29:
+					{
+						ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+						ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+						s.trafficPhase = 30;
+						s.wait = 10;
+						break;
+					}
+
+					case 30:
+					{
+						const XPlane::AptStartup *before = std::get_if<XPlane::AptStartup>(&s.trafficRow);
+						XPlane::AptStartup &startup = airport->airport.startups[s.trafficRamp];
+						const bool kept = startup.heading == s.trafficHeading;
+						EditorHistory::Undo();
+						Check(before && s.trafficHeading != before->heading && kept && startup == *before, "traffic: a heading that is clicked in PROPERTIES and left again keeps all its digits, and is no edit");
+						if (before)
+							startup = *before;
+						// Then the section is closed on a field that is being typed in
+						const ImGuiWindow *panel = ImGui::FindWindowByName("PROPERTIES###Properties");
+						const ImGuiID grid = panel ? const_cast<ImGuiWindow *>(panel)->GetID("##AirportElement") : 0;
+						ImGui::ActivateItemByID(ImGui::GetIDWithSeed("##Value", nullptr, ImGui::GetIDWithSeed("Airlines", nullptr, grid)));
+						s.trafficPhase = 31;
+						s.wait = 5;
+						break;
+					}
+
+					case 31:
+					{
+						ImGui::GetIO().AddInputCharactersUTF8("x");
+						s.trafficPhase = 32;
+						s.wait = 5;
+						break;
+					}
+
+					case 32:
+					{
+						if (ImGuiWindow *panel = ImGui::FindWindowByName("PROPERTIES###Properties"))
+							panel->StateStorage.SetInt(panel->GetID("AIRPORT"), 0);
+						s.trafficAirport = EditorTraffic::GetAirportRevision();
+						s.trafficPhase = 33;
+						s.wait = 20;
+						break;
+					}
+
+					case 33:
+					{
+						const XPlane::AptStartup *before = std::get_if<XPlane::AptStartup>(&s.trafficRow);
+						XPlane::AptStartup &startup = airport->airport.startups[s.trafficRamp];
+						const bool typed = startup.airlines == "x" && EditorTraffic::GetAirportRevision() != s.trafficAirport;
+						const bool labeled = EditorHistory::GetUndoLabel() == "Edit ramp start";
+						if (labeled)
+							EditorHistory::Undo();
+						Check(before && typed && labeled && startup == *before, "traffic: closing the section while typing in it is one edit too, and the checks see it");
+						if (before)
+							startup = *before;
+						if (ImGuiWindow *panel = ImGui::FindWindowByName("PROPERTIES###Properties"))
+							panel->StateStorage.SetInt(panel->GetID("AIRPORT"), 1);
+						s.trafficPhase = 15;
 						s.wait = 20;
 						break;
 					}
