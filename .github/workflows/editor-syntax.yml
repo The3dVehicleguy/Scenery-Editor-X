@@ -10,6 +10,7 @@ on:
     paths:
       - source/**
       - dependency/**
+      - CMakeLists.txt
       - scripts/ci/editor_syntax_check.sh
       - .github/workflows/editor-syntax.yml
   push:
@@ -17,6 +18,7 @@ on:
     paths:
       - source/**
       - dependency/**
+      - CMakeLists.txt
       - scripts/ci/editor_syntax_check.sh
       - .github/workflows/editor-syntax.yml
   workflow_dispatch:
