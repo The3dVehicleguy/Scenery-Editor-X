@@ -86,6 +86,9 @@ namespace SceneryEditorX::ToolsSelfTest
 	 */
 	void EnableSignTests();
 
+	/** @brief Runs only the airport traffic checks (--traffic-selftest); they are part of the whole run too. */
+	void EnableTrafficTests();
+
 	/* @brief Once per frame from the viewport, after the tools. */
 	void Tick(EditorContext *context, const ViewportView &view, float renderWidth, float renderHeight);
 }

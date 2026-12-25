@@ -37,26 +37,20 @@ namespace SceneryEditorX::XPlane
 {
 	namespace
 	{
-		/** @brief True when a value lies in from..to on a circle (from > to: through its zero). */
-		bool InRange(const int value, const int from, const int to)
-		{
-			return from <= to ? value >= from && value <= to : value >= from || value <= to;
-		}
-
 		bool WindPasses(const AptWindRule &rule, const TrafficWeather &weather)
 		{
 			if (weather.windSpeedKnots > rule.maxSpeedKnots)
 				return false;
 			if (weather.windSpeedKnots <= 0 || rule.maxDirection - rule.minDirection >= 359)
 				return true;
-			return InRange(WrapAround(weather.windDirection, 360), WrapAround(rule.minDirection, 360), WrapAround(rule.maxDirection, 360));
+			return IsWithin(WrapAround(weather.windDirection, 360), WrapAround(rule.minDirection, 360), WrapAround(rule.maxDirection, 360));
 		}
 
 		bool TimePasses(const AptTimeRule &rule, const TrafficWeather &weather)
 		{
 			const int time = WrapAround(weather.timeUtc, 2400), start = WrapAround(rule.startUtc, 2400), end = WrapAround(rule.endUtc, 2400);
 			// The end isn't part of it; the same start and end is the whole day
-			return start == end || (InRange(time, start, end) && time != end);
+			return start == end || (IsWithin(time, start, end) && time != end);
 		}
 
 		/** @brief True without rules, or when one passes. */

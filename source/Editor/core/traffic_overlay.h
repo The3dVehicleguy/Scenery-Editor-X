@@ -30,7 +30,10 @@
  */
 #pragma once
 #include "viewport_view.h"
+#include <cstdint>
 #include <SceneryEditorX/xplane/xp_taxi_graph.h>
+#include <SceneryEditorX/xplane/xp_traffic_sim.h>
+#include <string>
 
 // -------------------------------------------------------
 
@@ -40,6 +43,8 @@ namespace SceneryEditorX::TrafficOverlay
 	 * The airport's traffic setup drawn over the viewport's image (issue #145): taxi lines colored by the aircraft size
 	 * they take with arrows along one-way ones, active zones beside them, truck routes, the tested taxi route with the
 	 * places it holds short, and markers of what the traffic checks found. What is drawn: EditorTraffic::GetOverlays().
+	 * Over it the traffic that plays (TrafficPlayer): aircraft without a model as flat shapes, names, the picked one's way.
+	 * Colored by airline (EditorTraffic::Overlays::airlines), ramp starts are marked and labeled with their airlines too.
 	 */
 
 	/** @brief The color of a taxi line for aircraft up to a size (XPlane::GetWidthClass), as the panel's legend shows it. */
@@ -49,6 +54,15 @@ namespace SceneryEditorX::TrafficOverlay
 	ImVec4 GetZoneColor(XPlane::ActiveZoneKind kind);
 
 	ImVec4 GetTruckColor();
+
+	/** @brief An airline's color at the open airport, gray for "". */
+	ImVec4 GetAirlineColor(const std::string &airline);
+
+	/** @brief The color of an aircraft that leaves, comes in or is parked, or its airline's, as the panel's list shows it. */
+	ImVec4 GetAircraftColor(XPlane::TrafficPhase phase, bool departing, const std::string &airline);
+
+	/** @brief The aircraft under the mouse when the overlay was last drawn, 0 for none. */
+	uint32_t GetHoveredAircraft();
 
 	/** @brief Draws the overlay into the current window, clipped to the image. @param hovered True while the mouse is over the image and free: markers show what they are about. */
 	void Draw(const ViewportView &view, bool hovered);

@@ -9,6 +9,32 @@ versions.
 
 ### Added
 
+- **Airport traffic flies for the airlines of your gates** (0.2.263.764, the third part of #145). Aircraft in a run come
+  from the airlines the ramp starts list, as often as each has ramp starts, with callsigns such as UAL184 and the
+  library's liveries. They park at a free ramp start that lists their airline and takes them. When those are full they
+  wait, take one for any airline or take any that fits, whichever you choose, and the panel lists who parked elsewhere,
+  when and why. Runs start with aircraft parked at half of the ramp starts, a share you can change. The TRAFFIC panel's new
+  **Airlines** tab lists each airline's ramp starts, share of the traffic, taken gates, arrivals, departures and average
+  wait, and changes how much and what it flies. The viewport can color ramp starts and aircraft by airline, label the
+  gates with their codes, and show one airline alone. New checks find airline codes that aren't lowercase ICAO codes,
+  aren't known or are listed twice, airlines at ramp starts without an operation type, and airlines that can't get to
+  their ramp starts or have none for their aircraft. X-Plane documents neither how it fills gates at the start nor what
+  it does when an airline's are full, so those are estimates, and the panel says so. New options `--traffic-parked`,
+  `--traffic-overflow` and `--traffic-airline`. For developers: `xplane/xp_airlines.*` (std-only, tag `[airlines]`);
+  `--traffic-selftest` covers the airline view, an edited and a deleted gate, and an airline's share.
+- **Airport traffic plays: aircraft land, taxi, park, push back and take off** (0.2.262.763, the second part of #145).
+  The TRAFFIC panel's new **Simulation** tab has Play, Pause, Step, Reset, speeds from 1x to 60x and a timeline to drag.
+  Aircraft use the runways of the flow the weather picks (or one you choose), the taxi routes for their size, one-way
+  lines, active zones and the ramp starts that take them, and the list says what each is doing and what it waits for.
+  A click in the list or the viewport picks one: its way ahead is drawn, F frames it, and the camera can follow it. They
+  are X-Plane library models, or flat shapes where there is none, and never part of the scenery. The same airport,
+  traffic, weather and seed run the same way on Windows, Linux and macOS. Edits and undo work while it plays: aircraft
+  find their way again from where they are. Aircraft that block each other for minutes are listed under **STUCK
+  AIRCRAFT**. What `apt.dat`'s documentation leaves open (runway exits, pushback directions, speeds and spacing) is
+  estimated, and the panel says so. New options `--traffic-time`, `--traffic-speed`, `--traffic-scenario`,
+  `--traffic-wind` and `--traffic-aircraft`. For developers: `xplane/xp_traffic_path.*`, `xp_traffic_sim.*` and
+  `xp_traffic_timeline.*` (std-only, tag `[traffic]`), `Editor/core/traffic_player.*` and `traffic_models.*`; perf scope
+  `Main: traffic run`; `--traffic-selftest` plays a run, clicks an aircraft and edits the airport under it.
 - **Airport traffic checks, taxi route test and overlay** (0.2.255.756, the first part of #145). The new **TRAFFIC**
   panel, docked next to AIRPORTS, finds what keeps X-Plane 12's AI aircraft and ground trucks from using the open
   airport: taxi lines cut off from the rest, ending nowhere or crossing without a node, runways without a taxi line or a
@@ -26,6 +52,8 @@ versions.
 
 ### Changed
 
+- **Edits to a ramp start in PROPERTIES can be undone** (0.2.263.764): its name, place, type, aircraft, size, operation
+  type and airlines, one step for each field. So can **Delete** there, for a ramp start and every other airport row.
 - **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
   formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),

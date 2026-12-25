@@ -236,6 +236,7 @@ msgid "Track Library Folder..."
 msgstr "ライブラリフォルダーを登録..."
 
 #: source/Editor/core/editor_layer.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Traffic"
 msgstr ""
 
@@ -728,15 +729,18 @@ msgid "Night lighting"
 msgstr "夜間照明"
 
 #: source/Editor/core/editor_xplane.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Pause"
 msgstr "一時停止"
 
 #: source/Editor/core/editor_xplane.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Play"
 msgstr "再生"
 
 #: source/Editor/core/editor_xplane.cpp
 #: source/Editor/panels/settings_panels.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Reset"
 msgstr "リセット"
 
@@ -753,6 +757,7 @@ msgid "Show LIT textures, light billboards and spill in daylight too"
 msgstr "LIT テクスチャ、ライトのビルボード、スピルライトを日中も表示します"
 
 #: source/Editor/core/editor_xplane.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Speed"
 msgstr "速度"
 
@@ -1663,6 +1668,13 @@ msgstr ""
 msgid "The selected sign is locked: unlock it to write into it"
 msgstr ""
 
+#: source/Editor/core/tools_selftest.cpp
+#: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/sign_editor_library.cpp
+msgid "Delete"
+msgstr "削除"
+
 #. Beside a taxi route in the viewport, where an aircraft waits before a runway: {} is the runway ("09/27")
 #: source/Editor/core/traffic_overlay.cpp
 #, python-brace-format
@@ -1670,10 +1682,89 @@ msgid "Hold short {}"
 msgstr ""
 
 #: source/Editor/core/traffic_overlay.cpp
+msgid "Takes any airline"
+msgstr ""
+
+#: source/Editor/core/traffic_overlay.cpp
 #, python-brace-format
 msgid "and {} more"
 msgid_plural "and {} more"
 msgstr[0] ""
+
+#. What a simulated aircraft waits for: {} is its airline's code ("UAL")
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "A free ramp start for {} that fits"
+msgstr ""
+
+#. What a simulated aircraft waits for: {} is its airline's code ("UAL")
+#: source/Editor/core/traffic_player.cpp
+msgid "A free ramp start that fits"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "An arrival on runway {}"
+msgstr ""
+
+#. What a simulated aircraft waits for: the first {} is another aircraft's callsign ("UAL184", "#12")
+#: source/Editor/core/traffic_player.cpp
+msgid "Another aircraft"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "Distance to the one before on runway {}"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "Distance to {} on runway {}"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+msgid "No aircraft can run: this takes ramp starts for airplanes with a taxi route to a runway in use"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+msgid "No arrivals or departures are asked for"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+msgid "No taxi route gets it there"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "Runway {} in use"
+msgstr ""
+
+#. What a simulated aircraft waits for: the first {} is another aircraft's callsign ("UAL184", "#12")
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "{} ahead"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "{} coming the other way"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "{} landing on runway {}"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "{} on runway {}"
+msgstr ""
+
+#. A simulated aircraft: its callsign ("UAL184", "#12"), its kind ("Jet") and its size letter
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "{} {} {}"
+msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/airport_panel.cpp
@@ -2645,12 +2736,6 @@ msgid "DATAREFS"
 msgstr ""
 
 #: source/Editor/panels/lights_panel.cpp
-#: source/Editor/panels/properties_panel.cpp
-#: source/Editor/panels/sign_editor_library.cpp
-msgid "Delete"
-msgstr "削除"
-
-#: source/Editor/panels/lights_panel.cpp
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Direction"
 msgstr ""
@@ -3206,6 +3291,7 @@ msgid "Signs and airports keep naming it: importing the kit again, or Undo, brin
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Sizes"
 msgstr ""
 
@@ -5000,12 +5086,57 @@ msgid "and {} more problem"
 msgid_plural "and {} more problems"
 msgstr[0] ""
 
+#. A number of aircraft an hour. Keep the %d
+#: source/Editor/panels/traffic_panel.cpp
+msgid "%d an hour"
+msgstr ""
+
+#. How many of the ramp starts have an aircraft on them when the simulation starts. Keep the %d%%
+#: source/Editor/panels/traffic_panel.cpp
+msgid "%d%% at the start"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "100% is what its number of ramp starts gives it, 200% twice as much, 0% none"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "AIRCRAFT"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "AIRLINE"
+msgstr ""
+
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Active zones"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Aircraft"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Aircraft from X-Plane's library where it has one of that kind and size, else flat shapes"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Aircraft size"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Airline"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Airlines"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "All ramp starts for {} that fit were taken"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5020,8 +5151,26 @@ msgstr ""
 msgid "Arrivals"
 msgstr ""
 
+#. Column heading: how many aircraft of an airline have arrived
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Arrived and parked"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "Arrived {}, left {}, went around {}"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Back to the start; the aircraft leave the viewport until it plays again"
+msgstr ""
+
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Beside the taxi lines: where aircraft need a clearance because a runway is in use for arrivals or departures, or its ILS is"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Callsigns beside the aircraft that aren't parked"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5029,7 +5178,23 @@ msgid "Ceiling"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Changes here start the run over."
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Choose..."
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Click to go to that time and place"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Click to pick it, double-click to follow it; F frames it"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Click to pick it, double-click to see all of its ramp starts"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5041,6 +5206,10 @@ msgid "Colored by the largest aircraft each line takes; arrows point along one-w
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Colors ramp starts and aircraft by airline, and writes the airlines beside the ramp starts"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Departure"
 msgstr ""
 
@@ -5048,8 +5217,35 @@ msgstr ""
 msgid "Departures"
 msgstr ""
 
+#. Column heading: what an aircraft is doing ("Taxiing out")
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Doing"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Drag to another time. Where the run hasn't been yet it is worked out first"
+msgstr ""
+
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Draw the airport's traffic setup over the viewport"
+msgstr ""
+
+#. Column heading: how many aircraft of an airline parked where it has no gate
+#: source/Editor/panels/traffic_panel.cpp
+msgctxt "airline-list"
+msgid "Elsewhere"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Every arrival parked at a ramp start for its airline so far"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Fleet"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Flow"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5057,11 +5253,77 @@ msgid "Flow in use"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Follow"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Gates full"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Holds short of"
+msgstr ""
+
+#. Column heading: how long an airline's arrivals waited for a gate
+#: source/Editor/panels/traffic_panel.cpp
+msgid "How long its arrivals waited for a ramp start, minutes and seconds on average"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "How many list it"
+msgstr ""
+
+#. Column heading: how many aircraft of an airline parked where it has no gate
+#: source/Editor/panels/traffic_panel.cpp
+msgid "How many of its arrivals parked at a ramp start that doesn't list it"
+msgstr ""
+
+#. Column heading: how many of an airline's ramp starts have an aircraft
+#: source/Editor/panels/traffic_panel.cpp
+msgid "How many of its ramp starts have an aircraft on them or on its way there"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "How many of the aircraft of this size the ramp starts have room for: 0 for none of them"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "How many of them have each operation type"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "How many of them take aircraft up to each size"
+msgstr ""
+
+#. Column heading: how many aircraft of an airline have arrived
+#: source/Editor/panels/traffic_panel.cpp
+msgctxt "airline-list"
+msgid "In"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Its ICAO code, in its color in the viewport"
+msgstr ""
+
+#. Column heading: an airline's share of all arrivals
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Its share of the arrivals: as many as it has ramp starts, unless you change that"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Magnetic, as the flows' rules are"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Models"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Move the camera along with the picked aircraft; turn and zoom around it as usual"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Names"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5070,6 +5332,19 @@ msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
 msgid "No problems found"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "No ramp start for any airline was free"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "No ramp start for {} takes a {}"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "No ramp start of this airport lists an airline: any aircraft that fits parks there"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5082,12 +5357,64 @@ msgid "None takes this weather"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Not one of its airline's: it is for other airlines"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Not one of its airline's: it takes any airline"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Off: set how many of each type it flies, compared with the others"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "One second on (Shift: back), then paused"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Only the picked one"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Open an airport to check its taxi routes, ramp starts, truck routes and traffic flows"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Operation"
+msgstr ""
+
+#. Column heading: how many aircraft of an airline have left
+#: source/Editor/panels/traffic_panel.cpp
+msgctxt "airline-list"
+msgid "Out"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "PARKED ELSEWHERE"
 msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/traffic_panel.cpp
 msgid "PROBLEMS"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Parked"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Pick an airline in the list to change what it flies"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Press Play in the Simulation tab to see which aircraft don't get a ramp start of their airline"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Press Play to see aircraft land, taxi, park and leave as this airport has them do"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5099,6 +5426,10 @@ msgid "Ramp start"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Ramp starts"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Route"
 msgstr ""
 
@@ -5106,13 +5437,46 @@ msgstr ""
 msgid "Runway"
 msgstr ""
 
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "STUCK AIRCRAFT"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Seed"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Setup"
+msgstr ""
+
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Show in viewport"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Show its ramp starts"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Shows only the ramp starts, the aircraft and their ways of the airline picked in the list"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Simulation"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 #, python-brace-format
 msgid "Size {} gets there"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Some of this is estimated"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Step"
 msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
@@ -5121,6 +5485,7 @@ msgid "TAXI ROUTE TEST"
 msgstr ""
 
 #. A panel title, shown in capitals: write it in capitals too if your script has them.
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/traffic_panel.cpp
 msgid "TRAFFIC"
 msgstr ""
@@ -5131,7 +5496,21 @@ msgid "TRAFFIC FLOW"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Take any ramp start"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Take one for any airline"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Take the ramp start selected in the viewport"
+msgstr ""
+
+#. Column heading: how many of an airline's ramp starts have an aircraft
+#: source/Editor/panels/traffic_panel.cpp
+msgctxt "airline-list"
+msgid "Taken"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5148,6 +5527,22 @@ msgid "The ramp start's: {}"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "The same airport, traffic, weather and seed run the same way every time. Another seed brings other aircraft at other times"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "The share of the ramp starts with an aircraft on them at the start, each of an airline its ramp start lists"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "The weather's"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "These blocked each other for minutes. The run let one go by to carry on; in X-Plane they may stay stuck."
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "This airport has no taxi routes: X-Plane makes simple ones up from the runways and ramp starts."
 msgstr ""
 
@@ -5156,7 +5551,26 @@ msgid "This airport has no traffic flows: X-Plane makes its own"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "This airport has no traffic flows: the wind picks the runways (an estimate)"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Time"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Time (UTC)"
+msgstr ""
+
+#. Column heading: how many aircraft of an airline have left
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Took off and left"
+msgstr ""
+
+#. Column heading: an airline's share of all arrivals
+#: source/Editor/panels/traffic_panel.cpp
+msgctxt "airline-list"
+msgid "Traffic"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5165,6 +5579,42 @@ msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Unnamed taxi lines"
+msgstr ""
+
+#. Column heading: how long an airline's arrivals waited for a gate
+#: source/Editor/panels/traffic_panel.cpp
+msgctxt "airline-list"
+msgid "Wait"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Wait for one of its own"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Waiting for"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "What an arrival does when none of its airline's ramp starts that fit is free. X-Plane's documentation doesn't say what it does"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "What its ramp starts take"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Why"
+msgstr ""
+
+#. On the timeline while the simulation works its way to the time picked there: {} is how far it is
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "Working out {}"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "apt.dat's documentation says which runways a flow uses, and which aircraft a taxi line and a ramp start take. It doesn't say which exit an aircraft takes, which way it is pushed back, how fast and how close together aircraft move, who goes first, how many aircraft are parked at the start or where they go when their airline's gates are full: X-Plane may do that differently"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5177,11 +5627,23 @@ msgstr ""
 msgid "{:.1f} mi ({:.1f} km)"
 msgstr ""
 
+#. Two simulated aircraft that got stuck at a time: "00:41:10 UAL184 and #15"
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{}  {} and {}"
+msgstr ""
+
 #. An aircraft size (ICAO code letter) and the widest wings it allows
 #: source/Editor/panels/traffic_panel.cpp
 #, python-brace-format
 msgid "{} (wingspan up to {:.0f} ft)"
 msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} arrival found all of its ramp starts that fit taken"
+msgid_plural "{} arrivals found all of its ramp starts that fit taken"
+msgstr[0] ""
 
 #: source/Editor/panels/traffic_panel.cpp
 #, python-brace-format
@@ -5191,14 +5653,45 @@ msgstr[0] ""
 
 #: source/Editor/panels/traffic_panel.cpp
 #, python-brace-format
+msgid "{} moving"
+msgid_plural "{} moving"
+msgstr[0] ""
+
+#. Shows the parked aircraft in the list too: {} is how many there are
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} parked"
+msgid_plural "{} parked"
+msgstr[0] ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} ramp start lists none and takes any airline"
+msgid_plural "{} ramp starts list none and take any airline"
+msgstr[0] ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
 msgid "{} warning"
 msgid_plural "{} warnings"
 msgstr[0] ""
+
+#. A type of aircraft: its kind ("Jet") and its size letter
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} {}"
+msgstr ""
 
 #. A runway the traffic flow below uses: "27, in use"
 #: source/Editor/panels/traffic_panel.cpp
 #, python-brace-format
 msgid "{}, in use"
+msgstr ""
+
+#. {} is a sentence such as "All ramp starts for UAL that fit were taken"; "This one" is the ramp start the aircraft took instead
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{}. This one is for other airlines"
 msgstr ""
 
 #: source/Editor/panels/xplane_library_panel.cpp
@@ -5451,6 +5944,30 @@ msgid "Active zones far from their runway"
 msgstr ""
 
 #: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Airline codes X-Plane's own airports don't use"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Airline codes that aren't three lowercase letters"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Airlines listed twice on a ramp start"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Airlines on ramp starts that aren't for airlines"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Airlines with no taxi route to their ramp starts"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Airlines without a ramp start for their aircraft"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
 msgid "Gates with no room to push back"
 msgstr ""
 
@@ -5540,6 +6057,70 @@ msgstr ""
 
 #: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
 msgid "Winds without a traffic flow"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Climbing out"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Fighter"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Going around"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Heavy"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Jet"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Landing"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Lining up"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "On final approach"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Prop"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Pushing back"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Starting engines"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Taking off"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Taxiing in"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Taxiing out"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Turboprop"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Waiting to come in"
 msgstr ""
 
 #~ msgid ""

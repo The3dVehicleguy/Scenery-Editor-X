@@ -31,6 +31,7 @@
 #include "xp_traffic_checks.h"
 #include "xp_taxi_graph.h"
 #include "xp_traffic_flow.h"
+#include "xp_traffic_sim.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -190,6 +191,7 @@ namespace SceneryEditorX::XPlane
 			{
 				Point2 position;
 				int widthClass = -1;			// -1 when the airport doesn't say
+				bool works = true;				// Small aircraft get from it to a runway and back
 				std::vector<TaxiLocation> lines;	// Taxi lines in reach, nearest first. X-Plane doesn't document which it takes
 			};
 			std::vector<Ramp> ramps;
@@ -666,17 +668,19 @@ namespace SceneryEditorX::XPlane
 
 				for (size_t i = 0; i < ramps.size(); ++i)
 				{
-					const Ramp &ramp = ramps[i];
+					Ramp &ramp = ramps[i];
 					const TrafficElement element{ Kind::RampStart, static_cast<uint32_t>(i) };
 					if (ramp.lines.empty())
 					{
+						ramp.works = runwayNodes.empty();
 						Add(TrafficCheck::RampFar, TrafficSeverity::Warning, DescribeRamp(i) + " has no taxi line within " + Feet(limits.rampToLine), { element }, { ramp.position });
 						continue;
 					}
 					if (!runwayNodes.empty())
 					{
 						const Access smallest = access(ramp, 0);
-						if (!smallest.Works())
+						ramp.works = smallest.Works();
+						if (!ramp.works)
 						{
 							const char *what = !smallest.departs && !smallest.arrives ? " has no taxi route to or from any runway"
 								: !smallest.departs ? " has no taxi route to any runway" : " can't be reached from any runway";
@@ -694,6 +698,132 @@ namespace SceneryEditorX::XPlane
 					CheckRampOnLine(i);
 					if (airport.startups[i].type == "gate")
 						CheckPushback(i);
+				}
+			}
+
+			// ---- Airlines
+
+			/** @brief Problems of codes: one row for all the ramp starts a code is on. */
+			void CheckAirlineCodes()
+			{
+				struct Code
+				{
+					std::string_view text;		// As it is written
+					std::vector<uint32_t> rampStarts;
+				};
+				std::vector<Code> codes;
+				for (uint32_t i = 0; i < airport.startups.size(); ++i)
+				{
+					const AptStartup &startup = airport.startups[i];
+					if (!startup.hasMetadata)
+						continue;
+					const std::vector<std::string_view> words = SplitAirlines(startup.airlines);
+					for (const std::string_view word : words)
+					{
+						auto code = std::find_if(codes.begin(), codes.end(), [&](const Code &other) { return other.text == word; });
+						if (code == codes.end())
+							code = codes.insert(code, { word, {} });
+						if (code->rampStarts.empty() || code->rampStarts.back() != i)
+							code->rampStarts.push_back(i);
+					}
+
+					const TrafficElement element{ Kind::RampStart, i };
+					std::string twice;
+					for (const std::string &code : GetAirlineCodes(startup.airlines))
+					{
+						if (std::count_if(words.begin(), words.end(), [&](const std::string_view word) { return GetAirlineCodes(word).front() == code; }) > 1)
+							twice += (twice.empty() ? "" : ", ") + code;
+					}
+					if (!twice.empty())
+						Add(TrafficCheck::AirlineTwice, TrafficSeverity::Warning, DescribeRamp(i) + " lists " + twice + " more than once", { element }, { ramps[i].position });
+					if (!words.empty() && startup.operationType == "none")
+						Add(TrafficCheck::AirlineOperation, TrafficSeverity::Warning, DescribeRamp(i) + " lists airlines, but its operation type is \"none\"", { element }, { ramps[i].position });
+				}
+
+				const std::vector<AirportAirline> airlines = GetAirlines(airport);
+				for (const Code &code : codes)
+				{
+					const std::string lower = GetAirlineCodes(code.text).front(), quoted = "\"" + std::string(code.text) + "\"";
+					const bool letters = lower.size() == 3 && std::all_of(lower.begin(), lower.end(), [](const char c) { return c >= 'a' && c <= 'z'; });
+					const std::string where = code.rampStarts.size() == 1 ? DescribeRamp(code.rampStarts.front()) : std::to_string(code.rampStarts.size()) + " ramp starts";
+					const auto add = [&](const TrafficCheck check, const TrafficSeverity severity, const std::string &what)
+					{
+						std::vector<TrafficElement> elements;
+						std::vector<Point2> points;
+						for (const uint32_t ramp : code.rampStarts)
+						{
+							elements.push_back({ Kind::RampStart, ramp });
+							points.push_back(ramps[ramp].position);
+						}
+						Add(check, severity, "Airline code " + quoted + what + ": " + Lower(where), std::move(elements), std::move(points));
+					};
+					const std::string meant = IsKnownAirline(lower) ? std::string() : SuggestAirline(lower, airlines);
+					const std::string hint = meant.empty() ? std::string() : ", did you mean \"" + meant + "\"?";
+					if (!letters)
+						add(TrafficCheck::AirlineCode, TrafficSeverity::Error, " isn't a three-letter ICAO code" + hint);
+					else if (lower != code.text)
+						add(TrafficCheck::AirlineCode, TrafficSeverity::Warning, " isn't lowercase, X-Plane's own airports write \"" + lower + "\"");
+					if (letters && !IsKnownAirline(lower))
+						add(TrafficCheck::AirlineUnknown, TrafficSeverity::Warning, " isn't one X-Plane's own airports use" + hint);
+				}
+			}
+
+			/** @brief Airlines that can't get to any of their ramp starts, or fly aircraft none of them take. */
+			void CheckAirlineRamps(const std::vector<AirlineTraffic> &traffic)
+			{
+				const std::vector<AirportAirline> airlines = GetAirlines(airport);
+				const auto add = [&](const TrafficCheck check, const TrafficSeverity severity, std::string message, const std::vector<uint32_t> &rampStarts)
+				{
+					std::vector<TrafficElement> elements;
+					std::vector<Point2> points;
+					for (const uint32_t ramp : rampStarts)
+					{
+						elements.push_back({ Kind::RampStart, ramp });
+						points.push_back(ramps[ramp].position);
+					}
+					Add(check, severity, std::move(message), std::move(elements), std::move(points));
+				};
+				const auto count = [](const std::vector<uint32_t> &rampStarts)
+				{
+					return rampStarts.size() == 1 ? std::string("only ramp start") : std::to_string(rampStarts.size()) + " ramp starts";
+				};
+
+				// Airlines often share the ramp starts of a terminal: one row for them all
+				std::vector<std::pair<std::vector<uint32_t>, std::string>> unreachable;
+				for (const AirportAirline &airline : airlines)
+				{
+					if (std::any_of(airline.rampStarts.begin(), airline.rampStarts.end(), [&](const uint32_t ramp) { return ramps[ramp].works; }))
+						continue;
+					const auto same = std::find_if(unreachable.begin(), unreachable.end(), [&](const auto &other) { return other.first == airline.rampStarts; });
+					if (same == unreachable.end())
+						unreachable.emplace_back(airline.rampStarts, airline.code);
+					else
+						same->second += ", " + airline.code;
+				}
+				for (const auto &[rampStarts, codes] : unreachable)
+				{
+					const bool one = codes.find(',') == std::string::npos;
+					// Far from any taxi line is a warning, as RampFar: aircraft may cross what is in between
+					const bool atLine = std::any_of(rampStarts.begin(), rampStarts.end(), [&](const uint32_t ramp) { return !ramps[ramp].lines.empty(); });
+					add(TrafficCheck::AirlineUnreachable, atLine ? TrafficSeverity::Error : TrafficSeverity::Warning, (one ? "Airline " : "Airlines ") + codes + ": no taxi route between a runway and " +
+						(one ? "its " : "their ") + count(rampStarts), rampStarts);
+				}
+
+				for (const AirportAirline &airline : airlines)
+				{
+					const auto flown = std::find_if(traffic.begin(), traffic.end(), [&](const AirlineTraffic &other) { return other.code == airline.code; });
+					if (flown == traffic.end() || flown->share <= 0)
+						continue;
+					const std::vector<AircraftType> &types = GetTrafficAircraftTypes();
+					std::string homeless;
+					for (size_t i = 0; i < std::min(types.size(), flown->fleet.size()); ++i)
+					{
+						const bool parks = std::any_of(airline.rampStarts.begin(), airline.rampStarts.end(), [&](const uint32_t ramp) { return TakesAircraft(airport.startups[ramp], types[i]); });
+						if (flown->fleet[i] > 0 && !parks)
+							homeless += (homeless.empty() ? "" : ", ") + std::string(GetAircraftKindName(types[i].kind).text) + " " + GetWidthClassLetter(types[i].widthClass);
+					}
+					if (!homeless.empty())
+						add(TrafficCheck::AirlineFleet, TrafficSeverity::Warning, "Airline " + airline.code + " flies aircraft its " + count(airline.rampStarts) + " can't take: " + homeless, airline.rampStarts);
 				}
 			}
 
@@ -1026,7 +1156,7 @@ namespace SceneryEditorX::XPlane
 				}
 			}
 
-			void Run()
+			void Run(const std::vector<AirlineTraffic> &airlines)
 			{
 				if (!aircraft.GetNodes().empty())
 					CheckLooseNodes();
@@ -1039,6 +1169,8 @@ namespace SceneryEditorX::XPlane
 				CheckFlowRunways();
 				if (!aircraft.IsEmpty())
 					CheckRamps();
+				CheckAirlineCodes();
+				CheckAirlineRamps(airlines);
 				CheckFlows();
 				CheckTrucks();
 				std::stable_sort(problems.begin(), problems.end(), [](const TrafficProblem &a, const TrafficProblem &b) { return a.check < b.check; });
@@ -1067,6 +1199,12 @@ namespace SceneryEditorX::XPlane
 			TrNoop("Ramp starts far from the taxi lines"),
 			TrNoop("Ramp starts that block a taxi line"),
 			TrNoop("Gates with no room to push back"),
+			TrNoop("Airline codes that aren't three lowercase letters"),
+			TrNoop("Airline codes X-Plane's own airports don't use"),
+			TrNoop("Airlines listed twice on a ramp start"),
+			TrNoop("Airlines on ramp starts that aren't for airlines"),
+			TrNoop("Airlines with no taxi route to their ramp starts"),
+			TrNoop("Airlines without a ramp start for their aircraft"),
 			TrNoop("Winds without a traffic flow"),
 			TrNoop("Weather without a traffic flow"),
 			TrNoop("Traffic flows without arrivals or departures"),
@@ -1079,10 +1217,10 @@ namespace SceneryEditorX::XPlane
 		return NAMES[std::min(static_cast<size_t>(check), std::size(NAMES) - 1)];
 	}
 
-	std::vector<TrafficProblem> CheckTraffic(const AptAirport &airport, const GeoProjection &projection, const TrafficLimits &limits)
+	std::vector<TrafficProblem> CheckTraffic(const AptAirport &airport, const GeoProjection &projection, const TrafficLimits &limits, const std::vector<AirlineTraffic> &airlines)
 	{
 		Checker checker(airport, projection, limits);
-		checker.Run();
+		checker.Run(airlines);
 		return std::move(checker.problems);
 	}
 

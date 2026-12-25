@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "xp_airlines.h"
 #include "xp_apt.h"
 #include "xp_apt_geometry.h"
 #include <cstdint>
@@ -67,6 +68,12 @@ namespace SceneryEditorX::XPlane
 		RampFar,			// A ramp start far from every taxi line
 		RampOnLine,			// An aircraft parked there blocks a taxi line
 		NoPushback,			// A gate with no line behind it, or another ramp start in the way
+		AirlineCode,		// An airline code that isn't three lowercase letters
+		AirlineUnknown,		// ... that X-Plane's own airports don't use
+		AirlineTwice,		// ... that a ramp start lists more than once
+		AirlineOperation,	// Airline codes on a ramp start whose operation type is "none"
+		AirlineUnreachable,	// An airline none of whose ramp starts has a route to a runway
+		AirlineFleet,		// ... none of whose ramp starts take some of its aircraft
 		FlowWindGap,		// Winds no flow takes
 		FlowWeatherGap,		// Low clouds or visibility no flow takes
 		FlowIncomplete,		// A flow without arrivals or departures
@@ -126,8 +133,11 @@ namespace SceneryEditorX::XPlane
 		double truckToRoute = 200.0;			// Truck parking, and ramp starts trucks serve, to a truck route
 	};
 
-	/** @brief Every problem of an airport, by check, then in file order. */
-	std::vector<TrafficProblem> CheckTraffic(const AptAirport &airport, const GeoProjection &projection, const TrafficLimits &limits = {});
+	/**
+	 * @brief Every problem of an airport, by check, then in file order.
+	 * @param airlines The airlines whose fleet isn't what their ramp starts take.
+	 */
+	std::vector<TrafficProblem> CheckTraffic(const AptAirport &airport, const GeoProjection &projection, const TrafficLimits &limits = {}, const std::vector<AirlineTraffic> &airlines = {});
 
 	/**
 	 * @brief Finds a problem again after an edit, which renumbers rows and problems: the one that says the same, of

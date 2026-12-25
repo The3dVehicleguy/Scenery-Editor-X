@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <string>
 #include <SceneryEditorX/scene/view_framing.h>
+#include <SceneryEditorX/xplane/xp_airport_scene.h>
 
 // -------------------------------------------------------
 
@@ -119,6 +120,12 @@ namespace SceneryEditorX::EditorTools
 
 	/* @brief Deletes the selected nodes (node tool) or the selection: apt.dat rows and project items undoably. */
 	bool DeleteSelection(EditorContext *context);
+
+	/**
+	 * @brief Deletes one apt.dat row undoably, whichever tool is in use and whatever is selected. Clears the selection.
+	 * @return False when there is no such row.
+	 */
+	bool DeleteRow(EditorContext *context, XPlane::AirportElementKind kind, uint32_t index);
 
 	/* @brief Esc: cancels a drag, else clears the node selection, else the selection. */
 	void Escape(EditorContext *context);

@@ -263,7 +263,7 @@ namespace SceneryEditorX::XPlane
 		{
 			if ((m_Edges[i].runway && !includeRunways) || !Fits(i, widthClass))
 				continue;
-			if (const TaxiLocation at = NearestOnEdge(i, point); !best.IsValid() || at.distance < best.distance)
+			if (const TaxiLocation at = NearestOnEdge(i, point); !best.IsValid() || ToMillimeters(at.distance) < ToMillimeters(best.distance))
 				best = at;
 		}
 		return best;
@@ -279,7 +279,7 @@ namespace SceneryEditorX::XPlane
 			if (const TaxiLocation at = NearestOnEdge(i, point); at.distance <= maxDistance)
 				found.push_back(at);
 		}
-		std::stable_sort(found.begin(), found.end(), [](const TaxiLocation &a, const TaxiLocation &b) { return a.distance < b.distance; });
+		std::stable_sort(found.begin(), found.end(), [](const TaxiLocation &a, const TaxiLocation &b) { return ToMillimeters(a.distance) < ToMillimeters(b.distance); });
 		return found;
 	}
 
@@ -314,19 +314,30 @@ namespace SceneryEditorX::XPlane
 				allowed[i] = !edge.runways.empty() && std::all_of(edge.runways.begin(), edge.runways.end(), [&](const uint32_t runway) { return cleared[runway]; });
 		}
 
+		std::vector<int64_t> avoided[2] = { std::vector<int64_t>(m_Edges.size(), 0), std::vector<int64_t>(m_Edges.size(), 0) };
+		for (const TaxiRouteStep &step : request.avoid)
+		{
+			if (step.edge < m_Edges.size())
+				avoided[step.forward][step.edge] = ToMillimeters(request.avoidCost);
+		}
+		const auto extra = [&](const uint32_t edge, const bool forward) { return avoided[forward][edge]; };
+
 		const TaxiGraphEdge &first = m_Edges[request.from.edge];
 		const TaxiGraphEdge &last = m_Edges[request.to.edge];
 		const double startAlong = std::clamp(request.from.along, 0.0, first.length);
 		const double endAlong = std::clamp(request.to.along, 0.0, last.length);
 
-		if (request.from.edge == request.to.edge && (!first.oneWay || endAlong >= startAlong) &&
-			(allowed[request.from.edge] || std::abs(endAlong - startAlong) <= AT_NODE))
+		const bool canLeaveForward = request.leave != TaxiLeave::Backward, canLeaveBackward = request.leave != TaxiLeave::Forward;
+		const bool straight = request.from.edge == request.to.edge && (!first.oneWay || endAlong >= startAlong) && (endAlong >= startAlong ? canLeaveForward : canLeaveBackward) &&
+			(allowed[request.from.edge] || std::abs(endAlong - startAlong) <= AT_NODE);
+		const auto goStraight = [&]
 		{
-			// Straight along the one edge
 			route.found = true;
 			if (std::abs(endAlong - startAlong) > AT_NODE)
 				route.steps.push_back({ request.from.edge, endAlong >= startAlong });
-		}
+		};
+		if (straight && extra(request.from.edge, endAlong >= startAlong) == 0)
+			goStraight();		// Along the one edge
 		else
 		{
 			// Dijkstra over the nodes, from the start edge's ends to the end edge's
@@ -348,17 +359,22 @@ namespace SceneryEditorX::XPlane
 				open.emplace(arrival.cost, node);
 			};
 
+			// From a node it faces away from, the aircraft leaves along the start edge itself
 			const bool startFits = allowed[request.from.edge];
 			const double startLeft = first.length - startAlong;
-			if (startAlong <= AT_NODE)
+			const bool atFrom = startAlong <= AT_NODE && request.leave != TaxiLeave::Forward;
+			const bool atTo = startLeft <= AT_NODE && request.leave != TaxiLeave::Backward;
+			if (atFrom)
 				reach(first.from, { 0, TAXI_NONE, true, true });
-			else if (startFits && !first.oneWay)
-				reach(first.from, { ToMillimeters(startAlong), request.from.edge, false, true });
-			if (startLeft <= AT_NODE)
+			else if (startFits && !first.oneWay && canLeaveBackward)
+				reach(first.from, { ToMillimeters(startAlong) + extra(request.from.edge, false), request.from.edge, false, true });
+			if (atTo)
 				reach(first.to, { 0, TAXI_NONE, true, true });
-			else if (startFits && startAlong > AT_NODE)
-				reach(first.to, { ToMillimeters(startLeft), request.from.edge, true, true });
+			else if (startFits && canLeaveForward && !atFrom)
+				reach(first.to, { ToMillimeters(startLeft) + extra(request.from.edge, true), request.from.edge, true, true });
 
+			// Leaving the way it faces, the aircraft doesn't come straight back along the start edge
+			const auto turnsBack = [&](const uint32_t node) { return request.leave != TaxiLeave::EitherWay && arrivals[node].start; };
 			while (!open.empty())
 			{
 				const auto [cost, node] = open.top();
@@ -370,10 +386,12 @@ namespace SceneryEditorX::XPlane
 					const TaxiGraphEdge &edge = m_Edges[index];
 					if (!allowed[index])
 						continue;
+					if (index == request.from.edge && turnsBack(node))
+						continue;
 					if (edge.from == node)
-						reach(edge.to, { cost + ToMillimeters(edge.length), index, true, false });
+						reach(edge.to, { cost + ToMillimeters(edge.length) + extra(index, true), index, true, false });
 					else if (!edge.oneWay)
-						reach(edge.from, { cost + ToMillimeters(edge.length), index, false, false });
+						reach(edge.from, { cost + ToMillimeters(edge.length) + extra(index, false), index, false, false });
 				}
 			}
 
@@ -382,29 +400,34 @@ namespace SceneryEditorX::XPlane
 			const double endLeft = last.length - endAlong;
 			const auto finish = [&](const uint32_t node, const double rest, const bool passable) -> int64_t
 			{
-				return arrivals[node].cost == UNREACHED || (rest > AT_NODE && !passable) ? UNREACHED
-					: arrivals[node].cost + (rest > AT_NODE ? ToMillimeters(rest) : 0);
+				const bool back = rest > AT_NODE && request.to.edge == request.from.edge && turnsBack(node);
+				return arrivals[node].cost == UNREACHED || (rest > AT_NODE && !passable) || back ? UNREACHED
+					: arrivals[node].cost + (rest > AT_NODE ? ToMillimeters(rest) + extra(request.to.edge, node == last.from) : 0);
 			};
 			// An end on a node is that node, however it is reached: its edge is one way there among the others
 			const int64_t viaFrom = endLeft <= AT_NODE && endAlong > AT_NODE ? UNREACHED : finish(last.from, endAlong, endFits);
 			const int64_t viaTo = endAlong <= AT_NODE ? UNREACHED : finish(last.to, endLeft, endFits && !last.oneWay);
-			if (viaFrom == UNREACHED && viaTo == UNREACHED)
+			if (straight && ToMillimeters(std::abs(endAlong - startAlong)) + extra(request.from.edge, endAlong >= startAlong) <= std::min(viaFrom, viaTo))
+				goStraight();
+			else if (viaFrom == UNREACHED && viaTo == UNREACHED)
 				return route;
-
-			const bool forward = viaFrom <= viaTo;
-			if ((forward ? endAlong : endLeft) > AT_NODE)
-				route.steps.push_back({ request.to.edge, forward });
-			uint32_t node = forward ? last.from : last.to;
-			while (arrivals[node].edge != TAXI_NONE)
+			else
 			{
-				const Arrival &arrival = arrivals[node];
-				route.steps.push_back({ arrival.edge, arrival.forward });
-				if (arrival.start)
-					break;
-				node = arrival.forward ? m_Edges[arrival.edge].from : m_Edges[arrival.edge].to;
+				const bool forward = viaFrom <= viaTo;
+				if ((forward ? endAlong : endLeft) > AT_NODE)
+					route.steps.push_back({ request.to.edge, forward });
+				uint32_t node = forward ? last.from : last.to;
+				while (arrivals[node].edge != TAXI_NONE)
+				{
+					const Arrival &arrival = arrivals[node];
+					route.steps.push_back({ arrival.edge, arrival.forward });
+					if (arrival.start)
+						break;
+					node = arrival.forward ? m_Edges[arrival.edge].from : m_Edges[arrival.edge].to;
+				}
+				std::reverse(route.steps.begin(), route.steps.end());
+				route.found = true;
 			}
-			std::reverse(route.steps.begin(), route.steps.end());
-			route.found = true;
 		}
 
 		// What the steps pass: points, names and the runways to hold short of
@@ -451,6 +474,29 @@ namespace SceneryEditorX::XPlane
 
 	TaxiRoute TaxiGraph::FindRampRoute(const RampRouteRequest &request) const
 	{
+		if (request.place.IsValid() && !request.departure)
+		{
+			// In from a place: along the runway only when it stands there
+			TaxiRouteRequest route;
+			route.from = request.place;
+			route.leave = request.leave;
+			route.widthClass = request.widthClass;
+			route.avoid = request.avoid;
+			route.avoidCost = request.avoidCost;
+			if (request.place.edge < m_Edges.size())
+			{
+				for (const uint32_t runway : m_Edges[request.place.edge].runways)
+					route.clearedRunways.push_back(m_Runways[runway].ends[0]);
+			}
+			for (const TaxiLocation &line : FindWithin(request.ramp, request.reach, request.widthClass))
+			{
+				route.to = line;
+				if (TaxiRoute found = FindRoute(route); found.found)
+					return found;
+			}
+			return {};
+		}
+
 		const uint32_t index = FindRunway(request.runway);
 		if (index == TAXI_NONE)
 			return {};
@@ -469,30 +515,58 @@ namespace SceneryEditorX::XPlane
 			return {};
 		std::sort(nodes.begin(), nodes.end());
 
-		std::vector<uint32_t> entries, exits;
+		const double turnOff = request.rollout > 0.0 ? std::min(request.rollout, nodes.back().first) : 0.5 * runway.axis.length;
+		std::vector<uint32_t> entries;
+		std::vector<std::pair<double, uint32_t>> exits;
 		for (const auto &[along, node] : nodes)
 		{
 			if (along <= ENTRY_SHARE * runway.axis.length)
 				entries.push_back(node);
-			if (along >= 0.5 * runway.axis.length - AT_NODE)
-				exits.push_back(node);
+			if (along >= turnOff - AT_NODE)
+				exits.emplace_back(along, node);
 		}
-		const std::vector<TaxiLocation> lines = FindWithin(request.ramp, request.reach, request.widthClass);
+		const std::vector<TaxiLocation> lines = request.place.IsValid() ? std::vector{ request.place } : FindWithin(request.ramp, request.reach, request.widthClass);
 		const auto find = [&](const TaxiLocation &line, const uint32_t node, const bool cleared)
 		{
 			TaxiRouteRequest route;
 			route.from = request.departure ? line : GetNodeLocation(node);
 			route.to = request.departure ? GetNodeLocation(node) : line;
+			route.leave = request.leave;
 			route.widthClass = request.widthClass;
+			route.avoid = request.avoid;
+			route.avoidCost = request.avoidCost;
 			if (cleared)
 				route.clearedRunways = { request.runway };
 			return FindRoute(route);
+		};
+		const auto findExit = [&](const TaxiLocation &line, const bool cleared)
+		{
+			TaxiRoute best;
+			int64_t bestCost = 0;
+			for (const auto &[along, node] : exits)
+			{
+				TaxiRoute route = find(line, node, cleared);
+				if (!route.found)
+					continue;
+				int64_t cost = ToMillimeters(route.length + (request.rollout > 0.0 ? along : 0.0));
+				for (const TaxiRouteStep &step : route.steps)
+				{
+					if (std::any_of(request.avoid.begin(), request.avoid.end(), [&](const TaxiRouteStep &other) { return other.edge == step.edge && other.forward == step.forward; }))
+						cost += ToMillimeters(request.avoidCost);
+				}
+				if (!best.found || cost < bestCost)
+				{
+					best = std::move(route);
+					bestCost = cost;
+				}
+			}
+			return best;
 		};
 		for (const bool cleared : { false, true })
 		{
 			for (const TaxiLocation &line : lines)
 			{
-				if (cleared)
+				if (cleared && !(request.rollout > 0.0 && !request.departure))
 				{
 					if (TaxiRoute route = find(line, request.departure ? nodes.front().second : nodes.back().second, true); route.found)
 						return route;
@@ -507,14 +581,8 @@ namespace SceneryEditorX::XPlane
 					}
 					continue;
 				}
-				TaxiRoute best;
-				for (const uint32_t node : exits)
-				{
-					if (TaxiRoute route = find(line, node, false); route.found && (!best.found || route.length < best.length))
-						best = std::move(route);
-				}
-				if (best.found)
-					return best;
+				if (TaxiRoute route = findExit(line, cleared); route.found)
+					return route;
 			}
 		}
 		return {};

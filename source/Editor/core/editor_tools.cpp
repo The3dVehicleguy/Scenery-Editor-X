@@ -46,6 +46,9 @@
 #include "selection_bounds.h"
 #include "sign_placement.h"
 #include "tools_selftest.h"
+#include "traffic_models.h"
+#include "traffic_overlay.h"
+#include "traffic_player.h"
 #include "transform_tool.h"
 #include "viewport_gizmo.h"
 #include "viewport_menus.h"
@@ -230,13 +233,21 @@ namespace SceneryEditorX::EditorTools
 			if (!registry || pickId == 0)
 				return std::nullopt;
 			const entt::entity handle = ScenePicking::Resolve(*registry, pickId);
-			if (handle == entt::null || XPlane::SceneTerrain::Contains(EditorScene::GetID(handle)))
+			if (handle == entt::null || XPlane::SceneTerrain::Contains(EditorScene::GetID(handle)) || TrafficModels::Contains(EditorScene::GetID(handle)))
 				return std::nullopt;
 			// Locked things are drawn but not picked (select them in the OUTLINER to unlock them)
 			std::unordered_map<uint32_t, bool> locked;
 			if (IsLockedPick(pickId, locked))
 				return std::nullopt;
 			return EditorSelection::FromPick(EditorScene::GetID(handle));
+		}
+
+		/** @brief The aircraft of the traffic run a pick id belongs to, 0 for none. */
+		uint32_t AircraftForPickId(const uint32_t pickId)
+		{
+			entt::registry *registry = EditorScene::GetRegistry();
+			const entt::entity handle = registry && pickId != 0 ? ScenePicking::Resolve(*registry, pickId) : entt::null;
+			return handle == entt::null ? 0 : TrafficModels::FindAircraft(EditorScene::GetID(handle));
 		}
 
 		void PollResults(EditorContext *context)
@@ -247,11 +258,15 @@ namespace SceneryEditorX::EditorTools
 			if (s.click.ticket != 0 && ScenePicking::TryGetResult(s.click.ticket, result))
 			{
 				s.click.ticket = 0;
-				const std::optional<Target> target = TargetForPickId(NearestId(result, s.click.centerX, s.click.centerY));
-				if (target)
+				const uint32_t id = NearestId(result, s.click.centerX, s.click.centerY);
+				const std::optional<Target> target = TargetForPickId(id);
+				if (const uint32_t aircraft = AircraftForPickId(id))
+					TrafficPlayer::Select(aircraft);
+				else if (target)
 					EditorSelection::Select(context, *target, s.click.mode);
 				else if (s.click.mode == Mode::Replace)
 				{
+					TrafficPlayer::Select(0);
 					EditorSelection::Clear(context);	// Clicking nothing deselects
 					NodeTool::ClearNodeSelection();
 				}
@@ -422,6 +437,32 @@ namespace SceneryEditorX::EditorTools
 			for (auto it = deletion.items.rbegin(); it != deletion.items.rend(); ++it)
 				ok &= EditorProjects::InsertItem(it->item, it->parentId, it->index);
 			return ok;
+		}
+
+		/** @brief Nothing to delete yet, from the open airport and project. */
+		std::shared_ptr<Deletion> BeginDeletion()
+		{
+			auto deletion = std::make_shared<Deletion>();
+			deletion->airport = EditorAirports::GetDocument();
+			deletion->airportId = deletion->airport ? deletion->airport->airport.id : std::string();
+			deletion->project = EditorProjects::GetDocument();
+			return deletion;
+		}
+
+		/** @brief Makes a deletion that is done a step that can be undone. */
+		void RecordDeletion(const std::shared_ptr<Deletion> &deletion, EditorContext *context)
+		{
+			if (deletion->rows.empty() && deletion->items.empty())
+				return;
+			EditorHistory::Command command;
+			const size_t count = deletion->rows.size() + deletion->items.size();
+			command.label = "Delete " + std::to_string(count) + " item" + (count == 1 ? "" : "s");
+			for (const RowCopy &row : deletion->rows)
+				command.bytes += AirportEdit::SizeOf(row.row);
+			command.bytes += deletion->items.size() * sizeof(ItemCopy);
+			command.undo = [deletion]() { return RestoreRows(*deletion) && RestoreItems(*deletion); };
+			command.redo = [deletion, context]() { return EraseRows(*deletion) && RemoveItems(*deletion, context); };
+			EditorHistory::Push(std::move(command));
 		}
 	}
 
@@ -603,6 +644,8 @@ namespace SceneryEditorX::EditorTools
 							s.box.mode = s.pressMode;
 						}
 					}
+					else if (const uint32_t aircraft = TrafficOverlay::GetHoveredAircraft())
+						TrafficPlayer::Select(aircraft);
 					else
 					{
 						int x = 0, y = 0;
@@ -768,8 +811,8 @@ namespace SceneryEditorX::EditorTools
 	bool GetFrameBox(ViewFraming::Box &box)
 	{
 		box = ViewFraming::Box();
-		// A problem picked in the TRAFFIC panel, until something else is selected
-		if (EditorTraffic::GetFrameBox(box))
+		// An aircraft or a problem picked in the TRAFFIC panel, until something else is selected
+		if (TrafficPlayer::GetFrameBox(box) || EditorTraffic::GetFrameBox(box))
 			return true;
 		// Working on nodes: the picked nodes, not the whole shape (a modeling package's vertex level)
 		std::vector<XPlane::Point2> nodes;
@@ -802,11 +845,7 @@ namespace SceneryEditorX::EditorTools
 		if (targets.empty())
 			return false;
 
-		auto deletion = std::make_shared<Deletion>();
-		deletion->airport = EditorAirports::GetDocument();
-		deletion->airportId = deletion->airport ? deletion->airport->airport.id : std::string();
-		deletion->project = EditorProjects::GetDocument();
-
+		const std::shared_ptr<Deletion> deletion = BeginDeletion();
 		std::vector<uint64_t> entities;
 		for (const Target &target : targets)
 		{
@@ -870,19 +909,23 @@ namespace SceneryEditorX::EditorTools
 		if (destroyed > 0)
 			EDITOR_WARN_TAG(LOG_TAG, "Deleted {} scene entit{} (not undoable: only airport rows and project items are)", destroyed, destroyed == 1 ? "y" : "ies");
 
-		if (!deletion->rows.empty() || !deletion->items.empty())
-		{
-			EditorHistory::Command command;
-			const size_t count = deletion->rows.size() + deletion->items.size();
-			command.label = "Delete " + std::to_string(count) + " item" + (count == 1 ? "" : "s");
-			for (const RowCopy &row : deletion->rows)
-				command.bytes += AirportEdit::SizeOf(row.row);
-			command.bytes += deletion->items.size() * sizeof(ItemCopy);
-			command.undo = [deletion]() { return RestoreRows(*deletion) && RestoreItems(*deletion); };
-			command.redo = [deletion, context]() { return EraseRows(*deletion) && RemoveItems(*deletion, context); };
-			EditorHistory::Push(std::move(command));
-		}
+		RecordDeletion(deletion, context);
 		return rowsErased || itemsRemoved || destroyed > 0;
+	}
+
+	bool DeleteRow(EditorContext *context, const XPlane::AirportElementKind kind, const uint32_t index)
+	{
+		const std::shared_ptr<Deletion> deletion = BeginDeletion();
+		if (!deletion->airport)
+			return false;
+		AirportEdit::Snapshot row = AirportEdit::Capture(deletion->airport->airport, kind, index);
+		if (std::holds_alternative<std::monostate>(row))
+			return false;
+		deletion->rows.push_back({ kind, index, std::move(row) });
+		EditorSelection::Clear(context);
+		const bool erased = EraseRows(*deletion);
+		RecordDeletion(deletion, context);
+		return erased;
 	}
 
 	void Escape(EditorContext *context)

@@ -40,12 +40,16 @@
 #include "editor_scene.h"
 #include "editor_selection.h"
 #include "editor_tools.h"
+#include "editor_traffic.h"
+#include "editor_ui.h"
 #include "editor_visibility.h"
 #include "facade_authoring.h"
 #include "facade_tool.h"
 #include "node_tool.h"
 #include "selection_bounds.h"
 #include "sign_placement.h"
+#include "traffic_models.h"
+#include "traffic_player.h"
 #include "transform_tool.h"
 #include "viewport_gizmo.h"
 #include "viewport_menus.h"
@@ -66,6 +70,7 @@
 #include <optional>
 #include <unordered_set>
 #include <SceneryEditorX/logging/logging.hpp>
+#include <SceneryEditorX/renderer/font/font_awesome.h>
 #include <SceneryEditorX/renderer/gbuffer.h>
 #include <SceneryEditorX/renderer/renderer.h>
 #include <SceneryEditorX/renderer/gpu_scene.h>
@@ -198,6 +203,7 @@ namespace SceneryEditorX::ToolsSelfTest
 			SignKit,
 			SignEnd,
 			SignClick,
+			Traffic,
 			Finish,
 			Showcase,
 			ShowcaseSpline,
@@ -390,6 +396,28 @@ namespace SceneryEditorX::ToolsSelfTest
 			size_t kitSignsBefore = 0;				// The airport's signs before the sign the kit can't show
 			std::string kitUnshowable;				// Sign text the kit can't show
 			uint64_t kitHistory = 0;				// EditorHistory's revision before a PROPERTIES edit
+
+			// Airport traffic (issue 145): --traffic-selftest
+			bool trafficOnly = false;
+			int trafficPhase = 0;
+			int trafficFrames = 0;
+			std::optional<ViewportCamera::Rig> trafficRig;	// The view before (put back after)
+			XPlane::TrafficScenario trafficScenario;		// The panel's before (put back after)
+			TrafficPlayer::Options trafficOptions;
+			double trafficSpeed = 1.0;
+			size_t trafficItems = 0;				// Project items before
+			uint64_t trafficRun = 0;				// The run's fingerprint at the time that is jumped back to
+			uint32_t trafficAircraft = 0;			// The one that is clicked
+			double trafficSeconds = 0.0;			// Where the run was at the last look
+			uint64_t trafficAirport = 0;			// EditorTraffic's airport revision before an edit
+			AirportEdit::Snapshot trafficRow;		// The ramp start before it is moved
+			EditorTraffic::Overlays trafficOverlays;		// The panel's before (put back after)
+			std::string trafficPicked;				// The airline picked before (put back after)
+			std::vector<XPlane::AirlineTraffic> trafficAirlines;
+			std::string trafficAirline;				// The one that is looked at
+			uint32_t trafficRamp = 0;				// Its ramp start that is edited
+			size_t trafficProblems = 0;				// What the checks found before
+			size_t trafficRampStarts = 0;			// How many there were before one is deleted
 		};
 
 		State &S()
@@ -856,6 +884,13 @@ namespace SceneryEditorX::ToolsSelfTest
 					return point;
 			}
 			return std::nullopt;
+		}
+
+		/** @brief The run is there, plays, has aircraft and went on since the last look. */
+		bool IsTrafficGoingOn(const State &s)
+		{
+			const XPlane::TrafficPlayback &playback = TrafficPlayer::GetPlayback();
+			return TrafficPlayer::HasRun() && playback.IsPlaying() && playback.GetSeconds() > s.trafficSeconds && !TrafficPlayer::GetAircraft().empty();
 		}
 
 		/* @brief Starts a scripted left click (Step::SignClick); next comes a few frames after it is let go. */
@@ -1364,6 +1399,11 @@ namespace SceneryEditorX::ToolsSelfTest
 		S().signOnly = true;
 	}
 
+	void EnableTrafficTests()
+	{
+		S().trafficOnly = true;
+	}
+
 	bool IsEnabled()
 	{
 		return S().enabled;
@@ -1400,7 +1440,7 @@ namespace SceneryEditorX::ToolsSelfTest
 					const ProjectFile::ProjectDocument *project = EditorProjects::GetDocument();
 					s.hadRecovery = project && project->GetRecovery().has_value();
 					EDITOR_INFO_TAG(LOG_TAG, "Scene settled after {} frames: starting", s.frames);
-					s.step = s.signOnly ? Step::SignBegin : (s.gizmoOnly ? Step::GizmoBegin : Step::Pick);
+					s.step = s.trafficOnly ? Step::Traffic : (s.signOnly ? Step::SignBegin : (s.gizmoOnly ? Step::GizmoBegin : Step::Pick));
 				}
 				break;
 			}
@@ -4027,7 +4067,7 @@ namespace SceneryEditorX::ToolsSelfTest
 				}
 				EDITOR_INFO_TAG(LOG_TAG, "Box over the middle of the image: {} entities -> {} selectable targets", ids.size(), targets.size());
 				Check(!targets.empty(), "box selection finds targets");
-				s.step = Step::Finish;
+				s.step = Step::Traffic;
 				break;
 			}
 
@@ -5221,6 +5261,439 @@ namespace SceneryEditorX::ToolsSelfTest
 					EditorCamera::SetRig(*s.signRig);
 				s.wait = 10;
 				s.step = Step::Finish;
+				break;
+			}
+
+			case Step::Traffic:
+			{
+				// Aircraft that land, taxi, park and leave (TrafficPlayer): clicked, edited under while they move, and
+				// taken back in time. The ramp start that is moved goes back with an undo
+				constexpr double TIME = 900.0;		// Of the run: some come and some go by then
+				XPlane::AirportDocument *airport = EditorAirports::GetDocument();
+				const XPlane::TrafficPlayback &playback = TrafficPlayer::GetPlayback();
+				const ProjectFile::ProjectDocument *project = EditorProjects::GetDocument();
+				const size_t items = project ? project->GetProject().CountItems() : 0;
+				if (!airport || TrafficPlayer::HasRun() != (s.trafficPhase > 0))
+				{
+					if (s.trafficPhase > 0)
+						Check(false, "traffic: the run and its airport stay while it is checked");
+					s.step = Step::Finish;
+					break;
+				}
+				switch (s.trafficPhase)
+				{
+					case 0:
+					{
+						ViewportCamera::Rig rig;
+						if (EditorCamera::GetRig(rig))
+							s.trafficRig = rig;
+						s.trafficScenario = TrafficPlayer::GetScenario();
+						s.trafficOptions = TrafficPlayer::GetOptions();
+						s.trafficSpeed = playback.GetSpeed();
+						s.trafficItems = items;
+						s.trafficPicked = EditorTraffic::GetSelectedAirline();
+						s.trafficOverlays = EditorTraffic::GetOverlays();
+						EditorTraffic::GetOverlays().airlines = EditorTraffic::GetOverlays().oneAirline = false;	// Every aircraft shows
+						TrafficPlayer::GetScenario() = {};
+						TrafficPlayer::GetScenario().arrivalsPerHour = TrafficPlayer::GetScenario().departuresPerHour = 20;
+						TrafficPlayer::GetOptions() = {};
+						EditorSelection::Clear(context);
+						TrafficPlayer::SeekTo(TIME);
+						s.trafficFrames = 0;
+						s.trafficPhase = 1;
+						s.wait = 2;
+						break;
+					}
+
+					case 1:
+					{
+						if (TrafficPlayer::GetNothingToRun())
+						{
+							EDITOR_INFO_TAG(LOG_TAG, "Traffic: {} has no taxi routes from a ramp start to a runway, so aircraft aren't checked here", airport->airport.id);
+							s.trafficPhase = 9;
+							break;
+						}
+						if (playback.IsWorking() && ++s.trafficFrames < 3000)
+							break;
+						Check(playback.GetSeconds() == TIME && !TrafficPlayer::GetAircraft().empty(), std::format("traffic: a jump to 15:00 of a run gets there, with {} aircraft",
+							TrafficPlayer::GetAircraft().size()));
+						s.trafficRun = playback.GetRun().GetFingerprint();
+						// One that taxis, seen from above, best
+						for (const TrafficPlayer::Shown &shown : TrafficPlayer::GetAircraft())
+						{
+							const bool taxis = shown.phase == XPlane::TrafficPhase::TaxiOut || shown.phase == XPlane::TrafficPhase::TaxiIn;
+							if (s.trafficAircraft == 0 || taxis)
+								s.trafficAircraft = shown.id;
+							if (taxis)
+								break;
+						}
+						s.trafficFrames = 0;
+						s.trafficPhase = 2;
+						break;
+					}
+
+					case 2:
+					{
+						// Its model loads
+						if (!TrafficModels::IsDrawn(s.trafficAircraft) && ++s.trafficFrames < 900)
+							break;
+						if (!TrafficModels::IsDrawn(s.trafficAircraft))
+							EDITOR_INFO_TAG(LOG_TAG, "Traffic: the library has no model for #{}: its flat shape is checked", s.trafficAircraft);
+						TrafficPlayer::Select(s.trafficAircraft);
+						TrafficPlayer::Follow(true);
+						s.trafficPhase = 3;
+						s.wait = 5;
+						break;
+					}
+
+					case 3:
+					{
+						// Followed, it is in the middle of the view: let go again, seen from high up, and clicked
+						TrafficPlayer::Select(0);
+						ViewportCamera::Rig rig;
+						if (EditorCamera::GetRig(rig))
+						{
+							rig.pitch = -1.3;
+							EditorCamera::SetRig(rig);
+						}
+						s.trafficPhase = 4;
+						s.wait = 30;
+						break;
+					}
+
+					case 4:
+					{
+						const auto shown = std::ranges::find_if(TrafficPlayer::GetAircraft(), [&](const TrafficPlayer::Shown &other) { return other.id == s.trafficAircraft; });
+						ViewportCamera::Rig rig;
+						ImVec2 at;
+						const bool seen = shown != TrafficPlayer::GetAircraft().end() && EditorCamera::GetRig(rig) && view.WorldToScreen(rig.pivot, at);
+						Check(seen && std::hypot(rig.pivot.x - shown->position.x, rig.pivot.z - shown->position.z) < 60.0, "traffic: the camera goes to the aircraft it follows");
+						s.trafficPhase = seen ? 5 : 6;
+						if (seen)
+							StartSignClick(s, Pixel(at), Step::Traffic);
+						break;
+					}
+
+					case 5:
+					{
+						Check(TrafficPlayer::GetSelected() == s.trafficAircraft, std::format("traffic: a click on #{} picks it (picked #{})", s.trafficAircraft, TrafficPlayer::GetSelected()));
+						Check(EditorSelection::IsEmpty(), "traffic: ... and selects nothing of the scenery");
+						s.trafficPhase = 6;
+						break;
+					}
+
+					case 6:
+					{
+						// Played on, with a ramp start moved meanwhile
+						TrafficPlayer::SetSpeed(20.0);
+						TrafficPlayer::Play();
+						s.trafficSeconds = playback.GetSeconds();
+						s.trafficAirport = EditorTraffic::GetAirportRevision();
+						s.trafficPhase = 7;
+						s.wait = 20;
+						break;
+					}
+
+					case 7:
+					{
+						Check(IsTrafficGoingOn(s), "traffic: the run plays");
+						s.trafficSeconds = playback.GetSeconds();
+						s.trafficRow = AirportEdit::Capture(airport->airport, AirportElementKind::Startup, 0);
+						EditorSelection::Select(context, Target::ForElement(AirportElementKind::Startup, 0));
+						Check(TransformTool::TransformSelection(4.0, 0.0, 0.0, 1.0), "traffic: a ramp start is moved while aircraft move");
+						s.trafficPhase = 8;
+						s.wait = 20;
+						break;
+					}
+
+					case 8:
+					{
+						Check(EditorTraffic::GetAirportRevision() != s.trafficAirport && IsTrafficGoingOn(s), "traffic: ... and the run goes on at the edited airport");
+						s.trafficAirport = EditorTraffic::GetAirportRevision();
+						s.trafficSeconds = playback.GetSeconds();
+						EditorHistory::Undo();
+						double latitude = 0.0, longitude = 0.0;
+						const XPlane::AptStartup *before = std::get_if<XPlane::AptStartup>(&s.trafficRow);
+						Check(before && AirportEdit::GetPlacement(airport->airport, AirportElementKind::Startup, 0, latitude, longitude) &&
+							latitude == before->latitude && longitude == before->longitude, "traffic: undo puts the ramp start back bit for bit");
+						s.trafficPhase = 10;
+						s.wait = 20;
+						break;
+					}
+
+					case 10:
+					{
+						Check(EditorTraffic::GetAirportRevision() != s.trafficAirport && IsTrafficGoingOn(s), "traffic: ... and the run goes on after the undo");
+						TrafficPlayer::Pause();
+						TrafficPlayer::SeekTo(TIME);
+						s.trafficFrames = 0;
+						s.trafficPhase = 11;
+						s.wait = 2;
+						break;
+					}
+
+					case 11:
+					{
+						if (playback.IsWorking() && ++s.trafficFrames < 3000)
+							break;
+						Check(playback.GetSeconds() == TIME && playback.GetRun().GetFingerprint() == s.trafficRun, "traffic: back at 15:00 everything is as it was before the edits");
+						Check(items == s.trafficItems, "traffic: the aircraft on show are no items of the project");
+						s.trafficPhase = EditorTraffic::GetAirlines().empty() ? 9 : 12;
+						if (s.trafficPhase == 9)
+							EDITOR_INFO_TAG(LOG_TAG, "Traffic: no ramp start of {} lists an airline, so airlines aren't checked here", airport->airport.id);
+						break;
+					}
+
+					case 12:
+					{
+						// Aircraft fly for the airlines of the ramp starts, and one of them can be shown alone
+						const std::vector<XPlane::AptStartup> &startups = airport->airport.startups;
+						size_t own = 0, wrong = 0;
+						s.trafficAirline.clear();
+						for (const XPlane::TrafficAircraft &aircraft : playback.GetRun().GetAircraft())
+						{
+							if (aircraft.phase != XPlane::TrafficPhase::Parked || aircraft.airline.empty() || aircraft.choice != XPlane::RampChoice::Own)
+								continue;
+							const std::vector<std::string> codes = XPlane::GetAirlineCodes(startups[static_cast<size_t>(aircraft.rampStart)].airlines);
+							++(std::ranges::find(codes, aircraft.airline) != codes.end() ? own : wrong);
+							if (s.trafficAirline.empty())
+							{
+								s.trafficAirline = aircraft.airline;
+								s.trafficRamp = static_cast<uint32_t>(aircraft.rampStart);
+								s.trafficAircraft = aircraft.id;
+							}
+						}
+						Check(own > 0 && wrong == 0, std::format("traffic: {} aircraft are parked at ramp starts that list their airline, {} at one that doesn't", own, wrong));
+						if (s.trafficAirline.empty())
+						{
+							s.trafficPhase = 9;
+							break;
+						}
+						EditorTraffic::SelectAirline(s.trafficAirline);
+						EditorTraffic::GetOverlays().airlines = EditorTraffic::GetOverlays().oneAirline = true;
+						// One of another airline that has a way to go stays picked
+						for (const XPlane::TrafficAircraft &aircraft : playback.GetRun().GetAircraft())
+						{
+							if (aircraft.airline != s.trafficAirline && !playback.GetRun().GetWayAhead(aircraft).empty())
+								TrafficPlayer::Select(aircraft.id);
+						}
+						s.trafficPhase = 13;
+						s.wait = 5;
+						break;
+					}
+
+					case 13:
+					{
+						const std::vector<TrafficPlayer::Shown> &shown = TrafficPlayer::GetAircraft();
+						Check(!shown.empty() && std::ranges::all_of(shown, [&](const TrafficPlayer::Shown &aircraft) { return aircraft.airline == s.trafficAirline; }),
+							std::format("traffic: only the {} aircraft of {} show when it is picked alone", shown.size(), s.trafficAirline));
+						const bool hidden = std::ranges::any_of(TrafficPlayer::GetWaysAhead(), [&](const TrafficPlayer::Way &way)
+						{
+							const XPlane::TrafficAircraft *aircraft = playback.GetRun().Find(way.aircraft);
+							return !aircraft || aircraft->airline != s.trafficAirline;
+						});
+						Check(!hidden, "traffic: ... and no way of an aircraft that doesn't, though one is picked");
+						EditorTraffic::GetOverlays().airlines = EditorTraffic::GetOverlays().oneAirline = false;
+
+						s.trafficRow = AirportEdit::Capture(airport->airport, AirportElementKind::Startup, s.trafficRamp);
+						s.trafficProblems = EditorTraffic::GetProblems().size();
+						EditorSelection::Select(context, EditorSelection::Target::ForElement(AirportElementKind::Startup, s.trafficRamp));
+						s.trafficPhase = 17;
+						s.wait = 5;
+						break;
+					}
+
+					case 17:
+					{
+						// Its ramp start's airlines are typed over in PROPERTIES, with a code that isn't one
+						ImGuiWindow *panel = ImGui::FindWindowByName("PROPERTIES###Properties");
+						const ImGuiID grid = panel ? panel->GetID("##AirportElement") : 0;
+						const ImGuiTable *table = grid ? ImGui::TableFindByID(grid) : nullptr;
+						const bool shown = table && table->LastFrameActive >= ImGui::GetFrameCount() - 1;
+						Check(shown, "traffic: PROPERTIES shows the ramp start");
+						if (!shown)
+						{
+							s.trafficPhase = 9;
+							break;
+						}
+						ImGui::ActivateItemByID(ImGui::GetIDWithSeed("##Value", nullptr, ImGui::GetIDWithSeed("Airlines", nullptr, grid)));
+						s.trafficPhase = 18;
+						s.wait = 3;
+						break;
+					}
+
+					case 18:
+					{
+						ImGui::GetIO().AddInputCharactersUTF8("zz");
+						s.trafficPhase = 19;
+						s.wait = 5;
+						break;
+					}
+
+					case 19:
+					{
+						ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+						ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+						s.trafficPhase = 14;
+						s.wait = 20;
+						break;
+					}
+
+					case 14:
+					{
+						Check(airport->airport.startups[s.trafficRamp].airlines == "zz", "traffic: the ramp start's airlines are typed over in PROPERTIES");
+						const bool found = std::ranges::any_of(EditorTraffic::GetProblems(), [&](const XPlane::TrafficProblem &problem)
+						{
+							return problem.check == XPlane::TrafficCheck::AirlineCode && !problem.points.empty() &&
+								std::ranges::any_of(problem.elements, [&](const XPlane::TrafficElement &element) { return element.kind == XPlane::TrafficElement::Kind::RampStart && element.index == s.trafficRamp; });
+						});
+						Check(found, "traffic: a two-letter airline code at a ramp start is found, with a marker there");
+						const XPlane::TrafficAircraft *parked = playback.GetRun().Find(s.trafficAircraft);
+						Check(!parked || parked->rampStart != static_cast<int>(s.trafficRamp), std::format("traffic: ... and the {} aircraft there is gone", s.trafficAirline));
+						EditorHistory::Undo();
+						const XPlane::AptStartup *before = std::get_if<XPlane::AptStartup>(&s.trafficRow);
+						Check(before && airport->airport.startups[s.trafficRamp].airlines == before->airlines, "traffic: undo gives the ramp start its airlines back");
+						s.trafficPhase = 20;
+						s.wait = 5;
+						break;
+					}
+
+					case 20:
+					{
+						// Something else is typed over its airlines, and then they are again
+						const ImGuiWindow *panel = ImGui::FindWindowByName("PROPERTIES###Properties");
+						const ImGuiID grid = panel ? const_cast<ImGuiWindow *>(panel)->GetID("##AirportElement") : 0;
+						ImGui::ActivateItemByID(ImGui::GetIDWithSeed("##Value", nullptr, ImGui::GetIDWithSeed("Airlines", nullptr, grid)));
+						s.trafficPhase = 21;
+						s.wait = 3;
+						break;
+					}
+
+					case 21:
+					{
+						ImGui::GetIO().AddInputCharactersUTF8("q");
+						s.trafficPhase = 25;
+						s.wait = 5;
+						break;
+					}
+
+					case 25:
+					{
+						const XPlane::AptStartup *before = std::get_if<XPlane::AptStartup>(&s.trafficRow);
+						Check(airport->airport.startups[s.trafficRamp].airlines == "q", "traffic: the ramp start's airlines are typed over once more");
+						ImGui::GetIO().AddKeyEvent(ImGuiKey_Backspace, true);
+						ImGui::GetIO().AddKeyEvent(ImGuiKey_Backspace, false);
+						if (before)
+							ImGui::GetIO().AddInputCharactersUTF8(before->airlines.c_str());
+						s.trafficPhase = 22;
+						s.wait = 5;
+						break;
+					}
+
+					case 22:
+					{
+						ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, true);
+						ImGui::GetIO().AddKeyEvent(ImGuiKey_Enter, false);
+						s.trafficPhase = 23;
+						s.wait = 5;
+						break;
+					}
+
+					case 23:
+					{
+						const XPlane::AptStartup *typed = std::get_if<XPlane::AptStartup>(&s.trafficRow);
+						const bool same = typed && airport->airport.startups[s.trafficRamp] == *typed;
+						const bool redone = EditorHistory::Redo() && airport->airport.startups[s.trafficRamp].airlines == "zz";
+						Check(same && redone, "traffic: ... and typing them back is no edit: the undone one can still be redone");
+						if (!redone)		// Then it is changed as if it had been
+						{
+							EditChanges::ChangeSet changes = EditChanges::Begin();
+							const AirportEdit::Snapshot was = AirportEdit::Capture(airport->airport, AirportElementKind::Startup, s.trafficRamp);
+							airport->airport.startups[s.trafficRamp].airlines = "zz";
+							changes.rows.push_back({ AirportElementKind::Startup, s.trafficRamp, was, AirportEdit::Capture(airport->airport, AirportElementKind::Startup, s.trafficRamp), true });
+							EditChanges::Record("Edit ramp start", std::move(changes));
+						}
+						// Then the ramp start is deleted in PROPERTIES
+						s.trafficRampStarts = airport->airport.startups.size();
+						if (ImGuiWindow *panel = ImGui::FindWindowByName("PROPERTIES###Properties"))
+							ImGui::ActivateItemByID(panel->GetID(EditorUI::IconLabel(SEDX_ICON_TRASH, "Delete").c_str()));
+						s.trafficPhase = 24;
+						s.wait = 20;
+						break;
+					}
+
+					case 24:
+					{
+						const std::vector<XPlane::AptStartup> &startups = airport->airport.startups;
+						Check(startups.size() + 1 == s.trafficRampStarts, "traffic: Delete in PROPERTIES removes the ramp start");
+						const XPlane::AptStartup *before = std::get_if<XPlane::AptStartup>(&s.trafficRow);
+						XPlane::AptStartup edited = before ? *before : XPlane::AptStartup();
+						edited.airlines = "zz";
+						const bool back = EditorHistory::Undo() && startups.size() == s.trafficRampStarts && startups[s.trafficRamp] == edited;
+						Check(back, "traffic: ... undo brings it back where it was");
+						const bool restored = back && EditorHistory::Undo() && before && startups[s.trafficRamp] == *before;
+						Check(restored, "traffic: ... and the undo before that changes that one, not the one after it");
+						s.trafficPhase = restored ? 15 : 9;
+						s.wait = 20;
+						break;
+					}
+
+					case 15:
+					{
+						Check(EditorTraffic::GetProblems().size() == s.trafficProblems, "traffic: ... and the checks find what they did before");
+						// Less traffic for an airline starts the run over
+						s.trafficAirlines = EditorTraffic::GetAirlineTraffic();
+						EditorTraffic::SetAirlineTraffic({ s.trafficAirline, 0, {} });
+						s.trafficPhase = 16;
+						s.wait = 5;
+						break;
+					}
+
+					case 16:
+					{
+						const std::vector<XPlane::TrafficAirline> airlines = playback.GetRun().GetAirlines();
+						const auto none = std::ranges::find(airlines, s.trafficAirline, &XPlane::TrafficAirline::code);
+						Check(none != airlines.end() && none->share == 0.0 && playback.GetSeconds() == 0.0 &&
+							std::ranges::none_of(playback.GetRun().GetAircraft(), [&](const XPlane::TrafficAircraft &aircraft) { return aircraft.airline == s.trafficAirline; }),
+							std::format("traffic: without a share of the traffic {} has no aircraft in a new run", s.trafficAirline));
+						// Its aircraft are numbered from 1 again: other ones than those that had the models
+						size_t right = 0, wrongModel = 0, known = 0;		// Known: the library has an object for them
+						for (const TrafficPlayer::Shown &aircraft : TrafficPlayer::GetAircraft())
+						{
+							const std::string model = TrafficModels::GetModel(aircraft.id);
+							const std::vector<std::string> objects = XPlane::GetAircraftObjects(aircraft.type, aircraft.operation, aircraft.airline);
+							const auto first = std::ranges::find_if(objects, [](const std::string &object) { return !XPlane::LibraryManager::Resolve(object).empty(); });
+							known += first != objects.end() ? 1 : 0;
+							if (!model.empty())
+								++(first != objects.end() && *first == model ? right : wrongModel);
+						}
+						Check((right > 0 || known == 0) && wrongModel == 0, std::format("traffic: {} aircraft of the new run show as what they are, {} as another one", right, wrongModel));
+						EditorTraffic::SetAirlineTraffic({ s.trafficAirline, 100, {} });
+						for (const XPlane::AirlineTraffic &traffic : s.trafficAirlines)
+							EditorTraffic::SetAirlineTraffic(traffic);
+						s.trafficPhase = 9;
+						break;
+					}
+
+					default:
+					{
+						TrafficPlayer::Pause();
+						TrafficPlayer::Reset();
+						Check(!TrafficPlayer::HasRun() && TrafficPlayer::GetAircraft().empty() && !TrafficModels::IsDrawn(s.trafficAircraft), "traffic: a reset takes the aircraft out of the scene");
+						TrafficPlayer::GetScenario() = s.trafficScenario;
+						TrafficPlayer::GetOptions() = s.trafficOptions;
+						TrafficPlayer::SetSpeed(s.trafficSpeed);
+						EditorTraffic::GetOverlays() = s.trafficOverlays;
+						EditorTraffic::SelectAirline(s.trafficPicked);
+						EditorSelection::Clear(context);
+						if (s.trafficRig)
+							EditorCamera::SetRig(*s.trafficRig);
+						s.trafficPhase = 0;
+						s.wait = 10;
+						s.step = Step::Finish;
+						break;
+					}
+				}
 				break;
 			}
 
