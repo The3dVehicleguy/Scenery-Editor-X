@@ -7,8 +7,8 @@
 #
 # Checks the Debug configuration unless --release is given; with paths, only the sources matching one of them.
 #
-# Needs git, cmake (it runs cmake/patch_xmath.cmake), libcurl's and zlib's headers (libcurl4-openssl-dev and zlib1g-dev
-# on Linux, the macOS SDK's own, mingw-w64-ucrt-x86_64-curl in MSYS2) and the submodules SDL, entt, json and libconfig.
+# Needs git, libcurl's and zlib's headers (libcurl4-openssl-dev and zlib1g-dev on Linux, the macOS SDK's own,
+# mingw-w64-ucrt-x86_64-curl in MSYS2) and the submodules SDL, entt, json and libconfig.
 # The other libraries' headers are fetched once, at the versions vcpkg and the Vulkan SDK have them. The
 # editor-syntax workflow (.github/workflows/editor-syntax.yml) runs it on Linux and macOS.
 #
@@ -80,13 +80,12 @@ fetch fmt fmtlib/fmt 12.2.1 include
 fetch spdlog gabime/spdlog v1.17.0 include
 fetch portable-file-dialogs samhocevar/portable-file-dialogs 0.1.0
 fetch stb nothings/stb 2c980bb59875b0d32144a71867fbdebb2f77cd20
-# CMakeLists.txt takes xMath's main branch too, and patches it the same way. The commit it is at now is fetched, so that
-# a copy from an earlier run doesn't stay behind; without a network that copy is used.
+# CMakeLists.txt takes xMath's main branch too. The commit it is at now is fetched, so that a copy from an earlier run
+# doesn't stay behind; without a network that copy is used.
 xmath_commit=$(git ls-remote https://github.com/The3dVehicleguy/xMath.git refs/heads/main 2>/dev/null | cut -f1) || true
 if [ -n "$xmath_commit" ] || [ ! -f "$DEPS/xmath.ref" ]; then
 	fetch xmath The3dVehicleguy/xMath "${xmath_commit:-main}"
 fi
-cmake -DXMATH_DIR="$DEPS/xmath" -P cmake/patch_xmath.cmake
 
 # The Vulkan SDK's layout: volk/volk.h, vma/vk_mem_alloc.h, slang/slang.h
 mkdir -p "$WORK/sdk/volk" "$WORK/sdk/vma" "$WORK/sdk/slang"
