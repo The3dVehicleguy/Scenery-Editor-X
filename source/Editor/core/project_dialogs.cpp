@@ -124,11 +124,16 @@ namespace SceneryEditorX::ProjectDialogs
 			struct Result
 			{
 				std::vector<MeshPackReport> tiles;	// Those written, one after the other
+				size_t restored = 0;		// The last ones of them, from an earlier export: the edits no longer reach them
+				std::vector<std::string> missing;	// Tiles without any terrain to edit
+				std::vector<std::string> kept;		// Why tiles of an earlier export stayed as they were
+				bool nothing = false;		// The edits reach no tile, and the pack has none of an earlier export
 				XPlane::TileKinds kinds;	// The tiles it shares with other packs, for its place in scenery_packs.ini
 				std::string error;			// Why it stopped; the tiles written before that are whole and stay
 			};
 
 			std::vector<std::pair<int, int>> tiles;		// Latitude and longitude of their south-west corners
+			bool wholePack = false;			// The tiles are all the edits reach: the pack's others are written without them
 			std::string project;			// Uuid of the project whose edits go in; empty: the tiles as they are
 			std::shared_ptr<const XPlane::TerrainHeightStack> heights;
 			fs::path folder;
@@ -151,6 +156,7 @@ namespace SceneryEditorX::ProjectDialogs
 			int startupExportFrames = 0;
 			std::unique_ptr<MeshExport> mesh;
 			MeshExportStatus meshStatus;
+			bool projectAsked = false;		// --project
 
 			fs::path mountedXPlane;
 			fs::path mountedProject;
@@ -308,15 +314,34 @@ namespace SceneryEditorX::ProjectDialogs
 			MeshExport::Result result = done->job.get();
 			MeshExportStatus &status = S().meshStatus;
 			status = MeshExportStatus();
+			const auto add = [&status](const std::string &text) { status.text += (status.text.empty() ? "" : "\n") + text; };
+			const auto warn = [&status, &add](const std::string &text)
+			{
+				status.failed = true;
+				add(text);
+			};
+			if (result.nothing)
+			{
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export to {}: the project's shown layers don't change the terrain", VFS::ToUtf8(done->folder));
+				warn(Tr("The project's shown layers don't change the terrain"));
+				return;
+			}
 			if (!result.error.empty())
 			{
 				if (done->cancel)
 					EDITOR_INFO_TAG(LOG_TAG, "Mesh export to {} stopped as the editor closes: {}", VFS::ToUtf8(done->folder), result.error);
 				else
 					EDITOR_ERROR_TAG(LOG_TAG, "Mesh export to {} failed: {}", VFS::ToUtf8(done->folder), result.error);
-				status.failed = true;
-				status.text = result.error;
+				warn(result.error);
+				if (!result.tiles.empty())
+					add(TrNF("{} tile was written before that", "{} tiles were written before that", static_cast<std::int64_t>(result.tiles.size())));
 			}
+			for (const std::string &tile : result.missing)
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the project's edits reach the tile {}, which no scenery pack has terrain for: left out", tile);
+			for (const std::string &reason : result.kept)
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: a tile the edits no longer reach stays as it was exported before: {}", reason);
+			if (result.restored > 0)
+				EDITOR_INFO_TAG(LOG_TAG, "Mesh export: the last {} tile(s) below were exported before and are written without edits now: no shown layer reaches them any more", result.restored);
 			for (const MeshPackReport &report : result.tiles)
 			{
 				EDITOR_INFO_TAG(LOG_TAG, "Exported the terrain of {} to {}: {} patches, {} triangles, {} rasters, {} objects, {} polygons, {} roads ({:.1f} MB), {} art files, {} files written{}",
@@ -331,7 +356,11 @@ namespace SceneryEditorX::ProjectDialogs
 					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: {}", warning);
 			}
 			if (result.tiles.empty())
+			{
+				for (const std::string &reason : result.kept)
+					warn(reason);
 				return;
+			}
 			if (done->heights)
 			{
 				// --export-mesh writes the one tile it is given: the ground of the next one ends in a step at its edge
@@ -343,7 +372,20 @@ namespace SceneryEditorX::ProjectDialogs
 				}
 			}
 			if (!status.failed)
-				status.text = TrNF("{} tile written to {}", "{} tiles written to {}", result.tiles.size(), result.tiles.size(), VFS::ToUtf8(done->folder.filename()));
+				add(TrNF("{} tile written to {}", "{} tiles written to {}", static_cast<std::int64_t>(result.tiles.size()), VFS::ToUtf8(done->folder.filename())));
+			if (result.restored > 0)
+				add(TrNF("{} tile has the original terrain again, since no shown layer reaches it any more", "{} tiles have the original terrain again, since no shown layer reaches them any more",
+					static_cast<std::int64_t>(result.restored)));
+			if (!result.missing.empty())
+			{
+				std::string names;
+				for (const std::string &tile : result.missing)
+					names += (names.empty() ? "" : ", ") + tile;
+				// TRANSLATORS: {} is one or more tiles, "+40-072, +40-071"
+				add(TrF("Left out, since X-Plane has no terrain there: {}", names));
+			}
+			for (const std::string &reason : result.kept)
+				warn(reason);
 
 			// X-Plane would put a new pack above the airports, and leave out everything below a tile's terrain
 			if (done->xplaneRoot.empty())
@@ -362,11 +404,6 @@ namespace SceneryEditorX::ProjectDialogs
 			{
 				error = exception.what();	// Out of memory for a tile the job couldn't read either, for one
 			}
-			const auto warn = [&status](const std::string &text)
-			{
-				status.failed = true;
-				status.text += (status.text.empty() ? "" : "\n") + text;
-			};
 			if (!listed)
 			{
 				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: not listed in scenery_packs.ini ({}); X-Plane would put it above the airports and hide them", error);
@@ -405,6 +442,14 @@ namespace SceneryEditorX::ProjectDialogs
 				// --project: its edits belong in the tile, so it has to be open
 				if (!EditorProjects::GetWaitingProject().empty())
 					return;
+				if (S().projectAsked && mesh->project.empty() && !EditorProjects::GetDocument())
+				{
+					// The tile without them would be taken for someone else's by the next export
+					EDITOR_ERROR_TAG(LOG_TAG, "Mesh export to {} failed: the project whose edits belong in it couldn't be opened", VFS::ToUtf8(mesh->folder));
+					S().meshStatus = { false, true, Tr("No project is open") };
+					mesh.reset();
+					return;
+				}
 				if (ProjectDocument *document = EditorProjects::GetDocument(); document && mesh->project.empty())
 				{
 					mesh->project = document->GetProject().info.uuid;
@@ -418,7 +463,8 @@ namespace SceneryEditorX::ProjectDialogs
 				options.project = mesh->project;
 				if (IsInCustomScenery(mesh->folder))
 					mesh->xplaneRoot = XPlaneRoot();
-				mesh->job = std::async(std::launch::async, [index, options, tiles = mesh->tiles, heights = mesh->heights, folder = mesh->folder, root = mesh->xplaneRoot]
+				mesh->job = std::async(std::launch::async, [index, options, tiles = mesh->tiles, wholePack = mesh->wholePack, heights = mesh->heights, folder = mesh->folder,
+					root = mesh->xplaneRoot]() mutable
 				{
 					MeshExport::Result result;
 					if (!index)
@@ -428,21 +474,44 @@ namespace SceneryEditorX::ProjectDialogs
 					}
 					try
 					{
-						for (const auto &[south, west] : tiles)
+						const size_t reached = tiles.size();
+						if (wholePack)
 						{
+							for (const std::pair<int, int> &tile : FindExportedTiles(folder, options.project))
+							{
+								if (std::find(tiles.begin(), tiles.begin() + static_cast<std::ptrdiff_t>(reached), tile) == tiles.begin() + static_cast<std::ptrdiff_t>(reached))
+									tiles.push_back(tile);
+							}
+						}
+						result.nothing = tiles.empty();
+						for (size_t i = 0; i < tiles.size(); ++i)
+						{
+							const auto &[south, west] = tiles[i];
 							MeshPackReport report;
 							fs::path source;
 							std::string error;
 							const bool exported = !options.project.empty() && heights ?
 								ExportEditedTile(index->GetPackages(), south, west, *heights, folder, options, report, &error) :
 								XPlane::FindBaseMesh(index->GetPackages(), south, west, folder, source, &error) && ExportMeshPack(source, folder, options, report, &error);
-							if (!exported)
+							if (exported)
+							{
+								result.restored += i >= reached ? 1 : 0;
+								result.tiles.push_back(std::move(report));
+								continue;
+							}
+							const bool cancelled = options.cancel->load(std::memory_order_relaxed);
+							if (!cancelled && i >= reached)
+								result.kept.push_back(error);
+							else if (!cancelled && report.missing && reached > 1)
+								result.missing.push_back(XPlane::GetDsfTileName(south + 0.5, west + 0.5));
+							else
 							{
 								result.error = error.empty() ? "The export failed" : error;
 								break;
 							}
-							result.tiles.push_back(std::move(report));
 						}
+						if (result.tiles.empty() && result.error.empty() && !result.missing.empty())
+							result.error = "No scenery pack has terrain for the tiles the project's edits reach";
 					}
 					catch (const std::exception &exception)
 					{
@@ -1144,6 +1213,8 @@ namespace SceneryEditorX::ProjectDialogs
 				if (i + 1 < args.size() && !args[i + 1].starts_with("--"))
 					S().startupExportFolder = args[++i];
 			}
+			else if (args[i] == "--project")
+				S().projectAsked = true;
 			else if (args[i] == "--export-mesh" && i + 1 < args.size())
 			{
 				std::string error;
@@ -1217,8 +1288,7 @@ namespace SceneryEditorX::ProjectDialogs
 		mesh->project = document->GetProject().info.uuid;
 		mesh->heights = EditorTerrain::GetShownHeights();
 		mesh->tiles = mesh->heights->GetTiles();
-		if (mesh->tiles.empty())
-			return fail(Tr("The project's shown layers don't change the terrain"));
+		mesh->wholePack = true;
 		mesh->folder = VFS::NormalizeFolder(folder);
 		s.mesh = std::move(mesh);
 		s.meshStatus = MeshExportStatus();

@@ -38,6 +38,8 @@
 #include <SceneryEditorX/xplane/xp_base_mesh.h>
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <set>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -776,8 +778,7 @@ namespace
 		TerrainHeights heights;
 		TerrainFill fill;
 		fill.meters = meters;
-		std::string error;
-		REQUIRE(FillTerrainHeights(heights, { { 47.45, -122.55 }, { 47.45, -122.45 }, { 47.65, -122.45 }, { 47.65, -122.55 } }, fill, &error));
+		REQUIRE(FillTerrainHeights(heights, { { 47.45, -122.55 }, { 47.45, -122.45 }, { 47.65, -122.45 }, { 47.65, -122.55 } }, fill) == TerrainFillResult::Done);
 		TerrainHeightStack stack;
 		stack.Add(std::move(heights));
 		return stack;
@@ -871,11 +872,61 @@ TEST_CASE("A project's edits are written into a copy of the tile X-Plane draws",
 		CHECK_FALSE(ExportEditedTile(packages, 47, -123, MakeRaise(5.0), scratch.path / "Nameless", options, report, &error));
 		CHECK_FALSE(fs::exists(scratch.path / "Nameless"));
 	}
+	SECTION("Changed by another program since, it is left alone, properties and all")
+	{
+		DsfFile changed = LoadWhole(pack / TILE);
+		changed.terrainPatches[1].points[2] += 3.0;
+		WriteTile(pack / TILE, changed);
+		const std::string before = ReadText(pack / TILE);
+		CHECK_FALSE(ExportEditedTile(packages, 47, -123, MakeRaise(25.0), pack, options, report, &error));
+		CHECK(error.find("was changed by another program") != std::string::npos);
+		CHECK(ReadText(pack / TILE) == before);
+		CHECK(report.written.empty());
+
+		// Written again as it is: the very same file, which is the project's
+		fs::remove(pack / TILE);
+		REQUIRE(ExportEditedTile(packages, 47, -123, MakeRaise(10.0), pack, options, report, &error));
+		WriteTile(pack / TILE, LoadWhole(pack / TILE));
+		CHECK(ExportEditedTile(packages, 47, -123, MakeRaise(25.0), pack, options, report, &error));
+	}
+	SECTION("Its copy without a project is nobody's: never replaced, but still known to have the edits")
+	{
+		const fs::path copy = scratch.path / "Copy";
+		REQUIRE(ExportMeshPack(pack / TILE, copy, WithLibrary(), report, &error));
+		CHECK(HasTerrainOfProject(LoadWhole(copy / TILE), "project-a"));
+		const std::string before = ReadText(copy / TILE);
+		CHECK_FALSE(ExportEditedTile(packages, 47, -123, MakeRaise(25.0), copy, options, report, &error));
+		CHECK(ReadText(copy / TILE) == before);
+	}
+	SECTION("The pack's tiles of the project are found, to be written without edits that are gone")
+	{
+		using Tiles = std::vector<std::pair<int, int>>;
+		CHECK(FindExportedTiles(pack, "project-a") == Tiles{ { 47, -123 } });
+		CHECK(FindExportedTiles(pack, "project-b").empty());
+		CHECK(FindExportedTiles(pack, "").empty());
+		CHECK(FindExportedTiles(scratch.path / "Nowhere", "project-a").empty());
+		WriteText(pack / "Earth nav data/+40-130/+47-122.dsf", "not a tile");
+		WriteText(pack / "Earth nav data/+40-130/notes.txt", "sedx/project");
+		fs::copy_file(pack / TILE, pack / "Earth nav data/+40-130/+46-123.dsf");
+		CHECK(FindExportedTiles(pack, "project-a") == Tiles{ { 46, -123 }, { 47, -123 } });
+
+		REQUIRE(ExportEditedTile(packages, 47, -123, TerrainHeightStack(), pack, options, report, &error));
+		CHECK(report.replaced);
+		CHECK(report.heights.corners == 0);
+		CHECK(GetHeights(pack / TILE) == std::pair(120.0, 120.0));
+		CHECK(GetTerrainProject(LoadWhole(pack / TILE)) == "project-a");
+	}
 	SECTION("Without terrain other than its own there is nothing to edit")
 	{
 		CHECK_FALSE(ExportEditedTile(MakePackages(scratch.path, { "My Mesh" }), 47, -123, MakeRaise(5.0), scratch.path / "Third", options, report, &error));
 		CHECK(error.find("No scenery pack has terrain") != std::string::npos);
+		CHECK(report.missing);
 		CHECK_FALSE(fs::exists(scratch.path / "Third"));
+
+		// One that can't be read is another matter
+		WriteText(scratch.path / "Broken Mesh" / TILE, "not a tile");
+		CHECK_FALSE(ExportEditedTile(MakePackages(scratch.path, { "Broken Mesh", "Ortho Mesh" }), 47, -123, MakeRaise(5.0), scratch.path / "Third", options, report, &error));
+		CHECK_FALSE(report.missing);
 	}
 	SECTION("Cancelled, the old tile stays")
 	{
@@ -885,6 +936,76 @@ TEST_CASE("A project's edits are written into a copy of the tile X-Plane draws",
 		CHECK_FALSE(ExportEditedTile(packages, 47, -123, MakeRaise(25.0), pack, options, report, &error));
 		CHECK(ReadText(pack / TILE) == before);
 	}
+}
+
+TEST_CASE("Two exported tiles meet where one of them has the water's edge", "[mesh-pack][terrain]")
+{
+	const Scratch scratch;
+	const fs::path source = scratch.path / "Coast Mesh", pack = scratch.path / "My Mesh";
+	constexpr const char *EAST = "Earth nav data/+40-130/+47-122.dsf";
+	DsfFile west = MakeMesh(), east = MakeMesh();
+	const auto square = [](DsfFile &tile, const size_t patch, const double lon, const double height)
+	{
+		std::vector<double> &points = tile.terrainPatches[patch].points;
+		points.clear();
+		for (const auto &[x, y] : { std::pair{ 0.0, 0.0 }, { 0.125, 0.0 }, { 0.125, 0.125 }, { 0.0, 0.125 } })
+			points.insert(points.end(), { lon + x, 47.5 + y, height, 0.0, 0.0 });
+	};
+	// Water up to the border in the west, land on both sides of it north of that ...
+	square(west, 0, -122.125, 5.0);
+	west.terrainPatches[0].definition = 0;
+	square(west, 1, -122.125, 5.0);
+	for (size_t corner = 0; corner < 4; ++corner)
+		west.terrainPatches[1].points[corner * 5 + 1] += 0.125;
+	// ... and nothing but land in the east
+	for (auto &[key, value] : east.properties)
+		value = key == "sim/west" ? "-122" : key == "sim/east" ? "-121" : value;
+	east.west = -122.0;
+	east.east = -121.0;
+	east.objects.clear();
+	square(east, 0, -122.0, 5.0);
+	square(east, 1, -122.0, 5.0);
+	for (size_t corner = 0; corner < 4; ++corner)
+		east.terrainPatches[1].points[corner * 5 + 1] += 0.125;
+	east.terrainPatches[0].definition = east.terrainPatches[1].definition = 2;
+	west.terrainPatches[1].definition = 2;
+	WriteTile(source / TILE, west);
+	WriteTile(source / EAST, east);
+
+	TerrainHeights heights;
+	REQUIRE(FillTerrainHeights(heights, { { 47.45, -122.05 }, { 47.45, -121.95 }, { 47.8, -121.95 }, { 47.8, -122.05 } }, { TerrainFill::Mode::Raise, 40.0, 0.0 }) == TerrainFillResult::Done);
+	TerrainHeightStack stack;
+	stack.Add(heights);
+	REQUIRE(stack.GetTiles() == std::vector<std::pair<int, int>>{ { 47, -123 }, { 47, -122 } });
+	MeshPackOptions options = WithLibrary();
+	options.project = "project-a";
+	MeshPackReport report;
+	std::string error;
+	const std::vector<LibraryPackage> packages = MakePackages(scratch.path, { "My Mesh", "Coast Mesh" });
+	const auto heightsAtBorder = [&](const char *file)
+	{
+		std::map<long, std::set<long>> found;		// By latitude, thousandths of a degree; millimeters
+		const DsfFile tile = LoadWhole(pack / file);
+		for (const DsfTerrainPatch &patch : tile.terrainPatches)
+			for (uint32_t i = 0; i < patch.GetPointCount(); ++i)
+				if (std::abs(patch.GetPoint(i)[0] + 122.0) < 1e-4)
+					found[std::lround(patch.GetPoint(i)[1] * 1000.0)].insert(std::lround(patch.GetPoint(i)[2] * 100.0));
+		return found;
+	};
+	const std::map<long, std::set<long>> expected = { { 47500, { 500 } }, { 47625, { 500 } }, { 47750, { 4500 } } };
+	REQUIRE(ExportEditedTile(packages, 47, -123, stack, pack, options, report, &error));
+	CHECK(heightsAtBorder(TILE) == expected);
+	REQUIRE(ExportEditedTile(packages, 47, -122, stack, pack, options, report, &error));
+	CHECK(heightsAtBorder(EAST) == expected);
+	CHECK(report.heights.shoreCorners == 2);
+
+	// The neighbor's file is damaged: writing this tile might leave a gap
+	fs::resize_file(source / TILE, fs::file_size(source / TILE) / 2);
+	CHECK_FALSE(ExportEditedTile(packages, 47, -122, stack, scratch.path / "Other", options, report, &error));
+	CHECK_FALSE(report.missing);
+	// Not there at all: open sea
+	fs::remove(source / TILE);
+	CHECK(ExportEditedTile(packages, 47, -122, stack, scratch.path / "Other", options, report, &error));
 }
 
 // -------------------------------------------------------

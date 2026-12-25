@@ -269,8 +269,10 @@ namespace SceneryEditorX::XPlane
 	}
 
 	bool FindBaseMesh(const std::vector<LibraryPackage> &packages, const int latitude, const int longitude, const std::vector<fs::path> &except, fs::path &file,
-		std::string *error)
+		std::string *error, bool *missing)
 	{
+		if (missing)
+			*missing = false;
 		for (const fs::path &found : FindTileFiles(packages, latitude, longitude))
 		{
 			if (std::ranges::any_of(except, [&found](const fs::path &pack) { return !pack.empty() && VFS::IsInside(found, pack); }))
@@ -284,6 +286,8 @@ namespace SceneryEditorX::XPlane
 			file = found;
 			return true;
 		}
+		if (missing)
+			*missing = true;
 		return Fail(error, "No scenery pack has terrain for the tile " + GetDsfTileName(latitude + 0.5, longitude + 0.5));
 	}
 }

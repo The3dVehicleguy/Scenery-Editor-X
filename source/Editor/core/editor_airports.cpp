@@ -78,6 +78,7 @@ namespace SceneryEditorX::EditorAirports
 			SceneAirports::SignKitSet validationKits;	// The scene's sign kits it was found with
 			std::vector<SceneAirports::ElementRef> editedRows;	// Rows whose geometry changed, rebuilt on the next Tick
 			bool terrainEnabled = true;				// SceneTerrain::IsEnabled() the open airport was built with
+			uint64_t terrainSource = 0;				// SceneTerrain::GetSourceGeneration() of the terrain it stands on
 
 			std::string startupAirport;			// --xp-airport <id>, opened once the index is ready
 			bool startupDone = false;
@@ -125,6 +126,7 @@ namespace SceneryEditorX::EditorAirports
 				return;
 			state.terrainEnabled = SceneTerrain::IsEnabled();
 			const uint64_t root = SceneAirports::Load(*state.document, frame);
+			state.terrainSource = SceneTerrain::GetSourceGeneration();
 			if (context && root != 0)
 				context->selectedEntity = root;
 			state.validationRevision = ~0ull;
@@ -473,11 +475,13 @@ namespace SceneryEditorX::EditorAirports
 				// --no-terrain) rebuilds too: the airport stands on the terrain, or on the flat ground plane.
 				const bool libraryChanged = libraryReady && LibraryManager::GetScanState() != ScanState::Scanning && SceneAirports::GetBuiltLibraryGeneration() != LibraryManager::GetGeneration();
 				const bool terrainSwitched = SceneTerrain::IsEnabled() != state.terrainEnabled;
-				if (libraryChanged || terrainSwitched)
+				const bool terrainReplaced = SceneTerrain::GetSourceGeneration() != state.terrainSource;
+				if (libraryChanged || terrainSwitched || terrainReplaced)
 				{
-					EDITOR_INFO_TAG(LOG_TAG, "{}: rebuilding {}", libraryChanged ? "The X-Plane library index changed" : SceneTerrain::IsEnabled() ? "Terrain switched on" : "Terrain switched off",
-						state.document->GetTitle());
+					EDITOR_INFO_TAG(LOG_TAG, "{}: rebuilding {}", libraryChanged ? "The X-Plane library index changed" : !terrainSwitched ? "The terrain comes from other files" :
+						SceneTerrain::IsEnabled() ? "Terrain switched on" : "Terrain switched off", state.document->GetTitle());
 					state.terrainEnabled = SceneTerrain::IsEnabled();
+					state.terrainSource = SceneTerrain::GetSourceGeneration();
 					const bool rootSelected = context && context->selectedEntity == SceneAirports::GetRootId();
 					SceneAirports::Rebuild(*state.document);
 					if (rootSelected)

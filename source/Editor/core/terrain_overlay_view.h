@@ -71,8 +71,8 @@ namespace SceneryEditorX::TerrainOverlayView
 	/** @brief The color a land class gets, the same everywhere. */
 	[[nodiscard]] TerrainOverlayColor GetLandClassColor(const std::string &definition);
 
-	/** @brief The water's depth at a point of a water part, meters; 0 when it isn't on it. */
-	[[nodiscard]] double GetWaterDepth(const XPlane::TerrainMeshPart &part, double x, double z);
+	/** @brief The water's depth at a point of a water part, meters. @param triangle The part's triangle the point is on (TerrainHit::triangle). */
+	[[nodiscard]] double GetWaterDepth(const XPlane::TerrainMeshPart &part, uint32_t triangle, double x, double z);
 }
 
 // -------------------------------------------------------

@@ -203,6 +203,7 @@ namespace SceneryEditorX::XPlane
 			int lat = 0, lon = 0;
 			fs::path file;
 			DsfFile dsf;
+			TerrainShore borderShore;		// Its water's corners on its edges, which the tiles next to it must not move either
 		};
 
 		/** @brief What shows one of the terrain's parts. */
@@ -231,6 +232,7 @@ namespace SceneryEditorX::XPlane
 			double fallbackElevation = 0.0;					// Load()'s, for loading again in another season
 			uint8_t season = 0;								// The library season the art was resolved for
 			uint64_t generation = 0;
+			uint64_t sourceGeneration = 0;
 			SceneTerrain::Stats stats;
 			ReadAhead readAhead;							// ReadSeasonRasters()' files, for the next Load()
 
@@ -1096,8 +1098,14 @@ namespace SceneryEditorX::XPlane
 				const DsfFile &tile = state.tiles[i].dsf;
 				if (edited && east >= tile.west && west <= tile.east && north >= tile.south && south <= tile.north)
 				{
+					TerrainShore neighborShore;
+					for (size_t other = 0; other < state.tiles.size(); ++other)
+					{
+						if (other != i)
+							neighborShore.insert(neighborShore.end(), state.tiles[other].borderShore.begin(), state.tiles[other].borderShore.end());
+					}
 					DsfFile changed = tile;
-					const TerrainHeightsReport applied = ApplyTerrainHeights(changed, *heights);
+					const TerrainHeightsReport applied = ApplyTerrainHeights(changed, *heights, neighborShore);
 					report.corners += applied.corners;
 					report.shoreCorners += applied.shoreCorners;
 					report.posts += applied.posts;
@@ -1258,14 +1266,38 @@ namespace SceneryEditorX::XPlane
 			return MakeAreaKey(state.projection, AddEditAreas(state.area, state.edits.areas, state.projection), state.edits.project);
 		}
 
-		/** @brief Loads the terrain again for the same place. */
+		/**
+		 * @brief Loads the terrain again for the same place. What stands on it moves along with the ground, unless that comes from
+		 * other files now: GetSourceGeneration() says so to those who have to build it again then.
+		 */
 		void LoadAgain(State &state)
 		{
+			const TerrainSurface before = state.surface;
+			const double datumElevation = state.datumElevation;
+			std::map<std::pair<int, int>, fs::path> files;
+			for (const TerrainTile &tile : state.tiles)
+				files[{ tile.lat, tile.lon }] = tile.file;
+
 			const GeoProjection projection = state.projection;
 			const TerrainArea area = state.area;
 			const std::string name = state.name;
 			const std::vector<std::vector<Point2>> grounds = state.grounds;
-			SceneTerrain::Load(projection, area, name, state.fallbackElevation, grounds);
+			if (!SceneTerrain::Load(projection, area, name, state.fallbackElevation, grounds))
+				return;
+			const bool otherFiles = std::ranges::any_of(state.tiles, [&files](const TerrainTile &tile)
+			{
+				const auto file = files.find({ tile.lat, tile.lon });
+				return file != files.end() && file->second != tile.file;
+			});
+			if (otherFiles || state.datumElevation != datumElevation)
+			{
+				++state.sourceGeneration;
+				return;
+			}
+			// The tile's own scenery was built on the new ground just now
+			const TerrainShift shift(before, state.surface, state.surface.GetBounds());
+			for (const auto &listener : state.shiftListeners)
+				listener(shift);
 		}
 	}
 
@@ -1385,6 +1417,7 @@ namespace SceneryEditorX::XPlane
 			}
 			tile->dsf.terrainPatches = {};
 			tile->dsf.rasters = {};
+			AddTerrainBorderShore(kept.dsf, kept.borderShore);
 		}
 
 		TerrainHeightsReport heightsReport;
@@ -1784,6 +1817,7 @@ namespace SceneryEditorX::XPlane
 			return;
 		state.areaKey.clear();
 		LoadAgain(state);
+		++state.sourceGeneration;			// The files may have changed: other triangles, not only other heights
 	}
 
 	const TerrainEdits &SceneTerrain::GetEdits()
@@ -1878,6 +1912,11 @@ namespace SceneryEditorX::XPlane
 	uint64_t SceneTerrain::GetRootId()
 	{
 		return GetState().root;
+	}
+
+	uint64_t SceneTerrain::GetSourceGeneration()
+	{
+		return GetState().sourceGeneration;
 	}
 
 	uint64_t SceneTerrain::GetGeneration()

@@ -55,6 +55,8 @@ namespace SceneryEditorX::XPlane
 		constexpr int32_t MAX_ADD = static_cast<int32_t>(TERRAIN_EDIT_MAX_METERS * 1000.0);
 		constexpr int RASTER_STEP_BITS = 7;				// The finest step an edited elevation raster gets: 1/128 m
 		constexpr double RASTER_STEPS = 65535.0;		// Largest stored value of a 16-bit raster
+		constexpr double ON_THE_OUTLINE = 0.001;		// Meters
+		constexpr double BORDER_TOLERANCE = 8e-6;		// Degrees, 35 inches (0.9 m): a step of the coarsest pools seen, half a degree wide
 
 		int32_t FloorDiv(const int32_t value, const int32_t divisor)
 		{
@@ -141,6 +143,41 @@ namespace SceneryEditorX::XPlane
 			}
 		};
 
+		/** @brief Places that count as the same when they are BORDER_TOLERANCE apart: neighboring tiles store a corner each in their own steps. */
+		class NearbyPlaces
+		{
+		public:
+			explicit NearbyPlaces(const TerrainShore &places)
+			{
+				for (const auto &[latitude, longitude] : places)
+					m_Cells[BlockKey(ToCell(longitude), ToCell(latitude))].push_back({ longitude, latitude });
+			}
+
+			[[nodiscard]] bool Contains(const double longitude, const double latitude) const
+			{
+				if (m_Cells.empty())
+					return false;
+				for (int32_t y = ToCell(latitude - BORDER_TOLERANCE); y <= ToCell(latitude + BORDER_TOLERANCE); ++y)
+				{
+					for (int32_t x = ToCell(longitude - BORDER_TOLERANCE); x <= ToCell(longitude + BORDER_TOLERANCE); ++x)
+					{
+						const auto cell = m_Cells.find(BlockKey(x, y));
+						if (cell != m_Cells.end() && std::ranges::any_of(cell->second, [&](const Place &place)
+						{
+							return std::abs(place.longitude - longitude) <= BORDER_TOLERANCE && std::abs(place.latitude - latitude) <= BORDER_TOLERANCE;
+						}))
+							return true;
+					}
+				}
+				return false;
+			}
+
+		private:
+			static int32_t ToCell(const double degrees) { return static_cast<int32_t>(std::floor(degrees * 1e5)); }
+
+			std::unordered_map<uint64_t, std::vector<Place>> m_Cells;
+		};
+
 		double Lerp(const double a, const double b, const double t)
 		{
 			return a + (b - a) * t;			// Exactly a where both ends are the same
@@ -179,6 +216,12 @@ namespace SceneryEditorX::XPlane
 
 	// -------------------------------------------------------
 
+	bool IsTerrainBlockOnGlobe(const int32_t x, const int32_t y)
+	{
+		return x >= -180 * TERRAIN_EDIT_POSTS_PER_DEGREE / BLOCK - 1 && x <= 180 * TERRAIN_EDIT_POSTS_PER_DEGREE / BLOCK &&
+			   y >= -90 * TERRAIN_EDIT_POSTS_PER_DEGREE / BLOCK - 1 && y <= 90 * TERRAIN_EDIT_POSTS_PER_DEGREE / BLOCK;
+	}
+
 	void TerrainHeightStack::Add(TerrainHeights heights)
 	{
 		Layer layer;
@@ -188,7 +231,7 @@ namespace SceneryEditorX::XPlane
 		for (size_t i = 0; i < layer.heights.size(); ++i)
 		{
 			const TerrainHeightBlock &block = layer.heights[i];
-			if (!layer.blocks.emplace(BlockKey(block.x, block.y), static_cast<uint32_t>(i)).second)
+			if (!IsTerrainBlockOnGlobe(block.x, block.y) || !layer.blocks.emplace(BlockKey(block.x, block.y), static_cast<uint32_t>(i)).second)
 				continue;					// A place given twice (a bad merge) counts once
 			for (int row = 0; row < BLOCK; ++row)
 			{
@@ -212,7 +255,7 @@ namespace SceneryEditorX::XPlane
 		size_t at = 0;
 		for (const TerrainHeights *heights : layers)
 		{
-			if (heights->empty())
+			if (std::ranges::none_of(*heights, [](const TerrainHeightBlock &block) { return IsTerrainBlockOnGlobe(block.x, block.y) && !IsBlockEmpty(block); }))
 				continue;
 			if (at == m_Layers.size() || m_Layers[at].heights != *heights)
 				return false;
@@ -263,6 +306,9 @@ namespace SceneryEditorX::XPlane
 		{
 			for (const TerrainHeightBlock &block : layer.heights)
 			{
+				if (!IsTerrainBlockOnGlobe(block.x, block.y))
+					continue;
+				std::array<int32_t, 4> last{ std::numeric_limits<int32_t>::max() };		// Most posts reach the same tiles as the one before
 				for (int32_t row = 0; row < TERRAIN_EDIT_BLOCK_POSTS; ++row)
 				{
 					for (int32_t column = 0; column < TERRAIN_EDIT_BLOCK_POSTS; ++column)
@@ -273,6 +319,10 @@ namespace SceneryEditorX::XPlane
 						const int32_t x = block.x * TERRAIN_EDIT_BLOCK_POSTS + column, y = block.y * TERRAIN_EDIT_BLOCK_POSTS + row;
 						const int32_t west = floorDivide(x, TERRAIN_EDIT_POSTS_PER_DEGREE), south = floorDivide(y, TERRAIN_EDIT_POSTS_PER_DEGREE);
 						const bool onWest = x % TERRAIN_EDIT_POSTS_PER_DEGREE == 0, onSouth = y % TERRAIN_EDIT_POSTS_PER_DEGREE == 0;
+						const std::array<int32_t, 4> reached{ west, south, onWest ? 1 : 0, onSouth ? 1 : 0 };
+						if (reached == last)
+							continue;
+						last = reached;
 						for (int32_t v = south - (onSouth ? 1 : 0); v <= south; ++v)
 						{
 							for (int32_t u = west - (onWest ? 1 : 0); u <= west; ++u)
@@ -307,30 +357,24 @@ namespace SceneryEditorX::XPlane
 
 	// -------------------------------------------------------
 
-	bool FillTerrainHeights(TerrainHeights &heights, const TerrainRing &ring, const TerrainFill &fill, std::string *error)
+	TerrainFillResult FillTerrainHeights(TerrainHeights &heights, const TerrainRing &ring, const TerrainFill &fill)
 	{
-		const auto refuse = [error](const char *reason)
-		{
-			if (error)
-				*error = reason;
-			return false;
-		};
 		if (ring.size() < 3)
-			return refuse("The outline has fewer than three corners");
+			return TerrainFillResult::TooFewCorners;
 		if (!std::isfinite(fill.meters) || std::abs(fill.meters) > TERRAIN_EDIT_MAX_METERS || !std::isfinite(fill.blendMeters) || fill.blendMeters < 0.0)
-			return refuse("The height or the width of the blend is out of range");
+			return TerrainFillResult::OutOfRange;
 		double south = 90.0, west = 180.0, north = -90.0, east = -180.0;
 		for (const auto &[lat, lon] : ring)
 		{
 			if (!std::isfinite(lat) || !std::isfinite(lon) || std::abs(lat) > 90.0 || std::abs(lon) > 180.0)
-				return refuse("The outline has a corner that isn't on the globe");
+				return TerrainFillResult::OffGlobe;
 			south = std::min(south, lat);
 			north = std::max(north, lat);
 			west = std::min(west, lon);
 			east = std::max(east, lon);
 		}
 		if ((east - west) * POSTS * (north - south) * POSTS > static_cast<double>(TERRAIN_EDIT_MAX_FILL_POSTS))
-			return refuse("The outline is too large to change at once");
+			return TerrainFillResult::TooLarge;
 
 		std::map<std::pair<int32_t, int32_t>, TerrainHeightBlock> blocks;	// By row, then column: the order a layer keeps
 		for (TerrainHeightBlock &block : heights)
@@ -346,8 +390,8 @@ namespace SceneryEditorX::XPlane
 			{
 				const auto [px, py] = local.ToLocal(y / POSTS, x / POSTS);
 				const double depth = local.GetDepth(px, py);
-				if (depth <= 0.0)
-					continue;
+				if (depth <= ON_THE_OUTLINE)
+					continue;				// A whole tile's border is its neighbor's as well
 				double weight = 1.0;
 				if (depth < fill.blendMeters)
 				{
@@ -384,7 +428,7 @@ namespace SceneryEditorX::XPlane
 			if (!IsBlockEmpty(block))
 				heights.push_back(block);
 		}
-		return true;
+		return TerrainFillResult::Done;
 	}
 
 	TerrainHeightsSummary SummarizeTerrainHeights(const TerrainHeights &heights)
@@ -425,8 +469,7 @@ namespace SceneryEditorX::XPlane
 		std::unordered_set<uint64_t> seen;
 		for (const TerrainHeightBlock &block : heights)
 		{
-			if (block.x < -180 * TERRAIN_EDIT_POSTS_PER_DEGREE / BLOCK - 1 || block.x > 180 * TERRAIN_EDIT_POSTS_PER_DEGREE / BLOCK ||
-				block.y < -90 * TERRAIN_EDIT_POSTS_PER_DEGREE / BLOCK - 1 || block.y > 90 * TERRAIN_EDIT_POSTS_PER_DEGREE / BLOCK)
+			if (!IsTerrainBlockOnGlobe(block.x, block.y))
 				return name(block) + " isn't on the globe";
 			if (!seen.insert(BlockKey(block.x, block.y)).second)
 				return name(block) + " is there twice";
@@ -446,7 +489,25 @@ namespace SceneryEditorX::XPlane
 
 	// -------------------------------------------------------
 
-	TerrainHeightsReport ApplyTerrainHeights(DsfFile &tile, const TerrainHeightStack &heights)
+	void AddTerrainBorderShore(const DsfFile &tile, TerrainShore &shore)
+	{
+		std::unordered_set<Place, PlaceHash> added;
+		for (const DsfTerrainPatch &patch : tile.terrainPatches)
+		{
+			if (patch.planes < 3 || patch.definition >= tile.terrainDefinitions.size() || !IsDsfWaterTerrain(tile.terrainDefinitions[patch.definition]))
+				continue;
+			for (uint32_t i = 0; i < patch.GetPointCount(); ++i)
+			{
+				const double longitude = patch.GetPoint(i)[0], latitude = patch.GetPoint(i)[1];
+				const bool onEdge = longitude <= tile.west + BORDER_TOLERANCE || longitude >= tile.east - BORDER_TOLERANCE ||
+									latitude <= tile.south + BORDER_TOLERANCE || latitude >= tile.north - BORDER_TOLERANCE;
+				if (onEdge && added.insert({ longitude, latitude }).second)
+					shore.emplace_back(latitude, longitude);
+			}
+		}
+	}
+
+	TerrainHeightsReport ApplyTerrainHeights(DsfFile &tile, const TerrainHeightStack &heights, const TerrainShore &neighborShore)
 	{
 		TerrainHeightsReport report;
 		double west, south, east, north;
@@ -469,6 +530,7 @@ namespace SceneryEditorX::XPlane
 					shore.insert({ point[0], point[1] });
 			}
 		}
+		const NearbyPlaces shoreNextDoor(neighborShore);
 
 		// The raster first, on a copy: corners that take their height from it need it as it was
 		const auto elevation = std::ranges::find(tile.rasters, std::string_view("elevation"), &DsfRaster::name);
@@ -524,7 +586,7 @@ namespace SceneryEditorX::XPlane
 					continue;				// No height to start from
 				const double height = fromRaster ? elevation->Sample(longitude, latitude, tile.west, tile.south, tile.east, tile.north) : point[2];
 				TerrainHeightChange change = reaches(longitude, latitude) ? heights.At(longitude, latitude) : TerrainHeightChange{};
-				if (!change.IsNone() && (water || shore.contains({ longitude, latitude })))
+				if (!change.IsNone() && (water || shore.contains({ longitude, latitude }) || shoreNextDoor.Contains(longitude, latitude)))
 				{
 					if (!water)
 						kept.insert({ longitude, latitude });

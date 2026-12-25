@@ -74,8 +74,8 @@ namespace SceneryEditorX::XPlane
 	/** @brief The largest change or elevation a post may hold, meters. */
 	inline constexpr double TERRAIN_EDIT_MAX_METERS = 20000.0;
 
-	/** @brief Posts the box around an outline may hold for FillTerrainHeights: 1,000 square miles or so. */
-	inline constexpr size_t TERRAIN_EDIT_MAX_FILL_POSTS = 3000000;
+	/** @brief Posts the box around an outline may hold for FillTerrainHeights: a whole tile with its edges. */
+	inline constexpr size_t TERRAIN_EDIT_MAX_FILL_POSTS = static_cast<size_t>(TERRAIN_EDIT_POSTS_PER_DEGREE + 1) * (TERRAIN_EDIT_POSTS_PER_DEGREE + 1);
 
 	/** @brief A value per post of a block: rows from south to north, each from west to east. */
 	using TerrainPostGrid = std::array<std::array<int32_t, TERRAIN_EDIT_BLOCK_POSTS>, TERRAIN_EDIT_BLOCK_POSTS>;
@@ -98,6 +98,9 @@ namespace SceneryEditorX::XPlane
 
 	/** @brief A layer's edited blocks, south to north, then west to east, one per place and none without a change. */
 	using TerrainHeights = std::vector<TerrainHeightBlock>;
+
+	/** @brief Whether a block's place is on the globe. Others (a bad merge, a hand edit) change nothing. */
+	[[nodiscard]] bool IsTerrainBlockOnGlobe(int32_t x, int32_t y);
 
 	/** @brief What edits do to the ground's height at a place. */
 	struct TerrainHeightChange
@@ -161,13 +164,21 @@ namespace SceneryEditorX::XPlane
 		double blendMeters = 0.0;			// Width of the slope inside the outline over which the change fades to nothing at its edge
 	};
 
+	/** @brief What came of FillTerrainHeights. Anything but Done changed nothing. */
+	enum class TerrainFillResult : uint8_t
+	{
+		Done,
+		TooFewCorners,						// Less than three
+		OffGlobe,							// A corner isn't on the globe
+		OutOfRange,							// The height or the width of the blend
+		TooLarge							// More than TERRAIN_EDIT_MAX_FILL_POSTS
+	};
+
 	/**
 	 * @brief Changes the ground inside an outline, on top of the edits a layer has already. Ground outside keeps its height,
-	 * and so does the outline itself with a blend.
-	 * @param error Why nothing was changed.
-	 * @return False (nothing changed) for an outline of fewer than three points, one too large, or a value out of range.
+	 * and so does the outline itself.
 	 */
-	bool FillTerrainHeights(TerrainHeights &heights, const TerrainRing &ring, const TerrainFill &fill, std::string *error = nullptr);
+	[[nodiscard]] TerrainFillResult FillTerrainHeights(TerrainHeights &heights, const TerrainRing &ring, const TerrainFill &fill);
 
 	/** @brief What a layer changes, for lists and warnings. */
 	struct TerrainHeightsSummary
@@ -186,6 +197,12 @@ namespace SceneryEditorX::XPlane
 	/** @brief The first thing wrong with a layer's blocks (a bad merge, a hand edit), or an empty string. */
 	[[nodiscard]] std::string CheckTerrainHeights(const TerrainHeights &heights);
 
+	/** @brief Places on the edges of tiles where the water has corners, as latitude / longitude pairs in degrees. */
+	using TerrainShore = std::vector<std::pair<double, double>>;
+
+	/** @brief Adds the places on a tile's edges where its water has corners. */
+	void AddTerrainBorderShore(const DsfFile &tile, TerrainShore &shore);
+
 	/** @brief What ApplyTerrainHeights did. */
 	struct TerrainHeightsReport
 	{
@@ -202,14 +219,16 @@ namespace SceneryEditorX::XPlane
 	 * stay as they are, so what isn't edited is written back unchanged.
 	 *
 	 * Water keeps its level, and with it every corner on its shore: land and water meet there, and moving only one of them
-	 * would tear the mesh. Corners that take the raster's height and aren't meant to move get the height they had once the
+	 * would tear the mesh. Two tiles share the corners on the edge between them, so one that is on the shore in either of them
+	 * has to stay in both. Corners that take the raster's height and aren't meant to move get the height they had once the
 	 * raster around them changes.
 	 *
 	 * An elevation raster of whole meters gets finer steps when it is edited (1/128 m where the tile's range allows), which
 	 * its unedited posts lie on as well.
 	 * @param tile The tile with its terrain and elevation raster, whole or an area of it.
+	 * @param neighborShore The shore of the tiles around it (AddTerrainBorderShore), at least of those the edits reach.
 	 */
-	TerrainHeightsReport ApplyTerrainHeights(DsfFile &tile, const TerrainHeightStack &heights);
+	TerrainHeightsReport ApplyTerrainHeights(DsfFile &tile, const TerrainHeightStack &heights, const TerrainShore &neighborShore = {});
 
 	/** @brief Names the project that exports a tile in it, after any whose export it was made from. */
 	void SetTerrainProject(DsfFile &tile, std::string_view project);

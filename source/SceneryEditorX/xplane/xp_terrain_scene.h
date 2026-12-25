@@ -146,7 +146,7 @@ namespace SceneryEditorX::XPlane
 		/** @brief Reads the terrain shown again from its files. */
 		static void Reload();
 
-		/** @brief Called after a height edit moved the terrain, for what stands on it. GetGeneration() has changed by then. */
+		/** @brief Called after edits moved the terrain, for what stands on it. GetGeneration() has changed by then. */
 		static void AddShiftListener(std::function<void(const TerrainShift &shift)> listener);
 
 		/** @brief The tiles the terrain comes from, south to north, then west to east. */
@@ -187,6 +187,12 @@ namespace SceneryEditorX::XPlane
 
 		/* @brief Changes whenever the terrain (and so the surface) is loaded or unloaded: what stands on it re-seats. */
 		[[nodiscard]] static uint64_t GetGeneration();
+
+		/**
+		 * @brief Changes when the terrain was loaded again from other files, or from ones that may have changed. What is draped on it
+		 * was cut along the triangles it had: it has to be built again rather than moved (AddShiftListener).
+		 */
+		[[nodiscard]] static uint64_t GetSourceGeneration();
 
 		/* @brief True when the terrain was built in this frame (a datum within a centimeter of the projection's). */
 		[[nodiscard]] static bool IsInFrame(const GeoProjection &projection);

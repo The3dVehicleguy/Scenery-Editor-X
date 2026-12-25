@@ -32,9 +32,11 @@
 #include "project_edx.h"
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <algorithm>
+#include <exception>
 #include <fstream>
 #include <functional>
 #include <map>
+#include <new>
 #include <set>
 
 // -------------------------------------------------------
@@ -146,8 +148,22 @@ namespace SceneryEditorX::ProjectFile
 		if (format)
 			*format = detected;
 
+		// A damaged file can hold a number no type takes, or ask for more memory than there is: it isn't opened, and the editor goes on
 		std::string reason;
-		if (!ParseProject(bytes, detected, out, warnings, &reason, options))
+		bool parsed = false;
+		try
+		{
+			parsed = ParseProject(bytes, detected, out, warnings, &reason, options);
+		}
+		catch (const std::bad_alloc &)
+		{
+			reason = "there isn't enough memory to read it";
+		}
+		catch (const std::exception &exception)
+		{
+			reason = exception.what();
+		}
+		if (!parsed)
 		{
 			if (error)
 				*error = ToUtf8(path.filename()) + ": " + reason;

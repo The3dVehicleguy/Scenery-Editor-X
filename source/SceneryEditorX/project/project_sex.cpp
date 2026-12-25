@@ -472,7 +472,12 @@ namespace SceneryEditorX::ProjectFile
 				TerrainHeightsRecord record{ {}, &heights };
 				decoded = Decode(payload, record, decodeError);
 				if (decoded)
+				{
+					const size_t lost = std::erase_if(heights, [](const XPlane::TerrainHeightBlock &block) { return !XPlane::IsTerrainBlockOnGlobe(block.x, block.y); });
+					if (lost > 0 && warnings)
+						warnings->push_back(std::to_string(lost) + " height blocks of the terrain layer " + record.layer + " aren't on the globe and were left out");
 					terrainHeights.emplace_back(std::move(record.layer), std::move(heights));
+				}
 			}
 			// Other tags: extra data (cache stamps) or chunks from a newer editor
 

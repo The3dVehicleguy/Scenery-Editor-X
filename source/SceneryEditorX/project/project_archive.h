@@ -711,6 +711,12 @@ namespace SceneryEditorX::ProjectFile
 			return std::ranges::any_of(grid, [](const auto &row) { return std::ranges::any_of(row, [](const int32_t post) { return post != 0; }); });
 		}
 
+		/** @brief Whether a block changes anything. One that doesn't isn't written, so none takes far more memory than it takes in a file. */
+		inline bool HasPosts(const XPlane::TerrainHeightBlock &block)
+		{
+			return HasPosts(block.add) || HasPosts(block.cover);
+		}
+
 		/* @brief Fewest bytes one element of T takes in the binary format (bounds vector counts read from a file). */
 		template<typename T>
 		constexpr size_t MinimumSize()
@@ -728,7 +734,7 @@ namespace SceneryEditorX::ProjectFile
 			else if constexpr (IsStdArray<T>::value)
 				return std::tuple_size_v<T> * MinimumSize<typename T::value_type>();
 			else if constexpr (std::is_same_v<T, XPlane::TerrainHeightBlock>)
-				return 14;	// Its size, its place and two empty grids: 8 KB in memory, so the count is held closer than for others
+				return 14 + sizeof(XPlane::TerrainPostGrid);	// Its size, its place, and the one grid of two it has at the least
 			else
 				return 4;	// Strings, vectors and structs start with a 32-bit size
 		}
@@ -776,6 +782,15 @@ namespace SceneryEditorX::ProjectFile
 			{
 				WriteScalar(static_cast<uint32_t>(value.size()));
 				m_Out.append(value);
+			}
+			else if constexpr (std::is_same_v<T, XPlane::TerrainHeights>)
+			{
+				WriteScalar(static_cast<uint32_t>(std::ranges::count_if(value, [](const XPlane::TerrainHeightBlock &block) { return Detail::HasPosts(block); })));
+				for (const XPlane::TerrainHeightBlock &block : value)
+				{
+					if (Detail::HasPosts(block))
+						Write(block);
+				}
 			}
 			else if constexpr (Detail::IsVector<T>::value)
 			{

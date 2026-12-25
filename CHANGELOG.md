@@ -19,7 +19,9 @@ versions.
   and applies the layers to it. The viewport can show contour lines, a wireframe, colors for elevation, slope, water
   depth, land classes and the layers' changes, and the terrain before the edits; the panel reads out the elevation,
   slope, land class and tile under the cursor. **MESH PACK** writes the edited tiles as a scenery pack for X-Plane and
-  replaces only tiles the same project wrote before; `--export-mesh` does the same with `--project`. New manual chapter,
+  replaces only tiles the same project wrote before and nothing has changed since; a tile the edits are gone from gets
+  its own ground back. Neighboring tiles still meet where one of them has the shore. `--export-mesh` does the same for
+  one tile with `--project`. New manual chapter,
   *Editing the terrain*. The default panel layout has the new tab, so docked panels go back to their default places
   once. An older editor that saves such a project drops its terrain edits. For developers:
   `xplane/xp_terrain_edit.*`, `xp_terrain_shift.*`, `renderer/terrain_overlay.h`, `Editor/core/editor_terrain.*`,
@@ -54,6 +56,8 @@ versions.
 
 ### Changed
 
+- **A damaged project file can't end the editor** (0.2.258.759): a number no type holds, or more data than there is
+  memory for, is reported like any other error.
 - **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.258.759) instead of up to a second: only the
   start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
 - **`SEDX_VERSION` has 16 bits for each part** (0.2.258.759), since the patch number went past 255. The build fails when

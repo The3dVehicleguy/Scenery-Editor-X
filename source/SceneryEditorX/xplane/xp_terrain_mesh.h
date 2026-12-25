@@ -175,6 +175,7 @@ namespace SceneryEditorX::XPlane
 		float normal[3] = { 0.0f, 1.0f, 0.0f };			// Smooth, interpolated between the triangle's corners: what the ground is shaded by
 		float facetNormal[3] = { 0.0f, 1.0f, 0.0f };	// The triangle's own, up: the ground's true slope
 		uint32_t part = 0;					// Of the parts given to TerrainSurface::Build()
+		uint32_t triangle = 0;				// Of that part: its corners are the part's indices from 3 * triangle on
 	};
 
 	/**

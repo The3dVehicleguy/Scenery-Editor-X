@@ -34,6 +34,9 @@
 #include <SceneryEditorX/xplane/xp_base_mesh.h>
 #include <SceneryEditorX/xplane/xp_text.h>
 #include <algorithm>
+#include <array>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -187,11 +190,68 @@ namespace SceneryEditorX::ProjectFile
 			bool m_Kept = false;
 		};
 
-		/** @brief True for a tile the project has exported itself, so it can make it again. */
-		bool IsExportOf(const fs::path &tileFile, const std::string &project)
+		constexpr size_t DSF_FOOTER = 16;							// Its MD5
+		const std::string NO_CHECKSUM(2 * DSF_FOOTER, '0');			// The contents property while the checksum is made
+
+		/** @brief Where a DSF has the checksum of its own contents, or npos. */
+		size_t FindContentsChecksum(const std::string_view dsf)
+		{
+			const std::string key = std::string(TERRAIN_CONTENTS_PROPERTY) + '\0';
+			const size_t at = dsf.find(key);
+			if (at == std::string_view::npos || dsf.size() - at < key.size() + NO_CHECKSUM.size() + 1 + DSF_FOOTER || dsf[at + key.size() + NO_CHECKSUM.size()] != '\0')
+				return std::string_view::npos;
+			return at + key.size();
+		}
+
+		std::string ToHex(const std::array<uint8_t, DSF_FOOTER> &digest)
+		{
+			constexpr std::string_view DIGITS = "0123456789abcdef";
+			std::string text;
+			for (const uint8_t byte : digest)
+				text += { DIGITS[byte >> 4], DIGITS[byte & 15] };
+			return text;
+		}
+
+		/** @brief Writes the checksum of a DSF's contents into it, when it has the property for that, and renews its footer. */
+		void SealContents(std::vector<uint8_t> &dsf)
+		{
+			const size_t at = FindContentsChecksum({ reinterpret_cast<const char *>(dsf.data()), dsf.size() });
+			if (at == std::string_view::npos)
+				return;
+			std::ranges::copy(ToHex(XPlane::Md5(dsf.data(), dsf.size() - DSF_FOOTER)), dsf.begin() + static_cast<std::ptrdiff_t>(at));
+			std::ranges::copy(XPlane::Md5(dsf.data(), dsf.size() - DSF_FOOTER), dsf.end() - static_cast<std::ptrdiff_t>(DSF_FOOTER));
+		}
+
+		/** @brief Whether a DSF still has the contents it was sealed with. */
+		bool HasSealedContents(const fs::path &file)
+		{
+			std::string dsf;
+			if (!VFS::ReadFile(file, dsf))
+				return false;
+			const size_t at = FindContentsChecksum(dsf);
+			if (at == std::string::npos)
+				return false;
+			const std::string checksum = dsf.substr(at, NO_CHECKSUM.size());
+			dsf.replace(at, NO_CHECKSUM.size(), NO_CHECKSUM);
+			return checksum == ToHex(XPlane::Md5(reinterpret_cast<const uint8_t *>(dsf.data()), dsf.size() - DSF_FOOTER));
+		}
+
+		void RemoveContentsChecksum(XPlane::DsfFile &tile)
+		{
+			std::erase_if(tile.properties, [](const std::pair<std::string, std::string> &property) { return property.first == TERRAIN_CONTENTS_PROPERTY; });
+		}
+
+		/** @brief Whether the project exported a tile last. Another program may have changed it since. */
+		bool NamesProject(const fs::path &tileFile, const std::string &project)
 		{
 			XPlane::DsfFile properties;
 			return !project.empty() && XPlane::ReadTileProperties(tileFile, properties) && XPlane::GetTerrainProject(properties) == project;
+		}
+
+		/** @brief True for a tile that is as the project has exported it, so it can make it again. */
+		bool IsExportOf(const fs::path &tileFile, const std::string &project)
+		{
+			return NamesProject(tileFile, project) && HasSealedContents(tileFile);
 		}
 
 		struct ArtCopy
@@ -288,6 +348,7 @@ namespace SceneryEditorX::ProjectFile
 			std::string reason;
 			if (!XPlane::WriteDsf(tile, bytes, &reason))
 				return Fail(error, "The tile can't be written: " + reason);
+			SealContents(bytes);
 			if (IsCancelled(options))
 				return Fail(error, "Cancelled");
 			{
@@ -299,6 +360,11 @@ namespace SceneryEditorX::ProjectFile
 					return Fail(error, "The tile written can't be read back: " + reason);
 				if (!readBack->leftOut.empty())
 					return Fail(error, "The tile written doesn't read back whole: " + readBack->leftOut.front());
+				for (auto &[key, value] : readBack->properties)
+				{
+					if (key == TERRAIN_CONTENTS_PROPERTY)
+						value = NO_CHECKSUM;		// As in the tile, which can't know it
+				}
 				if (IsCancelled(options))
 					return Fail(error, "Cancelled");
 				if (const std::string difference = XPlane::FindDsfDifference(tile, *readBack, match); !difference.empty())
@@ -317,11 +383,17 @@ namespace SceneryEditorX::ProjectFile
 			{
 				return Fail(error, VFS::ToUtf8(path) + " is there already with other contents: remove it, or export into another folder");
 			};
+			const auto tileConflict = [&](const fs::path &path)
+			{
+				if (!NamesProject(path, options.project))
+					return conflict(path);
+				return Fail(error, VFS::ToUtf8(path) + " was changed by another program since the project exported it: remove it, or export into another folder");
+			};
 			const fs::path tileFile = VFS::ResolveCase(XPlane::GetDsfTilePath(packFolder, (tile.south + tile.north) * 0.5, (tile.west + tile.east) * 0.5));
 			std::error_code ec;
 			const bool tileThere = IsTaken(tileFile) && HasSameContents(tileFile, bytes);
 			if (IsTaken(tileFile) && !tileThere && !IsExportOf(tileFile, options.project))
-				return conflict(tileFile);
+				return tileConflict(tileFile);
 			std::vector<ArtCopy> copies;
 			uint64_t needed = tileThere ? 0 : bytes.size();
 			for (const std::string &file : art)
@@ -372,7 +444,7 @@ namespace SceneryEditorX::ProjectFile
 				return Fail(error, "Cancelled");
 			made.replaced = IsTaken(tileFile) && !HasSameContents(tileFile, bytes);
 			if (made.replaced && !IsExportOf(tileFile, options.project))
-				return conflict(tileFile);
+				return tileConflict(tileFile);
 			if (made.replaced || !IsTaken(tileFile))
 			{
 				// Last: X-Plane never finds the tile without its art, and nothing after it can fail and need the old one back
@@ -398,6 +470,66 @@ namespace SceneryEditorX::ProjectFile
 		}
 	}
 
+	namespace
+	{
+		/** @brief The terrain X-Plane would draw for a tile without the project's own exports. @param missing No pack has any. */
+		bool FindSourceTile(const std::vector<XPlane::LibraryPackage> &packages, const int latitude, const int longitude, const fs::path &packFolder, const MeshPackOptions &options,
+			fs::path &source, std::string *error, bool &missing)
+		{
+			missing = false;
+			std::vector<fs::path> except = { VFS::NormalizeFolder(packFolder) };
+			for (;;)
+			{
+				if (IsCancelled(options))
+					return Fail(error, "Cancelled");
+				if (!XPlane::FindBaseMesh(packages, latitude, longitude, except, source, error, &missing))
+					return false;
+				XPlane::DsfFile properties;
+				if (!XPlane::ReadTileProperties(source, properties, error))
+					return false;
+				if (!XPlane::HasTerrainOfProject(properties, options.project))
+					return true;
+				except.push_back(XPlane::GetTilePack(source));	// The edits are in it already
+			}
+		}
+
+		/** @brief The shore on the edges of the tiles around one that the edits reach as well. */
+		bool ReadNeighborShore(const std::vector<XPlane::LibraryPackage> &packages, const int latitude, const int longitude, const XPlane::TerrainHeightStack &heights,
+			const fs::path &packFolder, const MeshPackOptions &options, XPlane::TerrainShore &shore, std::string *error)
+		{
+			double west = 0.0, south = 0.0, east = 0.0, north = 0.0;
+			if (!heights.GetBounds(west, south, east, north))
+				return true;
+			for (const auto &[nextLatitude, nextLongitude] : heights.GetTiles())
+			{
+				const int aside = std::abs(nextLongitude - longitude);
+				if ((nextLatitude == latitude && nextLongitude == longitude) || std::abs(nextLatitude - latitude) > 1 || (aside > 1 && aside != 359))
+					continue;
+				fs::path source;
+				bool missing = false;
+				if (!FindSourceTile(packages, nextLatitude, nextLongitude, packFolder, options, source, error, missing))
+				{
+					if (missing)
+						continue;			// All sea, which X-Plane has at sea level: no corners to meet
+					return false;
+				}
+				XPlane::DsfReadOptions edges;
+				edges.terrain = true;
+				edges.overlays = false;
+				edges.areaWest = west;
+				edges.areaSouth = south;
+				edges.areaEast = east;
+				edges.areaNorth = north;
+				const auto tile = std::make_unique<XPlane::DsfFile>();
+				std::string reason;
+				if (!XPlane::LoadDsf(source, *tile, edges, &reason))
+					return Fail(error, VFS::ToUtf8(source) + " can't be read: " + reason);
+				XPlane::AddTerrainBorderShore(*tile, shore);
+			}
+			return true;
+		}
+	}
+
 	bool ExportMeshPack(const XPlane::DsfFile &tile, const fs::path &sourceFile, const fs::path &packFolder, const MeshPackOptions &options, MeshPackReport &report,
 		std::string *error)
 	{
@@ -410,21 +542,16 @@ namespace SceneryEditorX::ProjectFile
 		report = MeshPackReport();
 		if (options.project.empty())
 			return Fail(error, "The project has no id to name in the tile");
-		std::vector<fs::path> except = { VFS::NormalizeFolder(packFolder) };
 		fs::path source;
-		for (;;)
+		bool missing = false;
+		if (!FindSourceTile(packages, latitude, longitude, packFolder, options, source, error, missing))
 		{
-			if (IsCancelled(options))
-				return Fail(error, "Cancelled");
-			if (!XPlane::FindBaseMesh(packages, latitude, longitude, except, source, error))
-				return false;
-			XPlane::DsfFile properties;
-			if (!XPlane::ReadTileProperties(source, properties, error))
-				return false;
-			if (!XPlane::HasTerrainOfProject(properties, options.project))
-				break;
-			except.push_back(XPlane::GetTilePack(source));	// The edits are in it already
+			report.missing = missing;
+			return false;
 		}
+		XPlane::TerrainShore neighborShore;
+		if (!ReadNeighborShore(packages, latitude, longitude, heights, packFolder, options, neighborShore, error))
+			return false;
 
 		XPlane::DsfReadOptions whole;
 		whole.terrain = true;
@@ -435,12 +562,34 @@ namespace SceneryEditorX::ProjectFile
 			return Fail(error, VFS::ToUtf8(source) + " can't be read: " + reason);
 		if (IsCancelled(options))
 			return Fail(error, "Cancelled");
-		const XPlane::TerrainHeightsReport changed = XPlane::ApplyTerrainHeights(*tile, heights);
+		const XPlane::TerrainHeightsReport changed = XPlane::ApplyTerrainHeights(*tile, heights, neighborShore);
 		XPlane::SetTerrainProject(*tile, options.project);
+		RemoveContentsChecksum(*tile);
+		tile->properties.emplace_back(TERRAIN_CONTENTS_PROPERTY, NO_CHECKSUM);
 		if (!Export(*tile, XPlane::DsfMatch::Written, source, packFolder, options, report, error))
 			return false;
 		report.heights = changed;
 		return true;
+	}
+
+	std::vector<std::pair<int, int>> FindExportedTiles(const fs::path &packFolder, const std::string &project)
+	{
+		std::vector<std::pair<int, int>> tiles;
+		std::error_code ec;
+		const fs::path navData = VFS::ResolveCase(VFS::NormalizeFolder(packFolder) / "Earth nav data");
+		for (fs::recursive_directory_iterator it(navData, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+		{
+			// "+40-130/+47-123.dsf": south, then west
+			const std::string name = XPlane::ToLower(VFS::ToUtf8(it->path().filename()));
+			int south = 0, west = 0, length = 0;
+			if (name.size() != 11 || std::sscanf(name.c_str(), "%3d%4d.dsf%n", &south, &west, &length) != 2 || length != 11 || !NamesProject(it->path(), project))
+				continue;
+			if (south >= -90 && south < 90 && west >= -180 && west < 180)
+				tiles.emplace_back(south, west);
+		}
+		std::ranges::sort(tiles);
+		tiles.erase(std::ranges::unique(tiles).begin(), tiles.end());
+		return tiles;
 	}
 
 	bool ExportMeshPack(const fs::path &sourceFile, const fs::path &packFolder, const MeshPackOptions &options, MeshPackReport &report, std::string *error)
@@ -455,6 +604,7 @@ namespace SceneryEditorX::ProjectFile
 		std::string reason;
 		if (!XPlane::LoadDsf(sourceFile, *tile, whole, &reason))
 			return Fail(error, VFS::ToUtf8(sourceFile) + " can't be read: " + reason);
+		RemoveContentsChecksum(*tile);
 		return Export(*tile, XPlane::DsfMatch::Same, sourceFile, packFolder, options, report, error);
 	}
 }

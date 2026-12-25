@@ -802,7 +802,6 @@ namespace SceneryEditorX::ProjectFile
 				context.Warn(path, std::string("expected a list of blocks, found ") + TypeName(json));
 				return;
 			}
-			heights.reserve(json.size());
 			for (size_t i = 0; i < json.size(); ++i)
 			{
 				const Json &entry = json[i];
@@ -840,6 +839,8 @@ namespace SceneryEditorX::ProjectFile
 					if (!problem.empty())
 						at.insert(0, gridPath);
 				}
+				if (problem.empty() && !XPlane::IsTerrainBlockOnGlobe(block.x, block.y))
+					problem = "its place isn't on the globe";
 				if (!problem.empty())
 				{
 					context.Warn(blockPath + at, problem + "; " + name + " was left out");
@@ -847,6 +848,8 @@ namespace SceneryEditorX::ProjectFile
 					continue;
 				}
 				ReportUnknownKeys(entry, { "x", "y", "add", "cover" }, context, blockPath);
+				if (!Detail::HasPosts(block))
+					heights.pop_back();		// Changes nothing, and would take 8 KB of memory for a line of text
 			}
 		}
 

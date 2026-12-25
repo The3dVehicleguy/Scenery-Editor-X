@@ -515,6 +515,7 @@ TEST_CASE("Hand-edited terrain heights lose the block they break, never shift ot
 		{ "a number too big", row, "[1000, 3000000000, 1002, ", block + ".add[0][1]: number out of range" + gone },
 		{ "a place that isn't one", "\"x\": -8128,", "\"x\": -8128.5,", block + ": expected its place, whole numbers x and y; the block was left out" },
 		{ "no place", "\"x\": -8128,", "", block + ": expected its place, whole numbers x and y; the block was left out" },
+		{ "a place off the globe", "\"x\": -8128,", "\"x\": -812800000,", block + ": its place isn't on the globe; the block at x -812800000, y 4668 was left out" },
 		{ "a grid that isn't one", placeLine, placeLine + "\"cover\": 0,\n", block + ".cover: expected 32 rows, found number" + gone },
 	};
 	for (const Edit &edit : edits)
@@ -642,13 +643,19 @@ TEST_CASE("Terrain height blocks in binary leave out empty grids and survive dam
 	REQUIRE(Decode(bytes, read));
 	CHECK(read == heights);
 
+	// One without a change isn't written: a file of them would take a hundred times its size in memory
+	XPlane::TerrainHeights withEmpty = heights;
+	withEmpty.insert(withEmpty.begin() + 1, XPlane::TerrainHeightBlock{});
+	CHECK(Canonical(withEmpty) == bytes);
+
 	// A count the data can't hold is refused before any memory is taken for it
+	constexpr size_t smallest = 14 + grid;
 	std::string counted = bytes;
-	const uint32_t count = static_cast<uint32_t>(bytes.size() / 13);
+	const uint32_t count = static_cast<uint32_t>(bytes.size() / smallest + 1);
 	for (int i = 0; i < 4; ++i)
 		counted[i] = static_cast<char>(count >> (8 * i));
 	CHECK_FALSE(Decode(counted, read));
-	CHECK(read.size() <= bytes.size() / 14);
+	CHECK(read.size() <= bytes.size() / smallest);
 
 	// Cut short or changed anywhere, it loads or is refused, and never reads past its end
 	for (size_t size = 0; size < bytes.size(); size += 97)
@@ -660,8 +667,46 @@ TEST_CASE("Terrain height blocks in binary leave out empty grids and survive dam
 		for (int n = 0; n < 3; ++n)
 			damaged[random() % (i % 2 ? damaged.size() : 40)] = static_cast<char>(random());
 		Decode(damaged, read);
-		CHECK(read.size() <= bytes.size() / 14);
+		CHECK(read.size() <= bytes.size() / smallest);
 	}
+}
+
+TEST_CASE("A project file can't take much more memory than it has bytes", "[project][edx][sex][terrain][robustness]")
+{
+	SceneryProject project = MakeTerrainProject();
+	XPlane::TerrainHeights &heights = project.terrainAreas[0].layers[2].heights;
+	REQUIRE(heights.empty());
+	const std::string locked = "\"kind\": \"heights\", \"locked\": true}";
+	const auto withHeights = [&](const std::string &list)
+	{
+		std::string text = WriteEdx(project);
+		const size_t at = text.find(locked);
+		REQUIRE(at != std::string::npos);
+		return text.replace(at, locked.size(), "\"kind\": \"heights\", \"locked\": true, \"heights\": [" + list + "]}");
+	};
+	const auto repeated = [](const std::string &entry, const int times)
+	{
+		std::string list;
+		for (int i = 0; i < times; ++i)
+			list += (i ? "," : "") + entry;
+		return list;
+	};
+	SceneryProject read;
+	REQUIRE(ParseEdx(withHeights(repeated("0", 20000)), read));
+	CHECK(read.terrainAreas[0].layers[2].heights.capacity() < 100);
+	REQUIRE(ParseEdx(withHeights(repeated("{\"x\":1,\"y\":2}", 20000)), read));
+	CHECK(read.terrainAreas[0].layers[2].heights.capacity() < 100);
+
+	// A block somewhere else than on the globe, from an editor that didn't look
+	heights = { MakeBlock(100000000, 5, 7), MakeBlock(-8128, 4668, 1000) };
+	const std::string bytes = WriteSex(project);
+	std::vector<std::string> warnings;
+	std::string error;
+	REQUIRE(ParseSex(bytes.data(), bytes.size(), read, &warnings, &error));
+	REQUIRE(read.terrainAreas[0].layers[2].heights.size() == 1);
+	CHECK(read.terrainAreas[0].layers[2].heights[0].x == -8128);
+	REQUIRE(warnings.size() == 1);
+	CHECK_THAT(warnings[0], ContainsSubstring("1 height blocks"));
 }
 
 TEST_CASE("Damage to one layer's heights costs only those", "[project][sex][terrain]")

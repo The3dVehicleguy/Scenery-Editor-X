@@ -15,11 +15,11 @@ An **edit area** is an outline on the ground inside which the project changes th
 3. Choose how to make it:
    - **Draw it in the viewport:** click the ground for each corner. Click the first corner again, right-click or press <kbd>Enter</kbd> to finish. <kbd>Backspace</kbd> takes the last corner back, <kbd>Esc</kbd> cancels.
    - **Add square:** a square around a latitude and longitude. The fields start with the place in the middle of the viewport.
-   - **Add whole tile:** the 1 x 1 degree tile the place is in. This takes a while to load and a lot of memory.
+   - **Add whole tile:** the 1 x 1 degree tile the place is in. This takes a while to load and a lot of memory, and so does changing all of its ground: about 100 MB for each layer that does.
 
 The panel shows the tile the area is on and the scenery pack that tile comes from. That is the terrain X-Plane itself would draw there: a custom mesh if you have one installed, else the Global Scenery.
 
-To change the outline, press the pencil beside the area's name. Drag a corner to move it, or drag a side to add a corner there. <kbd>Del</kbd> removes the corner under the cursor. <kbd>Esc</kbd> or a right-click ends it. An outline can't cross itself, and it can't reach farther than 125 miles from the project's place.
+To change the outline, press the pencil beside the area's name. Drag a corner to move it, or drag a side to add a corner there. <kbd>Del</kbd> removes the corner under the cursor. <kbd>Esc</kbd> or a right-click ends it. An outline can't cross itself, and it can't reach farther than 125 miles from the project's place. It can't cross the 180 degree meridian either: make one area on each side.
 
 > [!NOTE]
 > When the edit areas are larger than 25 square miles together, they are shown without the tile's trees, buildings and roads. Those stay in the tile and in the exported pack.
@@ -67,17 +67,17 @@ Everything here can be undone with <kbd>Ctrl+Z</kbd>.
 
 ## When the tile changes
 
-The project notes which tile the edits were made on. When X-Plane updates its Global Scenery, or you install or remove a custom mesh there, the panel says so and applies your layers to the new tile. Look at the result, then press **Use the new tile** to make it the one the edits belong to.
+With the first edit in an area, the project notes which tile it was made on. When X-Plane updates its Global Scenery, or you install or remove a custom mesh there, the panel says so and applies your layers to the new tile. Look at the result, then press **Use the new tile** to make it the one the edits belong to.
 
 ## Flying it
 
 **MESH PACK** writes the edited terrain as a scenery pack X-Plane draws in place of its own.
 
 1. Give the pack a name. It becomes a folder in X-Plane's `Custom Scenery`.
-2. Press **Export**. Every tile the shown layers change is written whole, with its forests, beaches, roads and objects.
+2. Press **Export**. Every tile the shown layers change is written whole, with its forests, beaches, roads and objects. A tile X-Plane has no terrain for, out at sea, is left out, and the panel names it.
 3. Restart X-Plane, or load another area and come back.
 
-The pack is listed in `scenery_packs.ini` below the airports. Exporting again replaces the tiles this project wrote, and nothing else: the export stops when another tile is in its place. The editor passes over the project's own pack when it looks for the original terrain, so your changes are never applied twice.
+The pack is listed in `scenery_packs.ini` below the airports. Exporting again replaces the tiles this project wrote, and nothing else: the export stops when another tile is in its place, or when another program has changed one of the project's since. A tile your layers no longer change is written once more without them, so it doesn't keep old edits. The editor passes over the project's own pack when it looks for the original terrain, so your changes are never applied twice.
 
 > [!IMPORTANT]
 > X-Plane draws one base mesh for each tile. A mesh pack replaces any other custom mesh of the same tile, and a later one listed above it replaces yours.

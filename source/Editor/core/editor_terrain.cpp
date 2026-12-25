@@ -75,6 +75,7 @@ namespace SceneryEditorX::EditorTerrain
 		constexpr int MAX_OUTLINE_STEPS = 400;		// ... at most so many along a side
 		constexpr float CORNER_RADIUS = 5.0f;		// Pixels, before the interface's scale
 		constexpr float GRAB_RADIUS = 9.0f;
+		constexpr float DRAG_THRESHOLD = 3.0f;		// Nearer than that a press is a click, which moves nothing
 		constexpr double NEAR_CLIP = 0.5;			// Meters in front of the eye where lines are cut
 
 		/** @brief A tile's identity, read again when its file changes. */
@@ -113,6 +114,7 @@ namespace SceneryEditorX::EditorTerrain
 			uint64_t tilesGeneration = ~0ull;
 			uint64_t tilesRevision = ~0ull;
 			std::map<std::string, std::vector<TileChange>> changes;	// By area id
+			std::map<std::string, std::vector<TerrainTileRecord>> shownTiles;	// Those of the areas without edits, which have none to remember
 			std::map<fs::path, KnownTile> known;
 
 			// Drawing and reshaping
@@ -123,6 +125,9 @@ namespace SceneryEditorX::EditorTerrain
 			std::optional<std::pair<double, double>> insert;	// Where a click on a side would put a corner ...
 			size_t insertAt = 0;				// ... and before which one
 			bool dragging = false;
+			bool dragMoved = false;				// Past DRAG_THRESHOLD
+			ImVec2 pressedAt;
+			ImVec2 grab;						// From the cursor to the corner it holds
 			bool holding = false;				// A press taken stays taken until the button is let go
 			std::string problem;				// Why the outline can't be used as it is
 
@@ -301,6 +306,11 @@ namespace SceneryEditorX::EditorTerrain
 		{
 			if (ring.size() < 3)
 				return Tr("The outline needs three corners");
+			for (size_t i = 0; i < ring.size(); ++i)
+			{
+				if (std::abs(ring[i].second - ring[(i + 1) % ring.size()].second) > 180.0)
+					return Tr("The outline crosses the 180 degree meridian: make one area on each side");
+			}
 			if (XPlane::IsTerrainRingCrossed(ring))
 				return Tr("The outline crosses itself");
 			if (XPlane::GetTerrainRingArea(ring) < 100.0)
@@ -453,20 +463,17 @@ namespace SceneryEditorX::EditorTerrain
 			if (!SceneTerrain::IsLoaded() || (s.tilesGeneration == SceneTerrain::GetGeneration() && s.tilesRevision == document.GetTerrainRevision()))
 				return;
 			s.changes.clear();
+			s.shownTiles.clear();
 			bool recorded = false;
 			for (TerrainEditArea &area : document.GetProject().terrainAreas)
 			{
 				if (!IsInReach(area.ring, GetFrame()))
 					continue;
-				const std::vector<TerrainTileRecord> now = ReadTiles(area);
+				std::vector<TerrainTileRecord> now = ReadTiles(area);
 				if (!HasEdits(area))
 				{
-					// Nothing was made on the tile yet: whichever is there is the one
-					if (area.tiles != now)
-					{
-						area.tiles = now;
-						recorded = true;
-					}
+					// Nothing was made on the tile yet: whichever is there is the one, and the project has nothing to note
+					s.shownTiles[area.id] = std::move(now);
 					continue;
 				}
 				std::vector<TileChange> changes;
@@ -719,7 +726,7 @@ namespace SceneryEditorX::EditorTerrain
 			readout.slope = std::sqrt(1.0 - up * up) / up;
 			readout.water = part.water;
 			if (part.water)
-				readout.depth = TerrainOverlayView::GetWaterDepth(part, hit.x, hit.z);
+				readout.depth = TerrainOverlayView::GetWaterDepth(part, hit.triangle, hit.x, hit.z);
 			else
 				readout.landClass = part.definition;
 			const std::vector<SceneTerrain::TileInfo> tiles = SceneTerrain::GetTiles();
@@ -752,16 +759,15 @@ namespace SceneryEditorX::EditorTerrain
 		CheckTiles(*document);
 
 		// What was selected may be gone (undo, another project)
+		if (s.mode == Mode::Reshape && !FindArea(s.areaId))
+			Stop();
 		if (!FindArea(s.areaId))
 			s.areaId = areas.empty() ? std::string() : areas.front().id;
 		if (const TerrainEditArea *area = FindArea(s.areaId); !area || !area->FindLayer(s.layerId))
 			s.layerId = area && !area->layers.empty() ? area->layers.back().id : std::string();
 		if (s.mode == Mode::Reshape && !s.dragging)
 		{
-			if (const TerrainEditArea *area = FindArea(s.areaId))
-				s.ring = area->ring;
-			else
-				Stop();
+			s.ring = FindArea(s.areaId)->ring;
 		}
 		if (!s.frameArea.empty() && (SceneTerrain::IsLoaded() || !SceneTerrain::IsEnabled()))
 			FrameArea(std::exchange(s.frameArea, {}));
@@ -787,6 +793,7 @@ namespace SceneryEditorX::EditorTerrain
 		Stop();
 		s.given = false;
 		s.changes.clear();
+		s.shownTiles.clear();
 		s.tilesRevision = ~0ull;
 		s.outlinesRevision = ~0ull;
 		s.failedLibrary = 0;
@@ -872,13 +879,26 @@ namespace SceneryEditorX::EditorTerrain
 
 	// Edits ----------------------------------------------------------
 
-	bool AddArea(TerrainRing ring, std::string name)
+	namespace
 	{
-		if (const std::string problem = CheckRing(ring); !problem.empty())
+		bool FailToAdd(const std::string &problem, std::string *error)
 		{
 			EDITOR_WARN_TAG(LOG_TAG, "No edit area added: {}", problem);
+			if (error)
+				*error = problem;
 			return false;
 		}
+
+		bool IsPlace(const double latitude, const double longitude)
+		{
+			return std::abs(latitude) < 89.0 && std::abs(longitude) <= 180.0;		// Not so for one that isn't a number either
+		}
+	}
+
+	bool AddArea(TerrainRing ring, std::string name, std::string *error)
+	{
+		if (const std::string problem = CheckRing(ring); !problem.empty())
+			return FailToAdd(problem, error);
 		auto area = std::make_shared<TerrainEditArea>();
 		area->id = MakeUuid();
 		// TRANSLATORS: The name a new terrain edit area gets
@@ -887,6 +907,8 @@ namespace SceneryEditorX::EditorTerrain
 		area->layers.push_back(MakeLayer(*area));
 		const bool added = Run("Add terrain area '" + area->name + "'", SizeOf(*area), [area](ProjectDocument &document)
 		{
+			if (document.GetProject().FindTerrainArea(area->id))
+				return false;
 			document.GetProject().terrainAreas.push_back(*area);
 			document.Mark(Section::Terrain);
 			return true;
@@ -902,10 +924,10 @@ namespace SceneryEditorX::EditorTerrain
 		return added;
 	}
 
-	bool AddSquareArea(const double latitude, const double longitude, const double feet)
+	bool AddSquareArea(const double latitude, const double longitude, const double feet, std::string *error)
 	{
-		if (!(std::abs(latitude) < 89.0) || !(std::abs(longitude) <= 180.0) || !(feet > 0.0))
-			return false;
+		if (!IsPlace(latitude, longitude))
+			return FailToAdd(Tr("The latitude or longitude is out of range"), error);
 		const XPlane::GeoProjection place(latitude, longitude);
 		const double half = feet * METERS_PER_FOOT * 0.5;
 		TerrainRing ring;
@@ -914,20 +936,20 @@ namespace SceneryEditorX::EditorTerrain
 			std::pair<double, double> &corner = ring.emplace_back();
 			place.ToGeo({ x, z }, corner.first, corner.second);
 		}
-		if (!AddArea(std::move(ring)))
+		if (!AddArea(std::move(ring), {}, error))
 			return false;
 		S().frameArea = S().areaId;
 		return true;
 	}
 
-	bool AddTileArea(const double latitude, const double longitude)
+	bool AddTileArea(const double latitude, const double longitude, std::string *error)
 	{
-		if (!(std::abs(latitude) < 89.0) || !(std::abs(longitude) <= 180.0))
-			return false;
-		const double south = std::floor(latitude), west = std::floor(longitude);
+		if (!IsPlace(latitude, longitude))
+			return FailToAdd(Tr("The latitude or longitude is out of range"), error);
+		const double south = std::floor(latitude), west = longitude == 180.0 ? -180.0 : std::floor(longitude);
 		// TRANSLATORS: The name of a terrain edit area that is a whole tile: {} is the tile, "+42-072"
 		return AddArea({ { south, west }, { south, west + 1.0 }, { south + 1.0, west + 1.0 }, { south + 1.0, west } },
-			TrF("Tile {}", TileName(static_cast<int>(south), static_cast<int>(west))));
+			TrF("Tile {}", TileName(static_cast<int>(south), static_cast<int>(west))), error);
 	}
 
 	bool RemoveArea(const std::string &areaId)
@@ -945,6 +967,8 @@ namespace SceneryEditorX::EditorTerrain
 			return true;
 		}, [area, index](ProjectDocument &document)
 		{
+			if (document.GetProject().FindTerrainArea(area->id))
+				return false;
 			std::vector<TerrainEditArea> &areas = document.GetProject().terrainAreas;
 			areas.insert(areas.begin() + static_cast<std::ptrdiff_t>(std::min(index, areas.size())), *area);
 			document.Mark(Section::Terrain);
@@ -974,9 +998,15 @@ namespace SceneryEditorX::EditorTerrain
 			EDITOR_WARN_TAG(LOG_TAG, "{} keeps its outline: {}", area->name, problem);
 			return false;
 		}
-		const auto set = [&areaId](TerrainRing value)
+		// A tile it reaches then is noted once it is loaded (CheckTiles), and forgotten again with the outline
+		const auto set = [&areaId, tiles = area->tiles](TerrainRing value)
 		{
-			return OnArea(areaId, [value = std::move(value)](TerrainEditArea &changed) { changed.ring = value; return true; });
+			return OnArea(areaId, [tiles, value = std::move(value)](TerrainEditArea &changed)
+			{
+				changed.ring = value;
+				changed.tiles = tiles;
+				return true;
+			});
 		};
 		const TerrainRing before = area->ring;
 		return Run("Reshape terrain area '" + area->name + "'", (before.size() + ring.size()) * sizeof(before[0]), set(std::move(ring)), set(before));
@@ -1012,6 +1042,8 @@ namespace SceneryEditorX::EditorTerrain
 		const size_t index = below == area->layers.end() ? area->layers.size() : static_cast<size_t>(below - area->layers.begin()) + 1;
 		if (!Run("Add terrain layer '" + layer.name + "'", 0, OnArea(areaId, [layer, index](TerrainEditArea &changed)
 			{
+				if (changed.FindLayer(layer.id))
+					return false;
 				changed.layers.insert(changed.layers.begin() + static_cast<std::ptrdiff_t>(std::min(index, changed.layers.size())), layer);
 				return true;
 			}), OnArea(areaId, [id = layer.id](TerrainEditArea &changed)
@@ -1035,6 +1067,8 @@ namespace SceneryEditorX::EditorTerrain
 			return std::erase_if(changed.layers, [&layerId](const TerrainLayer &entry) { return entry.id == layerId; }) > 0;
 		}), OnArea(areaId, [layer, index](TerrainEditArea &changed)
 		{
+			if (changed.FindLayer(layer->id))
+				return false;
 			changed.layers.insert(changed.layers.begin() + static_cast<std::ptrdiff_t>(std::min(index, changed.layers.size())), *layer);
 			return true;
 		}));
@@ -1121,8 +1155,15 @@ namespace SceneryEditorX::EditorTerrain
 			return fail(Tr("The layer is hidden"));
 		const auto before = std::make_shared<const XPlane::TerrainHeights>(layer->heights);
 		const auto after = std::make_shared<XPlane::TerrainHeights>(layer->heights);
-		if (!XPlane::FillTerrainHeights(*after, area->ring, fill, error))
-			return false;
+		switch (XPlane::FillTerrainHeights(*after, area->ring, fill))
+		{
+			using Result = XPlane::TerrainFillResult;
+			case Result::Done:			break;
+			case Result::TooFewCorners:	return fail(Tr("The outline needs three corners"));
+			case Result::OffGlobe:		return fail(Tr("The outline isn't on the globe"));
+			case Result::OutOfRange:	return fail(Tr("The height or the blend is out of range"));
+			case Result::TooLarge:		return fail(Tr("The area is too large to be filled at once: a whole tile is the most"));
+		}
 		if (*after == *before)
 			return fail(Tr("That changes nothing"));
 		char label[160];
@@ -1131,7 +1172,22 @@ namespace SceneryEditorX::EditorTerrain
 			std::snprintf(label, sizeof(label), "Level '%s' at %.1f ft MSL", area->name.c_str(), feet);
 		else
 			std::snprintf(label, sizeof(label), "%s '%s' by %.1f ft", feet < 0.0 ? "Lower" : "Raise", area->name.c_str(), std::abs(feet));
-		return Run(label, SizeOf(*before) + SizeOf(*after), SetHeights(areaId, layerId, after), SetHeights(areaId, layerId, before));
+		// The first edit is made on the tile there is now: noting that is part of the step
+		const auto set = [&](std::shared_ptr<const XPlane::TerrainHeights> heights, std::vector<TerrainTileRecord> tiles) -> Action
+		{
+			return [areaId, setHeights = SetHeights(areaId, layerId, std::move(heights)), tiles = std::move(tiles)](ProjectDocument &document)
+			{
+				if (!setHeights(document))
+					return false;
+				if (TerrainEditArea *changed = document.GetProject().FindTerrainArea(areaId); changed->tiles != tiles)
+				{
+					changed->tiles = tiles;
+					document.Mark(Section::Terrain);
+				}
+				return true;
+			};
+		};
+		return Run(label, SizeOf(*before) + SizeOf(*after), set(after, HasEdits(*area) ? area->tiles : ReadTiles(*area)), set(before, area->tiles));
 	}
 
 	bool ClearLayer(const std::string &areaId, const std::string &layerId)
@@ -1181,7 +1237,8 @@ namespace SceneryEditorX::EditorTerrain
 	std::vector<std::string> GetTileNames(const TerrainEditArea &area)
 	{
 		std::vector<std::string> names;
-		for (const TerrainTileRecord &tile : area.tiles)
+		const auto shown = S().shownTiles.find(area.id);
+		for (const TerrainTileRecord &tile : shown != S().shownTiles.end() ? shown->second : area.tiles)
 			names.push_back(TileName(tile.latitude, tile.longitude) + " (" + ShortPackName(tile.pack) + ")");
 		return names;
 	}
@@ -1297,9 +1354,13 @@ namespace SceneryEditorX::EditorTerrain
 
 		if (s.dragging && s.corner && *s.corner < s.ring.size())
 		{
-			if (std::pair<double, double> place; ToPlace(view, io.MousePos, place))
+			s.dragMoved |= Distance(io.MousePos, s.pressedAt) >= DRAG_THRESHOLD * ImGui::GetStyle().FontScaleDpi;
+			std::pair<double, double> place;
+			if (s.dragMoved && ToPlace(view, ImVec2(io.MousePos.x + s.grab.x, io.MousePos.y + s.grab.y), place))
+			{
 				s.ring[*s.corner] = place;
-			s.problem = CheckRing(s.ring);
+				s.problem = CheckRing(s.ring);
+			}
 			return true;
 		}
 		if (s.holding)
@@ -1329,6 +1390,11 @@ namespace SceneryEditorX::EditorTerrain
 			s.corner = s.insertAt;
 		}
 		s.dragging = s.corner.has_value();
+		s.dragMoved = false;
+		s.pressedAt = io.MousePos;
+		s.grab = ImVec2(0.0f, 0.0f);
+		if (ImVec2 at; s.corner && ToScreen(view, s.ring[*s.corner], at))
+			s.grab = ImVec2(at.x - io.MousePos.x, at.y - io.MousePos.y);
 		return true;
 	}
 

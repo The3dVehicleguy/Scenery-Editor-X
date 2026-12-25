@@ -233,7 +233,8 @@ namespace
 			if (right && hit)
 			{
 				const std::array<double, 3> normal = loop.GetNormal(expected.triangle);
-				right = place.part == loop.parts[expected.triangle];
+				const auto first = std::ranges::lower_bound(loop.parts, place.part) - loop.parts.begin();	// The part's first triangle
+				right = place.part == loop.parts[expected.triangle] && first + static_cast<std::ptrdiff_t>(place.triangle) == static_cast<std::ptrdiff_t>(expected.triangle);
 				for (int axis = 0; axis < 3; ++axis)
 					right = right && std::abs(place.facetNormal[axis] - normal[axis]) < 1e-4;
 			}
@@ -418,7 +419,7 @@ namespace
 	/** @brief A place's fields, bit for bit. */
 	bool SameHit(const TerrainHit &a, const TerrainHit &b)
 	{
-		return a.x == b.x && a.y == b.y && a.z == b.z && a.distance == b.distance && a.part == b.part && std::ranges::equal(a.normal, b.normal) &&
+		return a.x == b.x && a.y == b.y && a.z == b.z && a.distance == b.distance && a.part == b.part && a.triangle == b.triangle && std::ranges::equal(a.normal, b.normal) &&
 			   std::ranges::equal(a.facetNormal, b.facetNormal);
 	}
 
@@ -756,6 +757,7 @@ TEST_CASE("A place on the terrain: height, both normals and part", "[terrain][su
 	const auto check = [&](const TerrainHit &hit, const uint32_t part, const double nx, const double nz)
 	{
 		CHECK(hit.part == part);
+		CHECK(hit.triangle == 0);
 		CHECK_THAT(hit.facetNormal[0], WithinAbs(nx, 1e-6));
 		CHECK_THAT(hit.facetNormal[1], WithinAbs(slope, 1e-6));
 		CHECK_THAT(hit.facetNormal[2], WithinAbs(nz, 1e-6));

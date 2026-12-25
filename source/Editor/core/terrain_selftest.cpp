@@ -42,12 +42,16 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <map>
 #include <string>
 #include <system_error>
 #include <vector>
 #include <SceneryEditorX/logging/logging.hpp>
 #include <SceneryEditorX/project/project_document.h>
 #include <SceneryEditorX/renderer/ui/ui_impl.h>
+#include <SceneryEditorX/scene/components/component_sets.h>
+#include <SceneryEditorX/scene/entity.h>
+#include <SceneryEditorX/scene/scene.h>
 #include <SceneryEditorX/xplane/xp_airport_scene.h>
 #include <SceneryEditorX/xplane/xp_base_mesh.h>
 #include <SceneryEditorX/xplane/xp_library_manager.h>
@@ -67,6 +71,7 @@ namespace SceneryEditorX::TerrainSelfTest
 		constexpr const char *LOG_TAG = "SelfTest";
 		constexpr double METERS_PER_FOOT = 0.3048;
 		constexpr double AREA_FEET = 3000.0;
+		constexpr double WIDE_FEET = 6.0 * 5280.0;	// Past an airport and the mile around it
 		constexpr int SETTLE_FRAMES = 120;
 		constexpr int LOAD_FRAMES = 6000;			// For a tile to load, or to be written
 
@@ -97,11 +102,12 @@ namespace SceneryEditorX::TerrainSelfTest
 			std::vector<TerrainEditArea> areasBefore;	// Of the project, and before the step tested
 			std::vector<TerrainEditArea> areasThen;
 			Ground original, raised, leveled;
+			std::map<uint64_t, double> standing;	// The airport's signs, lights ... and how high they are over the ground
 			uint64_t history = 0;
 			uint64_t selection = 0;
 			uint64_t generation = 0;
 			int steps = 0;							// Undo steps made
-			ImVec2 from, to;
+			ImVec2 from, to, hold;					// "hold": where the mouse holds a corner, from its middle
 			fs::path folder;
 		};
 
@@ -142,6 +148,43 @@ namespace SceneryEditorX::TerrainSelfTest
 					heights.push_back(vertex.y);
 			}
 			return ground;
+		}
+
+		/** @brief How high the airport's things that stand on the ground are over it, by entity. */
+		std::map<uint64_t, double> GetStanding()
+		{
+			using Kind = XPlane::AirportElementKind;
+			std::map<uint64_t, double> standing;
+			Scene *scene = Scene::GetActive();
+			if (!scene)
+				return standing;
+			for (const Kind kind : { Kind::Windsock, Kind::Sign, Kind::LightFixture, Kind::Startup, Kind::Beacon })
+			{
+				for (uint32_t index = 0; index < 64; ++index)
+				{
+					const uint64_t id = XPlane::SceneAirports::FindEntity(kind, index);
+					const Entity entity = id ? Scene::TryGetEntityWithUUID(UUID(id)) : Entity();
+					const entt::entity handle = entity ? static_cast<entt::entity>(entity) : entt::null;
+					if (!scene->GetRegistry().valid(handle))
+						continue;
+					if (const TransformComponent *transform = scene->GetRegistry().try_get<TransformComponent>(handle))
+						standing[id] = transform->translation.y - ViewportView::GroundHeight(transform->translation.x, transform->translation.z);
+				}
+			}
+			return standing;
+		}
+
+		/** @brief The most any of them is nearer to the ground or farther from it than before, feet. */
+		double GetDrift(const std::map<uint64_t, double> &before)
+		{
+			double drift = 0.0;
+			const std::map<uint64_t, double> now = GetStanding();
+			for (const auto &[id, height] : now)
+			{
+				if (const auto was = before.find(id); was != before.end())
+					drift = std::max(drift, std::abs(height - was->second) / METERS_PER_FOOT);
+			}
+			return now.size() == before.size() ? drift : 1.0e9;
 		}
 
 		struct Changes
@@ -320,11 +363,18 @@ namespace SceneryEditorX::TerrainSelfTest
 				const TerrainEditArea *area = EditorTerrain::GetSelectedArea();
 				const bool loaded = area && EditorTerrain::IsShown(*area);
 				Check(loaded, "the terrain of the area is shown");
-				Check(loaded && !area->tiles.empty() && !area->tiles.front().checksum.empty(), "its tile is noted: " + (loaded && !area->tiles.empty() ? EditorTerrain::GetTileNames(*area).front() : std::string("none")));
+				const std::vector<std::string> names = area ? EditorTerrain::GetTileNames(*area) : std::vector<std::string>();
+				Check(!names.empty(), "its tile is known: " + (names.empty() ? std::string("none") : names.front()));
+				Check(area && area->tiles.empty(), "... and nothing is noted in the project before the first edit");
 				Check(EditorTerrain::GetTileChanges(state.area).empty(), "nothing is said about the tile");
 				state.original = GetGround();
 				if (!loaded)
-					state.stage = state.stages.size() - 1;		// Nothing to edit
+				{
+					// Nothing to edit: the project as it was, and the summary
+					for (; state.steps > 0; --state.steps)
+						EditorHistory::Undo();
+					state.stage = state.stages.size() - 2;
+				}
 				return true;
 			});
 			// Raise -------------------------------------------------------
@@ -338,6 +388,8 @@ namespace SceneryEditorX::TerrainSelfTest
 				const bool raised = EditorTerrain::FillLayer(state.area, state.layer, fill, &error);
 				Check(raised, "the area is raised by 50 ft" + error);
 				++state.steps;
+				const TerrainEditArea *area = EditorTerrain::GetSelectedArea();
+				Check(area && !area->tiles.empty() && !area->tiles.front().checksum.empty(), "... and the tile that was made on is noted with it");
 				return true;
 			});
 			Wait(3);
@@ -448,7 +500,23 @@ namespace SceneryEditorX::TerrainSelfTest
 				Check(EditorTerrain::RemoveLayer(state.area, state.second), "unlocked, it can be removed");
 				Check(EditorHistory::Undo() && Areas() == state.areasThen, "... and comes back whole");
 				Check(EditorTerrain::RenameArea(state.area, "Self-test") && EditorHistory::Undo() && Areas() == state.areasThen, "the area renames, and undoes");
+				Check(EditorTerrain::ClearLayer(state.area, state.second) && EditorTerrain::ClearLayer(state.area, state.layer), "both layers clear");
 				EditorTerrain::FrameArea(state.area);
+				return true;
+			});
+			Wait(3);
+			Add("cleared", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(GetGround() == state.original, "... which leaves X-Plane's own ground");
+				Check(EditorHistory::Undo() && EditorHistory::Undo(), "... and undoes");
+				return true;
+			});
+			Wait(3);
+			Add("clearing undone", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(GetGround() == state.leveled && Areas() == state.areasThen, "... with the tile the edits were made on");
 				return true;
 			});
 			// Overlays and the readout -----------------------------------------
@@ -526,23 +594,44 @@ namespace SceneryEditorX::TerrainSelfTest
 				state.areasThen = Areas();
 				Check(ToScreen(view, Areas().back().ring.back(), state.from), "its last corner is in view");
 				state.to = ImVec2(state.from.x + 45.0f, state.from.y - 10.0f);
-				UI::SetScriptedMouse(state.from, false);
+				state.hold = ImVec2(4.0f, -3.0f);		// Not by its very middle, as a hand would
+				state.history = EditorHistory::GetRevision();
+				UI::SetScriptedMouse(ImVec2(state.from.x + state.hold.x, state.from.y + state.hold.y), false);
 				return true;
 			});
 			Wait(4);
+			Add("click a corner", [](const ViewportView &)
+			{
+				const State &state = S();
+				UI::SetScriptedMouse(ImVec2(state.from.x + state.hold.x + (state.frames > 3 ? 1.0f : 0.0f), state.from.y + state.hold.y), true);
+				return state.frames >= 6;
+			}, 10);
+			Add("let go", [](const ViewportView &)
+			{
+				const State &state = S();
+				UI::SetScriptedMouse(ImVec2(state.from.x + state.hold.x, state.from.y + state.hold.y), false);
+				return state.frames >= 4;
+			});
+			Add("clicked", [](const ViewportView &)
+			{
+				const State &state = S();
+				Check(Areas() == state.areasThen && EditorHistory::GetRevision() == state.history, "a click on a corner leaves it where it is");
+				return true;
+			});
+			Wait(40);
 			Add("drag", [](const ViewportView &)
 			{
 				const State &state = S();
-				const float t = std::min(static_cast<float>(state.frames) / 8.0f, 1.0f);
-				UI::SetScriptedMouse(ImVec2(state.from.x + (state.to.x - state.from.x) * t, state.from.y + (state.to.y - state.from.y) * t), true);
-				return state.frames >= 12;
+				const float t = std::clamp(static_cast<float>(state.frames - 3) / 8.0f, 0.0f, 1.0f);		// Pressed on the corner first
+				UI::SetScriptedMouse(ImVec2(state.from.x + state.hold.x + (state.to.x - state.from.x) * t, state.from.y + state.hold.y + (state.to.y - state.from.y) * t), true);
+				return state.frames >= 15;
 			}, 20);
 			Add("dragging", [](const ViewportView &)
 			{
 				const State &state = S();
 				Check(EditorTerrain::IsDragging() && EditorTools::IsBusy(), "the corner is dragged, and the camera left alone");
 				Check(Areas() == state.areasThen, "... without changing the project yet");
-				UI::SetScriptedMouse(state.to, false);
+				UI::SetScriptedMouse(ImVec2(state.to.x + state.hold.x, state.to.y + state.hold.y), false);
 				return true;
 			});
 			Wait(4);
@@ -551,15 +640,32 @@ namespace SceneryEditorX::TerrainSelfTest
 				State &state = S();
 				ImVec2 at;
 				const bool moved = Areas().back().ring != state.areasThen.back().ring;
-				Check(moved && ToScreen(view, Areas().back().ring.back(), at) && std::hypot(at.x - state.to.x, at.y - state.to.y) < 2.0f, "let go, the corner is where the cursor is");
+				Check(moved && ToScreen(view, Areas().back().ring.back(), at) && std::hypot(at.x - state.to.x, at.y - state.to.y) < 2.0f, "let go, the corner is where the cursor holds it");
 				Check(EditorHistory::Undo() && Areas() == state.areasThen, "... as one undo step");
 				UI::SetScriptedMouse(std::nullopt);
+				Check(EditorTerrain::GetMode() == EditorTerrain::Mode::Reshape && EditorTerrain::RemoveArea(Areas().back().id), "the area is removed while it is reshaped");
+				return true;
+			});
+			Wait(2);
+			Add("reshaped area gone", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(EditorTerrain::GetMode() == EditorTerrain::Mode::None, "... which ends that, and no other area is taken for it");
+				Check(EditorHistory::Undo() && Areas() == state.areasThen, "... and undoes");
+				EditorTerrain::SelectArea(Areas().back().id);
+				EditorTerrain::StartReshaping();
 				EditorTerrain::Cancel();
 				Check(EditorTerrain::GetMode() == EditorTerrain::Mode::None, "Esc ends reshaping");
 				XPlane::TerrainRing crossed = Areas().front().ring;
 				if (crossed.size() == 4)
 					std::swap(crossed[1], crossed[2]);
 				Check(!EditorTerrain::SetAreaRing(Areas().front().id, crossed) && Areas() == state.areasThen, "an outline that crosses itself is refused");
+				std::string error;
+				bool added = EditorTerrain::AddTileArea(95.0, 0.0, &error);
+				Check(!added && !error.empty() && Areas() == state.areasThen, "a place that isn't on the globe is refused: " + error);
+				added = EditorTerrain::AddArea({ { 10.0, 179.9 }, { 10.0, -179.9 }, { 10.2, -179.9 }, { 10.2, 179.9 } }, {}, &error);
+				Check(!added && error.find("180") != std::string::npos && Areas() == state.areasThen, "an outline across the 180 degree meridian is refused: " + error);
+				EditorTerrain::SelectArea(state.area);
 				return true;
 			});
 			// Mesh pack -------------------------------------------------------
@@ -577,14 +683,40 @@ namespace SceneryEditorX::TerrainSelfTest
 			Add("the export ends", [](const ViewportView &) { return !ProjectDialogs::GetMeshExportStatus().running; }, LOAD_FRAMES);
 			Add("exported", [](const ViewportView &)
 			{
-				const State &state = S();
+				State &state = S();
 				const ProjectDialogs::MeshExportStatus &status = ProjectDialogs::GetMeshExportStatus();
-				Check(!status.failed && !status.text.empty(), "the pack is written: " + status.text);
+				Check(!status.failed && status.text.find("Mesh") != std::string::npos, "the pack is written: " + status.text);
 				const std::vector<std::pair<int, int>> tiles = EditorTerrain::GetShownHeights()->GetTiles();
 				XPlane::DsfFile tile;
 				const fs::path file = tiles.empty() ? fs::path() : XPlane::GetDsfTilePath(state.folder / "Mesh", tiles.front().first + 0.5, tiles.front().second + 0.5);
 				Check(!file.empty() && XPlane::ReadTileProperties(file, tile) && XPlane::GetTerrainProject(tile) == EditorProjects::GetDocument()->GetProject().info.uuid, "its tile names the project");
+				// Without the edits the tile has to be X-Plane's again
+				state.areasThen = Areas();
+				Check(EditorTerrain::RemoveArea(state.area), "the area with all the edits is removed");
+				std::string error;
+				const bool exporting = ProjectDialogs::ExportTerrain(state.folder / "Mesh", &error);
+				Check(exporting, "... and the pack is written again" + error);
+				return true;
+			});
+			Add("the second export ends", [](const ViewportView &) { return !ProjectDialogs::GetMeshExportStatus().running; }, LOAD_FRAMES);
+			Add("exported without edits", [](const ViewportView &)
+			{
+				const State &state = S();
+				const ProjectDialogs::MeshExportStatus &status = ProjectDialogs::GetMeshExportStatus();
+				Check(!status.failed && status.text.find("original") != std::string::npos, "the tile the edits are gone from is written without them: " + status.text);
+				std::string error;
+				const bool exporting = ProjectDialogs::ExportTerrain(state.folder / "Other", &error);
+				Check(exporting, "a pack without a tile to write is tried" + error);
+				return true;
+			});
+			Add("the third export ends", [](const ViewportView &) { return !ProjectDialogs::GetMeshExportStatus().running; }, LOAD_FRAMES);
+			Add("exported nothing", [](const ViewportView &)
+			{
+				const State &state = S();
+				const ProjectDialogs::MeshExportStatus &status = ProjectDialogs::GetMeshExportStatus();
 				std::error_code ec;
+				Check(status.failed && !fs::exists(state.folder / "Other", ec), "... and refused: " + status.text);
+				Check(EditorHistory::Undo() && Areas() == state.areasThen, "the area is back");
 				fs::remove_all(state.folder, ec);
 				return true;
 			});
@@ -622,6 +754,45 @@ namespace SceneryEditorX::TerrainSelfTest
 				State &state = S();
 				Check(GetGround() == state.raised, "a tile read with its edits has the same ground as one edited while it was shown");
 				Check(EditorHistory::Undo() && EditorHistory::Undo() && Areas() == state.areasBefore, "undone again");
+				return true;
+			});
+			Wait(60);
+			// An airport in a larger area --------------------------------------
+			Add("a wide area", [](const ViewportView &)
+			{
+				State &state = S();
+				if (!XPlane::SceneAirports::IsLoaded())
+				{
+					state.stage = state.stages.size() - 2;		// Nothing stands on the ground there
+					return true;
+				}
+				state.original = GetGround();
+				state.standing = GetStanding();
+				Check(state.standing.size() > 1, std::format("the airport has {} signs, lights and windsocks to watch", state.standing.size()));
+				TerrainFill fill;
+				fill.meters = 100.0 * METERS_PER_FOOT;
+				Check(EditorTerrain::AddSquareArea(state.latitude, state.longitude, WIDE_FEET), "an area reaches past the terrain loaded with the airport");
+				const TerrainEditArea *area = EditorTerrain::GetSelectedArea();
+				state.area = area ? area->id : std::string();
+				Check(area && EditorTerrain::FillLayer(area->id, area->layers.front().id, fill), "... and is raised by 100 ft");
+				return true;
+			});
+			Add("the wide area's terrain loads", [](const ViewportView &) { return SceneTerrain::IsLoaded() && S().frames > 60; }, LOAD_FRAMES);
+			Add("raised with its airport", [](const ViewportView &)
+			{
+				State &state = S();
+				const double drift = GetDrift(state.standing);
+				Check(GetGround() != state.original && drift < 0.1, std::format("the airport stands on the raised ground (at most {:.3f} ft off)", drift));
+				Check(EditorTerrain::RemoveArea(state.area), "the area is removed");
+				return true;
+			});
+			Add("the airport's terrain loads", [](const ViewportView &) { return SceneTerrain::IsLoaded() && S().frames > 60; }, LOAD_FRAMES);
+			Add("back with its airport", [](const ViewportView &)
+			{
+				State &state = S();
+				const double drift = GetDrift(state.standing);
+				Check(GetGround() == state.original && drift < 0.1, std::format("X-Plane's ground is back, and the airport down on it (at most {:.3f} ft off)", drift));
+				Check(EditorHistory::Undo() && EditorHistory::Undo() && EditorHistory::Undo() && Areas() == state.areasBefore, "all three steps undo");
 				return true;
 			});
 			Add("summary", [](const ViewportView &)

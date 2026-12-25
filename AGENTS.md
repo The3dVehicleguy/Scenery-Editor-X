@@ -521,9 +521,10 @@ from `master` too: changes to them take effect once they reach `master`.
 - `master` is the default branch, so `Closes #N` in a pull request into `dev` doesn't close the issue: list the issues
   in the pull request, and they're closed by hand or by the `dev` -> `master` release pull request.
 - Each change set that changes the app bumps the version in `source/resource.h`: `SEDX_PATCH` +1, `SEDX_BUILD` +1,
-  `SEDX_VERSION_STRING`, and `SEDX_VERSION` (hex of the four parts, 0.2.63.564 -> `0x00023F0234`). Take the highest
-  version on any branch (`git fetch` then `git show origin/<branch>:source/resource.h`) + 1, since parallel branches race
-  for numbers. Changes to `.github/`, docs or tests alone don't bump it.
+  `SEDX_VERSION_STRING`, and `SEDX_VERSION` (16 bits for each of the four parts, 0.2.63.564 ->
+  `0x00000002003F0234`; the build fails when it doesn't match). Take the highest version on any branch (`git fetch` then
+  `git show origin/<branch>:source/resource.h`) + 1, since parallel branches race for numbers. Changes to `.github/`,
+  docs or tests alone don't bump it.
 - Keep code std-only, or behind per-OS branches implemented for Windows, Linux and macOS.
 - **Mark user-facing text for translation** (`docs/localization-system-documentation.md`): `TrL("...")` for ImGui labels
   that are IDs (windows, menus, buttons, checkboxes, tabs, tree nodes), `Tr("...")` for display text, `TrF` / `TrNF` for

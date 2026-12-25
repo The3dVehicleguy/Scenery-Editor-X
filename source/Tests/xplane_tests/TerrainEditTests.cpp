@@ -41,6 +41,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <numbers>
 #include <set>
@@ -66,9 +67,7 @@ namespace
 
 	TerrainHeights Filled(const TerrainRing &ring, const TerrainFill &fill, TerrainHeights heights = {})
 	{
-		std::string error;
-		REQUIRE(FillTerrainHeights(heights, ring, fill, &error));
-		CHECK(error.empty());
+		REQUIRE(FillTerrainHeights(heights, ring, fill) == TerrainFillResult::Done);
 		CHECK(CheckTerrainHeights(heights).empty());
 		return heights;
 	}
@@ -277,20 +276,29 @@ TEST_CASE("A fill that can't be done changes nothing and says why", "[terrain-ed
 	const auto refusal = [&before](const TerrainRing &outline, const TerrainFill &fill)
 	{
 		TerrainHeights heights = before;
-		std::string error;
-		CHECK_FALSE(FillTerrainHeights(heights, outline, fill, &error));
-		CHECK_FALSE(FillTerrainHeights(heights, outline, fill));
+		const TerrainFillResult result = FillTerrainHeights(heights, outline, fill);
 		CHECK(heights == before);
-		return error;
+		return result;
 	};
 	const TerrainFill raise{ TerrainFill::Mode::Raise, 1.0, 0.0 };
-	CHECK(refusal({ { 41.3, -72.0 }, { 41.4, -72.0 } }, raise) == "The outline has fewer than three corners");
-	CHECK(refusal(ring, { TerrainFill::Mode::Raise, 20000.5, 0.0 }) == "The height or the width of the blend is out of range");
-	CHECK(refusal(ring, { TerrainFill::Mode::Level, std::nan(""), 0.0 }) == "The height or the width of the blend is out of range");
-	CHECK(refusal(ring, { TerrainFill::Mode::Raise, 1.0, -1.0 }) == "The height or the width of the blend is out of range");
-	CHECK(refusal({ { 41.3, -72.0 }, { 41.4, -72.0 }, { 91.0, -72.1 } }, raise) == "The outline has a corner that isn't on the globe");
-	CHECK(refusal({ { 41.3, -72.0 }, { 41.4, -72.0 }, { std::nan(""), -72.1 } }, raise) == "The outline has a corner that isn't on the globe");
-	CHECK(refusal(Box(41.0, -73.0, 42.0, -72.0), raise) == "The outline is too large to change at once");
+	CHECK(refusal({ { 41.3, -72.0 }, { 41.4, -72.0 } }, raise) == TerrainFillResult::TooFewCorners);
+	CHECK(refusal(ring, { TerrainFill::Mode::Raise, 20000.5, 0.0 }) == TerrainFillResult::OutOfRange);
+	CHECK(refusal(ring, { TerrainFill::Mode::Level, std::nan(""), 0.0 }) == TerrainFillResult::OutOfRange);
+	CHECK(refusal(ring, { TerrainFill::Mode::Raise, 1.0, -1.0 }) == TerrainFillResult::OutOfRange);
+	CHECK(refusal({ { 41.3, -72.0 }, { 41.4, -72.0 }, { 91.0, -72.1 } }, raise) == TerrainFillResult::OffGlobe);
+	CHECK(refusal({ { 41.3, -72.0 }, { 41.4, -72.0 }, { std::nan(""), -72.1 } }, raise) == TerrainFillResult::OffGlobe);
+	CHECK(refusal(Box(41.0, -73.0, 42.01, -72.0), raise) == TerrainFillResult::TooLarge);
+}
+
+TEST_CASE("A whole tile can be changed at once, and its neighbors keep their height", "[terrain-edit]")
+{
+	const auto [south, west] = GENERATE(std::pair(41.0, -73.0), std::pair(-1.0, 179.0));
+	const TerrainHeightStack stack = Stack({ Filled(Box(south, west, south + 1.0, west + 1.0), { TerrainFill::Mode::Raise, 10.0, 0.0 }) });
+	CHECK(stack.GetTiles() == std::vector<std::pair<int, int>>{ { static_cast<int>(south), static_cast<int>(west) } });
+	CHECK(stack.At(west + 0.5, south + 0.5).add == 10.0);
+	CHECK(stack.At(west + POST, south + POST).add == 10.0);
+	CHECK(stack.At(west, south + 0.5).IsNone());
+	CHECK(stack.At(west + 0.5, south + 1.0).IsNone());
 }
 
 TEST_CASE("Blocks from a bad merge are found", "[terrain-edit]")
@@ -317,6 +325,20 @@ TEST_CASE("Blocks from a bad merge are found", "[terrain-edit]")
 		TerrainHeights broken(1);
 		broken[0].x = 30000;
 		CHECK(CheckTerrainHeights(broken) == "block 30000, 0 isn't on the globe");
+	}
+	for (const int32_t far : { 100000000, -8000000, std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::max() })
+	{
+		// One mistyped digit costs that block: no tile nobody has, and the rest counts
+		TerrainHeights broken = heights;
+		broken[1].x = far;
+		TerrainHeights rest = heights;
+		rest.erase(rest.begin() + 1);
+		CHECK_FALSE(CheckTerrainHeights(broken).empty());
+		CHECK_FALSE(IsTerrainBlockOnGlobe(far, broken[1].y));
+		CHECK_FALSE(IsTerrainBlockOnGlobe(0, far));
+		CHECK(Stack({ broken }).GetTiles() == Stack({ rest }).GetTiles());
+		TerrainHeightStack stack = Stack({ { broken[1] }, broken });
+		CHECK(stack.Holds({ &broken }));
 	}
 	CHECK(CheckTerrainHeights({}).empty());
 }
@@ -401,6 +423,48 @@ TEST_CASE("Edits applied to a base mesh move its corners and leave the water lev
 				if (tile.FindRaster("elevation")->At(column, row) == before.FindRaster("elevation")->At(column, row))
 					CHECK(raster.At(column, row) == before.FindRaster("elevation")->At(column, row));
 	}
+}
+
+TEST_CASE("A corner on the shore in one of two tiles stays in both", "[terrain-edit]")
+{
+	// Water up to the border in the western tile, land on the other side of it, which stores the places a little off
+	constexpr double OFF = 6e-7;
+	const auto make = [](const double west)
+	{
+		DsfFile tile = MakeTile({}, 0);
+		tile.west = west;
+		tile.east = west + 1.0;
+		return tile;
+	};
+	DsfFile western = make(-73.0), eastern = make(-72.0);
+	western.terrainPatches = {
+		Patch(0, { { -72.0, 41.50, 2.0 }, { -72.0, 41.51, 2.0 }, { -72.01, 41.505, 2.0 } }),
+		Patch(1, { { -72.0, 41.51, 2.0 }, { -72.0, 41.52, 9.0 }, { -72.01, 41.515, 8.0 } }),
+	};
+	eastern.terrainPatches = {
+		Patch(1, { { -72.0 + OFF, 41.50 + OFF, 2.0 }, { -72.0, 41.51 - OFF, 2.0 }, { -71.99, 41.505, 5.0 } }),
+		Patch(1, { { -72.0, 41.51 - OFF, 2.0 }, { -72.0, 41.52, 9.0 }, { -71.99, 41.515, 8.0 } }),
+	};
+	TerrainShore westernShore, easternShore;
+	AddTerrainBorderShore(western, westernShore);
+	AddTerrainBorderShore(eastern, easternShore);
+	CHECK(westernShore == TerrainShore{ { 41.50, -72.0 }, { 41.51, -72.0 } });		// Not the corner inside the tile
+	CHECK(easternShore.empty());
+
+	const TerrainHeightStack raised = Stack({ Filled(Box(41.4, -72.1, 41.6, -71.9), { TerrainFill::Mode::Raise, 50.0, 0.0 }) });
+	DsfFile alone = eastern;
+	ApplyTerrainHeights(alone, raised);
+	CHECK(alone.terrainPatches[0].GetPoint(0)[2] == 52.0);							// What it takes the other tile for
+	const TerrainHeightsReport west = ApplyTerrainHeights(western, raised, easternShore), east = ApplyTerrainHeights(eastern, raised, westernShore);
+	CHECK(west.shoreCorners == 1);
+	CHECK(east.shoreCorners == 2);
+	CHECK(eastern.terrainPatches[0].GetPoint(0)[2] == 2.0);
+	CHECK(eastern.terrainPatches[0].GetPoint(1)[2] == 2.0);
+	CHECK(eastern.terrainPatches[1].GetPoint(0)[2] == 2.0);
+	CHECK(western.terrainPatches[1].GetPoint(0)[2] == 2.0);
+	CHECK(western.terrainPatches[1].GetPoint(1)[2] == 59.0);
+	CHECK(eastern.terrainPatches[1].GetPoint(1)[2] == 59.0);
+	CHECK(eastern.terrainPatches[0].GetPoint(2)[2] == 55.0);
 }
 
 TEST_CASE("Corners beside an edit keep the height the raster gave them", "[terrain-edit]")
@@ -578,6 +642,68 @@ TEST_CASE("A Global Scenery tile stays whole when it is edited", "[terrain-edit]
 	DsfFile read;
 	REQUIRE(ReadDsf(bytes.data(), bytes.size(), read, options, &error));
 	CHECK(FindDsfDifference(tile, read, DsfMatch::Written).empty());
+}
+
+TEST_CASE("Two Global Scenery tiles still meet once an edit went over their border", "[terrain-edit][xplane-install]")
+{
+	fs::path folder;
+	for (const fs::path &root : SceneryEditorX::VFS::FindXPlaneInstalls(12))
+	{
+		const fs::path candidate = root / "Global Scenery" / "X-Plane 12 Global Scenery" / "Earth nav data" / "+40-080";
+		if (fs::exists(candidate / "+41-073.dsf") && fs::exists(candidate / "+41-072.dsf"))
+			folder = candidate;
+	}
+	if (folder.empty())
+		SKIP("No X-Plane 12 with the tiles of KGON");
+	DsfReadOptions options;
+	options.terrain = options.rasters = true;
+	options.overlays = false;
+	DsfFile west, east;
+	std::string error;
+	REQUIRE(LoadDsf(folder / "+41-073.dsf", west, options, &error));
+	REQUIRE(LoadDsf(folder / "+41-072.dsf", east, options, &error));
+
+	// Corners on the border by latitude. The tiles store a few of them up to 2 millionths of a degree apart
+	using Border = std::map<double, double>;
+	const auto borderOf = [](const DsfFile &tile)
+	{
+		Border border;
+		for (const DsfTerrainPatch &patch : tile.terrainPatches)
+		{
+			for (uint32_t i = 0; !patch.IsOverlay() && i < patch.GetPointCount(); ++i)
+			{
+				if (std::abs(patch.GetPoint(i)[0] + 72.0) < 1e-5)
+					border[patch.GetPoint(i)[1]] = HeightOf(tile, patch.GetPoint(i));
+			}
+		}
+		return border;
+	};
+	const auto gapsIn = [](const Border &a, const Border &b)
+	{
+		std::vector<double> gaps;
+		for (const auto &[latitude, height] : a)
+		{
+			const auto twin = b.lower_bound(latitude - 5e-6);
+			if (twin != b.end() && twin->first < latitude + 5e-6)
+				gaps.push_back(height - twin->second);
+		}
+		return gaps;
+	};
+	const std::vector<double> before = gapsIn(borderOf(west), borderOf(east));
+	REQUIRE(before.size() > 100);
+
+	const TerrainHeightStack stack = Stack({ Filled(Box(41.02, -72.01, 41.98, -71.99), { TerrainFill::Mode::Raise, 15.24, 0.0 }) });
+	TerrainShore westShore, eastShore;
+	AddTerrainBorderShore(west, westShore);
+	AddTerrainBorderShore(east, eastShore);
+	CHECK(ApplyTerrainHeights(west, stack, eastShore).corners > 50);
+	CHECK(ApplyTerrainHeights(east, stack, westShore).corners > 50);
+	const std::vector<double> after = gapsIn(borderOf(west), borderOf(east));
+	REQUIRE(after.size() == before.size());
+	size_t torn = 0;
+	for (size_t i = 0; i < before.size(); ++i)
+		torn += std::abs(after[i] - before[i]) > 0.5 ? 1 : 0;
+	CHECK(torn == 0);
 }
 
 TEST_CASE("The tiles edits reach, by the posts that hold a change", "[terrain-edit]")

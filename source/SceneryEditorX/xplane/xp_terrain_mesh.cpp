@@ -1047,6 +1047,7 @@ namespace SceneryEditorX::XPlane
 		// The last part that starts at the triangle or before it: parts without triangles start where the next one does
 		const auto next = std::ranges::upper_bound(m_Parts, triangle, {}, &PartStart::triangle);
 		hit.part = static_cast<uint32_t>(next - m_Parts.begin()) - 1;
+		hit.triangle = triangle - m_Parts[hit.part].triangle;
 	}
 
 	uint32_t TerrainSurface::Cast(const double origin[3], const double direction[3], const double maxDistance, double &distance, double bary[3]) const

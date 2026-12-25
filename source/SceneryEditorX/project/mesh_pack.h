@@ -38,6 +38,7 @@
 #include <functional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // -------------------------------------------------------
@@ -55,8 +56,13 @@ namespace SceneryEditorX::ProjectFile
 	 *
 	 * An export never replaces a file: one that is in the folder already with the same contents stays, one with other
 	 * contents (someone's mesh, or the overlay of an airport) stops the export before anything is written. The one exception
-	 * is a tile the same project has exported before, which names it (TERRAIN_PROJECT_PROPERTY). Standard library only.
+	 * is a tile the same project has exported before: it names the project (TERRAIN_PROJECT_PROPERTY) and carries the checksum
+	 * of its own contents (TERRAIN_CONTENTS_PROPERTY), so one that another program has changed since is told apart and stays.
+	 * Standard library only.
 	 */
+
+	/** @brief The DSF property a project's exported tile carries the checksum of its contents in: MD5, of the file without its footer and with zeros here. */
+	inline constexpr const char *TERRAIN_CONTENTS_PROPERTY = "sedx/contents";
 
 	struct MeshPackOptions
 	{
@@ -71,6 +77,7 @@ namespace SceneryEditorX::ProjectFile
 		std::filesystem::path source;						// The DSF it was made from
 		std::filesystem::path tile;							// The DSF written
 		bool replaced = false;								// In place of the project's export before
+		bool missing = false;								// ExportEditedTile failed because no pack has terrain for the tile: there is nothing to edit
 		XPlane::TerrainHeightsReport heights;				// What the project's edits changed
 		std::vector<std::filesystem::path> written;			// Every file written (none when they were all there already)
 		std::vector<std::string> warnings;					// Nothing failed, but X-Plane may miss something
@@ -98,7 +105,9 @@ namespace SceneryEditorX::ProjectFile
 
 	/**
 	 * @brief Writes a tile with a project's edits: the terrain X-Plane would draw there without the project's own exports,
-	 * its heights changed by the project's layers, and the project named in it. Exporting again replaces that tile.
+	 * its heights changed by the project's layers, and the project named in it. Exporting again replaces that tile, unless it was
+	 * changed by another program in between. The tiles around it are read as well where the edits reach them: corners on the
+	 * shore in one of them have to stay in both.
 	 * @param packages X-Plane's scenery packs, which the tile is looked for in.
 	 * @param latitude The tile's southern edge, whole degrees.
 	 * @param longitude The tile's western edge, whole degrees.
@@ -107,7 +116,16 @@ namespace SceneryEditorX::ProjectFile
 	bool ExportEditedTile(const std::vector<XPlane::LibraryPackage> &packages, int latitude, int longitude, const XPlane::TerrainHeightStack &heights,
 		const std::filesystem::path &packFolder, const MeshPackOptions &options, MeshPackReport &report, std::string *error = nullptr);
 
-	/** @brief The same for a tile as it is on disk, unedited. */
+	/**
+	 * @brief The tiles a pack has from a project's exports, as the latitude / longitude of their south-west corners, south to north,
+	 * then west to east. One the project's edits no longer reach has to be written once more, without them.
+	 */
+	std::vector<std::pair<int, int>> FindExportedTiles(const std::filesystem::path &packFolder, const std::string &project);
+
+	/**
+	 * @brief The same for a tile as it is on disk, unedited. A project's export copied this way isn't the project's any more, and
+	 * is never replaced.
+	 */
 	bool ExportMeshPack(const std::filesystem::path &sourceFile, const std::filesystem::path &packFolder, const MeshPackOptions &options, MeshPackReport &report,
 		std::string *error = nullptr);
 }

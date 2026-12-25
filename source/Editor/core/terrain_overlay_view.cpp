@@ -80,20 +80,31 @@ namespace SceneryEditorX::TerrainOverlayView
 			return state;
 		}
 
+		constexpr const char *NO_LAYER = "-";		// Changes of the selected layer, without one
+
 		/** @brief One layer's part in the height of a place: what it does to the ground the layers below it leave. */
 		struct LayerChange
 		{
 			TerrainHeightStack below;
-			TerrainHeightStack layer;
+			TerrainHeightStack layer;		// Empty for a layer that does nothing: hidden, or gone
 			GeoProjection frame;
+			double west = 0.0, south = 0.0, east = 0.0, north = 0.0;	// Of the layer's edits
+
+			[[nodiscard]] bool Covers(const double latitude, const double longitude) const
+			{
+				return !layer.IsEmpty() && latitude >= south && latitude <= north && longitude >= west && longitude <= east;
+			}
 		};
 
+		/** @brief Null for the changes of all layers together. */
 		std::unique_ptr<LayerChange> MakeLayerChange(const std::string &layerId)
 		{
-			const ProjectFile::ProjectDocument *document = EditorProjects::GetDocument();
-			if (!document || layerId.empty())
+			if (layerId.empty())
 				return nullptr;
 			auto change = std::make_unique<LayerChange>();
+			const ProjectFile::ProjectDocument *document = EditorProjects::GetDocument();
+			if (!document)
+				return change;
 			change->frame = SceneAirports::IsLoaded() ? SceneAirports::GetProjection() : EditorProjects::GetProjection();
 			for (const ProjectFile::TerrainEditArea &area : document->GetProject().terrainAreas)
 			{
@@ -101,25 +112,37 @@ namespace SceneryEditorX::TerrainOverlayView
 				{
 					if (entry.id == layerId)
 					{
-						change->layer.Add(entry.heights);
+						if (!entry.hidden)
+							change->layer.Add(entry.heights);
+						if (!change->layer.GetBounds(change->west, change->south, change->east, change->north))
+							change->layer = {};
 						return change;
 					}
 					if (!entry.hidden)
 						change->below.Add(entry.heights);
 				}
 			}
-			return nullptr;
+			return change;
 		}
 
-		/** @brief How much higher a vertex is than it was. The edits may ask for more than a vertex at the water's edge does. */
+		/** @brief How much higher a vertex is than it was, or how much of that one layer does. */
 		float GetChange(const TerrainVertex &vertex, const float before, const LayerChange *of)
 		{
-			if (!of || vertex.y == before)
+			if (!of)
 				return vertex.y - before;
 			double latitude = 0.0, longitude = 0.0;
 			of->frame.ToGeo({ vertex.x, vertex.z }, latitude, longitude);
-			const double sea = SceneTerrain::GetDatumElevation() + GetTerrainCurvatureDrop(vertex.x, vertex.z);
-			const double ground = of->below.At(longitude, latitude).Apply(before + sea);
+			if (!of->Covers(latitude, longitude))
+				return 0.0f;
+			const double old = before + SceneTerrain::GetDatumElevation() + GetTerrainCurvatureDrop(vertex.x, vertex.z);
+			if (vertex.y == before)
+			{
+				// Either the layers cancel each other here, or it is at the water's edge, which none of them moves
+				const std::shared_ptr<const TerrainHeightStack> &all = SceneTerrain::GetEdits().heights;
+				if (!all || std::abs(all->At(longitude, latitude).Apply(old) - old) > 0.001)
+					return 0.0f;
+			}
+			const double ground = of->below.At(longitude, latitude).Apply(old);
 			return static_cast<float>(of->layer.At(longitude, latitude).Apply(ground) - ground);
 		}
 
@@ -188,7 +211,7 @@ namespace SceneryEditorX::TerrainOverlayView
 					for (size_t k = 0; k < 3; ++k)
 					{
 						const TerrainVertex &corner = *corners[k];
-						const float change = unedited.empty() ? 0.0f : GetChange(corner, unedited[part.indices[i + k]], of.get());
+						const float change = GetChange(corner, unedited.empty() ? corner.y : unedited[part.indices[i + k]], of.get());
 						largestChange = std::max(largestChange, static_cast<double>(std::abs(change)));
 						vertices.emplace_back(Vec3(corner.x, corner.y, corner.z), Vec2(change, part.water ? std::max(corner.t, 0.0f) : -1.0f), normal,
 							Vec3(color, static_cast<float>(k), 0.0f));
@@ -246,7 +269,8 @@ namespace SceneryEditorX::TerrainOverlayView
 			s.changeFeet = change;
 			return;
 		}
-		const std::string changesOf = view.overlay.changes && view.changesOfLayer && layer && !layer->hidden ? layer->id : std::string();
+		// The terrain before the edits has no changes, of any layer
+		const std::string changesOf = !view.overlay.changes || !view.changesOfLayer || view.original ? std::string() : layer ? layer->id : NO_LAYER;
 		const ProjectFile::ProjectDocument *document = EditorProjects::GetDocument();
 		const uint64_t revision = !changesOf.empty() && document ? document->GetTerrainRevision() : 0;
 		if (s.generation != SceneTerrain::GetGeneration() || s.layer != changesOf || s.revision != revision)
@@ -309,21 +333,18 @@ namespace SceneryEditorX::TerrainOverlayView
 		return { rgb[R] + rest, rgb[G] + rest, rgb[B] + rest };
 	}
 
-	double GetWaterDepth(const TerrainMeshPart &part, const double x, const double z)
+	double GetWaterDepth(const TerrainMeshPart &part, const uint32_t triangle, const double x, const double z)
 	{
-		for (size_t i = 0; i + 2 < part.indices.size(); i += 3)
-		{
-			const TerrainVertex &a = part.vertices[part.indices[i]], &b = part.vertices[part.indices[i + 1]], &c = part.vertices[part.indices[i + 2]];
-			const double det = (static_cast<double>(b.z) - c.z) * (static_cast<double>(a.x) - c.x) + (static_cast<double>(c.x) - b.x) * (static_cast<double>(a.z) - c.z);
-			if (std::abs(det) < 1e-12)
-				continue;
-			const double u = ((static_cast<double>(b.z) - c.z) * (x - c.x) + (static_cast<double>(c.x) - b.x) * (z - c.z)) / det;
-			const double v = ((static_cast<double>(c.z) - a.z) * (x - c.x) + (static_cast<double>(a.x) - c.x) * (z - c.z)) / det;
-			constexpr double EDGE = -1e-6;
-			if (u >= EDGE && v >= EDGE && u + v <= 1.0 - EDGE)
-				return std::max(0.0, u * a.t + v * b.t + (1.0 - u - v) * c.t);
-		}
-		return 0.0;
+		const size_t i = static_cast<size_t>(triangle) * 3;
+		if (i + 2 >= part.indices.size())
+			return 0.0;
+		const TerrainVertex &a = part.vertices[part.indices[i]], &b = part.vertices[part.indices[i + 1]], &c = part.vertices[part.indices[i + 2]];
+		const double det = (static_cast<double>(b.z) - c.z) * (static_cast<double>(a.x) - c.x) + (static_cast<double>(c.x) - b.x) * (static_cast<double>(a.z) - c.z);
+		if (std::abs(det) < 1e-12)
+			return std::max(0.0f, a.t);
+		const double u = std::clamp(((static_cast<double>(b.z) - c.z) * (x - c.x) + (static_cast<double>(c.x) - b.x) * (z - c.z)) / det, 0.0, 1.0);
+		const double v = std::clamp(((static_cast<double>(c.z) - a.z) * (x - c.x) + (static_cast<double>(a.x) - c.x) * (z - c.z)) / det, 0.0, 1.0 - u);
+		return std::max(0.0, u * a.t + v * b.t + (1.0 - u - v) * c.t);
 	}
 }
 

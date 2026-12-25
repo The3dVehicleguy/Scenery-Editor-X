@@ -58,8 +58,8 @@ namespace SceneryEditorX::EditorTerrain
 	 * An area's outline is drawn and reshaped in the viewport. While that goes on, left clicks on the image go there before
 	 * any tool, as for a sign being placed (SignPlacement); the camera keeps its buttons.
 	 *
-	 * An area remembers which tile its edits were made on. When X-Plane draws another one there (an update, another scenery
-	 * pack), the edits are applied to it all the same and the panel says so.
+	 * An area remembers which tile its edits were made on, from its first edit on. When X-Plane draws another one there (an
+	 * update, another scenery pack), the edits are applied to it all the same and the panel says so.
 	 */
 
 	/** @brief What the viewport shows of the terrain. */
@@ -124,7 +124,7 @@ namespace SceneryEditorX::EditorTerrain
 	/**
 	 * @brief Reads the command line (a capture aid): --terrain-overlay <names> switches overlays on, "contours,slope". The
 	 * names are outlines, contours, wireframe, elevation, slope, water, changes, classes and before; those switched on this
-	 * way are in --capture-png's picture as well.
+	 * way are in --capture-png's picture as well, but for the outlines, which are drawn over the image.
 	 */
 	void Init();
 
@@ -141,14 +141,14 @@ namespace SceneryEditorX::EditorTerrain
 
 	// Edits, one undo step each. False (with a line in the log) when nothing was done.
 
-	/** @brief Adds an area with one empty layer and selects both. */
-	bool AddArea(XPlane::TerrainRing ring, std::string name = {});
+	/** @brief Adds an area with one empty layer and selects both. @param error Why none was added, for the user. */
+	bool AddArea(XPlane::TerrainRing ring, std::string name = {}, std::string *error = nullptr);
 
 	/** @brief Adds a square area around a place. @param feet Length of its sides. */
-	bool AddSquareArea(double latitude, double longitude, double feet);
+	bool AddSquareArea(double latitude, double longitude, double feet, std::string *error = nullptr);
 
 	/** @brief Adds an area that is the whole 1 x 1 degree tile a place is in. */
-	bool AddTileArea(double latitude, double longitude);
+	bool AddTileArea(double latitude, double longitude, std::string *error = nullptr);
 
 	bool RemoveArea(const std::string &areaId);
 	bool RenameArea(const std::string &areaId, const std::string &name);
@@ -184,7 +184,7 @@ namespace SceneryEditorX::EditorTerrain
 	/** @brief What became of the tiles an area's edits were made on; empty while nothing did. */
 	[[nodiscard]] const std::vector<TileChange> &GetTileChanges(const std::string &areaId);
 
-	/** @brief The tiles an area is on, "+42-072 (Global Scenery)". */
+	/** @brief The tiles an area is on, "+42-072 (Global Scenery)": those its edits were made on, or while it has none, those shown. */
 	[[nodiscard]] std::vector<std::string> GetTileNames(const ProjectFile::TerrainEditArea &area);
 
 	/** @brief Reads the terrain again from its files. */

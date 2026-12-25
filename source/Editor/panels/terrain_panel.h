@@ -33,6 +33,8 @@
 #include <SceneryEditorX/project/scenery_project.h>
 #include <SceneryEditorX/renderer/ui/editor_panel.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/imgui.h>
+#include <SceneryEditorX/xplane/xp_terrain_edit.h>
+#include <map>
 #include <string>
 
 // -------------------------------------------------------
@@ -67,11 +69,16 @@ namespace SceneryEditorX
 		double m_Latitude = 0.0;
 		double m_Longitude = 0.0;
 		float m_SizeFeet = 5280.0f;
+		std::string m_AreaError;
 
 		// Names being typed: given to the project once they are done, as one undo step
 		std::string m_NameOf;				// The area or layer
 		std::string m_Name;
 		bool m_FocusName = false;
+
+		// What each layer does, by id: read from all its posts, so only when the project's terrain has changed
+		std::map<std::string, XPlane::TerrainHeightsSummary> m_Summaries;
+		uint64_t m_SummariesRevision = ~0ull;
 
 		// Changes to the ground
 		bool m_Level = false;

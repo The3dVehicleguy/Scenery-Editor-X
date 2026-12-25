@@ -57,11 +57,12 @@ namespace SceneryEditorX::XPlane
 	 * @brief The DSF that holds the terrain X-Plane draws for a tile.
 	 * @param except Packs to pass over: those the editor writes itself, whose tiles are copies of an earlier one, edited or not.
 	 * Empty paths count for nothing.
+	 * @param missing Whether no pack has terrain for the tile (open sea, most of the time), as opposed to one that can't be read.
 	 * @return False (with the reason) when no pack has the tile, or one that might be the base mesh can't be read: taking
 	 * the next one instead would quietly give other terrain than X-Plane's. How much of a tile that looks at, see ReadIsOverlay.
 	 */
 	bool FindBaseMesh(const std::vector<LibraryPackage> &packages, int latitude, int longitude, const std::vector<std::filesystem::path> &except,
-		std::filesystem::path &file, std::string *error = nullptr);
+		std::filesystem::path &file, std::string *error = nullptr, bool *missing = nullptr);
 
 	/** @brief The same with one pack to pass over, or none (an empty path). */
 	bool FindBaseMesh(const std::vector<LibraryPackage> &packages, int latitude, int longitude, const std::filesystem::path &except, std::filesystem::path &file,

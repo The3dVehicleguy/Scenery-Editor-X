@@ -370,6 +370,18 @@ msgid "That changes nothing"
 msgstr ""
 
 #: source/Editor/core/editor_terrain.cpp
+msgid "The area is too large to be filled at once: a whole tile is the most"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The height or the blend is out of range"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The latitude or longitude is out of range"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
 #: source/Editor/panels/terrain_panel.cpp
 msgid "The layer is hidden"
 msgstr ""
@@ -384,7 +396,15 @@ msgid "The outline crosses itself"
 msgstr ""
 
 #: source/Editor/core/editor_terrain.cpp
+msgid "The outline crosses the 180 degree meridian: make one area on each side"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
 msgid "The outline encloses nothing"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The outline isn't on the globe"
 msgstr ""
 
 #: source/Editor/core/editor_terrain.cpp
@@ -1348,6 +1368,12 @@ msgstr "Exportieren"
 msgid "ICAO code"
 msgstr "ICAO-Code"
 
+#. {} is one or more tiles, "+40-072, +40-071"
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "Left out, since X-Plane has no terrain there: {}"
+msgstr ""
+
 #: source/Editor/core/project_dialogs.cpp
 msgid "No project is open"
 msgstr ""
@@ -1456,6 +1482,20 @@ msgstr[1] ""
 #, python-brace-format
 msgid "{} field to fix"
 msgid_plural "{} fields to fix"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "{} tile has the original terrain again, since no shown layer reaches it any more"
+msgid_plural "{} tiles have the original terrain again, since no shown layer reaches them any more"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "{} tile was written before that"
+msgid_plural "{} tiles were written before that"
 msgstr[0] ""
 msgstr[1] ""
 

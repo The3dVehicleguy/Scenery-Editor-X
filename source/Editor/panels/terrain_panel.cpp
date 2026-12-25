@@ -94,9 +94,8 @@ namespace SceneryEditorX
 		}
 
 		/** @brief What a layer does to the ground: "+10.0 ft", "-3.0 to +12.5 ft", "at 19.7 ft". */
-		std::string Summarize(const XPlane::TerrainHeights &heights)
+		std::string Describe(const XPlane::TerrainHeightsSummary &summary)
 		{
-			const XPlane::TerrainHeightsSummary summary = XPlane::SummarizeTerrainHeights(heights);
 			std::string text;
 			const auto feet = [](const double meters) { return meters / METERS_PER_FOOT; };
 			if (summary.raises)
@@ -187,6 +186,7 @@ namespace SceneryEditorX
 		if (ImGui::Button((EditorUI::IconLabel(SEDX_ICON_PLUS, "New area") + "###NewArea").c_str()))
 		{
 			ImGui::OpenPopup("##NewArea");
+			m_AreaError.clear();
 			EditorTerrain::GetViewCenter(m_Latitude, m_Longitude);
 		}
 		EditorUI::ItemTooltip("An edit area is where the project changes X-Plane's terrain. The terrain there is loaded and can be edited");
@@ -207,12 +207,18 @@ namespace SceneryEditorX
 		ImGui::SetNextItemWidth(width);
 		ImGui::InputFloat(TrL("Size (ft)"), &m_SizeFeet, 0.0f, 0.0f, "%.0f");
 		m_SizeFeet = std::clamp(m_SizeFeet, 0.0f, 200000.0f);
-		if (ImGui::Button(TrL("Add square")) && EditorTerrain::AddSquareArea(m_Latitude, m_Longitude, std::max(m_SizeFeet, 100.0f)))
+		if (ImGui::Button(TrL("Add square")) && EditorTerrain::AddSquareArea(m_Latitude, m_Longitude, std::max(m_SizeFeet, 100.0f), &m_AreaError))
 			ImGui::CloseCurrentPopup();
 		ImGui::SameLine();
-		if (ImGui::Button(TrL("Add whole tile")) && EditorTerrain::AddTileArea(m_Latitude, m_Longitude))
+		if (ImGui::Button(TrL("Add whole tile")) && EditorTerrain::AddTileArea(m_Latitude, m_Longitude, &m_AreaError))
 			ImGui::CloseCurrentPopup();
 		EditorUI::ItemTooltip("The 1 x 1 degree tile the place is in. It takes a while to load and a lot of memory to show");
+		if (!m_AreaError.empty())
+		{
+			ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 300.0f * ImGui::GetStyle().FontScaleDpi);
+			Warning(m_AreaError);
+			ImGui::PopTextWrapPos();
+		}
 		ImGui::EndPopup();
 	}
 
@@ -345,6 +351,11 @@ namespace SceneryEditorX
 		if (!EditorUI::SectionHeader("LAYERS"))
 			return;
 		const std::string areaId = area.id;
+		if (const uint64_t revision = EditorProjects::GetDocument()->GetTerrainRevision(); revision != m_SummariesRevision)
+		{
+			m_SummariesRevision = revision;
+			m_Summaries.clear();
+		}
 		const TerrainLayer *selected = EditorTerrain::GetSelectedLayer();
 		const size_t count = area.layers.size();
 		const size_t place = selected ? static_cast<size_t>(selected - area.layers.data()) : count;
@@ -423,7 +434,10 @@ namespace SceneryEditorX
 				}
 				ImGui::TableNextColumn();
 				ImGui::AlignTextToFramePadding();
-				ImGui::TextDisabled("%s", Summarize(layer.heights).c_str());
+				auto summary = m_Summaries.find(layer.id);
+				if (summary == m_Summaries.end())
+					summary = m_Summaries.emplace(layer.id, XPlane::SummarizeTerrainHeights(layer.heights)).first;
+				ImGui::TextDisabled("%s", Describe(summary->second).c_str());
 				ImGui::PopID();
 			}
 			ImGui::EndTable();
@@ -510,7 +524,7 @@ namespace SceneryEditorX
 		if (!m_Error.empty())
 			Warning(m_Error);
 		if (const uint32_t shore = SceneTerrain::GetStats().shoreCorners; shore > 0)
-			ImGui::TextDisabled("%s", TrNF("{} corner at the water's edge keeps its height", "{} corners at the water's edge keep their height", shore, shore).c_str());
+			ImGui::TextDisabled("%s", TrNF("{} corner at the water's edge keeps its height", "{} corners at the water's edge keep their height", static_cast<std::int64_t>(shore)).c_str());
 	}
 
 	void TerrainPanel::DrawExport()
