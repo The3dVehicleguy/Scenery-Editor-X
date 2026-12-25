@@ -21,7 +21,7 @@ struct AppData
   
     GLOBAL inline std::string renderName = "X-Plane 12 Graphics Emulator";
     GLOBAL inline std::string versionString = SEDX_VERSION_STRING;
-    GLOBAL inline uint32_t version = SEDX_VERSION;
+    static constexpr uint64_t version = SEDX_VERSION;
 
     bool Fullscreen = false;
     bool NoTitlebar = false;
@@ -111,11 +111,10 @@ The version system uses preprocessor macros for consistent versioning:
 // Automatic version configuration
 AppData config;
 // config.versionString is automatically set to SEDX_VERSION_STRING
-// config.version is automatically set to SEDX_VERSION
+// AppData::version is SEDX_VERSION: major << 48 | minor << 32 | patch << 16 | build
 
 // Manual version override (not recommended)
 config.versionString = "1.0.0-custom";
-config.version = 0x010000; // Major.Minor.Patch format
 ```
 
 #### Render Context Naming

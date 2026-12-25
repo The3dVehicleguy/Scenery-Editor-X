@@ -170,7 +170,7 @@ namespace SceneryEditorX
 			appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 			appInfo.pNext = nullptr;
 			appInfo.pApplicationName = "Scenery Editor X";
-			appInfo.applicationVersion = AppData::version;
+			appInfo.applicationVersion = VK_MAKE_API_VERSION(0, SEDX_MAJOR, SEDX_MINOR, SEDX_PATCH);
 			appInfo.pEngineName = "X-Plane 12 Graphics Emulator";
 			appInfo.engineVersion = VK_MAKE_API_VERSION(1, 0, 0, 0);
 			appInfo.apiVersion = VK_API_VERSION_1_3;

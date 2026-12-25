@@ -21,10 +21,9 @@ feature branches ──PR──▶ dev ──PR──▶ release ──tag v0.2.
 
 1. **Prepare it on `dev`** (a pull request like any other):
    - Bump the version in `source/resource.h`: `SEDX_PATCH` and `SEDX_BUILD` (or the major / minor parts),
-     `SEDX_VERSION_STRING`, and the `SEDX_VERSION` hex, which is `major << 32 | minor << 24 | patch << 16 | build`
-     (0.2.130.631 is `0x0002820277`). It must be newer than every release so far. The patch has one byte there, so from
-     256 on it carries into the minor part: 0.2.256.757 is `0x00030002F5`, as 0.3.0.757 would be. Compare versions by
-     `SEDX_VERSION_STRING`, as the update check does, never by the hex.
+     `SEDX_VERSION_STRING`, and the `SEDX_VERSION` hex, which is `major << 48 | minor << 32 | patch << 16 | build`
+     (0.2.256.757 is `0x00000002010002F5`; the build fails when it doesn't match the parts). It must be newer than every
+     release so far.
    - In `CHANGELOG.md`, rename `## Unreleased` to `## 0.2.130.631 - 2026-12-01` (the version and the date) and start a
      new, empty `## Unreleased` above it. That section becomes the release notes, and the editor shows them in its
      **Software Update** window.
