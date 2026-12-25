@@ -267,6 +267,17 @@ TEST_CASE("A route keeps to taxiways wide enough for the aircraft", "[xplane][tr
 	CHECK(graph.FindRoute(Between(graph, a, b, 1)).names == std::vector<std::string>{ "A" });
 	CHECK(graph.FindRoute(Between(graph, a, b, 3)).names == std::vector<std::string>{ "W" });
 	CHECK_FALSE(graph.FindRoute(Between(graph, a, b, 4)).found);
+
+	SECTION("and doesn't start or end part way along one that is too narrow")
+	{
+		TaxiRouteRequest request = Between(graph, a, c, 3);
+		REQUIRE(graph.FindRoute(request).found);
+		request.from = graph.FindNearest({ 5.0, 0.0 });			// On A, 5 m from the node both lines meet at
+		CHECK_FALSE(graph.FindRoute(request).found);
+		CHECK_FALSE(graph.FindRoute({ request.to, request.from, 3, {}, false }).found);
+		request.widthClass = 1;
+		CHECK(graph.FindRoute(request).found);
+	}
 }
 
 TEST_CASE("A route taxis along a runway only when it is cleared", "[xplane][traffic]")
