@@ -2075,6 +2075,9 @@ namespace SceneryEditorX::EditorProjects
 		State &state = GetState();
 		if (!state.document.IsOpen())
 			return;
+		// On other ground than the objects were put on, their heights say nothing about the project's: Tick puts them on it first
+		if (state.terrainGeneration != XPlane::SceneTerrain::GetGeneration())
+			return;
 		SyncFromScene();
 		state.lastSync = ImGui::GetTime();
 	}

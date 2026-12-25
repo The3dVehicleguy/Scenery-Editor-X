@@ -228,7 +228,7 @@ namespace SceneryEditorX
 			return;
 		DrawNewArea();
 		ImGui::SameLine();
-		if (IconButton(SEDX_ICON_REFRESH, "Reload", "Read the terrain again from its files", SceneTerrain::IsLoaded()))
+		if (IconButton(SEDX_ICON_REFRESH, "Reload", "Read the terrain again from its files", SceneTerrain::IsLoaded() || SceneTerrain::HasFailed()))
 			EditorTerrain::Reload();
 		if (EditorTerrain::GetMode() == EditorTerrain::Mode::Draw)
 		{
@@ -338,7 +338,7 @@ namespace SceneryEditorX
 					Warning(TrF("Tile {} comes from {} now. These edits were made on the one of {} and are applied to the new one: check them.", change.tile, change.now, change.was));
 					break;
 				case Kind::Missing:
-					Warning(TrF("No scenery pack has tile {}, which these edits were made on ({}).", change.tile, change.was));
+					Warning(TrF("Tile {}, which these edits were made on ({}), is in no scenery pack or can't be read.", change.tile, change.was));
 					break;
 			}
 		}

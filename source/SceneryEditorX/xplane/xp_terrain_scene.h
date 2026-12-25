@@ -34,7 +34,6 @@
 #include <array>
 #include <cstdint>
 #include <filesystem>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -111,7 +110,7 @@ namespace SceneryEditorX::XPlane
 		 * @param area Where terrain is wanted, besides the edit areas (SetEdits). Without rings, just those.
 		 * @param fallbackElevation Meters MSL of y = 0 when no elevation raster covers the frame's datum.
 		 * @param grounds The airport's boundary rings (local meters): the tile's trees and buildings inside aren't drawn.
-		 * @return True when terrain is shown.
+		 * @return True when terrain is shown. A load that fails, for want of memory too, leaves none (HasFailed()).
 		 */
 		static bool Load(const GeoProjection &projection, const TerrainArea &area, const std::string &name, double fallbackElevation,
 						 const std::vector<std::vector<Point2>> &grounds = {});
@@ -136,18 +135,21 @@ namespace SceneryEditorX::XPlane
 		/**
 		 * @brief Sets the project's edits. Terrain that is loaded takes them up: with other areas it is read again, with other
 		 * heights it moves, and with it all that stands on it (AddShiftListener). Kept over Unload(), for the next Load();
-		 * a project that closes sets none.
-		 * @return True when the shown terrain changed.
+		 * a project that closes sets none. GetGeneration() tells whether the shown terrain changed, and GetSourceGeneration()
+		 * whether what stands on it has to be built again, as when it couldn't be read any more, or may be with these edits.
 		 */
-		static bool SetEdits(TerrainEdits edits);
+		static void SetEdits(TerrainEdits edits);
 
 		[[nodiscard]] static const TerrainEdits &GetEdits();
 
-		/** @brief Reads the terrain shown again from its files. */
+		/** @brief Reads the terrain shown, or that couldn't be shown, again from its files. */
 		static void Reload();
 
-		/** @brief Called after edits moved the terrain, for what stands on it. GetGeneration() has changed by then. */
-		static void AddShiftListener(std::function<void(const TerrainShift &shift)> listener);
+		/**
+		 * @brief Called after edits moved the terrain, for what stands on it. GetGeneration() has changed by then.
+		 * @param listener Called from now on, for good: a plain function, so that it can't hold on to something that goes away.
+		 */
+		static void AddShiftListener(void (*listener)(const TerrainShift &shift));
 
 		/** @brief The tiles the terrain comes from, south to north, then west to east. */
 		[[nodiscard]] static std::vector<TileInfo> GetTiles();
@@ -169,6 +171,9 @@ namespace SceneryEditorX::XPlane
 
 		[[nodiscard]] static bool IsLoaded();
 
+		/** @brief Whether terrain was wanted here and the last Load() found none or couldn't show it. */
+		[[nodiscard]] static bool HasFailed();
+
 		/* @brief The physical terrain, empty when none is loaded. */
 		[[nodiscard]] static const TerrainSurface &GetSurface();
 
@@ -189,9 +194,9 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] static uint64_t GetGeneration();
 
 		/**
-		 * @brief Changes when the terrain was loaded again from other files, or from ones that may have changed, or when it now ends
-		 * elsewhere under something that stands on it. What is draped on it was cut along the triangles it had: it has to be built
-		 * again rather than moved (AddShiftListener).
+		 * @brief Changes when the terrain was loaded again from other files, or from ones that may have changed, when it now ends
+		 * elsewhere under something that stands on it, or when it couldn't be loaded again. What is draped on it was cut along the
+		 * triangles it had: it has to be built again rather than moved (AddShiftListener).
 		 */
 		[[nodiscard]] static uint64_t GetSourceGeneration();
 
@@ -218,6 +223,11 @@ namespace SceneryEditorX::XPlane
 
 		/* @brief Releases GPU resources. Call before the renderer shuts down. */
 		static void Shutdown();
+
+	private:
+		/** @brief Load() without the cleaning up: what it built stays when it returns false or throws. */
+		static bool LoadTiles(const GeoProjection &projection, const TerrainArea &area, const std::string &name, double fallbackElevation,
+							  const std::vector<std::vector<Point2>> &grounds);
 	};
 }
 

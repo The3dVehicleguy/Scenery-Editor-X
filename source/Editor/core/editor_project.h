@@ -276,7 +276,10 @@ namespace SceneryEditorX::EditorProjects
 	/* @brief Reads the art the project's scenery is drawn with again (after a .fac, .pol... changed on disk) and redraws it. */
 	void ReloadArt();
 
-	/* @brief Brings scene edits (objects moved, turned or deleted) into the project now instead of at the next periodic sync. */
+	/**
+	 * @brief Brings scene edits (objects moved, turned or deleted) into the project now instead of at the next periodic sync.
+	 * When the ground under them has just changed, the objects are put on it first (next tick).
+	 */
 	void NotifySceneEdited();
 
 	/* @brief Problems ValidateProject finds, recomputed after edits. */

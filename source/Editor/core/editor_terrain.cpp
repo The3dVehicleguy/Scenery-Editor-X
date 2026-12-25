@@ -502,7 +502,7 @@ namespace SceneryEditorX::EditorTerrain
 					for (const TileChange &change : changes)
 					{
 						EDITOR_WARN_TAG(LOG_TAG, "{}: tile {} {}", area.name, change.tile, change.kind == TileChange::Kind::Updated ? "of " + change.now + " has changed since it was edited" :
-							change.kind == TileChange::Kind::OtherPack ? "comes from " + change.now + " now, it was edited in " + change.was : "is in no scenery pack, it was edited in " + change.was);
+							change.kind == TileChange::Kind::OtherPack ? "comes from " + change.now + " now, it was edited in " + change.was : "is in no scenery pack, or can't be read; it was edited in " + change.was);
 					}
 					s.changes[area.id] = std::move(changes);
 				}

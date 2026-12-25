@@ -228,6 +228,7 @@ namespace SceneryEditorX::XPlane
 			TerrainSurface surface;
 			GeoProjection projection;
 			std::string areaKey;
+			std::string failedKey;							// The key of a load that came to nothing, until the next one
 			double datumElevation = 0.0;
 			double fallbackElevation = 0.0;					// Load()'s, for loading again in another season
 			uint8_t season = 0;								// The library season the art was resolved for
@@ -268,7 +269,7 @@ namespace SceneryEditorX::XPlane
 			std::vector<DrawnPart> drawnParts;
 			TerrainArea sceneryArea;						// Where the tile's scenery is drawn
 			bool sceneryLimited = false;					// Not in the edit areas, which are too large for it
-			std::vector<std::function<void(const TerrainShift &)>> shiftListeners;
+			std::vector<void (*)(const TerrainShift &)> shiftListeners;
 		};
 
 		State &GetState()
@@ -1230,7 +1231,7 @@ namespace SceneryEditorX::XPlane
 			const double terrainMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 			if (state.scenery)
 				state.scenery->FollowTerrain(shift);
-			for (const auto &listener : state.shiftListeners)
+			for (const auto listener : state.shiftListeners)
 				listener(shift);
 			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: height edits applied: {} corners differ from the tile, {} at the water's edge kept, in {:.0f} ms ({:.0f} ms the terrain, the rest what stands on it)",
 				state.name, report.corners, report.shoreCorners, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), terrainMilliseconds);
@@ -1284,7 +1285,12 @@ namespace SceneryEditorX::XPlane
 			const std::string name = state.name;
 			const std::vector<std::vector<Point2>> grounds = state.grounds;
 			if (!SceneTerrain::Load(projection, area, name, state.fallbackElevation, grounds))
+			{
+				// The ground is gone, and nothing is left to move along with: building again what stood on it tries the load once more
+				// (and with other edits, or Reload(), again)
+				++state.sourceGeneration;
 				return;
+			}
 			const bool otherFiles = std::ranges::any_of(state.tiles, [&files](const TerrainTile &tile)
 			{
 				const auto file = files.find({ tile.lat, tile.lon });
@@ -1299,7 +1305,7 @@ namespace SceneryEditorX::XPlane
 			Bounds2 both = before.GetBounds();
 			both.Add(state.surface.GetBounds());
 			const TerrainShift shift(before, state.surface, both);
-			for (const auto &listener : state.shiftListeners)
+			for (const auto listener : state.shiftListeners)
 				listener(shift);
 			if (shift.HasOtherCover())
 				++state.sourceGeneration;
@@ -1308,6 +1314,28 @@ namespace SceneryEditorX::XPlane
 
 	bool SceneTerrain::Load(const GeoProjection &projection, const TerrainArea &area, const std::string &name, const double fallbackElevation,
 							const std::vector<std::vector<Point2>> &grounds)
+	{
+		State &state = GetState();
+		state.failedKey.clear();
+		try
+		{
+			if (LoadTiles(projection, area, name, fallbackElevation, grounds))
+				return true;
+		}
+		catch (const std::exception &e)
+		{
+			// Out of memory, most likely. Passed on, it would end the editor: the scene goes without terrain instead
+			SEDX_CORE_ERROR_TAG(LOG_TAG, "{}: the terrain can't be shown: {}", name, e.what());
+		}
+		const bool wanted = !state.areaKey.empty();		// Not switched off, and there was somewhere to show it
+		Unload();										// Nothing may stand on what was built of it
+		if (wanted)
+			state.failedKey = MakeStateKey(state);
+		return false;
+	}
+
+	bool SceneTerrain::LoadTiles(const GeoProjection &projection, const TerrainArea &area, const std::string &name, const double fallbackElevation,
+								 const std::vector<std::vector<Point2>> &grounds)
 	{
 		State &state = GetState();
 		const ReadAhead readAhead = std::exchange(state.readAhead, {});	// Dropped once this load is done
@@ -1650,10 +1678,7 @@ namespace SceneryEditorX::XPlane
 			drawn.push_back(std::move(item));
 		}
 		if (drawn.empty())
-		{
-			DestroyRoot(state);
 			return false;
-		}
 		state.mesh->CreateGpuBuffers();
 
 		for (const Drawn &item : drawn)
@@ -1805,15 +1830,19 @@ namespace SceneryEditorX::XPlane
 				derived.dayOfYear, source, Environment::GetSeasonName(derived.scenerySeason.season));
 	}
 
-	bool SceneTerrain::SetEdits(TerrainEdits edits)
+	void SceneTerrain::SetEdits(TerrainEdits edits)
 	{
 		State &state = GetState();
 		const auto isNothing = [](const std::shared_ptr<const TerrainHeightStack> &heights) { return !heights || heights->IsEmpty(); };
 		const bool sameHeights = state.edits.heights == edits.heights || (isNothing(state.edits.heights) && isNothing(edits.heights));
 		state.edits = std::move(edits);
 		if (!IsLoaded())
-			return false;
-		const uint64_t generation = state.generation;
+		{
+			// With other edits the terrain that couldn't be loaded may fit: whoever has something standing here tries
+			if (HasFailed() && (!sameHeights || state.failedKey != MakeStateKey(state)))
+				++state.sourceGeneration;
+			return;
+		}
 		if (state.areaKey != MakeStateKey(state))
 			LoadAgain(state);
 		else if (!sameHeights && !ApplyHeights(state))
@@ -1822,16 +1851,18 @@ namespace SceneryEditorX::XPlane
 			state.areaKey.clear();
 			LoadAgain(state);
 		}
-		return state.generation != generation;
 	}
 
 	void SceneTerrain::Reload()
 	{
 		State &state = GetState();
-		if (!IsLoaded())
+		if (!IsLoaded() && !HasFailed())
 			return;
-		state.areaKey.clear();
-		LoadAgain(state);
+		if (IsLoaded())
+		{
+			state.areaKey.clear();
+			LoadAgain(state);
+		}
 		++state.sourceGeneration;			// The files may have changed: other triangles, not only other heights
 	}
 
@@ -1840,9 +1871,9 @@ namespace SceneryEditorX::XPlane
 		return GetState().edits;
 	}
 
-	void SceneTerrain::AddShiftListener(std::function<void(const TerrainShift &shift)> listener)
+	void SceneTerrain::AddShiftListener(void (*listener)(const TerrainShift &shift))
 	{
-		GetState().shiftListeners.push_back(std::move(listener));
+		GetState().shiftListeners.push_back(listener);
 	}
 
 	std::vector<SceneTerrain::TileInfo> SceneTerrain::GetTiles()
@@ -1902,6 +1933,11 @@ namespace SceneryEditorX::XPlane
 	bool SceneTerrain::IsLoaded()
 	{
 		return GetState().root != 0 && !GetState().surface.IsEmpty();
+	}
+
+	bool SceneTerrain::HasFailed()
+	{
+		return !GetState().failedKey.empty();
 	}
 
 	const TerrainSurface &SceneTerrain::GetSurface()
