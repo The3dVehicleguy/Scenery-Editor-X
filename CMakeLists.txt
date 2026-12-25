@@ -508,14 +508,25 @@ IF(SEDX_BUILD_XP_PROBE)
 ENDIF()
 
 ############################################
+# Versions of our own libraries
+############################################
+# Fixed commits, so that every build folder and CI job gets the same code. A change in one of these libraries reaches the
+# editor once its commit is changed here; existing build folders move to it the next time they are configured. If that
+# stops with "Failed to unstash changes", the new commit changes lines the build had changed in its copy (the version in
+# edX's or the scenery library's resource.h): configure once with --fresh, which fetches the copies again. GIT_SHALLOW only
+# works with branches and tags. scripts/ci/editor_syntax_check.sh reads xMath's commit from here.
+SET(SEDX_XMATH_COMMIT d0393ae2cec939c002711af7907854ffeb7c6817)			# 2026-12-25
+SET(SEDX_EDX_COMMIT b5dcbde139e3f0007f7776ca30eeedd8cfa141ae)			# 2025-09-17
+SET(SEDX_XPSCENERYLIB_COMMIT 30a035d91a35b14065036fefe12724254183f40d)	# 2025-09-16
+
+############################################
 # Math Library (xMath via FetchContent)
 ############################################
 IF(SEDX_USE_FETCHCONTENT_XMATH AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.11)
 	FETCHCONTENT_DECLARE(
 		xMath
 		GIT_REPOSITORY https://github.com/The3dVehicleguy/xMath.git
-		GIT_TAG main
-		GIT_SHALLOW TRUE
+		GIT_TAG ${SEDX_XMATH_COMMIT}
 		GIT_PROGRESS TRUE
 		GIT_SUBMODULES ""
 	)
@@ -538,8 +549,7 @@ IF(SEDX_USE_FETCHCONTENT_EDX AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.11)
 	FETCHCONTENT_DECLARE(
 		edX
 		GIT_REPOSITORY https://github.com/Coalition-of-Freeware-Developers/edX-Library.git
-		GIT_TAG main
-		GIT_SHALLOW TRUE
+		GIT_TAG ${SEDX_EDX_COMMIT}
 		GIT_PROGRESS TRUE
 		GIT_SUBMODULES ""
 	)
@@ -575,8 +585,7 @@ IF(SEDX_USE_FETCHCONTENT_XPLIB AND CMAKE_VERSION VERSION_GREATER_EQUAL 3.11)
 	FETCHCONTENT_DECLARE(
 		XPSceneryLib
 		GIT_REPOSITORY https://github.com/Coalition-of-Freeware-Developers/X-PlaneSceneryLibrary.git
-		GIT_TAG main
-		GIT_SHALLOW TRUE
+		GIT_TAG ${SEDX_XPSCENERYLIB_COMMIT}
 		GIT_PROGRESS TRUE
 		GIT_SUBMODULES ""
 	)
