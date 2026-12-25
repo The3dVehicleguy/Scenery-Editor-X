@@ -31,10 +31,7 @@
 #pragma once
 #include "SceneryEditorX/renderer/vulkan/viewport.h"
 #include <SceneryEditorX/core/identifiers/flag.h>
-#define GLM_FORCE_RADIANS
-#define GLM_FORCE_DEPTH_ZERO_TO_ONE
 #include "components/renderable.h"
-#include <glm/glm.hpp>
 #include <xMath/includes/frustum.h>
 
 // -------------------------------------------------------

@@ -1379,10 +1379,10 @@ namespace SceneryEditorX
 		if (vkGetDeviceQueue == nullptr || vkCreateCommandPool == nullptr || vkAllocateCommandBuffers == nullptr || vkDestroyDevice == nullptr)
 		{
 			SEDX_CORE_ERROR_TAG("Device", "volkLoadDevice() failed to load device-level function pointers!");
-			SEDX_CORE_ERROR_TAG("Device", "vkGetDeviceQueue: {}", static_cast<void *>(vkGetDeviceQueue));
-			SEDX_CORE_ERROR_TAG("Device", "vkCreateCommandPool: {}", static_cast<void *>(vkCreateCommandPool));
-			SEDX_CORE_ERROR_TAG("Device", "vkAllocateCommandBuffers: {}", static_cast<void *>(vkAllocateCommandBuffers));
-			SEDX_CORE_ERROR_TAG("Device", "vkDestroyDevice: {}", static_cast<void *>(vkDestroyDevice));
+			SEDX_CORE_ERROR_TAG("Device", "vkGetDeviceQueue: {}", reinterpret_cast<void *>(vkGetDeviceQueue));
+			SEDX_CORE_ERROR_TAG("Device", "vkCreateCommandPool: {}", reinterpret_cast<void *>(vkCreateCommandPool));
+			SEDX_CORE_ERROR_TAG("Device", "vkAllocateCommandBuffers: {}", reinterpret_cast<void *>(vkAllocateCommandBuffers));
+			SEDX_CORE_ERROR_TAG("Device", "vkDestroyDevice: {}", reinterpret_cast<void *>(vkDestroyDevice));
 			SEDX_CORE_ERROR_TAG("Device", "This usually means the Vulkan loader picked the wrong driver (e.g., OpenGL instead of Vulkan)");
 
 			// Clean up the device we just created

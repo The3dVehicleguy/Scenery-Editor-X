@@ -54,8 +54,8 @@
 /**
  * std::from_chars / std::to_chars for float and double, also where the standard library has them but not for the
  * deployment target: Apple's libc++ marks floating point from_chars "introduced in macOS 26.0" and to_chars "introduced
- * in macOS 13.3", and Scenery Editor X targets macOS 13.0 (cmake/toolchains/sedx-mac.cmake), so calling them there
- * doesn't compile. FloatChars::FromChars / ToChars call the standard functions wherever they exist (libstdc++, the MSVC
+ * in macOS 13.3", and Scenery Editor X targets macOS 13.3 (cmake/toolchains/sedx-mac.cmake), so calling from_chars
+ * there doesn't compile. FloatChars::FromChars / ToChars call the standard functions wherever they exist (libstdc++, the MSVC
  * STL, libc++ off Apple or on a new enough target) and otherwise the Fallback functions below, which follow the same
  * rules: the "C" locale, the same accepted text, and the same shortest text that reads back as the same value.
  *

@@ -7,6 +7,7 @@ What runs where, and when. Releases are described in [docs/RELEASING.md](../../d
 | Workflow | Runs on | What it does |
 |---|---|---|
 | [unit-tests.yml](unit-tests.yml) | Pull requests into `dev` and `release`; pushes to `dev`, `master`, `release`; called by `release.yml` | The Catch2 suites that need no GPU ([scripts/ci/build_unit_tests.sh](../../scripts/ci/build_unit_tests.sh)) on Linux (g++), macOS (Apple clang) and Windows (MSYS2 g++), with JUnit reports |
+| [editor-syntax.yml](editor-syntax.yml) | Pull requests into `dev` and pushes to `dev` that change `source/`, `dependency/` or the check | Checks that g++ on Linux and Apple clang on macOS accept every source of the editor ([scripts/ci/editor_syntax_check.sh](../../scripts/ci/editor_syntax_check.sh)); nothing is linked or run |
 | [localization.yml](localization.yml) | Pull requests into `dev` and pushes to `dev` that touch the source or the catalogs | Extracts the translatable strings, updates the catalogs, lints the Dear ImGui calls, and commits the refreshed files to the pull request |
 | [validate-github-forms.yml](validate-github-forms.yml) | Pull requests and pushes to `dev` / `master` that touch `.github/` | Issue forms and the triage map, and `actionlint` + `shellcheck` over every workflow |
 

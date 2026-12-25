@@ -838,12 +838,12 @@ namespace SceneryEditorX
 
 	void Camera::SetViewYXZ(Vec3 position, Vec3 rotation) 
 	{
-		const float c3 = glm::cos(rotation.z);
-		const float s3 = glm::sin(rotation.z);
-		const float c2 = glm::cos(rotation.x);
-		const float s2 = glm::sin(rotation.x);
-		const float c1 = glm::cos(rotation.y);
-		const float s1 = glm::sin(rotation.y);
+		const float c3 = std::cos(rotation.z);
+		const float s3 = std::sin(rotation.z);
+		const float c2 = std::cos(rotation.x);
+		const float s2 = std::sin(rotation.x);
+		const float c1 = std::cos(rotation.y);
+		const float s1 = std::sin(rotation.y);
 		const Vec3 u{(c1 * c3 + s1 * s2 * s3), (c2 * s3), (c1 * s2 * s3 - c3 * s1)};
 		const Vec3 v{(c3 * s1 * s2 - c1 * s3), (c2 * c3), (c1 * c3 * s2 + s1 * s3)};
 		const Vec3 w{(c2 * s1), (-s2), (c1 * c2)};

@@ -37,11 +37,10 @@
 
 // -------------------------------------------------------
 
-#define SEDX_ASSERT_MESSAGE_BOX (!SEDX_RELEASE && SEDX_PLATFORM_WINDOWS)
-#if defined SEDX_ASSERT_MESSAGE_BOX
-	#ifdef SEDX_PLATFORM_WINDOWS
+// Assertion messages also open a message box, on Windows only (MessageBoxA)
+#ifdef SEDX_PLATFORM_WINDOWS
+	#define SEDX_ASSERT_MESSAGE_BOX
 	#include <Windows.h>
-	#endif
 #endif
 
 // -------------------------------------------------------
@@ -294,13 +293,8 @@ namespace SceneryEditorX
 
 		// -----------------------------------------------------------
 
-	#ifdef SEDX_PLATFORM_WINDOWS
 		template <typename... Args>
 		static void PrintMessage(Log::Type type, Log::Level level, std::format_string<Args...> format, Args &&...args);
-	#else
-		template<typename... Args>
-		static void PrintMessage(Log::Type type, Log::Level level, const std::string_view format, Args&&... args);
-	#endif
 		template <typename... Args>
 		static void PrintMessageTag(Log::Type type, Log::Level level, std::string_view tag, std::format_string<Args...> format, Args &&...args);
 
@@ -447,37 +441,44 @@ namespace SceneryEditorX
 
 namespace SceneryEditorX
 {
-#ifdef SEDX_PLATFORM_WINDOWS
 	template <typename... Args>
 	void Log::PrintMessage(Log::Type type, Log::Level level, std::format_string<Args...> format, Args &&...args)
-#else
-	template <typename... Args>
-	void Log::PrintMessage(Log::Type type, Log::Level level, const std::string_view format, Args &&...args)
-#endif
 	{
 		// Loggers are reset by Log::ShutDown(); objects destroyed later (statics, late Ref releases) must not crash here.
 		auto logger = (type == Type::Core) ? GetCoreLogger() : GetEditorLogger();
 		if (!logger)
 			return;
 
+		const auto write = [&](const spdlog::level::level_enum spdlogLevel)
+		{
+	#if __cpp_lib_format >= 202207L
+			logger->log(spdlogLevel, format, std::forward<Args>(args)...);
+	#else
+			// spdlog takes no std::format_string where the standard library's <format> is older (libc++, Apple's too, and
+			// GCC 13), only a std::string_view, which it leaves unformatted without arguments ("{{}}" stays "{{}}")
+			if (logger->should_log(spdlogLevel))
+				logger->log(spdlogLevel, std::format(format, std::forward<Args>(args)...));
+	#endif
+		};
+
 		if (auto &detail = m_EnabledTags[""]; detail.enabled && detail.levelFilter <= level)
 		{
 			switch (level)
 			{
 			case Level::Trace:
-				logger->trace(format, std::forward<Args>(args)...);
+				write(spdlog::level::trace);
 				break;
 			case Level::Info:
-				logger->info(format, std::forward<Args>(args)...);
+				write(spdlog::level::info);
 				break;
 			case Level::Warn:
-				logger->warn(format, std::forward<Args>(args)...);
+				write(spdlog::level::warn);
 				break;
 			case Level::Error:
-				logger->error(format, std::forward<Args>(args)...);
+				write(spdlog::level::err);
 				break;
 			case Level::Fatal:
-				logger->critical(format, std::forward<Args>(args)...);
+				write(spdlog::level::critical);
 				break;
 			}
 		}

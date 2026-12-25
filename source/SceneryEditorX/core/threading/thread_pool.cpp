@@ -136,7 +136,7 @@ namespace SceneryEditorX
 		threads.clear();
 
 		// reset counters
-		workingThreadCount.store(0, std::memory_order::memory_order_relaxed);
+		workingThreadCount.store(0, std::memory_order_relaxed);
 		threadCount = 0;
 	}
 

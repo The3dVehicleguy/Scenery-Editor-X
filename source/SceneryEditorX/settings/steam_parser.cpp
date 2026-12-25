@@ -30,6 +30,7 @@
  */
 // ReSharper disable StringLiteralTypo
 #include "steam_parser.h"
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <libconfig.h++>
@@ -187,13 +188,27 @@ namespace SceneryEditorX
 				return path;
 			}
 
-	#elif defined(SEDX_PLATFORM_MACOS)
+	#else
+		// The folders xplane/xp_install_finder.cpp looks for Steam in
+		const char *home = std::getenv("HOME");
+		if (!home || !*home)
+			return steamPath;
+		const std::vector<fs::path> defaultPaths = {
+		#ifdef SEDX_PLATFORM_MACOS
+			fs::path(home) / "Library" / "Application Support" / "Steam",
+		#else
+			fs::path(home) / ".steam" / "steam",
+			fs::path(home) / ".local" / "share" / "Steam",
+			fs::path(home) / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam",
+		#endif
+		};
 
-		#error Not implemented yet
-
-	#elif defined(SEDX_PLATFORM_LINUX)
-
-		#error Not implemented yet
+		for (const fs::path &path : defaultPaths)
+			if (Exists(path))
+			{
+				SEDX_CORE_TRACE_TAG("SteamParser", "Found Steam at default path: {}", path.string());
+				return path.string();
+			}
 
 	#endif
 

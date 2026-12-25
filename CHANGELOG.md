@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Airport traffic flies for the airlines of your gates** (0.2.257.758, the third part of #145). Aircraft in a run come
+- **Airport traffic flies for the airlines of your gates** (0.2.263.764, the third part of #145). Aircraft in a run come
   from the airlines the ramp starts list, as often as each has ramp starts, with callsigns such as UAL184 and the
   library's liveries. They park at a free ramp start that lists their airline and takes them. When those are full they
   wait, take one for any airline or take any that fits, whichever you choose, and the panel lists who parked elsewhere,
@@ -22,7 +22,7 @@ versions.
   it does when an airline's are full, so those are estimates, and the panel says so. New options `--traffic-parked`,
   `--traffic-overflow` and `--traffic-airline`. For developers: `xplane/xp_airlines.*` (std-only, tag `[airlines]`);
   `--traffic-selftest` covers the airline view, an edited and a deleted gate, and an airline's share.
-- **Airport traffic plays: aircraft land, taxi, park, push back and take off** (0.2.256.757, the second part of #145).
+- **Airport traffic plays: aircraft land, taxi, park, push back and take off** (0.2.262.763, the second part of #145).
   The TRAFFIC panel's new **Simulation** tab has Play, Pause, Step, Reset, speeds from 1x to 60x and a timeline to drag.
   Aircraft use the runways of the flow the weather picks (or one you choose), the taxi routes for their size, one-way
   lines, active zones and the ramp starts that take them, and the list says what each is doing and what it waits for.
@@ -52,14 +52,24 @@ versions.
 
 ### Changed
 
-- **Edits to a ramp start in PROPERTIES can be undone** (0.2.257.758): its name, place, type, aircraft, size, operation
+- **Edits to a ramp start in PROPERTIES can be undone** (0.2.263.764): its name, place, type, aircraft, size, operation
   type and airlines, one step for each field. So can **Delete** there, for a ramp start and every other airport row.
+- **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
+  formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
   372 commits after the one of 2026-11-27 used before. SDL opens the editor's windows and reads the mouse, the keyboard
   and the clipboard; this brings its fixes for Windows, X11, Wayland and macOS.
 
 ### Fixed
 
+- **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.261.762). Only MSVC had been
+  building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
+  X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or
+  Wayland), the log's header describes the computer on Linux and macOS, the Steam search looks in their usual folders,
+  and only Windows builds link Windows' libraries. Nothing changes on Windows. The Linux and macOS editors haven't been
+  linked or started yet. For developers: `scripts/ci/editor_syntax_check.sh` and the **Editor syntax** workflow check
+  every source with g++ on Linux and Apple clang on macOS; `cmake/patch_xmath.cmake` patches xMath when it is fetched;
+  `SEDX_VERSION` now has 16 bits for each part, as patch numbers have passed 255.
 - **Minimizing the editor no longer hangs it** (0.2.252.753). Once minimized, the editor stopped reading its window's
   events, so it never learned that it was restored or closed: the window couldn't be brought back, it kept a processor
   core busy, and only ending the process helped. It now reads events all the time and sleeps between them while
