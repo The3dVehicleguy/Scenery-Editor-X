@@ -67,6 +67,13 @@ namespace SceneryEditorX::EditorUI
 		ImGui::End();
 	}
 
+	void UnderlineTab()
+	{
+		const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+		const float thickness = ImMax(1.0f, 2.0f * ImGui::GetStyle().FontScaleDpi);
+		ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(min.x, max.y - thickness), max, EditorTheme::ToU32(EditorTheme::Palette::Accent));
+	}
+
 	bool SectionHeader(const Text label, const bool defaultOpen)
 	{
 		// Plain uppercase label like Substance's "GENERAL PROPERTIES"; no frame, still collapsible.

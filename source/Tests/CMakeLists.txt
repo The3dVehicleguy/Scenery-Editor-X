@@ -360,6 +360,8 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/SignKitTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TaxiGraphTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TrafficCheckTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TrafficPathTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TrafficSimTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/brdf_lut.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/season_model.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
@@ -391,6 +393,9 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain_mesh.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_taxi_graph.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_flow.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_path.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_timeline.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_checks.cpp
 )
 
@@ -436,6 +441,7 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitProjectTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitExportTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/LibraryLayoutTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/OptionValuesTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/spline_edit.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/facade_edit.cpp

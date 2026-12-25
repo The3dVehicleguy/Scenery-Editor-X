@@ -45,6 +45,7 @@
 #include "editor_welcome.h"
 #include "project_dialogs.h"
 #include "project_hub.h"
+#include "traffic_player.h"
 #include "sign_placement.h"
 #include "tools_selftest.h"
 #include "editor_theme.h"
@@ -309,6 +310,7 @@ namespace SceneryEditorX
 		XPlane::LibraryManager::Init();
 		EditorAirports::Init();
 		EditorTraffic::Init();
+		TrafficPlayer::Init();
 		EditorProjects::Init(m_UserPreferences);
 		LoadEnvironmentTables();
 		EditorScenario::Init();		// --env-scenario: after the airports, so its airport wins over --xp-airport
@@ -369,6 +371,7 @@ namespace SceneryEditorX
 		LightingEditor::Shutdown();	// Its stage leaves the scene, its environment and camera are put back
 		m_PanelManager.reset();
 		AssetThumbnails::Shutdown();	// Before the renderer frees the device: the thumbnail atlas is on the GPU
+		TrafficPlayer::Reset();		// Its aircraft leave the scene
 		EditorProjects::Shutdown();	// Keeps unsaved project work as recovery data while the scene still exists
 		EditorAirports::Shutdown();
 		XPlane::SceneObjects::Shutdown();
@@ -477,6 +480,7 @@ namespace SceneryEditorX
 			SEDX_PERF_SCOPE("Main: EditorAirports::Tick");
 			EditorAirports::Tick(&m_Context);
 			EditorTraffic::Tick(&m_Context);
+			TrafficPlayer::Tick();
 			EditorScenario::Tick(&m_Context);	// Parity scenario: camera, settling, --capture-png
 		}
 
@@ -1312,6 +1316,12 @@ namespace SceneryEditorX
 				// Only the SIGN EDITOR's ways into the scene (placing, Update selected sign, undo) on the open airport
 				ToolsSelfTest::Enable();
 				ToolsSelfTest::EnableSignTests();
+			}
+			else if (args[i] == "--traffic-selftest")
+			{
+				// Only the airport traffic checks: a run played, clicked, edited under and taken back in time
+				ToolsSelfTest::Enable();
+				ToolsSelfTest::EnableTrafficTests();
 			}
 			else if (i + 1 >= args.size())
 				break;	// Every branch below reads a value, args[i + 1] (or args[++i]): this guard keeps it in range

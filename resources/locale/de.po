@@ -734,15 +734,18 @@ msgid "Night lighting"
 msgstr "Nachtbeleuchtung"
 
 #: source/Editor/core/editor_xplane.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Pause"
 msgstr "Pause"
 
 #: source/Editor/core/editor_xplane.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Play"
 msgstr "Abspielen"
 
 #: source/Editor/core/editor_xplane.cpp
 #: source/Editor/panels/settings_panels.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Reset"
 msgstr "Zurücksetzen"
 
@@ -759,6 +762,7 @@ msgid "Show LIT textures, light billboards and spill in daylight too"
 msgstr "LIT-Texturen, Licht-Billboards und Lichtschein auch bei Tageslicht zeigen"
 
 #: source/Editor/core/editor_xplane.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Speed"
 msgstr "Tempo"
 
@@ -1686,6 +1690,69 @@ msgid "and {} more"
 msgid_plural "and {} more"
 msgstr[0] ""
 msgstr[1] ""
+
+#. What a simulated aircraft waits for: #{} is another aircraft's number
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "#{} ahead"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "#{} coming the other way"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "#{} landing on runway {}"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "#{} on runway {}"
+msgstr ""
+
+#. A simulated aircraft: its number, its kind ("Jet") and its size letter
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "#{} {} {}"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+msgid "A free ramp start that fits"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "An arrival on runway {}"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "Distance to #{} on runway {}"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "Distance to the one before on runway {}"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+msgid "No aircraft can run: this takes ramp starts for airplanes with a taxi route to a runway in use"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+msgid "No arrivals or departures are asked for"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+msgid "No taxi route gets it there"
+msgstr ""
+
+#: source/Editor/core/traffic_player.cpp
+#, python-brace-format
+msgid "Runway {} in use"
+msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/airport_panel.cpp
@@ -3221,6 +3288,7 @@ msgid "Signs and airports keep naming it: importing the kit again, or Undo, brin
 msgstr ""
 
 #: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Sizes"
 msgstr ""
 
@@ -5018,8 +5086,26 @@ msgid_plural "and {} more problems"
 msgstr[0] ""
 msgstr[1] ""
 
+#. A number of aircraft an hour. Keep the %d
+#: source/Editor/panels/traffic_panel.cpp
+msgid "%d an hour"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "AIRCRAFT"
+msgstr ""
+
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Active zones"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Aircraft"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Aircraft from X-Plane's library where it has one of that kind and size, else flat shapes"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5039,6 +5125,15 @@ msgid "Arrivals"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "Arrived {}, left {}, went around {}"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Back to the start; the aircraft leave the viewport until it plays again"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Beside the taxi lines: where aircraft need a clearance because a runway is in use for arrivals or departures, or its ILS is"
 msgstr ""
 
@@ -5047,7 +5142,19 @@ msgid "Ceiling"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Changes here start the run over."
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Choose..."
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Click to go to that time and place"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Click to pick it, double-click to follow it; F frames it"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5066,8 +5173,21 @@ msgstr ""
 msgid "Departures"
 msgstr ""
 
+#. Column heading: what an aircraft is doing ("Taxiing out")
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Doing"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Drag to another time. Where the run hasn't been yet it is worked out first"
+msgstr ""
+
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Draw the airport's traffic setup over the viewport"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Flow"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5075,11 +5195,31 @@ msgid "Flow in use"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Follow"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Holds short of"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "How many of the aircraft of this size the ramp starts have room for: 0 for none of them"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Magnetic, as the flows' rules are"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Models"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Move the camera along with the picked aircraft; turn and zoom around it as usual"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Names"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5100,12 +5240,24 @@ msgid "None takes this weather"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Numbers beside the aircraft that aren't parked"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "One second on (Shift: back), then paused"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Open an airport to check its taxi routes, ramp starts, truck routes and traffic flows"
 msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/traffic_panel.cpp
 msgid "PROBLEMS"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Press Play to see aircraft land, taxi, park and leave as this airport has them do"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5124,13 +5276,38 @@ msgstr ""
 msgid "Runway"
 msgstr ""
 
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "STUCK AIRCRAFT"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Seed"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Setup"
+msgstr ""
+
 #: source/Editor/panels/traffic_panel.cpp
 msgid "Show in viewport"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Simulation"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 #, python-brace-format
 msgid "Size {} gets there"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Some of this is estimated"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Step"
 msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
@@ -5139,6 +5316,7 @@ msgid "TAXI ROUTE TEST"
 msgstr ""
 
 #. A panel title, shown in capitals: write it in capitals too if your script has them.
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/traffic_panel.cpp
 msgid "TRAFFIC"
 msgstr ""
@@ -5166,11 +5344,27 @@ msgid "The ramp start's: {}"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "The same airport, traffic, weather and seed run the same way every time. Another seed brings other aircraft at other times"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "The weather's"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "These blocked each other for minutes. The run let one go by to carry on; in X-Plane they may stay stuck."
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 msgid "This airport has no taxi routes: X-Plane makes simple ones up from the runways and ramp starts."
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
 msgid "This airport has no traffic flows: X-Plane makes its own"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "This airport has no traffic flows: the wind picks the runways (an estimate)"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
@@ -5186,6 +5380,20 @@ msgid "Unnamed taxi lines"
 msgstr ""
 
 #: source/Editor/panels/traffic_panel.cpp
+msgid "Waiting for"
+msgstr ""
+
+#. On the timeline while the simulation works its way to the time picked there: {} is how far it is
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "Working out {}"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "apt.dat's documentation says which runways a flow uses, and which aircraft a taxi line and a ramp start take. It doesn't say which exit an aircraft takes, which way it is pushed back, how fast and how close together aircraft move or who goes first: X-Plane may do that differently"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
 #, python-brace-format
 msgid "{:.0f} ft ({:.0f} m)"
 msgstr ""
@@ -5193,6 +5401,12 @@ msgstr ""
 #: source/Editor/panels/traffic_panel.cpp
 #, python-brace-format
 msgid "{:.1f} mi ({:.1f} km)"
+msgstr ""
+
+#. Two simulated aircraft, by number, that got stuck at a time: "00:41:10 #12 and #15"
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{}  #{} and #{}"
 msgstr ""
 
 #. An aircraft size (ICAO code letter) and the widest wings it allows
@@ -5205,6 +5419,21 @@ msgstr ""
 #, python-brace-format
 msgid "{} error"
 msgid_plural "{} errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} moving"
+msgid_plural "{} moving"
+msgstr[0] ""
+msgstr[1] ""
+
+#. Shows the parked aircraft in the list too: {} is how many there are
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} parked"
+msgid_plural "{} parked"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -5560,6 +5789,74 @@ msgstr ""
 
 #: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
 msgid "Winds without a traffic flow"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Climbing out"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Fighter"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Going around"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Heavy"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Jet"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Landing"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Lining up"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "On final approach"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Parked"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Prop"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Pushing back"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Starting engines"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Taking off"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Taxiing in"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Taxiing out"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Turboprop"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_sim.cpp
+msgid "Waiting to come in"
 msgstr ""
 
 #~ msgid ""

@@ -9,6 +9,19 @@ versions.
 
 ### Added
 
+- **Airport traffic plays: aircraft land, taxi, park, push back and take off** (0.2.262.763, the second part of #145).
+  The TRAFFIC panel's new **Simulation** tab has Play, Pause, Step, Reset, speeds from 1x to 60x and a timeline to drag.
+  Aircraft use the runways of the flow the weather picks (or one you choose), the taxi routes for their size, one-way
+  lines, active zones and the ramp starts that take them, and the list says what each is doing and what it waits for.
+  A click in the list or the viewport picks one: its way ahead is drawn, F frames it, and the camera can follow it. They
+  are X-Plane library models, or flat shapes where there is none, and never part of the scenery. The same airport,
+  traffic, weather and seed run the same way on Windows, Linux and macOS. Edits and undo work while it plays: aircraft
+  find their way again from where they are. Aircraft that block each other for minutes are listed under **STUCK
+  AIRCRAFT**. What `apt.dat`'s documentation leaves open (runway exits, pushback directions, speeds and spacing) is
+  estimated, and the panel says so. New options `--traffic-time`, `--traffic-speed`, `--traffic-scenario`,
+  `--traffic-wind` and `--traffic-aircraft`. For developers: `xplane/xp_traffic_path.*`, `xp_traffic_sim.*` and
+  `xp_traffic_timeline.*` (std-only, tag `[traffic]`), `Editor/core/traffic_player.*` and `traffic_models.*`; perf scope
+  `Main: traffic run`; `--traffic-selftest` plays a run, clicks an aircraft and edits the airport under it.
 - **Airport traffic checks, taxi route test and overlay** (0.2.255.756, the first part of #145). The new **TRAFFIC**
   panel, docked next to AIRPORTS, finds what keeps X-Plane 12's AI aircraft and ground trucks from using the open
   airport: taxi lines cut off from the rest, ending nowhere or crossing without a node, runways without a taxi line or a
