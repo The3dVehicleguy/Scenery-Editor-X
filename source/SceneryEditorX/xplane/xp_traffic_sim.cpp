@@ -707,7 +707,8 @@ namespace SceneryEditorX::XPlane
 		{
 			const Point2 heading = HeadingVector(ramp.heading);
 			const double firstLength = LengthOf({ places[1].x - places[0].x, places[1].z - places[0].z });
-			const bool behind = (places[0].x - ramp.position.x) * heading.x + (places[0].z - ramp.position.z) * heading.z <= 0.0;
+			// In whole millimeters: rounding, which differs between compilers, doesn't decide when the line is exactly beside it
+			const bool behind = Millimeters((places[0].x - ramp.position.x) * heading.x + (places[0].z - ramp.position.z) * heading.z) <= 0;
 			if (ramp.gate || behind)
 			{
 				ParkingTurn turn = GetParkingTurn(places[0], first, ramp.position, heading, radius);
@@ -1026,7 +1027,8 @@ namespace SceneryEditorX::XPlane
 				{
 					return other.id != aircraft.id && other.plan && other.plan->runway == end.runway;
 				});
-				// Whole knots, rounded where no wind gives exactly that much
+				// Whole knots, rounded where no wind gives exactly that much: none of whole knots and degrees up to 200 knots comes
+				// nearer than 0.00001 knots, and the last bit of a cosine, which differs between platforms, is far less
 				order.push_back({ { length >= LENGTHS[aircraft.type.widthClass] ? 0 : 1, -std::llround(headwind + 0.25), users, -std::llround(length) }, &end });
 			}
 			std::stable_sort(order.begin(), order.end(), [](const auto &a, const auto &b) { return a.first < b.first; });

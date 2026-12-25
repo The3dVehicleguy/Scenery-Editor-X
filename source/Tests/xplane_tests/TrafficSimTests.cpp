@@ -836,6 +836,27 @@ TEST_CASE("Aircraft in the air are as high as over the runway they come from or 
 	CHECK(left > 0);
 }
 
+TEST_CASE("An aircraft exactly beside its taxi line is always pushed back", "[xplane][traffic]")
+{
+	// Not at gates, where all are: whether the line is ahead or behind mustn't come down to the last bit
+	for (const double north : { 335.0, 365.0 })
+	{
+		for (int east = 1020; east <= 1280; east += 20)
+		{
+			CAPTURE(east, north);
+			CompleteField field;
+			field.airport.startups.clear();
+			field.Ramp("A1", east, north, 90.0f, "A", "tie_down").aircraftTypes = "props";
+			TrafficSimulation simulation(field.airport, field.projection, Only(0, 60));
+			const std::map<uint32_t, Trip> trips = Run(simulation, 240);
+			REQUIRE_FALSE(trips.empty());
+			const std::vector<Phase> &phases = trips.begin()->second.phases;
+			REQUIRE(phases.size() > 1);
+			CHECK(phases[1] == Phase::Pushback);
+		}
+	}
+}
+
 TEST_CASE("Every platform runs the same traffic", "[xplane][traffic]")
 {
 	// The number of this run on Windows: Linux and macOS have to get it too. It changes with every change to how traffic moves
