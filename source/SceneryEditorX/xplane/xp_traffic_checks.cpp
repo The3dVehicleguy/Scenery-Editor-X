@@ -166,6 +166,7 @@ namespace SceneryEditorX::XPlane
 			if (number(a).empty() || number(b).empty())
 				return false;
 			const std::string_view shorter = a.size() < b.size() ? a : b, longer = a.size() < b.size() ? b : a;
+			// Equal names have equal numbers, so past the || longer has a character after shorter
 			return number(a) == number(b) || (longer.substr(0, shorter.size()) == shorter && !isDigit(longer[shorter.size()]));
 		}
 
