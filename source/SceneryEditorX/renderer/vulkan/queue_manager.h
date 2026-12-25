@@ -118,7 +118,7 @@ namespace SceneryEditorX
 		 * @param device Reference to the Device object.
 		 * @param config Configuration options for the QueueManager.
 		 */
-		QueueManager(const Ref<Device> &device, const QueueConfig &config = {});
+		QueueManager(const Ref<Device> &device, const QueueConfig &config);
 		virtual ~QueueManager() override;
 	
 		QueueManager(const QueueManager &) = delete;

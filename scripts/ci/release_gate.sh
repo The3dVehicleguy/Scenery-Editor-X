@@ -91,11 +91,11 @@ else
 	fail "SEDX_MAJOR / MINOR / PATCH / BUILD are $MAJOR.$MINOR.$PATCH.$BUILD, not $VERSION"
 fi
 if [[ "$MAJOR$MINOR$PATCH$BUILD" =~ ^[0-9]+$ ]]; then
-	expected_hex=$(printf '0x%010X' $(((10#$MAJOR << 32) | (10#$MINOR << 24) | (10#$PATCH << 16) | 10#$BUILD)))
+	expected_hex=$(printf '0x%016X' $(((10#$MAJOR << 48) | (10#$MINOR << 32) | (10#$PATCH << 16) | 10#$BUILD)))
 	if [ "$(echo "$HEX" | tr '[:lower:]' '[:upper:]' | sed 's/^0X/0x/')" = "$expected_hex" ]; then
 		pass "SEDX_VERSION $HEX matches"
 	else
-		fail "SEDX_VERSION is $HEX; for $VERSION it should be $expected_hex (major<<32 | minor<<24 | patch<<16 | build)"
+		fail "SEDX_VERSION is $HEX; for $VERSION it should be $expected_hex (major<<48 | minor<<32 | patch<<16 | build)"
 	fi
 fi
 

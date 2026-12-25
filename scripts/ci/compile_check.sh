@@ -10,7 +10,7 @@
 # and the json submodule. The unit-tests workflow (.github/workflows/unit-tests.yml) runs it after the suites.
 #
 # Environment: CXX (default g++, clang++ on macOS), SEDX_TEST_OUT (default build/unit-tests; objects go in its
-# compile-check/), MACOSX_DEPLOYMENT_TARGET (macOS, default 13.0 like the editor build).
+# compile-check/), MACOSX_DEPLOYMENT_TARGET (macOS, default 13.3 like the editor build).
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -24,7 +24,7 @@ esac
 PLATFORM_FLAGS=""
 if [ "$PLATFORM" = macos ]; then
 	: "${CXX:=clang++}"
-	: "${MACOSX_DEPLOYMENT_TARGET:=13.0}"
+	: "${MACOSX_DEPLOYMENT_TARGET:=13.3}"
 	PLATFORM_FLAGS="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 else
 	: "${CXX:=g++}"
