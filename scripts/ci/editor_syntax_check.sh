@@ -85,11 +85,10 @@ fetch xmath The3dVehicleguy/xMath main
 cmake -DXMATH_DIR="$DEPS/xmath" -P cmake/patch_xmath.cmake
 
 # The Vulkan SDK's layout: volk/volk.h, vma/vk_mem_alloc.h, slang/slang.h
-rm -rf "$DEPS/sdk"
-mkdir -p "$DEPS/sdk/volk" "$DEPS/sdk/vma" "$DEPS/sdk/slang"
-cp "$DEPS"/volk/volk.[ch] "$DEPS/sdk/volk/"
-cp "$DEPS"/vma/include/*.h "$DEPS/sdk/vma/"
-cp "$DEPS"/slang/include/*.h "$DEPS/sdk/slang/"
+mkdir -p "$WORK/sdk/volk" "$WORK/sdk/vma" "$WORK/sdk/slang"
+cp "$DEPS"/volk/volk.[ch] "$WORK/sdk/volk/"
+cp "$DEPS"/vma/include/*.h "$WORK/sdk/vma/"
+cp "$DEPS"/slang/include/*.h "$WORK/sdk/slang/"
 
 # ----------------------------------------------------
 # Sources, as source/SceneryEditorX/CMakeLists.txt and source/Editor/CMakeLists.txt choose them
@@ -144,7 +143,7 @@ write_options() {
 		[ "$PLATFORM" = windows ] || echo "-pthread"
 		for dir in "$SOURCE" dependency dependency/freetype dependency/entt/src dependency/ktx/include dependency/ktx/other_include \
 			dependency/renderdoc dependency/monocypher dependency/json/include dependency/libconfig/lib dependency/SDL/include \
-			"$XMATH" "$XMATH/xMath/includes" "$DEPS/vulkan-headers/include" "$DEPS/sdk" "$DEPS/sdk/vma" "$DEPS/fmt/include" \
+			"$XMATH" "$XMATH/xMath/includes" "$DEPS/vulkan-headers/include" "$WORK/sdk" "$WORK/sdk/vma" "$DEPS/fmt/include" \
 			"$DEPS/spdlog/include" "$DEPS/portable-file-dialogs" "$DEPS/stb"; do
 			echo "-I$dir"
 		done

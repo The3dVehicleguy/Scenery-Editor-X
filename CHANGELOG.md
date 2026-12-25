@@ -32,7 +32,7 @@ versions.
 
 ### Fixed
 
-- **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.259.760). Only MSVC had been
+- **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.260.761). Only MSVC had been
   building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
   X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or
   Wayland), the log's header describes the computer on Linux and macOS, the Steam search looks in their usual folders,
