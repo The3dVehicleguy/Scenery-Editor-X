@@ -199,7 +199,10 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   waiter woken, a stop that comes between frames still taking its last kick, as `RenderThread::Terminate()` needs;
   `core/threading/thread.*`, `Thread::Dispatch` passing its arguments and naming the thread on each
   platform (Linux keeps 15 bytes and macOS 63, cut where a UTF-8 character starts), `ThreadSignal` in auto- and
-  manual-reset).
+  manual-reset), and when the main loop runs a frame and when it waits for an event (`FramePacingTests.cpp`:
+  `core/application/frame_pacing.h`, header only, tag `[frame-pacing]`: a frame on every pass while the main window or
+  a detached panel's window shows, one a second while minimized without spinning in between, a close or a restore
+  answered at once).
   Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
@@ -367,7 +370,8 @@ ENV=source/SceneryEditorX/environment
 g++ -std=c++20 -O2 -pthread $INCS source/Tests/environment_tests/ParityScenarioTests.cpp \
     source/Tests/environment_tests/EnvironmentTests.cpp source/Tests/environment_tests/PassCacheTests.cpp \
     source/Tests/environment_tests/AttachmentLoadTests.cpp source/Tests/environment_tests/RenderThreadTests.cpp \
-    source/SceneryEditorX/core/threading/thread.cpp $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
+    source/Tests/environment_tests/FramePacingTests.cpp source/SceneryEditorX/core/threading/thread.cpp \
+    $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
     $ENV/surface_weather.cpp $ENV/season_model.cpp $ENV/sky_conditions.cpp $ENV/environment_state.cpp \
     $ENV/environment.cpp $ENV/sky_light.cpp $ENV/atmosphere_params.cpp source/SceneryEditorX/renderer/renderer_quality.cpp \
     source/SceneryEditorX/renderer/renderer_features.cpp source/SceneryEditorX/renderer/exposure.cpp \

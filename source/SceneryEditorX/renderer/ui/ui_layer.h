@@ -89,6 +89,14 @@ namespace SceneryEditorX
 		 */
 		void AllowInputEvents(bool allowEvents);
 
+		/**
+		 * @brief Whether a panel dragged out of the main window shows in its own OS window.
+		 *
+		 * Those windows stay on screen, and usable, while the main window is minimized. Call it between frames.
+		 * @return True when at least one such window exists and isn't minimized itself.
+		 */
+		[[nodiscard]] bool HasPanelWindowShowing() const;
+
 		/* @brief True between a successful OnAttach() and OnDetach(). */
 		[[nodiscard]] bool IsInitialized() const { return m_Initialized; }
 
