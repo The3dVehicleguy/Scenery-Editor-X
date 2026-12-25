@@ -277,6 +277,34 @@ namespace SceneryEditorX::XPlane
 			std::string line;								// The pack's own line, with the file's line ending
 		};
 
+		/**
+		 * @brief A pack's folder the way X-Plane lists it: from its own folder on when the pack sits under it, with each
+		 * name spelled as on the disk. X-Plane adds a pack it doesn't find in the list at the top, above the airports.
+		 */
+		std::string GetListedPath(const fs::path &xplaneRoot, const fs::path &folder)
+		{
+			const fs::path root = VFS::NormalizeFolder(xplaneRoot);
+			if (!VFS::IsInside(folder, root))
+				return VFS::ToGenericUtf8(folder);
+			fs::path parent = root, listed;
+			for (auto name = std::next(folder.begin(), std::distance(root.begin(), root.end())); name != folder.end(); ++name)
+			{
+				fs::path spelled = *name;
+				std::error_code ec;
+				for (fs::directory_iterator it(parent, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec))
+				{
+					if (PathKey(it->path().filename()) == PathKey(*name))
+					{
+						spelled = it->path().filename();
+						break;
+					}
+				}
+				parent /= spelled;
+				listed /= spelled;
+			}
+			return VFS::ToGenericUtf8(listed);
+		}
+
 		bool ReadPackList(const fs::path &xplaneRoot, const fs::path &packageFolder, PackList &list, std::string *error)
 		{
 			list.file = xplaneRoot / "Custom Scenery" / "scenery_packs.ini";
@@ -288,9 +316,7 @@ namespace SceneryEditorX::XPlane
 			const std::string key = PathKey(folder);
 			list.listed = std::ranges::find_if(list.entries, [&key](const SceneryPackEntry &entry) { return PathKey(entry.path) == key; });
 
-			// X-Plane writes paths relative to its folder when the pack sits under it.
-			const std::string relative = VFS::ToGenericUtf8(folder.lexically_relative(VFS::NormalizeFolder(xplaneRoot)));
-			list.line = "SCENERY_PACK " + (!relative.empty() && !relative.starts_with("..") ? relative : VFS::ToGenericUtf8(folder)) + "/";
+			list.line = "SCENERY_PACK " + GetListedPath(xplaneRoot, folder) + "/";
 			list.line += list.text.find("\r\n") != std::string::npos ? "\r\n" : "\n";
 			return true;
 		}
