@@ -106,7 +106,11 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   (`BuildKitSignElevation`: the sides facing each viewer, far to near, the back not mirrored); with
   `SEDX_AEP_SIGN_KIT` (a local AEP kit folder, never committed) and `SEDX_AEP_LIVE_DIR` set, every sign X-Codr's
   AEP-Live generated is laid out piece for piece the same, its glyphs mapped and its views read in order, tag
-  `[sign-kit-aep]`, skipped otherwise)
+  `[sign-kit-aep]`, skipped otherwise), and airport traffic, tag `[traffic]` (`TaxiGraphTests.cpp`: `xp_taxi_graph.*` the
+  aircraft and ground truck networks of an apt.dat as a graph, routes by aircraft size and one-way lines with the runways
+  they hold short of, routes between a ramp start and a runway end; `TrafficCheckTests.cpp`: `xp_traffic_flow.*` the flow
+  X-Plane picks for a wind, ceiling, visibility and time, `xp_traffic_checks.*` every check of an airport's setup, each
+  tried on `TrafficTestAirport.h`'s small airport with one thing broken)
   (`SceneryEditorX/xplane/xp_obj8.*`, `xp_library.*`, `xp_lights.*`, `xp_apt.*`, `xp_apt_geometry.*`,
   `xp_airport_index.*`, `xp_gateway_types.*`, `xp_dsf.*`, `xp_7z.*`, `xp_assets.*`, `xp_overlay.*`, `xp_terrain.*`,
   `xp_terrain_mesh.*`, `xp_sign.*`, `xp_sign_library.*`, plus `filesystem/vfs.*`,
@@ -329,7 +333,10 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/SceneryEditorX/xplane/xp_gateway_types.cpp source/SceneryEditorX/xplane/xp_dsf.cpp \
     source/SceneryEditorX/xplane/xp_assets.cpp source/SceneryEditorX/xplane/xp_autogen.cpp source/SceneryEditorX/xplane/xp_facade.cpp \
     source/SceneryEditorX/xplane/xp_facade_writer.cpp source/SceneryEditorX/xplane/xp_facade_authoring.cpp \
-    source/SceneryEditorX/xplane/xp_overlay.cpp source/SceneryEditorX/xplane/xp_install_finder.cpp $LIBS \
+    source/SceneryEditorX/xplane/xp_overlay.cpp source/SceneryEditorX/xplane/xp_install_finder.cpp \
+    source/Tests/xplane_tests/TaxiGraphTests.cpp source/Tests/xplane_tests/TrafficCheckTests.cpp \
+    source/SceneryEditorX/xplane/xp_taxi_graph.cpp source/SceneryEditorX/xplane/xp_traffic_flow.cpp \
+    source/SceneryEditorX/xplane/xp_traffic_checks.cpp $LIBS \
     -o build_linux_tests/XPlaneFormatTests
 ./build_linux_tests/XPlaneFormatTests
 

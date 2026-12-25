@@ -39,6 +39,7 @@
 #include "editor_scene.h"
 #include "editor_selection.h"
 #include "editor_tools.h"
+#include "editor_traffic.h"
 #include "editor_updates.h"
 #include "editor_visibility.h"
 #include "editor_welcome.h"
@@ -73,6 +74,7 @@
 #include <Editor/panels/second_viewport_panel.h>
 #include <Editor/panels/settings_panels.h>
 #include <Editor/panels/sign_editor_panel.h>
+#include <Editor/panels/traffic_panel.h>
 #include <Editor/panels/xplane_library_panel.h>
 #include <Editor/settings/editor_preferences.h>
 #include <Editor/settings/editor_settings.h>
@@ -140,6 +142,7 @@ namespace SceneryEditorX
 		constexpr PanelInfo PANEL_RENDERER			= { "RendererStats",	"RENDERER###RendererStats", TrNoop("Renderer"),			SEDX_ICON_TACHOMETER };
 		constexpr PanelInfo PANEL_XPLANE			= { "XPlaneLibrary",	"X-PLANE LIBRARY###XPlaneLibrary", TrNoop("X-Plane Library"),	SEDX_ICON_PLANE };
 		constexpr PanelInfo PANEL_AIRPORTS			= { "Airports",			"AIRPORTS###Airports", TrNoop("Airports"),				SEDX_ICON_GLOBE };
+		constexpr PanelInfo PANEL_TRAFFIC			= { "Traffic",			"TRAFFIC###Traffic", TrNoop("Traffic"),				SEDX_ICON_RANDOM };
 		constexpr PanelInfo PANEL_PROJECT			= { "Project",			"PROJECT###Project", TrNoop("Project"),				SEDX_ICON_FILE_TEXT };
 		constexpr PanelInfo PANEL_FACADES			= { "FacadeInspector",	"FACADES###FacadeInspector", TrNoop("Facades"),		SEDX_ICON_BUILDING_O };
 		constexpr PanelInfo PANEL_FACADE_EDITOR		= { "FacadeEditor",		"FACADE EDITOR###FacadeEditor", TrNoop("Facade Editor"),		SEDX_ICON_PICTURE_O };
@@ -153,13 +156,13 @@ namespace SceneryEditorX
 
 		constexpr PanelInfo s_StripPanels[] =
 		{
-			PANEL_PROPERTIES, PANEL_OUTLINER, PANEL_PROJECT, PANEL_AIRPORTS, PANEL_XPLANE, PANEL_FACADES,
+			PANEL_PROPERTIES, PANEL_OUTLINER, PANEL_PROJECT, PANEL_AIRPORTS, PANEL_TRAFFIC, PANEL_XPLANE, PANEL_FACADES,
 			PANEL_FACADE_EDITOR, PANEL_SIGN_EDITOR, PANEL_ENVIRONMENT, PANEL_ASSETS, PANEL_CONSOLE,
 			PANEL_SCENE_SETTINGS, PANEL_CAMERA, PANEL_RENDERER, PANEL_VIEWPORT, PANEL_VIEWPORT2
 		};
 
 		/* Bump when the default layout changes so existing users get the new arrangement once. */
-		constexpr const char *DOCKSPACE_NAME = "SEDX_EditorDockspace_v9";
+		constexpr const char *DOCKSPACE_NAME = "SEDX_EditorDockspace_v10";
 
 		constexpr ImGuiWindowFlags SIDE_BAR_FLAGS = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
 
@@ -305,6 +308,7 @@ namespace SceneryEditorX
 		// X-Plane folder + library index (the first scan runs in the background), then the airport index and the Gateway client
 		XPlane::LibraryManager::Init();
 		EditorAirports::Init();
+		EditorTraffic::Init();
 		EditorProjects::Init(m_UserPreferences);
 		LoadEnvironmentTables();
 		EditorScenario::Init();		// --env-scenario: after the airports, so its airport wins over --xp-airport
@@ -386,6 +390,7 @@ namespace SceneryEditorX
 		m_PanelManager->AddPanel<ConsolePanel>(PanelCategory::Editor, PANEL_CONSOLE.id, PANEL_CONSOLE.name.text, true, m_LogSink);
 		m_PanelManager->AddPanel<XPlaneLibraryPanel>(PanelCategory::Editor, PANEL_XPLANE.id, PANEL_XPLANE.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<AirportPanel>(PanelCategory::Editor, PANEL_AIRPORTS.id, PANEL_AIRPORTS.name.text, true, &m_Context);
+		m_PanelManager->AddPanel<TrafficPanel>(PanelCategory::Editor, PANEL_TRAFFIC.id, PANEL_TRAFFIC.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<ProjectPanel>(PanelCategory::Editor, PANEL_PROJECT.id, PANEL_PROJECT.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeInspectorPanel>(PanelCategory::Editor, PANEL_FACADES.id, PANEL_FACADES.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeEditorPanel>(PanelCategory::Editor, PANEL_FACADE_EDITOR.id, PANEL_FACADE_EDITOR.name.text, false, &m_Context);
@@ -471,6 +476,7 @@ namespace SceneryEditorX
 		{
 			SEDX_PERF_SCOPE("Main: EditorAirports::Tick");
 			EditorAirports::Tick(&m_Context);
+			EditorTraffic::Tick(&m_Context);
 			EditorScenario::Tick(&m_Context);	// Parity scenario: camera, settling, --capture-png
 		}
 
@@ -1100,7 +1106,7 @@ namespace SceneryEditorX
 		//  |            +--------------------------+ RENDERER/FACADES/|
 		//  |            | ASSETS / CONSOLE /       | FACADE EDITOR /  |
 		//  |            | X-PLANE LIBRARY/AIRPORTS | SIGN EDITOR /    |
-		//  |            |                          | ENVIRONMENT      |
+		//  |            | /TRAFFIC                 | ENVIRONMENT      |
 		//  +------------+--------------------------+------------------+
 		ImGuiID center = dockspaceId;
 		const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
@@ -1122,6 +1128,7 @@ namespace SceneryEditorX
 		ImGui::DockBuilderDockWindow(PANEL_CONSOLE.window, bottom);
 		ImGui::DockBuilderDockWindow(PANEL_XPLANE.window, bottom);
 		ImGui::DockBuilderDockWindow(PANEL_AIRPORTS.window, bottom);
+		ImGui::DockBuilderDockWindow(PANEL_TRAFFIC.window, bottom);
 		ImGui::DockBuilderDockWindow(PANEL_VIEWPORT.window, center);
 		ImGui::DockBuilderFinish(dockspaceId);
 	}

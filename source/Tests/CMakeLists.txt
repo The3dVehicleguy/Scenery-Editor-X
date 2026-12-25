@@ -358,6 +358,8 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/LightEditTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/Obj8WriterTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/SignKitTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TaxiGraphTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TrafficCheckTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/brdf_lut.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/season_model.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/filesystem/vfs.cpp
@@ -387,6 +389,9 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_block_compress.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain_mesh.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_taxi_graph.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_flow.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_checks.cpp
 )
 
 TARGET_INCLUDE_DIRECTORIES(XPlaneFormatTests PRIVATE

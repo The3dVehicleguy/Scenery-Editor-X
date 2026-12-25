@@ -91,7 +91,7 @@ Below are the **Frequencies** (ATIS, Unicom / CTAF, clearance, ground, tower, ap
 
 ### VALIDATION
 
-What X-Plane would object to, checked as you edit: missing or malformed rows, unclosed shapes, values out of range. The header turns into *VALIDATION (PROBLEMS)* when there are any.
+What X-Plane would object to, checked as you edit: missing or malformed rows, unclosed shapes, values out of range. The header turns into *VALIDATION (PROBLEMS)* when there are any. For taxi routes, gates, truck routes and flows that are valid but don't work for X-Plane's traffic, see [Checking airport traffic](airport-traffic.md).
 
 ## Editing airport elements
 

@@ -61,6 +61,10 @@ See [Projects](projects.md#the-project-panel).
 
 Toolbar: **New Airport…**, **Open apt.dat…**, **Rescan**. See [Airports](airports.md).
 
+## TRAFFIC
+
+Checks the open airport's setup for X-Plane 12's AI aircraft and ground trucks: the overlay switches (**Show in viewport**, **Taxi lines**, **Active zones**, **Truck routes**, **Problems**), and the sections **PROBLEMS**, **TAXI ROUTE TEST** and **TRAFFIC FLOW**. See [Checking airport traffic](airport-traffic.md).
+
 ## X-PLANE LIBRARY
 
 | Tab | Contents |

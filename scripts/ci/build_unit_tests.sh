@@ -155,7 +155,8 @@ suite_sources()
 				$SE/xplane/xp_apt_geometry.cpp $SE/xplane/xp_airport_index.cpp \
 				$SE/xplane/xp_gateway_types.cpp $SE/xplane/xp_dsf.cpp $SE/xplane/xp_assets.cpp \
 				$SE/xplane/xp_autogen.cpp $SE/xplane/xp_facade.cpp $SE/xplane/xp_facade_writer.cpp \
-				$SE/xplane/xp_facade_authoring.cpp $SE/xplane/xp_overlay.cpp $SE/xplane/xp_install_finder.cpp ;;
+				$SE/xplane/xp_facade_authoring.cpp $SE/xplane/xp_overlay.cpp $SE/xplane/xp_install_finder.cpp \
+				$SE/xplane/xp_taxi_graph.cpp $SE/xplane/xp_traffic_flow.cpp $SE/xplane/xp_traffic_checks.cpp ;;
 		ProjectFormatTests)
 			echo std source/Tests/project_tests/*.cpp \
 				$SE/project/spline_edit.cpp $SE/project/facade_edit.cpp $SE/project/scenery_pack.cpp $SE/scene/view_framing.cpp \
