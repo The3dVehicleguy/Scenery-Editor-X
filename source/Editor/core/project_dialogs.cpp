@@ -332,6 +332,16 @@ namespace SceneryEditorX::ProjectDialogs
 			}
 			if (result.tiles.empty())
 				return;
+			if (done->heights)
+			{
+				// --export-mesh writes the one tile it is given: the ground of the next one ends in a step at its edge
+				for (const auto &[south, west] : done->heights->GetTiles())
+				{
+					if (std::ranges::find(done->tiles, std::pair(south, west)) == done->tiles.end() &&
+						!VFS::FindCaseInsensitive(XPlane::GetDsfTilePath(done->folder, south + 0.5, west + 0.5)))
+						EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the project's edits reach the tile {:+03d}{:+04d} too, which isn't in the pack: export it to the same folder", south, west);
+				}
+			}
 			if (!status.failed)
 				status.text = TrNF("{} tile written to {}", "{} tiles written to {}", result.tiles.size(), result.tiles.size(), VFS::ToUtf8(done->folder.filename()));
 

@@ -2,6 +2,8 @@
 
 X-Plane 12's landscape comes from base meshes: one file for each 1 x 1 degree tile, with the ground's shape, its land classes, the water, and the forests, buildings and roads on it. With the **TERRAIN** panel a project can change that ground. It keeps your changes as **layers** on top of the original tile, so nothing in X-Plane's own files is ever touched, and every change can be hidden, reordered or taken back.
 
+![The TERRAIN panel on the left with an edit area, its layer and the view switches; in the viewport a blue outline around a hill by a harbor, colored orange where the ground was raised, with contour lines down its slopes.](../images/terrain-panel.png "The TERRAIN panel and its overlays: ground raised by 150 ft inside an edit area, with its changes and contours shown.")
+
 This is the first part of the terrain editor: it raises, lowers and levels whole areas. Brushes and the rest come later: see [What isn't here yet](#what-isnt-here-yet).
 
 ## Making an edit area
@@ -58,7 +60,7 @@ Everything here can be undone with <kbd>Ctrl+Z</kbd>.
 | **Elevation** | Colors from the lowest to the highest ground shown |
 | **Slope** | Colors by steepness |
 | **Water depth** | Colors by the depth of the water |
-| **Changes** | Where the layers raise and lower the ground: all of them together, or only the selected one |
+| **Changes** | Where the layers raise and lower the ground: all of them together, or only the selected one. The colors reach to the largest change shown. |
 | **Land classes** | A color for each land class, with a list of them by area |
 
 **UNDER THE CURSOR** tells the elevation, the slope, the land class, the tile and the place of the ground the cursor points at.

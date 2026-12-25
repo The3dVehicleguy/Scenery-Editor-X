@@ -607,7 +607,8 @@ namespace SceneryEditorX
 			SameLineIfRoom(TrL("Selected layer"));
 			if (ImGui::RadioButton(TrL("Selected layer"), view.changesOfLayer))
 				view.changesOfLayer = true;
-			Legend(TrF("{:+.0f} ft", -overlay.changeFeet), TrF("{:+.0f} ft", overlay.changeFeet), &GetChangeColor);
+			const float most = TerrainOverlayView::GetChangeRange();
+			Legend(TrF("{:+.0f} ft", -most), TrF("{:+.0f} ft", most), &GetChangeColor);
 		}
 		ImGui::Checkbox(TrL("Land classes"), &overlay.landClasses);
 		if (overlay.landClasses)

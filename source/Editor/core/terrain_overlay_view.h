@@ -65,6 +65,9 @@ namespace SceneryEditorX::TerrainOverlayView
 	/** @brief The elevations the elevation colors run between, feet above sea level. */
 	void GetElevationRange(float &lowFeet, float &highFeet);
 
+	/** @brief The change, up or down in feet, the last change colors stand for: the largest one shown, rounded up. */
+	[[nodiscard]] float GetChangeRange();
+
 	/** @brief The color a land class gets, the same everywhere. */
 	[[nodiscard]] TerrainOverlayColor GetLandClassColor(const std::string &definition);
 

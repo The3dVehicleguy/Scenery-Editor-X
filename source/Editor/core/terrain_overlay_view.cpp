@@ -65,6 +65,7 @@ namespace SceneryEditorX::TerrainOverlayView
 			std::vector<LandClass> landClasses;
 			float lowFeet = 0.0f;
 			float highFeet = 1000.0f;
+			float changeFeet = 10.0f;
 
 			// What the mesh was made of
 			uint64_t generation = ~0ull;
@@ -122,6 +123,20 @@ namespace SceneryEditorX::TerrainOverlayView
 			return static_cast<float>(of->layer.At(longitude, latitude).Apply(ground) - ground);
 		}
 
+		/** @brief The next of 1, 2, 5, 10, 20, 50 ... feet that a change fits in; 10 without one. */
+		float GetChangeScale(const double feet)
+		{
+			if (!(feet > 0.0) || !std::isfinite(feet))
+				return 10.0f;
+			const double power = std::pow(10.0, std::floor(std::log10(std::max(feet, 1.0))));
+			for (const double step : { 1.0, 2.0, 5.0 })
+			{
+				if (feet <= step * power * 1.001)		// A layer's +20 ft reads as 20, whatever its heights are rounded to
+					return static_cast<float>(step * power);
+			}
+			return static_cast<float>(10.0 * power);
+		}
+
 		void MakeMesh(const std::string &layerId)
 		{
 			State &s = S();
@@ -139,7 +154,7 @@ namespace SceneryEditorX::TerrainOverlayView
 				indices[i] = static_cast<uint32_t>(i);
 
 			std::map<std::string, LandClass> classes;
-			double low = 1.0e9, high = -1.0e9;
+			double low = 1.0e9, high = -1.0e9, largestChange = 0.0;
 			for (size_t p = 0; p < parts.size(); ++p)
 			{
 				const TerrainMeshPart &part = parts[p];
@@ -174,6 +189,7 @@ namespace SceneryEditorX::TerrainOverlayView
 					{
 						const TerrainVertex &corner = *corners[k];
 						const float change = unedited.empty() ? 0.0f : GetChange(corner, unedited[part.indices[i + k]], of.get());
+						largestChange = std::max(largestChange, static_cast<double>(std::abs(change)));
 						vertices.emplace_back(Vec3(corner.x, corner.y, corner.z), Vec2(change, part.water ? std::max(corner.t, 0.0f) : -1.0f), normal,
 							Vec3(color, static_cast<float>(k), 0.0f));
 						if (!part.water)
@@ -186,6 +202,7 @@ namespace SceneryEditorX::TerrainOverlayView
 				}
 			}
 
+			s.changeFeet = GetChangeScale(largestChange > TERRAIN_OVERLAY_LEAST_CHANGE ? largestChange / METERS_PER_FOOT : 0.0);
 			s.landClasses.clear();
 			for (auto &[definition, landClass] : classes)
 				s.landClasses.push_back(std::move(landClass));
@@ -222,10 +239,11 @@ namespace SceneryEditorX::TerrainOverlayView
 		{
 			if (s.shown)
 				Renderer::SetTerrainOverlay(nullptr, {});
-			const float low = s.lowFeet, high = s.highFeet;
+			const float low = s.lowFeet, high = s.highFeet, change = s.changeFeet;
 			s = State();
 			s.lowFeet = low;
 			s.highFeet = high;
+			s.changeFeet = change;
 			return;
 		}
 		const std::string changesOf = view.overlay.changes && view.changesOfLayer && layer && !layer->hidden ? layer->id : std::string();
@@ -240,6 +258,7 @@ namespace SceneryEditorX::TerrainOverlayView
 		}
 		TerrainOverlaySettings settings = view.overlay;
 		settings.datumElevationM = SceneTerrain::GetDatumElevation();
+		settings.changeFeet = s.changeFeet;
 		if (view.fitElevation)
 		{
 			settings.elevationLowFeet = s.lowFeet;
@@ -264,6 +283,11 @@ namespace SceneryEditorX::TerrainOverlayView
 	{
 		lowFeet = S().lowFeet;
 		highFeet = S().highFeet;
+	}
+
+	float GetChangeRange()
+	{
+		return S().changeFeet;
 	}
 
 	TerrainOverlayColor GetLandClassColor(const std::string &definition)

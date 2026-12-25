@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Terrain edit areas, layers and overlays** (0.2.257.758, the second part of #146). The new **TERRAIN** panel changes
+- **Terrain edit areas, layers and overlays** (0.2.258.759, the second part of #146). The new **TERRAIN** panel changes
   X-Plane 12's ground: draw an edit area in the viewport (or take a square around a place, or a whole tile), and the
   editor loads the terrain there, in scenery projects without an airport too. Inside it the ground can be raised,
   lowered or leveled, with a blend along the outline. The changes are kept in the project as layers on top of the tile
@@ -54,9 +54,9 @@ versions.
 
 ### Changed
 
-- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.257.758) instead of up to a second: only the
+- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.258.759) instead of up to a second: only the
   start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
-- **`SEDX_VERSION` has 16 bits for each part** (0.2.257.758), since the patch number went past 255. The build fails when
+- **`SEDX_VERSION` has 16 bits for each part** (0.2.258.759), since the patch number went past 255. The build fails when
   it doesn't match `SEDX_MAJOR` / `MINOR` / `PATCH` / `BUILD`.
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
   372 commits after the one of 2026-11-27 used before. SDL opens the editor's windows and reads the mouse, the keyboard
@@ -64,10 +64,10 @@ versions.
 
 ### Fixed
 
-- **Ground, pavement and lines no longer flash white** (0.2.257.758) for a moment after a load or an edit. Each new
+- **Ground, pavement and lines no longer flash white** (0.2.258.759) for a moment after a load or an edit. Each new
   material got its place in the renderer's table after the frame's draws had noted it, so its first frame was drawn with
   another material.
-- **A compressed terrain tile that fails its checksum is reported** (0.2.257.758) instead of being shown damaged.
+- **A compressed terrain tile that fails its checksum is reported** (0.2.258.759) instead of being shown damaged.
 - **Scenery pack exports copy all the art their art names** (0.2.255.757). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
   ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500
