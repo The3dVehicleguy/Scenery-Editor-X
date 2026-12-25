@@ -23,6 +23,7 @@
 #include <SceneryEditorX/xplane/xp_terrain_mesh.h>
 #include <algorithm>
 #include <chrono>
+#include <clocale>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -54,6 +55,23 @@ namespace
 		}
 		return text;
 	}
+
+	/** @brief Puts the number format back however its scope is left: a locale is the whole process's, the other tests' too. */
+	class KeepNumberFormat
+	{
+	public:
+		KeepNumberFormat()
+		{
+			if (const char *current = std::setlocale(LC_NUMERIC, nullptr))
+				m_Name = current;
+		}
+		~KeepNumberFormat() { std::setlocale(LC_NUMERIC, m_Name.c_str()); }
+		KeepNumberFormat(const KeepNumberFormat &) = delete;
+		KeepNumberFormat &operator=(const KeepNumberFormat &) = delete;
+
+	private:
+		std::string m_Name = "C";
+	};
 
 	void PutU8(std::vector<uint8_t> &out, const uint8_t v) { out.push_back(v); }
 	void PutU16(std::vector<uint8_t> &out, const uint16_t v) { out.push_back(static_cast<uint8_t>(v & 0xFF)); out.push_back(static_cast<uint8_t>(v >> 8)); }
@@ -1546,6 +1564,41 @@ TEST_CASE("DSF exclusion zones", "[dsf][terrain]")
 		CHECK_FALSE(ParseDsfExclusion("sim/exclude_for", "0/0/1", zone));
 		CHECK_FALSE(ParseDsfExclusion("sim/exclude_for", "a/0/1/1", zone));
 		CHECK_FALSE(ParseDsfExclusion("sim/exclude_for", "0/0/1/1;0/0,1", zone));
+		CHECK_FALSE(ParseDsfExclusion("sim/exclude_for", "0/0/1/1x", zone));
+		CHECK_FALSE(ParseDsfExclusion("sim/exclude_for", "0/0/1/+-1", zone));
+	}
+	SECTION("Numbers in every spelling")
+	{
+		REQUIRE(ParseDsfExclusion("sim/exclude_for", " +1/2.5e1 / .5/\t-3.", zone));
+		CHECK(zone.west == 0.5);
+		CHECK(zone.east == 1.0);
+		CHECK(zone.south == -3.0);
+		CHECK(zone.north == 25.0);
+	}
+	SECTION("Where numbers have a decimal comma")
+	{
+		bool comma = false, parsed = false;
+		size_t tiles = 0;
+		{
+			const KeepNumberFormat keep;
+			for (const char *name : { "de_DE.UTF-8", "de_DE.utf8", "de_DE", "de-DE", "German_Germany.1252", "fr_FR.UTF-8" })
+			{
+				if (!comma && std::setlocale(LC_NUMERIC, name))
+					comma = std::strcmp(std::localeconv()->decimal_point, ",") == 0;
+			}
+			parsed = ParseDsfExclusion("sim/exclude_for", "-122.320000/47.430000/-122.300000/47.460000;-122.32/47.43,-122.3/47.43,-122.3/47.46", zone);
+			DsfFile dsf;
+			dsf.properties = { { "sim/exclude_obj", "-122.500000/45.500000/-121.500000/45.600000" } };
+			tiles = SplitDsfByTile(dsf).size();
+		}
+		CHECK(std::strcmp(std::localeconv()->decimal_point, ".") == 0);
+		CHECK(tiles == 2);
+		if (!comma)
+			WARN("No locale with a decimal comma is installed here");
+		REQUIRE(parsed);
+		CHECK(zone.west == -122.32);
+		CHECK(zone.north == 47.46);
+		CHECK(zone.polygon.size() == 3);
 	}
 	SECTION("From a tile's properties")
 	{

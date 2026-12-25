@@ -99,6 +99,9 @@ namespace SceneryEditorX::XPlane
 		/* @brief 1-based number of the line Next() returned last. */
 		[[nodiscard]] uint32_t GetLineNumber() const { return m_LineNumber; }
 
+		/** @brief Where the line after it starts in the text: its size when that was the last one. */
+		[[nodiscard]] size_t GetPosition() const { return m_Position; }
+
 	private:
 		std::string_view m_Text;
 		size_t m_Position = 0;

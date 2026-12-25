@@ -345,6 +345,7 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/AirportTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/OverlayTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/DsfWriterTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BaseMeshTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/FacadeTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/FacadeWriterTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/SignTests.cpp
@@ -433,6 +434,7 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/FacadeEditTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/DsfImportTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/GatewayCloneTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/MeshPackTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitProjectTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitExportTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/LibraryLayoutTests.cpp
@@ -450,7 +452,11 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/project_dsf.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/scenery_pack.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/gateway_clone.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/mesh_pack.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/project/pack_art.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_airport_document.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_base_mesh.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_airport_index.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_apt.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign.cpp
