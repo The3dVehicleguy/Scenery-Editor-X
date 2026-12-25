@@ -31,7 +31,9 @@
 #include "vfs.h"
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 #include <mutex>
@@ -67,6 +69,21 @@ namespace SceneryEditorX::VFS
 			if (error)
 				*error = std::move(message);
 			return false;
+		}
+
+		/** @brief Creates an empty file where there is none. When somebody else creates one at the same moment, only one of the two gets it. */
+		std::error_code CreateNewFile(const fs::path &path)
+		{
+		#if defined(_WIN32)
+			std::FILE *file = nullptr;
+			const int result = _wfopen_s(&file, path.c_str(), L"wbx");
+		#else
+			std::FILE *file = std::fopen(path.c_str(), "wbx");
+			const int result = file ? 0 : errno;
+		#endif
+			if (file)
+				std::fclose(file);
+			return { result, std::generic_category() };
 		}
 
 		/* @brief Hex digits that make a temporary name unique among concurrent writers. */
@@ -550,17 +567,24 @@ namespace SceneryEditorX::VFS
 		std::error_code ec;
 		if (!fs::is_regular_file(from, ec))
 			return Fail(error, ToUtf8(from) + " isn't a file");
-		// A link whose target is missing is there all the same: copy_file would write through it on Windows and macOS
+		// A link whose target is missing is there all the same: it would be written through on Windows
 		if (!overwrite && fs::exists(fs::symlink_status(to, ec)))
 			return Fail(error, ToUtf8(to) + " already exists");
 		if (to.has_parent_path() && !CreateFolders(to.parent_path(), error))
 			return false;
-		fs::copy_file(from, to, overwrite ? fs::copy_options::overwrite_existing : fs::copy_options::none, ec);
+		if (!overwrite)
+		{
+			// Taken first: copy_file alone may write over a file that has come up since, and a copy that failed couldn't be told from it
+			ec = CreateNewFile(to);
+			if (ec)
+				return Fail(error, ec == std::errc::file_exists ? ToUtf8(to) + " already exists" : "Could not create " + ToUtf8(to) + ": " + ec.message());
+		}
+		fs::copy_file(from, to, fs::copy_options::overwrite_existing, ec);
 		if (ec)
 		{
 			const std::string reason = ec.message();
-			if (!overwrite && ec != std::errc::file_exists)
-				fs::remove(to, ec);		// Half a file (disk full?), where there was none
+			if (!overwrite)
+				fs::remove(to, ec);		// Empty or half a file (disk full?), and this copy's own
 			return Fail(error, "Could not copy " + ToUtf8(from) + " to " + ToUtf8(to) + ": " + reason);
 		}
 		return true;

@@ -30,8 +30,14 @@
  */
 #include <catch2/catch_all.hpp>
 #include <SceneryEditorX/filesystem/vfs.h>
+#include <algorithm>
+#include <array>
+#include <atomic>
 #include <fstream>
+#include <iterator>
 #include <random>
+#include <thread>
+#include <vector>
 
 using namespace SceneryEditorX;
 namespace fs = std::filesystem;
@@ -214,6 +220,73 @@ TEST_CASE("Mounts resolve, list, read and write through virtual paths", "[vfs][m
 	CHECK(vfs.Unmount("project"));
 	CHECK_FALSE(vfs.Unmount("project"));
 	CHECK_FALSE(vfs.Exists("project:/Earth nav data/apt.dat"));
+}
+
+TEST_CASE("A copy that may not overwrite takes only a name that is free", "[vfs][copy]")
+{
+	const Scratch scratch;
+	const auto read = [](const fs::path &path)
+	{
+		std::ifstream file(path, std::ios::binary);
+		return std::string{ std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>() };
+	};
+	Touch(scratch.path / "from.txt", "new");
+	std::string error;
+
+	SECTION("What is there stays")
+	{
+		Touch(scratch.path / "to.txt", "old");
+		CHECK_FALSE(VFS::CopyRegularFile(scratch.path / "from.txt", scratch.path / "to.txt", false, &error));
+		CHECK(error.find("already exists") != std::string::npos);
+		CHECK(read(scratch.path / "to.txt") == "old");
+		CHECK(VFS::CopyRegularFile(scratch.path / "from.txt", scratch.path / "to.txt", true, &error));
+		CHECK(read(scratch.path / "to.txt") == "new");
+	}
+	SECTION("Folders are made, and names outside the ANSI code page work")
+	{
+		const fs::path to = scratch.path / "sub" / VFS::FromUtf8("\xE6\x97\xA5\xE6\x9C\xAC.txt");
+		REQUIRE(VFS::CopyRegularFile(scratch.path / "from.txt", to, false, &error));
+		CHECK(read(to) == "new");
+	}
+	SECTION("A copy that fails leaves nothing")
+	{
+		fs::permissions(scratch.path / "from.txt", fs::perms::none);
+		const bool readable = std::ifstream(scratch.path / "from.txt").good();	// On Windows, and for root
+		CHECK(VFS::CopyRegularFile(scratch.path / "from.txt", scratch.path / "to.txt", false, &error) == readable);
+		CHECK(fs::exists(scratch.path / "to.txt") == readable);
+		fs::permissions(scratch.path / "from.txt", fs::perms::owner_all);
+		if (readable)
+			fs::permissions(scratch.path / "to.txt", fs::perms::owner_all);
+	}
+	SECTION("Of several at the same moment one gets it, and the others leave it alone")
+	{
+		constexpr size_t COPIES = 4;
+		for (size_t i = 0; i < COPIES; ++i)
+			Touch(scratch.path / std::to_string(i), std::string(100000 + i, static_cast<char>('a' + i)));
+		size_t wrong = 0;
+		for (size_t round = 0; round < 100; ++round)
+		{
+			const fs::path to = scratch.path / ("to" + std::to_string(round));
+			std::array<bool, COPIES> copied{};
+			std::atomic<size_t> ready = 0;
+			std::vector<std::thread> threads;
+			for (size_t i = 0; i < COPIES; ++i)
+			{
+				threads.emplace_back([&, i]
+				{
+					for (++ready; ready < COPIES;)
+						std::this_thread::yield();
+					copied[i] = VFS::CopyRegularFile(scratch.path / std::to_string(i), to, false);
+				});
+			}
+			for (std::thread &thread : threads)
+				thread.join();
+			const auto winner = std::ranges::find(copied, true);
+			if (std::ranges::count(copied, true) != 1 || read(to) != read(scratch.path / std::to_string(winner - copied.begin())))
+				++wrong;
+		}
+		CHECK(wrong == 0);
+	}
 }
 
 TEST_CASE("Lookups forgive the case Windows-made packs get wrong", "[vfs][case]")

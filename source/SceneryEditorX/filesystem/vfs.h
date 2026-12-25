@@ -160,7 +160,10 @@ namespace SceneryEditorX::VFS
 	/* @brief Creates a folder and its parents (fine when it exists). */
 	bool CreateFolders(const std::filesystem::path &path, std::string *error = nullptr);
 
-	/* @brief Copies a file (folders created as needed). Without @p overwrite an existing target fails. (Not "CopyFile": windows.h makes that a macro.) */
+	/**
+	 * @brief Copies a file with its permissions (folders created as needed). Without @p overwrite an existing target fails and stays as it is,
+	 * even one that comes up at the same moment. (Not "CopyFile": windows.h makes that a macro.)
+	 */
 	bool CopyRegularFile(const std::filesystem::path &from, const std::filesystem::path &to, bool overwrite, std::string *error = nullptr);
 
 	// -------------------------------------------------------

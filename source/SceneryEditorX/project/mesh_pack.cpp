@@ -32,6 +32,7 @@
 #include "pack_art.h"
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/xplane/xp_base_mesh.h>
+#include <SceneryEditorX/xplane/xp_text.h>
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -198,9 +199,9 @@ namespace SceneryEditorX::ProjectFile
 		{
 			if (VFS::IsFile(path))
 				return true;
-			const std::string extension = VFS::ToUtf8(path.extension());
-			const bool png = extension == ".png" || extension == ".PNG", dds = extension == ".dds" || extension == ".DDS";
-			return (png || dds) && VFS::IsFile(fs::path(path).replace_extension(png ? ".dds" : ".png"));
+			const std::string extension = XPlane::ToLower(VFS::ToUtf8(path.extension()));
+			const bool png = extension == ".png";
+			return (png || extension == ".dds") && VFS::IsFile(fs::path(path).replace_extension(png ? ".dds" : ".png"));
 		}
 
 		/** @brief The art the tile takes from its own pack's folder, and what is missing or can't come along. */

@@ -504,6 +504,11 @@ TEST_CASE("A mesh pack export says what X-Plane will miss", "[mesh-pack]")
 		REQUIRE(ExportMeshPack(source / TILE, scratch.path / "Elsewhere" / "Mesh", WithLibrary(), report, &error));
 		REQUIRE(report.warnings.size() == 2);
 		CHECK(report.warnings[0].find("won't find it") != std::string::npos);
+
+		WriteText(source / ORTHO, "A\n800\nTERRAIN\n\nBASE_TEX_NOWRAP ../../Shared/47_-123.Dds\n");
+		REQUIRE(ExportMeshPack(source / TILE, scratch.path / "Mixed Case", WithLibrary(), report, &error));
+		REQUIRE(report.warnings.size() == 2);
+		CHECK(report.warnings[1].find("needs it where it is") != std::string::npos);
 	}
 }
 
