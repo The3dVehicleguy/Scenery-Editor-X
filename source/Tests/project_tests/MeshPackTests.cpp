@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/project/mesh_pack.h>
 #include <SceneryEditorX/project/pack_art.h>
@@ -395,10 +396,17 @@ TEST_CASE("A mesh pack export that fails halfway takes back what it wrote", "[me
 	const fs::path source = MakeSourcePack(scratch.path), pack = scratch.path / "My Mesh";
 	WriteText(pack / "objects", "a file where the folder has to go");
 	WriteText(pack / "notes.txt", "mine");
+	WriteText(source / ORTHO, "A\n800\nTERRAIN\n\nBASE_TEX_NOWRAP ../textures/47_-123.dds\nBORDER_TEX ../../Shared/border.png\n");	// One to copy, one to warn about
 	MeshPackReport report;
+	report.tile = "from the export before";
+	report.art = 7;
 	std::string error;
 	CHECK_FALSE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
 	CHECK_FALSE(error.empty());
+	CHECK(report.written.empty());		// Removed again
+	CHECK(report.warnings.empty());
+	CHECK(report.tile.empty());
+	CHECK(report.art == 0);
 	CHECK(CountFiles(pack) == 2);
 	CHECK(ReadText(pack / "notes.txt") == "mine");
 	CHECK_FALSE(fs::exists(pack / "textures"));
@@ -457,6 +465,32 @@ TEST_CASE("A failed mesh pack export leaves a link to a missing folder alone", "
 	CHECK_FALSE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
 	CHECK(report.written.empty());
 	CHECK(fs::is_symlink(fs::symlink_status(pack)));
+}
+
+TEST_CASE("A mesh pack export writes neither through nor over a link to a missing file", "[mesh-pack]")
+{
+	const Scratch scratch;
+	const fs::path source = MakeSourcePack(scratch.path), pack = scratch.path / "My Mesh", elsewhere = scratch.path / "Elsewhere";
+	fs::create_directories(elsewhere);
+	const fs::path link = pack / GENERATE(as<std::string>{}, "textures/47_-123.dds", TILE);
+	const bool blocked = GENERATE(false, true);		// The folder of another file: an export that got that far would fail halfway
+	INFO(VFS::ToUtf8(link.filename()) << (blocked ? ", objects blocked" : ""));
+	fs::create_directories(link.parent_path());
+	std::error_code ec;
+	fs::create_symlink(elsewhere / "missing", link, ec);
+	if (ec)
+		SKIP("This account can't make symbolic links");
+	if (blocked)
+		WriteText(pack / "objects", "a file where the folder has to go");
+
+	MeshPackReport report;
+	std::string error;
+	CHECK_FALSE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
+	CHECK(error.find("other contents") != std::string::npos);
+	CHECK(report.written.empty());
+	CHECK(fs::is_symlink(fs::symlink_status(link)));
+	CHECK(fs::is_empty(elsewhere));
+	CHECK(CountFiles(pack) == (blocked ? size_t{ 1 } : size_t{ 0 }));
 }
 
 // -------------------------------------------------------

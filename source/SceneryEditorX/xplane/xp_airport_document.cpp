@@ -33,6 +33,7 @@
 #include "xp_text.h"
 #include <algorithm>
 #include <fstream>
+#include <map>
 #include <optional>
 
 // -------------------------------------------------------
@@ -337,13 +338,21 @@ namespace SceneryEditorX::XPlane
 				tiles.push_back(it->path().lexically_relative(navData));
 		}
 		std::ranges::sort(tiles);
-		const auto findTile = [&tiles](const SceneryPackEntry &entry, const bool overlays)
+		// Telling overlays from terrain takes the whole tile, half a second for a large compressed one: each is read once
+		std::map<fs::path, std::optional<bool>> known;	// Nothing for a tile that can't be read
+		const auto isOverlay = [&known](const fs::path &file)
 		{
-			return std::ranges::find_if(tiles, [&entry, overlays](const fs::path &tile)
+			const auto [it, added] = known.try_emplace(file);
+			if (bool overlay = false; added && ReadIsOverlay(file, overlay))
+				it->second = overlay;
+			return it->second;
+		};
+		const auto findTile = [&tiles, &isOverlay](const SceneryPackEntry &entry, const bool overlays)
+		{
+			return std::ranges::find_if(tiles, [&entry, &isOverlay, overlays](const fs::path &tile)
 			{
 				const std::optional<fs::path> file = VFS::FindCaseInsensitive(entry.path / "Earth nav data" / tile);
-				bool overlay = false;
-				return file && ReadIsOverlay(*file, overlay) && overlay == overlays;
+				return file && isOverlay(*file) == overlays;
 			});
 		};
 		const auto hasTiles = [&](const SceneryPackEntry &entry, const bool overlays) { return findTile(entry, overlays) != tiles.end(); };

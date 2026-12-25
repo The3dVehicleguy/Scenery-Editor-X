@@ -84,6 +84,7 @@ namespace SceneryEditorX::ProjectFile
 	 * @param tile The whole tile, terrain and rasters included, edited or not.
 	 * @param sourceFile The file it was read from, in its scenery pack.
 	 * @param packFolder The new pack's folder, usually <X-Plane 12>/Custom Scenery/<name>. Created as needed.
+	 * @param report What was made; empty when the export failed.
 	 * @return False with the reason: nothing was written, or what was written has been removed again.
 	 */
 	bool ExportMeshPack(const XPlane::DsfFile &tile, const std::filesystem::path &sourceFile, const std::filesystem::path &packFolder, const MeshPackOptions &options,

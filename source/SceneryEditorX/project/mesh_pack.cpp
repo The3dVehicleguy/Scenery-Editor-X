@@ -96,6 +96,13 @@ namespace SceneryEditorX::ProjectFile
 			return VFS::ReadFile(path, existing) && existing.size() == bytes.size() && std::memcmp(existing.data(), bytes.data(), bytes.size()) == 0;
 		}
 
+		/** @brief True when a name is taken: a link whose target is missing (a drive that isn't connected) is there all the same, and stays. */
+		bool IsTaken(const fs::path &path)
+		{
+			std::error_code ec;
+			return fs::exists(fs::symlink_status(path, ec));
+		}
+
 		/* @brief Removes the files and folders an export made, unless it got to the end. */
 		class Rollback
 		{
@@ -114,10 +121,8 @@ namespace SceneryEditorX::ProjectFile
 			/* @brief Creates a folder and its parents, noting those that weren't there. */
 			bool MakeFolders(const fs::path &folder, std::string *error)
 			{
-				std::error_code ec;
 				std::vector<fs::path> missing;
-				// A link whose target is missing (a drive that isn't connected) is there all the same, and stays
-				for (fs::path path = folder; !path.empty() && !fs::exists(fs::symlink_status(path, ec)); path = path.parent_path())
+				for (fs::path path = folder; !path.empty() && !IsTaken(path); path = path.parent_path())
 				{
 					missing.push_back(path);
 					if (path == path.parent_path())
@@ -205,6 +210,7 @@ namespace SceneryEditorX::ProjectFile
 			MeshPackReport &report, std::string *error)
 		{
 			report = MeshPackReport();
+			MeshPackReport made;	// Handed over at the end: what a failed export wrote is taken back
 			const fs::path packFolder = VFS::NormalizeFolder(folder);
 			if (packFolder.empty())
 				return Fail(error, "Choose the folder of the new scenery pack");
@@ -245,7 +251,7 @@ namespace SceneryEditorX::ProjectFile
 			if (!vfs.Mount(SOURCE, sourcePack, true, error))
 				return false;
 			std::vector<std::string> art;
-			if (!FindPackArt(tile, vfs, sourcePack, packFolder, options, art, report.warnings))
+			if (!FindPackArt(tile, vfs, sourcePack, packFolder, options, art, made.warnings))
 				return Fail(error, "Cancelled");
 
 			// What is there already, before the first file goes in
@@ -255,7 +261,7 @@ namespace SceneryEditorX::ProjectFile
 			};
 			const fs::path tileFile = VFS::ResolveCase(XPlane::GetDsfTilePath(packFolder, (tile.south + tile.north) * 0.5, (tile.west + tile.east) * 0.5));
 			std::error_code ec;
-			const bool tileThere = fs::exists(tileFile, ec);
+			const bool tileThere = IsTaken(tileFile);
 			if (tileThere && !HasSameContents(tileFile, bytes))
 				return conflict(tileFile);
 			std::vector<ArtCopy> copies;
@@ -268,7 +274,7 @@ namespace SceneryEditorX::ProjectFile
 				if (!from)
 					return Fail(error, file + " was there a moment ago and is gone from " + VFS::ToUtf8(sourcePack));
 				const fs::path to = VFS::ResolveCase(packFolder / VFS::FromUtf8(file));
-				if (fs::exists(to, ec))
+				if (IsTaken(to))
 				{
 					if (!HasSameContents(*from, to))
 						return conflict(to);
@@ -292,7 +298,7 @@ namespace SceneryEditorX::ProjectFile
 					return Fail(error, "Cancelled");
 				if (!rollback.MakeFolders(copy.to.parent_path(), error))
 					return false;
-				if (fs::exists(copy.to, ec))
+				if (IsTaken(copy.to))
 				{
 					// Put there since the check, by another export into the same pack
 					if (!HasSameContents(copy.from, copy.to))
@@ -302,11 +308,11 @@ namespace SceneryEditorX::ProjectFile
 				if (!VFS::CopyRegularFile(copy.from, copy.to, false, error))
 					return false;
 				rollback.Add(copy.to);
-				report.written.push_back(copy.to);
+				made.written.push_back(copy.to);
 			}
 			if (IsCancelled(options))
 				return Fail(error, "Cancelled");
-			if (fs::exists(tileFile, ec))
+			if (IsTaken(tileFile))
 			{
 				if (!HasSameContents(tileFile, bytes))
 					return conflict(tileFile);
@@ -317,20 +323,21 @@ namespace SceneryEditorX::ProjectFile
 				if (!VFS::WriteFileAtomic(tileFile, std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size()), error))
 					return false;
 				rollback.Add(tileFile);
-				report.written.push_back(tileFile);
+				made.written.push_back(tileFile);
 			}
 			rollback.Keep();
 
-			report.tile = tileFile;
-			report.tileBytes = bytes.size();
-			report.patches = tile.terrainPatches.size();
+			made.tile = tileFile;
+			made.tileBytes = bytes.size();
+			made.patches = tile.terrainPatches.size();
 			for (const XPlane::DsfTerrainPatch &patch : tile.terrainPatches)
-				report.triangles += patch.indices.size() / 3;
-			report.rasters = tile.rasters.size();
-			report.objects = tile.objects.size();
-			report.polygons = tile.polygons.size();
-			report.roads = tile.roads.size();
-			report.art = art.size();
+				made.triangles += patch.indices.size() / 3;
+			made.rasters = tile.rasters.size();
+			made.objects = tile.objects.size();
+			made.polygons = tile.polygons.size();
+			made.roads = tile.roads.size();
+			made.art = art.size();
+			report = std::move(made);
 			return true;
 		}
 	}

@@ -550,7 +550,8 @@ namespace SceneryEditorX::VFS
 		std::error_code ec;
 		if (!fs::is_regular_file(from, ec))
 			return Fail(error, ToUtf8(from) + " isn't a file");
-		if (!overwrite && fs::exists(to, ec))
+		// A link whose target is missing is there all the same: copy_file would write through it on Windows and macOS
+		if (!overwrite && fs::exists(fs::symlink_status(to, ec)))
 			return Fail(error, ToUtf8(to) + " already exists");
 		if (to.has_parent_path() && !CreateFolders(to.parent_path(), error))
 			return false;
