@@ -35,8 +35,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <iterator>
 #include <map>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <SceneryEditorX/core/application/application.h>
 #include <SceneryEditorX/logging/logging.hpp>
@@ -227,8 +229,16 @@ namespace SceneryEditorX::EditorTraffic
 			return;
 		State &s = S();
 		const std::vector<std::string> &args = platform->GetCommandLineArgs();
-		for (size_t i = 0; i + 1 < args.size(); ++i)
+		static constexpr std::string_view OPTIONS[] = { "--traffic-overlay", "--traffic-problem", "--traffic-airline", "--traffic-route" };
+		for (size_t i = 0; i < args.size(); ++i)
 		{
+			if (std::ranges::find(OPTIONS, args[i]) == std::end(OPTIONS))
+				continue;
+			if (i + 1 == args.size() || args[i + 1].starts_with("--"))
+			{
+				EDITOR_WARN_TAG(LOG_TAG, "{} takes a value: without one it is ignored", args[i]);
+				continue;
+			}
 			if (args[i] == "--traffic-overlay")
 				s.overlays.show = std::atoi(args[++i].c_str()) != 0;
 			else if (args[i] == "--traffic-problem")
