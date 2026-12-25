@@ -855,7 +855,7 @@ namespace SceneryEditorX
 			return;
 		}
 
-		const uint64_t nextTimelineValue = xMath::Max(m_NextTimelineSignalValue, currentTimelineValue + 1ull);
+		const uint64_t nextTimelineValue = xMath::Max(m_NextTimelineSignalValue, currentTimelineValue + uint64_t{1});
 		m_NextTimelineSignalValue = nextTimelineValue + 1;
 		{
 			VkSemaphoreSubmitInfo info{};

@@ -49,7 +49,7 @@
 #elif defined(SEDX_PLATFORM_LINUX)
 	#include <langinfo.h>
 	#include <locale.h>
-#elif defined(SEDX_PLATFORM_MAC)
+#elif defined(SEDX_PLATFORM_MACOS)
 	#include <CoreFoundation/CoreFoundation.h>
 #endif
 
@@ -194,7 +194,7 @@ namespace SceneryEditorX
 					return date + " " + time;	// Already strftime formats
 			}
 			SEDX_CORE_WARN_TAG(LOG_TAG, "Failed to get Linux regional format, using default");
-		#elif defined(SEDX_PLATFORM_MAC)
+		#elif defined(SEDX_PLATFORM_MACOS)
 			// Core Foundation gives an ICU pattern ("d/M/yy, h:mm:ss a")
 			CFLocaleRef currentLocale = CFLocaleCopyCurrent();
 			CFDateFormatterRef formatter = CFDateFormatterCreate(nullptr, currentLocale, kCFDateFormatterShortStyle, kCFDateFormatterMediumStyle);

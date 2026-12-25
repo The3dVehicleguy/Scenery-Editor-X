@@ -151,8 +151,9 @@ namespace SceneryEditorX::AssetThumbnails
 			std::error_code ec;
 			const uintmax_t bytes = fs::file_size(file, ec);
 			const auto time = fs::last_write_time(file, ec);
+			const long long ticks = static_cast<long long>(time.time_since_epoch().count()); // libc++ counts in __int128
 			const std::string stamp = VFS::ToUtf8(file.lexically_normal()) + "|" + std::to_string(ec ? 0 : bytes) + "|" +
-				std::to_string(ec ? 0 : time.time_since_epoch().count()) + "|" + std::to_string(XPlane::THUMBNAIL_VERSION) + "|" + std::to_string(pixels);
+				std::to_string(ec ? 0 : ticks) + "|" + std::to_string(XPlane::THUMBNAIL_VERSION) + "|" + std::to_string(pixels);
 			char name[32];
 			std::snprintf(name, sizeof(name), "%016llx.png", static_cast<unsigned long long>(Fnv1a(stamp)));
 			return VFS::GetAppLocation(VFS::AppLocation::Cache) / "thumbnails" / name;

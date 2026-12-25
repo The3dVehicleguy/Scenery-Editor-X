@@ -142,7 +142,7 @@ namespace SceneryEditorX
 		GPUQueue m_Queue;
 		QueueType m_Type;
 	
-		Ref<Device> m_Device = nullptr;
+		Ref<Device> m_Device; // No "= nullptr": GCC instantiates ~Ref() for it here, where Device is incomplete
 		VkSwapchainKHR m_SwapChain = VK_NULL_HANDLE;
 		VkSemaphore m_RenderSemaphore = VK_NULL_HANDLE;
 		VkSemaphore m_PresentSemaphore = VK_NULL_HANDLE;

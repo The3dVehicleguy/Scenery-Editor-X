@@ -289,10 +289,12 @@ SDK; `VulkanSmokeTests` (opt-in via `SEDX_ENABLE_VULKAN_SMOKE_TESTS`) needs the 
   `-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++` to CMake, or invoke `g++` directly.
 - **Everything is C++20** (`std::ranges`, `std::numbers`, `set::contains`). Compile with `-std=c++20`.
 - **Float / double text goes through `Utils::FloatChars::FromChars` / `ToChars`** (`utils/float_chars.h`), never
-  `std::from_chars` / `std::to_chars` directly: Apple's libc++ marks the floating point ones "introduced in macOS 26.0"
-  (from_chars) and "13.3" (to_chars), the macOS build targets 13.0, so a direct call doesn't compile there. The wrappers
-  call the standard functions wherever they exist and a fallback that writes the same text everywhere else. Integer
-  `std::from_chars` / `to_chars` are fine.
+  `std::from_chars` / `std::to_chars` directly: Apple's libc++ marks floating point `from_chars` "introduced in macOS
+  26.0", the macOS build targets 13.3, so a direct call doesn't compile there. The wrappers call the standard functions
+  wherever they exist and a fallback that reads and writes the same text everywhere else. Integer `std::from_chars` /
+  `to_chars` are fine.
+- **macOS 13.3 is the oldest macOS supported** (`cmake/toolchains/sedx-mac.cmake`, `CMakePresets.json` and the scripts in
+  `scripts/ci`): `std::format` needs its floating point `to_chars`, so no source of the editor compiles for an older one.
 - **`RefTests` thread-safety tests follow two rules.** Worker threads never call Catch2 assertions (they are not
   thread-safe in this build): they record failures in `ThreadChecks` and the main thread asserts after `join()`.
   And no thread changes a `Ref` / `WeakRef` variable another thread reads (unsupported, as for
@@ -440,7 +442,7 @@ MinGW (MSYS2) has no `fsync`, which libconfig's `wincompat.h` maps its `posix_fs
 `HAVE_*LOCALE` defines and add `-Wno-error=implicit-function-declaration` to the `gcc` line (wincompat.c then supplies it).
 
 `scripts/ci/build_unit_tests.sh [--no-run] [Suite ...]` does all of the above in one go (parallel compiles, output in
-`build/unit-tests/`, JUnit reports in its `reports/`), with g++ on Linux, Apple clang on macOS (deployment target 13.0)
+`build/unit-tests/`, JUnit reports in its `reports/`), with g++ on Linux, Apple clang on macOS (deployment target 13.3)
 and MSYS2 g++ on Windows; it leaves out `[xplane-install]` / `[library-sweep]` cases. The **Unit tests** workflow
 (`.github/workflows/unit-tests.yml`) runs it on ubuntu-latest, macos-latest and windows-latest for pull requests into
 `dev` and pushes to `dev` / `master`. When a suite gains an engine source, add it to the script's list as well as to the
@@ -454,6 +456,17 @@ numbers that have to come out the same on every platform must not depend on how 
 The same workflow runs `cmake -P cmake/tests/triplet_detection.cmake` (CMake only, no compiler or vcpkg): the vcpkg
 triplet `cmake/detect-platform-compiler.cmake` picks when neither the user nor a preset sets one, for each host,
 generator and compiler hint. Add a case there when that logic changes.
+
+`bash scripts/ci/editor_syntax_check.sh [--release] [<part of a path> ...]` checks that GCC or Clang (`CXX`) accepts every
+source of the editor itself, `AppCore` and `SceneryEditorX`: syntax only, a few minutes, no Vulkan SDK, vcpkg or GPU. It
+fetches the third-party headers it needs once, into `build/editor-syntax/deps`. The **Editor syntax** workflow
+(`.github/workflows/editor-syntax.yml`) runs it with g++ on Linux and Apple clang on macOS. Everybody builds with MSVC,
+which takes code the others refuse, so run it for changes to shared headers or per-OS code (it works with MSYS2's
+compilers too). When a target gets a new library, or its CMake file leaves out a source on some platform, change the
+script as well. What usually breaks: a Windows header or function outside `#ifdef SEDX_PLATFORM_WINDOWS`, a member
+template reusing its class's parameter name, a `Ref<T>` member with `= nullptr` where `T` is only declared (GCC),
+`unsigned long long` literals mixed with `uint64_t` in templates (`unsigned long` on Linux), and X11's macros (`None`,
+`Always`, `Success`...), which is why nothing may define `VK_USE_PLATFORM_XLIB_KHR`.
 
 `build_linux_tests/` and `dependency/Catch2/build-linux/` are throwaway build output — do not commit them.
 
@@ -507,6 +520,7 @@ install CMake + Vulkan SDK, set `VULKAN_SDK`/`XPLANE_12_SDK`, and use the `windo
 | `validate-github-forms.yml` | changes under `.github/` | `python .github/scripts/validate_github_forms.py` (forms, labels, triage map; a tab in a form breaks it on GitHub) and actionlint. |
 | `sync-labels.yml` | `labels.json` changes, or run by hand | Creates and recolours labels; never deletes. |
 | `unit-tests.yml` | pull requests into `dev` / `release`, pushes to `dev` / `master` / `release`, called by `release.yml` | The standard-library Catch2 suites on Linux, macOS and Windows (`scripts/ci/build_unit_tests.sh`). |
+| `editor-syntax.yml` | pull requests into `dev` and pushes to `dev` touching `source/`, `dependency/` or the check | Checks that g++ on Linux and Apple clang on macOS accept every source of the editor (`scripts/ci/editor_syntax_check.sh`); nothing is linked or run. |
 | `release.yml` | a pushed `v*` tag; pull requests changing the release pipeline (dry run) | The release gate (`scripts/ci/release_gate.sh`: tag `v<SEDX_VERSION_STRING>` on the `release` branch, newer than every release, a `## <version>` CHANGELOG section), the unit tests, the Windows Release build + installer (`scripts/ci/build_release_windows.ps1`), then a GitHub release with the setup and its SHA-256, which the editor's update check offers. Dry runs publish nothing. See `docs/RELEASING.md`. |
 | `vcpkg-packages.yml` | pushes to `dev` / `release` / `master` changing `vcpkg.json` or the vcpkg submodule, Mondays, by hand, dependency pull requests | Builds the vcpkg ports once and uploads them as the artifact `vcpkg-x64-windows` (`scripts/ci/vcpkg_prebuilt.ps1`); the release job restores the newest set from a push / schedule / manual run on `dev` / `release` / `master`, read-only. Spec: `spec/spec-process-cicd-vcpkg-packages.md`. |
 | `localization.yml` | pull requests into `dev` touching `source/`, `resources/locale/`, `tools/i18n/` | Tests `tools/i18n` on the three platforms; extracts the strings, updates the catalogs, lists added / removed text in the run summary, runs `check` and `lint`, and commits the refreshed `resources/locale` files to the pull request's branch (pull before pushing again). |

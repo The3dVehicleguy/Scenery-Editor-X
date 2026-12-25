@@ -165,7 +165,7 @@
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/sedx-mac.cmake",
         "VCPKG_TARGET_TRIPLET": "arm64-osx",
         "CMAKE_PREFIX_PATH": "$env{VULKAN_SDK}",
-        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0"
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3"
       },
       "condition": {
         "type": "equals",
@@ -181,7 +181,7 @@
       "cacheVariables": {
         "SEDX_PREFERRED_COMPILER": "CLANG",
         "VCPKG_TARGET_TRIPLET": "arm64-osx",
-        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0"
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3"
       },
       "condition": {
         "type": "equals",
@@ -244,7 +244,7 @@
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/sedx-mac.cmake",
         "VCPKG_TARGET_TRIPLET": "arm64-osx",
         "CMAKE_PREFIX_PATH": "$env{VULKAN_SDK}",
-        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0"
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3"
       },
       "condition": {
         "type": "equals",

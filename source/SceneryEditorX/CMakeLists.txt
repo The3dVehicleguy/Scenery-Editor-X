@@ -26,6 +26,16 @@ FILE(GLOB CORE_PLATFORM_ROOT LIST_DIRECTORIES false CONFIGURE_DEPENDS "core/plat
 FILE(GLOB CORE_WINDOWS_PLATFORM "core/platform/windows/*.h" "core/platform/windows/*.hpp" "core/platform/windows/*.cpp")
 FILE(GLOB CORE_MAC_PLATFORM "core/platform/mac/*.h" "core/platform/mac/*.hpp" "core/platform/mac/*.cpp")
 FILE(GLOB CORE_LINUX_PLATFORM "core/platform/linux/*.h" "core/platform/linux/*.hpp" "core/platform/linux/*.cpp")
+# The Windows sources need <Windows.h>, except crash_diagnostics.*, which does nothing on the other platforms
+IF(NOT WIN32)
+	LIST(FILTER CORE_WINDOWS_PLATFORM INCLUDE REGEX "/crash_diagnostics\\.")
+ENDIF()
+# Both define CreatePlatformContext(int, char **)
+IF(APPLE)
+	SET(CORE_LINUX_PLATFORM)
+ELSEIF(UNIX)
+	SET(CORE_MAC_PLATFORM)
+ENDIF()
 
 # --------------------------------
 
@@ -46,6 +56,9 @@ FILE(GLOB UI_RESOURCES renderer/ui/resources/*.cpp renderer/ui/resources/*.h ren
 FILE(GLOB UI_SOURCE LIST_DIRECTORIES false CONFIGURE_DEPENDS renderer/ui/source/*.cpp renderer/ui/source/*.h renderer/ui/source/*.hpp)
 FILE(GLOB UI_IMGUI LIST_DIRECTORIES false CONFIGURE_DEPENDS renderer/ui/source/imgui/*.cpp renderer/ui/source/imgui/*.h renderer/ui/source/imgui/*.hpp)
 FILE(GLOB UI_IMGUI_BACKENDS LIST_DIRECTORIES false CONFIGURE_DEPENDS renderer/ui/source/imgui/backends/*.cpp renderer/ui/source/imgui/backends/*.h renderer/ui/source/imgui/backends/*.hpp)
+IF(NOT WIN32)
+	LIST(FILTER UI_IMGUI_BACKENDS EXCLUDE REGEX "/imgui_impl_win32\\.")
+ENDIF()
 FILE(GLOB UI_IMGUI_BACKENDS_VULKAN renderer/ui/source/imgui/backends/vulkan/*.cpp renderer/ui/source/imgui/backends/vulkan/*.h renderer/ui/source/imgui/backends/vulkan/*.hpp)
 FILE(GLOB UI_IMGUI_CPP renderer/ui/source/imgui/misc/cpp/*.cpp renderer/ui/source/imgui/misc/cpp/*.h renderer/ui/source/imgui/misc/cpp/*.hpp)
 FILE(GLOB UI_IMGUI_DEBUGGERS renderer/ui/source/imgui/misc/debuggers/*.cpp renderer/ui/source/imgui/misc/debuggers/*.h renderer/ui/source/imgui/misc/debuggers/*.hpp)
@@ -374,11 +387,11 @@ TARGET_LINK_LIBRARIES(AppCore
 		libconfig++
 		XPSceneryLib::XPSceneryLib
 		SDL3::SDL3
-		dxgi
-		d3d12
+		$<$<BOOL:${WIN32}>:dxgi>
+		$<$<BOOL:${WIN32}>:d3d12>
 		ktx
 		${Slang_LIBRARY}
-		Shell32.lib
+		$<$<BOOL:${WIN32}>:Shell32.lib>
 		xMath::xMath
 	    Freetype::Freetype
 		$<$<AND:$<CONFIG:Debug>,$<BOOL:${TRACY_ENABLE}>>:TracyClient>
@@ -403,7 +416,7 @@ TARGET_COMPILE_DEFINITIONS(AppCore
 		$<$<CONFIG:Release>:SEDX_RELEASE>
 		SPDLOG_USE_STD_FORMAT
 		VK_NO_PROTOTYPES
-		VK_USE_PLATFORM_WIN32_KHR
+		$<$<BOOL:${WIN32}>:VK_USE_PLATFORM_WIN32_KHR>
 		VK_USE_64_BIT_NON_DISPATCHABLE_HANDLES
 		CURL_STATICLIB
 )
