@@ -38,10 +38,12 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <new>
 #include <stb_dxt.h>
 #include <stb_image.h>
 #include <unordered_map>
 #include <SceneryEditorX/core/threading/thread_pool.h>
+#include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/logging/logging.hpp>
 #include <SceneryEditorX/renderer/vulkan/device.h>
 
@@ -615,8 +617,15 @@ namespace SceneryEditorX::XPlane
 					}
 				}
 			};
-			for (uint32_t i = 0; i < helpers; ++i)
-				ThreadPool::Submit([shared, run] { run(*shared); });
+			try
+			{
+				for (uint32_t i = 0; i < helpers; ++i)
+					ThreadPool::Submit([shared, run] { run(*shared); });
+			}
+			catch (const std::bad_alloc &)
+			{
+				// Fewer helpers then. Leaving here isn't an option: those submitted use `work`, which lives in the caller
+			}
 			run(*shared);
 
 			std::unique_lock lock(shared->mutex);
@@ -861,6 +870,32 @@ namespace SceneryEditorX::XPlane
 	}
 
 	DecodedTexture TextureLoader::Decode(const std::filesystem::path &path, const TextureUsage usage)
+	{
+		const auto fail = [&path](std::string reason)
+		{
+			SEDX_CORE_WARN_TAG(LOG_TAG, "Failed to load texture '{}': {}", VFS::ToUtf8(path), reason);
+			DecodedTexture failed;
+			failed.info.path = path;
+			failed.info.error = std::move(reason);
+			return failed;
+		};
+
+		// Callers decode on threads of their own, where an exception would end the editor
+		try
+		{
+			return DecodeFile(path, usage);
+		}
+		catch (const std::bad_alloc &)
+		{
+			return fail("There isn't enough memory to decode it");
+		}
+		catch (const std::exception &e)
+		{
+			return fail(e.what());
+		}
+	}
+
+	DecodedTexture TextureLoader::DecodeFile(const std::filesystem::path &path, const TextureUsage usage)
 	{
 		DecodedTexture out;
 		if (path.empty())

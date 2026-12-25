@@ -33,6 +33,7 @@
 #include <array>
 #include <cstring>
 #include <fstream>
+#include <new>
 
 // The decoder runs a few hundred million bit decodes per Global Scenery tile: keep it optimized in MSVC debug builds
 // too, or loading the terrain around an airport takes tens of seconds there.
@@ -531,6 +532,8 @@ namespace SceneryEditorX::XPlane
 			std::vector<uint64_t> streamSizes;	// Their sizes when more than one
 			std::optional<uint32_t> firstFileCrc;	// Where SubStreamsInfo has it: 7-zip puts the CRC of a single file there, not in the folder
 
+			/** @brief Whether one coder turns one packed stream into the files: all that is unpacked here, and what the sizes below are right for. */
+			[[nodiscard]] bool IsSingleCoder() const { return coders.size() == 1 && packedStreams == 1 && unpackSizes.size() == 1; }
 			[[nodiscard]] uint64_t GetUnpackSize() const { return unpackSizes.empty() ? 0 : unpackSizes.back(); }
 			[[nodiscard]] uint64_t GetFirstFileSize() const { return streamSizes.empty() ? GetUnpackSize() : std::min(streamSizes.front(), GetUnpackSize()); }
 		};
@@ -575,6 +578,7 @@ namespace SceneryEditorX::XPlane
 
 		bool ReadFolder(HeaderReader &reader, Folder &folder, std::string *error)
 		{
+			constexpr uint64_t MAX_STREAMS = 64;
 			const uint64_t coders = reader.Number();
 			if (coders == 0 || coders > 32)
 				return Fail(error, "7-zip folder with " + std::to_string(coders) + " coders");
@@ -593,11 +597,13 @@ namespace SceneryEditorX::XPlane
 				}
 				if (flags & 0x20)
 					coder.properties = reader.Bytes(reader.Number());
+				if (coder.inStreams > MAX_STREAMS || coder.outStreams > MAX_STREAMS)	// Checked one by one: the sums could wrap around
+					return Fail(error, "Corrupt 7-zip folder");
 				totalIn += coder.inStreams;
 				totalOut += coder.outStreams;
 				folder.coders.push_back(std::move(coder));
 			}
-			if (totalOut == 0 || totalOut > 64 || totalIn > 64)
+			if (totalOut == 0 || totalOut > MAX_STREAMS || totalIn > MAX_STREAMS)
 				return Fail(error, "Corrupt 7-zip folder");
 			folder.bindPairs = totalOut - 1;
 			for (uint64_t i = 0; i < folder.bindPairs; ++i)
@@ -755,7 +761,7 @@ namespace SceneryEditorX::XPlane
 			if (info.folders.empty() || info.packSizes.empty())
 				return Fail(error, "The 7-zip archive holds no data");
 			const Folder &folder = info.folders.front();
-			if (folder.coders.size() != 1 || folder.packedStreams != 1)
+			if (!folder.IsSingleCoder())
 				return Fail(error, "7-zip filter chains (BCJ, encryption) aren't supported");
 
 			const uint64_t streams = archiveSize - START_HEADER_SIZE;
@@ -799,7 +805,14 @@ namespace SceneryEditorX::XPlane
 			if (!CheckFirstFolder(info, archiveSize, error))
 				return false;
 			const Folder &folder = info.folders.front();
-			out.assign(static_cast<size_t>(folder.GetUnpackSize()), 0);
+			try
+			{
+				out.assign(static_cast<size_t>(folder.GetUnpackSize()), 0);
+			}
+			catch (const std::bad_alloc &)
+			{
+				return Fail(error, "There isn't enough memory to unpack the 7-zip archive (" + std::to_string(folder.GetUnpackSize() >> 20) + " MB)");
+			}
 			if (!DecodeFolder(folder, archive + START_HEADER_SIZE + info.packPosition, static_cast<size_t>(info.packSizes.front()), out, LzmaPart::Whole, error))
 				return false;
 			if (folder.hasCrc && Crc32(out.data(), out.size()) != folder.crc)
@@ -904,7 +917,7 @@ namespace SceneryEditorX::XPlane
 			if (packed || info.folders.empty())
 				return std::nullopt;
 			const Folder &folder = info.folders.front();
-			if (folder.coders.size() != 1 || (folder.unpackStreams > 1 && folder.streamSizes.empty()))
+			if (!folder.IsSingleCoder() || (folder.unpackStreams > 1 && folder.streamSizes.empty()))
 				return std::nullopt;
 			if (folder.firstFileCrc)
 				return SevenZipFileInfo{ folder.GetFirstFileSize(), *folder.firstFileCrc };

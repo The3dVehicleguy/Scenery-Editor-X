@@ -58,6 +58,8 @@ versions.
 
 - **A damaged project file can't end the editor** (0.2.266.767): a number no type holds, or more data than there is
   memory for, is reported like any other error.
+- **Running out of memory while scenery loads can't end the editor** (0.2.269.770): a texture or terrain tile there is no memory
+  for is left out and named in the log.
 - **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.266.767) instead of up to a second: only the
   start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
 - **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library

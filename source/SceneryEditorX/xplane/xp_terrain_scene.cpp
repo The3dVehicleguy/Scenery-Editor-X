@@ -1365,12 +1365,22 @@ namespace SceneryEditorX::XPlane
 			options.areaSouth = box.south;
 			options.areaEast = box.east;
 			options.areaNorth = box.north;
+			// What the reads share stays as it is until the last of them is done, which is waited for below
 			reads.push_back(std::async(std::launch::async, [lat = box.latitude, lon = box.longitude, options, &readAhead, &project = state.edits.project]() -> std::unique_ptr<Tile>
 			{
-				auto tile = std::make_unique<Tile>();
-				tile->lat = lat;
-				tile->lon = lon;
-				return ReadBaseMesh(lat, lon, options, readAhead, project, tile->dsf, tile->file, tile->exclusions) ? std::move(tile) : nullptr;
+				try
+				{
+					auto tile = std::make_unique<Tile>();
+					tile->lat = lat;
+					tile->lon = lon;
+					return ReadBaseMesh(lat, lon, options, readAhead, project, tile->dsf, tile->file, tile->exclusions) ? std::move(tile) : nullptr;
+				}
+				catch (const std::exception &e)
+				{
+					// Out of memory, most likely. Passed on, it would end the editor: the area goes without this tile instead
+					SEDX_CORE_ERROR_TAG(LOG_TAG, "Tile {} can't be read: {}", GetDsfTileName(lat, lon), e.what());
+					return nullptr;
+				}
 			}));
 		}
 		std::vector<std::unique_ptr<Tile>> tiles;

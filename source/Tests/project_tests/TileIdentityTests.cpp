@@ -190,16 +190,23 @@ namespace
 		std::vector<Bytes> more = {};	// Files after the first in the same folder
 		uint32_t wrongCrc = 0;			// Bits flipped in the CRC recorded
 		uint64_t packPosition = 0;		// Where the header says the packed data is
+		Bytes folder = {};				// The folder's coders and their unpacked sizes, as written here instead
 	};
 
 	/** @brief One packed stream of one folder, up to the end of the folder's own properties. */
-	Bytes MakeStreams(const uint64_t packPosition, const uint64_t packedSize, const uint64_t unpackedSize, const Method method, const bool filter)
+	Bytes MakeStreams(const uint64_t packPosition, const uint64_t packedSize, const uint64_t unpackedSize, const Method method, const bool filter, const Bytes &folder = {})
 	{
 		Bytes out = { 0x06 };
 		PutNumber(out, packPosition);
 		out.insert(out.end(), { 0x01, 0x09 });
 		PutNumber(out, packedSize);
-		out.insert(out.end(), { 0x00, 0x07, 0x0B, 0x01, 0x00, static_cast<uint8_t>(filter ? 0x02 : 0x01) });
+		out.insert(out.end(), { 0x00, 0x07, 0x0B, 0x01, 0x00 });
+		if (!folder.empty())
+		{
+			Append(out, folder);
+			return out;
+		}
+		out.push_back(static_cast<uint8_t>(filter ? 0x02 : 0x01));
 		switch (method)
 		{
 			case Method::Lzma: Append(out, { 0x23, 0x03, 0x01, 0x01, 0x05, 0x5D, 0x00, 0x00, 0x00, 0x01 }); break;
@@ -222,7 +229,7 @@ namespace
 		const Bytes packed = options.method == Method::Lzma ? PackLzma(all) : options.method == Method::Lzma2 ? PackLzma2(all) : all;
 
 		Bytes header = { 0x01, 0x04 };
-		Append(header, MakeStreams(options.packPosition, packed.size(), all.size(), options.method, options.filter));
+		Append(header, MakeStreams(options.packPosition, packed.size(), all.size(), options.method, options.filter, options.folder));
 		if (options.crc == CrcPlace::Folder)
 		{
 			header.insert(header.end(), { 0x0A, 0x01 });
@@ -554,6 +561,46 @@ TEST_CASE("A damaged archive header is refused, whatever it says", "[tile-identi
 		CHECK_FALSE(Extract7zFirstFileStart(WriteBytes(scratch.path / "archive.7z", changed), 100, out, &error));
 		CHECK(error == "The 7-zip archive is truncated");
 	}
+}
+
+TEST_CASE("Only one coder with one stream in and out is unpacked", "[tile-identity][7z]")
+{
+	const Bytes tile = MakeTile(false);
+	const Scratch scratch;
+	const auto refuses = [&](const Bytes &folder, const std::string &reason)
+	{
+		const Bytes archive = MakeArchive(tile, { .method = Method::Copy, .folder = folder });
+		Bytes out;
+		std::string error;
+		CHECK_FALSE(Extract7zFirstFile(archive.data(), archive.size(), out, &error));
+		CHECK(error == reason);
+		CHECK_FALSE(Extract7zFirstFileStart(WriteBytes(scratch.path / "archive.7z", archive), 100, out, &error));
+		CHECK(error == reason);
+		std::optional<SevenZipFileInfo> info;
+		Read7zFirstFileInfo(archive.data(), archive.size(), info);
+		CHECK_FALSE(info);
+	};
+
+	// Two coders whose stream counts add up to one each, past the largest number
+	Bytes wraps = { 0x02 };
+	for (const uint64_t count : { std::numeric_limits<uint64_t>::max(), uint64_t{ 2 } })
+	{
+		Append(wraps, { 0x11, 0x00 });
+		PutNumber(wraps, count);
+		PutNumber(wraps, count);
+	}
+	wraps.push_back(0x0C);
+	PutNumber(wraps, tile.size());
+	refuses(wraps, "Corrupt 7-zip folder");
+
+	// One coder with two streams in and two out, one of them bound to the other: which size is the file's isn't said
+	Bytes two = { 0x01, 0x11, 0x00 };
+	PutNumber(two, 2);
+	PutNumber(two, 2);
+	Append(two, { 0x00, 0x01, 0x0C });
+	PutNumber(two, 100);
+	PutNumber(two, tile.size());
+	refuses(two, "7-zip filter chains (BCJ, encryption) aren't supported");
 }
 
 TEST_CASE("Unpacking checks the CRC of the file, wherever the archive has it", "[tile-identity][7z]")
