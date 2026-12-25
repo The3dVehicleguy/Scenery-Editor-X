@@ -13,7 +13,7 @@
 # editor-syntax workflow (.github/workflows/editor-syntax.yml) runs it on Linux and macOS.
 #
 # Environment: CXX (default g++, clang++ on macOS), SEDX_SYNTAX_OUT (default build/editor-syntax),
-# MACOSX_DEPLOYMENT_TARGET (macOS, default 13.0 like the editor build), JOBS (default: the number of processors).
+# MACOSX_DEPLOYMENT_TARGET (macOS, default 13.3 like the editor build), JOBS (default: the number of processors).
 
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -26,7 +26,7 @@ esac
 
 if [ "$PLATFORM" = macos ]; then
 	: "${CXX:=clang++}"
-	: "${MACOSX_DEPLOYMENT_TARGET:=13.0}"
+	: "${MACOSX_DEPLOYMENT_TARGET:=13.3}"
 else
 	: "${CXX:=g++}"
 fi

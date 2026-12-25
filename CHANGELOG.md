@@ -26,13 +26,15 @@ versions.
 
 ### Changed
 
+- **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
+  formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
   372 commits after the one of 2026-11-27 used before. SDL opens the editor's windows and reads the mouse, the keyboard
   and the clipboard; this brings its fixes for Windows, X11, Wayland and macOS.
 
 ### Fixed
 
-- **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.260.761). Only MSVC had been
+- **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.261.762). Only MSVC had been
   building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
   X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or
   Wayland), the log's header describes the computer on Linux and macOS, the Steam search looks in their usual folders,

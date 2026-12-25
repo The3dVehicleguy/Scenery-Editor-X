@@ -20,9 +20,10 @@ SET(CMAKE_C_STANDARD_REQUIRED ON CACHE BOOL "")
 SET(CMAKE_CXX_STANDARD 20 CACHE STRING "")
 SET(CMAKE_CXX_STANDARD_REQUIRED ON CACHE BOOL "")
 
-# macOS deployment settings (override in presets if needed)
+# macOS deployment settings (override in presets if needed). 13.3 is the first macOS whose standard library has floating
+# point std::to_chars, which std::format needs: for an older one no source of the editor compiles
 SET(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "")
-SET(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "")
+SET(CMAKE_OSX_DEPLOYMENT_TARGET "13.3" CACHE STRING "")
 
 IF(DEFINED ENV{VULKAN_SDK})
     LIST(APPEND CMAKE_PREFIX_PATH "$ENV{VULKAN_SDK}")

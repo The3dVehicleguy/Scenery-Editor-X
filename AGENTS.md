@@ -264,10 +264,12 @@ SDK; `VulkanSmokeTests` (opt-in via `SEDX_ENABLE_VULKAN_SMOKE_TESTS`) needs the 
   `-DCMAKE_C_COMPILER=gcc -DCMAKE_CXX_COMPILER=g++` to CMake, or invoke `g++` directly.
 - **Everything is C++20** (`std::ranges`, `std::numbers`, `set::contains`). Compile with `-std=c++20`.
 - **Float / double text goes through `Utils::FloatChars::FromChars` / `ToChars`** (`utils/float_chars.h`), never
-  `std::from_chars` / `std::to_chars` directly: Apple's libc++ marks the floating point ones "introduced in macOS 26.0"
-  (from_chars) and "13.3" (to_chars), the macOS build targets 13.0, so a direct call doesn't compile there. The wrappers
-  call the standard functions wherever they exist and a fallback that writes the same text everywhere else. Integer
-  `std::from_chars` / `to_chars` are fine.
+  `std::from_chars` / `std::to_chars` directly: Apple's libc++ marks floating point `from_chars` "introduced in macOS
+  26.0", the macOS build targets 13.3, so a direct call doesn't compile there. The wrappers call the standard functions
+  wherever they exist and a fallback that reads and writes the same text everywhere else. Integer `std::from_chars` /
+  `to_chars` are fine.
+- **macOS 13.3 is the oldest macOS supported** (`cmake/toolchains/sedx-mac.cmake`, `CMakePresets.json` and the scripts in
+  `scripts/ci`): `std::format` needs its floating point `to_chars`, so no source of the editor compiles for an older one.
 - **`RefTests` thread-safety tests follow two rules.** Worker threads never call Catch2 assertions (they are not
   thread-safe in this build): they record failures in `ThreadChecks` and the main thread asserts after `join()`.
   And no thread changes a `Ref` / `WeakRef` variable another thread reads (unsupported, as for
@@ -411,7 +413,7 @@ MinGW (MSYS2) has no `fsync`, which libconfig's `wincompat.h` maps its `posix_fs
 `HAVE_*LOCALE` defines and add `-Wno-error=implicit-function-declaration` to the `gcc` line (wincompat.c then supplies it).
 
 `scripts/ci/build_unit_tests.sh [--no-run] [Suite ...]` does all of the above in one go (parallel compiles, output in
-`build/unit-tests/`, JUnit reports in its `reports/`), with g++ on Linux, Apple clang on macOS (deployment target 13.0)
+`build/unit-tests/`, JUnit reports in its `reports/`), with g++ on Linux, Apple clang on macOS (deployment target 13.3)
 and MSYS2 g++ on Windows; it leaves out `[xplane-install]` / `[library-sweep]` cases. The **Unit tests** workflow
 (`.github/workflows/unit-tests.yml`) runs it on ubuntu-latest, macos-latest and windows-latest for pull requests into
 `dev` and pushes to `dev` / `master`. When a suite gains an engine source, add it to the script's list as well as to the

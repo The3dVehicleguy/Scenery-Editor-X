@@ -21,7 +21,7 @@
 #   SEDX_TEST_JOBS    parallel compiles (default: the number of CPUs)
 #   SEDX_TEST_CXXFLAGS  extra flags for the suites' C++ compiles and links, not Catch2's: e.g. -fsanitize=address,
 #                     or -DSEDX_FLOAT_CHARS_FALLBACK to run every suite on the float text fallback macOS builds use
-#   MACOSX_DEPLOYMENT_TARGET   macOS only, default 13.0 like cmake/toolchains/sedx-mac.cmake, so a libc++ function
+#   MACOSX_DEPLOYMENT_TARGET   macOS only, default 13.3 like cmake/toolchains/sedx-mac.cmake, so a libc++ function
 #                     only newer macOS versions ship fails here as it does in the editor build
 #
 # Cases tagged [xplane-install] or [library-sweep] read an X-Plane 12 install and are left out (CI machines have none),
@@ -44,7 +44,7 @@ esac
 
 if [ "$PLATFORM" = macos ]; then
 	: "${CC:=clang}" "${CXX:=clang++}"
-	: "${MACOSX_DEPLOYMENT_TARGET:=13.0}"
+	: "${MACOSX_DEPLOYMENT_TARGET:=13.3}"
 	export MACOSX_DEPLOYMENT_TARGET
 else
 	: "${CC:=gcc}" "${CXX:=g++}"
