@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **A tile's terrain as a custom mesh pack** (0.2.265.766, #146). The first step toward editing X-Plane 12's landscape:
+- **A tile's terrain as a custom mesh pack** (0.2.270.771, #146). The first step toward editing X-Plane 12's landscape:
   the editor can now write a base mesh, not only read one. `--export-mesh "<lat>;<lon>;<folder>"` finds the terrain
   X-Plane draws for a 1 x 1 degree tile and writes the whole tile, with its forests, beaches, roads, objects, raster
   layers and properties, as a scenery pack of its own, together with any terrain art the source pack keeps in its own
@@ -47,16 +47,21 @@ versions.
 
 ### Fixed
 
-- **Scenery pack exports copy all the art their art names** (0.2.265.766). An export now follows decal libraries
+- **Scenery pack exports copy all the art their art names** (0.2.270.771). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
   ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500
   more files found, and none lost.
-- **A damaged terrain tile no longer crashes the editor** (0.2.265.766). Opening an airport on a DSF whose point pool
+- **A damaged terrain tile no longer crashes the editor** (0.2.270.771). Opening an airport on a DSF whose point pool
   has no planes read from address zero, and a pool or road chain with a damaged count could ask for gigabytes of
   memory. The first is skipped and named as left out, the others are refused or cut to what the file holds.
-- **`--export-scenery` takes a relative folder from where the command is run** (0.2.265.766), as `--project` does, not
+- **`--export-scenery` takes a relative folder from where the command is run** (0.2.270.771), as `--project` does, not
   from the editor's own folder; and a folder with a slash at its end is recognized as being in Custom Scenery, so its
   pack is listed in `scenery_packs.ini`.
+- **An exported pack is listed as X-Plane lists it** (0.2.270.771, #196). With the X-Plane folder spelled in other
+  letters than the pack's (a small drive letter, say), `scenery_packs.ini` got the pack's full path instead of
+  `Custom Scenery/<name>/`.
+- **Exports copy art whose names differ only in upper and lower case** (0.2.270.771, #197). On Linux, where both can be
+  there, only the first of the two was copied.
 - **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.261.762). Only MSVC had been
   building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
   X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or

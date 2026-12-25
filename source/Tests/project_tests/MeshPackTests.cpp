@@ -285,6 +285,26 @@ TEST_CASE("Art is followed as far as it goes, whichever way it is reached", "[me
 	}
 }
 
+TEST_CASE("Art is copied once however it is spelled, and twice where the disk has two files", "[mesh-pack]")
+{
+	const Scratch scratch;
+	const fs::path source = scratch.path / "Own Art", pack = scratch.path / "My Mesh";
+	WriteTile(source / TILE, MakeMesh());
+	WriteText(source / ORTHO, "A\n800\nTERRAIN\n");
+	WriteText(source / "objects/house.obj", "I\n800\nOBJ\n\nTEXTURE Wall.png\nTEXTURE_LIT wall.png\nTEXTURE_NORMAL ./WALL.png\n");
+	WriteText(source / "objects/wall.png", "small letters");
+	const bool twoFiles = !fs::exists(source / "objects/Wall.png");
+	if (twoFiles)
+		WriteText(source / "objects/Wall.png", "a capital");
+	MeshPackReport report;
+	std::string error;
+	REQUIRE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
+	INFO(error);
+	CHECK(report.art == (twoFiles ? 4 : 3));		// With the terrain type and the object
+	CHECK(ReadText(pack / "objects/wall.png") == "small letters");
+	CHECK(ReadText(pack / "objects/Wall.png") == (twoFiles ? "a capital" : "small letters"));
+}
+
 TEST_CASE("A mesh pack gets the art its art names", "[mesh-pack]")
 {
 	const Scratch scratch;
@@ -719,6 +739,20 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	CHECK_FALSE(listing.enabled);
 	CHECK(clash(listing.hides) == "");
 	CHECK(read == 0);
+
+	// The folder typed in other letters, where the disk takes them: X-Plane lists its packs as the disk spells them, and
+	// would list the pack again, above the airports, if its line said anything else
+	std::string typed = VFS::ToUtf8(custom / "New Mesh");
+	std::ranges::transform(typed, typed.begin(), [](const char c) { return c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c; });
+	if (fs::exists(VFS::FromUtf8(typed)))
+	{
+		folder = VFS::FromUtf8(typed);
+		CHECK(registered(head + airports + ortho) == head + airports + mine + ortho);
+		CHECK(listing.added);
+		CHECK(registered(head + airports + mine + ortho) == head + airports + mine + ortho);
+		CHECK_FALSE(listing.added);
+		folder = custom / "New Mesh";
+	}
 
 	// A pack with two tiles: the clash names the one it is about
 	WriteTile(custom / "New Mesh" / OTHER, MakeMesh());

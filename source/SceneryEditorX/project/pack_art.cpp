@@ -32,6 +32,7 @@
 #include <SceneryEditorX/xplane/xp_terrain.h>
 #include <SceneryEditorX/xplane/xp_text.h>
 #include <algorithm>
+#include <optional>
 
 // -------------------------------------------------------
 
@@ -161,15 +162,17 @@ namespace SceneryEditorX::ProjectFile
 				std::string path = next.path;
 				std::ranges::replace(path, '\\', '/');
 				path = VFS::ToGenericUtf8(VFS::FromUtf8(path).lexically_normal());
-				if (outside && !next.twin && seen.insert(ToLowerAscii(path)).second)
+				if (outside && !next.twin && seen.insert(VFS::PathKey(VFS::FromUtf8(path))).second)
 					outside->push_back(path);
 				continue;
 			}
-			if (normalized.empty() || !seen.insert(ToLowerAscii(normalized)).second)
+			// Each spelling once, then each file once: a disk that tells them apart may have both a.png and A.png
+			if (normalized.empty() || !seen.insert(normalized).second)
 				continue;
 			const std::string file = VFS::MakeVirtualPath(mount, normalized);
-			if (!vfs.Exists(file) || vfs.IsDirectory(file))
-				continue;	// The twin of a texture, or a library file
+			const std::optional<std::filesystem::path> found = vfs.Find(file);
+			if (!found || vfs.IsDirectory(file) || !seen.insert(VFS::PathKey(*found)).second)
+				continue;	// The twin of a texture, a library file, or a file listed in another spelling
 			files.push_back(normalized);
 
 			const std::string lower = ToLowerAscii(normalized);

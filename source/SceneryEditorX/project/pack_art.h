@@ -57,7 +57,7 @@ namespace SceneryEditorX::ProjectFile
 	 * A .png brings its .dds twin along and the other way round: X-Plane loads either.
 	 * @param mount The pack's mount in @p vfs.
 	 * @param relative The art's path in the pack.
-	 * @param seen Lower-case paths already looked at, over several calls: each file is listed once.
+	 * @param seen What was looked at already, over several calls: each file is listed once, however it is spelled.
 	 * @param files Receives the pack-relative paths of the files that exist, the asset before what it names.
 	 * @param outside Receives the files outside of the pack, when given, each once and relative to the pack ("../Other Pack/a.png").
 	 */
