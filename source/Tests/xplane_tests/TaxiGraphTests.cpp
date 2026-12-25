@@ -343,6 +343,78 @@ TEST_CASE("Two routes of the same length always give the same one", "[xplane][tr
 
 // -------------------------------------------------------
 
+TEST_CASE("A route goes around the lines it is asked to stay off", "[xplane][traffic]")
+{
+	// Straight from 0 to 1, or 200 m longer over 2
+	Field field;
+	field.Node(0, 0), field.Node(400, 0), field.Node(200, 224);
+	field.Edge(0, 1, "A");
+	field.Edge(0, 2, "B");
+	field.Edge(2, 1, "B");
+	const TaxiGraph graph(field.airport, field.projection, TrafficNetwork::Aircraft);
+	TaxiRouteRequest request = Between(graph, 0, 1);
+	request.avoid = { { 0, true } };
+	request.avoidCost = 1000.0;
+	CHECK(graph.FindRoute(request).names == std::vector<std::string>{ "B" });
+	CHECK(graph.FindRoute(request).length == Approx(600.6).margin(0.5));
+
+	SECTION("only when the way around is worth it")
+	{
+		request.avoidCost = 100.0;
+		CHECK(graph.FindRoute(request).names == std::vector<std::string>{ "A" });
+	}
+	SECTION("and takes them without another way")
+	{
+		request.avoid = { { 0, true }, { 1, true } };
+		const TaxiRoute route = graph.FindRoute(request);
+		CHECK(route.names == std::vector<std::string>{ "A" });
+		CHECK(route.length == Approx(400.0).margin(0.01));
+	}
+	SECTION("only the way they are asked for")
+	{
+		request.avoid = { { 0, false } };
+		CHECK(graph.FindRoute(request).names == std::vector<std::string>{ "A" });
+	}
+}
+
+TEST_CASE("A route leaves the way the aircraft faces", "[xplane][traffic]")
+{
+	// A square, the aircraft on its south side facing east
+	Field field;
+	field.Node(0, 0), field.Node(300, 0), field.Node(300, 300), field.Node(0, 300);
+	field.Edge(0, 1, "S");
+	field.Edge(1, 2, "E");
+	field.Edge(2, 3, "N");
+	field.Edge(3, 0, "W");
+	const TaxiGraph graph(field.airport, field.projection, TrafficNetwork::Aircraft);
+	TaxiRouteRequest request;
+	request.from = graph.FindNearest({ 100.0, 0.0 });
+	request.to = graph.GetNodeLocation(3);
+	using Names = std::vector<std::string>;
+	CHECK(graph.FindRoute(request).names == Names{ "S", "W" });
+	request.leave = TaxiLeave::Forward;
+	CHECK(graph.FindRoute(request).names == Names{ "S", "E", "N" });
+	request.leave = TaxiLeave::Backward;
+	CHECK(graph.FindRoute(request).names == Names{ "S", "W" });
+
+	SECTION("to a place behind it on the same line too")
+	{
+		request.to = graph.FindNearest({ 50.0, 0.0 });
+		request.leave = TaxiLeave::Forward;
+		CHECK(graph.FindRoute(request).names == Names{ "S", "E", "N", "W", "S" });
+		CHECK(graph.FindRoute(request).length == Approx(1150.0).margin(0.1));
+	}
+	SECTION("and not at all without a way there")
+	{
+		field.airport.taxiNetwork->edges.resize(1);
+		const TaxiGraph single(field.airport, field.projection, TrafficNetwork::Aircraft);
+		request.from = single.FindNearest({ 100.0, 0.0 });
+		request.to = single.FindNearest({ 50.0, 0.0 });
+		request.leave = TaxiLeave::Forward;
+		CHECK_FALSE(single.FindRoute(request).found);
+	}
+}
+
 TEST_CASE("Reachable nodes follow direction and size", "[xplane][traffic]")
 {
 	Field field;
@@ -470,6 +542,34 @@ TEST_CASE("Routes between a ramp start and a runway", "[xplane][traffic]")
 		CHECK(route.names == Names{ "09/27", "A1", "A", "B" });
 		CHECK(route.points.front().x == Approx(2000.0).margin(0.01));
 	}
+	SECTION("in from an exit the aircraft has slowed down for")
+	{
+		request.departure = false;
+		request.rollout = 900.0;
+		CHECK(find().names == Names{ "A2", "B" });
+		request.rollout = 1100.0;
+		CHECK(find().names == Names{ "A3", "A", "B" });
+
+		// None past there: turning around as soon as it can
+		field.airport.taxiNetwork->edges.erase(field.airport.taxiNetwork->edges.begin() + 4);
+		const int middle = field.Node(1500, 0);
+		field.airport.taxiNetwork->edges[1].to = middle;
+		field.Edge(middle, r2, "09/27", "runway");
+		const TaxiRoute route = find();
+		REQUIRE(route.found);
+		CHECK(route.names == Names{ "09/27", "A2", "B" });
+		CHECK(route.points.front().x == Approx(1500.0).margin(0.01));
+
+		request.rollout = 5000.0;		// Longer than the runway: from its last place
+		CHECK(find().points.front().x == Approx(2000.0).margin(0.01));
+	}
+	SECTION("around the lines it is asked to stay off")
+	{
+		request.departure = false;
+		request.avoid = { { 3, true } };	// A2
+		request.avoidCost = 5000.0;
+		CHECK(find().names == Names{ "A3", "A", "B" });
+	}
 	SECTION("over the next line when the nearest one goes the wrong way")
 	{
 		const int end = field.Node(1050, 440);
@@ -488,6 +588,53 @@ TEST_CASE("Routes between a ramp start and a runway", "[xplane][traffic]")
 		request.runway = "09";
 		request.reach = 50.0;
 		CHECK_FALSE(find().found);
+	}
+}
+
+TEST_CASE("A route goes on from where an aircraft already is", "[xplane][traffic]")
+{
+	const TrafficTest::CompleteField field;
+	const TaxiGraph graph(field.airport, field.projection, TrafficNetwork::Aircraft);
+	RampRouteRequest request;
+	request.ramp = { 1050.0, -450.0 };		// Gate 1
+	request.runway = "27";
+	const auto nearest = [&](const double x, const double z) { return graph.FindNearest({ x, z }, 0, true); };
+
+	SECTION("out to the runway")
+	{
+		request.place = nearest(1500.0, -200.0);		// On A, east of A2
+		const TaxiRoute route = graph.FindRampRoute(request);
+		REQUIRE(route.found);
+		CHECK(route.length == Catch::Approx(500.0 + 200.0).margin(1.0));
+		CHECK(route.points.front().x == Catch::Approx(1500.0).margin(0.5));
+	}
+	SECTION("the way it faces")
+	{
+		request.place = nearest(1500.0, -200.0);
+		const TaxiGraphEdge &edge = graph.GetEdges()[request.place.edge];
+		const bool east = graph.GetNodes()[edge.to].position.x > graph.GetNodes()[edge.from].position.x;
+		request.leave = east ? TaxiLeave::Backward : TaxiLeave::Forward;		// West, then around over B
+		const TaxiRoute route = graph.FindRampRoute(request);
+		REQUIRE(route.found);
+		CHECK(route.length > 1500.0);
+	}
+	SECTION("in to the ramp start, whatever the runway")
+	{
+		request.departure = false;
+		request.runway.clear();
+		request.place = nearest(1500.0, -200.0);
+		const TaxiRoute route = graph.FindRampRoute(request);
+		REQUIRE(route.found);
+		CHECK(route.length == Catch::Approx(500.0 + 150.0 + 50.0).margin(1.0));
+		CHECK(route.points.back().x == Catch::Approx(1050.0).margin(0.5));
+	}
+	SECTION("off the runway it stands on")
+	{
+		request.departure = false;
+		request.runway.clear();
+		request.place = nearest(1500.0, 0.0);
+		REQUIRE(graph.GetEdges()[request.place.edge].runway);
+		CHECK(graph.FindRampRoute(request).found);
 	}
 }
 

@@ -117,9 +117,7 @@ namespace SceneryEditorX::EditorTraffic
 				for (size_t i = 0; i < graph.GetEdges().size(); ++i)
 					AddGroundLine(s.lines[network][i].points, graph.GetNodes()[graph.GetEdges()[i].from].position, graph.GetNodes()[graph.GetEdges()[i].to].position);
 			}
-			s.routeLine.clear();
-			for (size_t i = 0; i + 1 < s.route.points.size(); ++i)
-				AddGroundLine(s.routeLine, s.route.points[i], s.route.points[i + 1]);
+			s.routeLine = GetGroundLine(s.route.points);
 		}
 
 		void FindRoute(State &s)
@@ -147,8 +145,7 @@ namespace SceneryEditorX::EditorTraffic
 					break;
 				}
 			}
-			for (size_t i = 0; i + 1 < s.route.points.size(); ++i)
-				AddGroundLine(s.routeLine, s.route.points[i], s.route.points[i + 1]);
+			s.routeLine = GetGroundLine(s.route.points);
 		}
 
 		std::optional<EditorSelection::Target> GetTarget(const TrafficElement &element)
@@ -304,6 +301,19 @@ namespace SceneryEditorX::EditorTraffic
 	Overlays &GetOverlays()
 	{
 		return S().overlays;
+	}
+
+	uint64_t GetAirportRevision()
+	{
+		return S().revision;
+	}
+
+	std::vector<Point3> GetGroundLine(const std::vector<Point2> &places)
+	{
+		std::vector<Point3> line;
+		for (size_t i = 0; i + 1 < places.size(); ++i)
+			AddGroundLine(line, places[i], places[i + 1]);
+		return line;
 	}
 
 	const TaxiGraph &GetGraph(const TrafficNetwork network)
