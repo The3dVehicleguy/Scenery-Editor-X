@@ -80,12 +80,13 @@ fetch fmt fmtlib/fmt 12.2.1 include
 fetch spdlog gabime/spdlog v1.17.0 include
 fetch portable-file-dialogs samhocevar/portable-file-dialogs 0.1.0
 fetch stb nothings/stb 2c980bb59875b0d32144a71867fbdebb2f77cd20
-# CMakeLists.txt takes xMath's main branch too. The commit it is at now is fetched, so that a copy from an earlier run
-# doesn't stay behind; without a network that copy is used.
-xmath_commit=$(git ls-remote https://github.com/The3dVehicleguy/xMath.git refs/heads/main 2>/dev/null | cut -f1) || true
-if [ -n "$xmath_commit" ] || [ ! -f "$DEPS/xmath.ref" ]; then
-	fetch xmath The3dVehicleguy/xMath "${xmath_commit:-main}"
+# The commit the editor is built with
+xmath_commit=$(sed -n 's/^SET(SEDX_XMATH_COMMIT \([0-9a-f]*\)).*/\1/p' CMakeLists.txt)
+if [ -z "$xmath_commit" ]; then
+	echo "CMakeLists.txt doesn't set SEDX_XMATH_COMMIT" >&2
+	exit 1
 fi
+fetch xmath The3dVehicleguy/xMath "$xmath_commit"
 
 # The Vulkan SDK's layout: volk/volk.h, vma/vk_mem_alloc.h, slang/slang.h
 mkdir -p "$WORK/sdk/volk" "$WORK/sdk/vma" "$WORK/sdk/slang"
