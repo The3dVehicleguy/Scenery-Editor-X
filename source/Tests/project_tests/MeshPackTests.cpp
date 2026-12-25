@@ -339,6 +339,49 @@ TEST_CASE("A mesh pack never replaces files that are there", "[mesh-pack]")
 	CHECK(CountFiles(pack) == files);
 }
 
+TEST_CASE("A large tile that is there is compared to its end", "[mesh-pack]")
+{
+	const Scratch scratch;
+	const fs::path source = MakeSourcePack(scratch.path), pack = scratch.path / "My Mesh";
+	constexpr size_t BLOCK = 1 << 20;		// The export compares that much at a time
+	DsfFile tile = MakeMesh();
+	DsfRaster raster;
+	raster.name = "elevation";
+	raster.version = 1;
+	raster.bytesPerPixel = 2;
+	raster.flags = 1;
+	raster.width = raster.height = 1201;
+	raster.values.assign(static_cast<size_t>(raster.width) * raster.height, 120.0f);
+	tile.rasterDefinitions = { raster.name };
+	tile.rasters.push_back(std::move(raster));
+	const bool wholeBlocks = GENERATE(false, true);
+	if (wholeBlocks)
+	{
+		std::vector<uint8_t> bytes;
+		tile.properties.emplace_back("padding", "x");
+		REQUIRE(WriteDsf(tile, bytes));
+		tile.properties.back().second.append(BLOCK - bytes.size() % BLOCK, 'x');
+	}
+	WriteTile(source / TILE, tile);
+	const size_t size = static_cast<size_t>(fs::file_size(source / TILE));
+	REQUIRE(size > 2 * BLOCK);
+	CHECK((size % BLOCK == 0) == wholeBlocks);
+
+	MeshPackReport report;
+	std::string error;
+	REQUIRE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
+	REQUIRE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
+	CHECK(report.written.empty());		// The same: it stays
+
+	const size_t changed = BLOCK * GENERATE(size_t{ 0 }, size_t{ 1 }, size_t{ 1000 });		// The first byte, one further on, the last
+	std::string other = ReadText(pack / TILE);
+	other[std::min(changed, size - 1)] ^= 1;
+	WriteText(pack / TILE, other);
+	CHECK_FALSE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
+	CHECK(error.find("other contents") != std::string::npos);
+	CHECK(ReadText(pack / TILE) == other);
+}
+
 TEST_CASE("Mesh pack exports that are refused", "[mesh-pack]")
 {
 	const Scratch scratch;
@@ -409,12 +452,15 @@ TEST_CASE("A mesh pack export that fails halfway takes back what it wrote", "[me
 	WriteText(pack / "objects", "a file where the folder has to go");
 	WriteText(pack / "notes.txt", "mine");
 	WriteText(source / ORTHO, "A\n800\nTERRAIN\n\nBASE_TEX_NOWRAP ../textures/47_-123.dds\nBORDER_TEX ../../Shared/border.png\n");	// One to copy, one to warn about
+	fs::permissions(source / "textures/47_-123.dds", fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write, fs::perm_options::remove);	// So is its copy
 	MeshPackReport report;
 	report.tile = "from the export before";
 	report.art = 7;
 	std::string error;
 	CHECK_FALSE(ExportMeshPack(source / TILE, pack, WithLibrary(), report, &error));
+	fs::permissions(source / "textures/47_-123.dds", fs::perms::owner_write, fs::perm_options::add);
 	CHECK_FALSE(error.empty());
+	CHECK(error.find("couldn't be removed") == std::string::npos);
 	CHECK(report.written.empty());		// Removed again
 	CHECK(report.warnings.empty());
 	CHECK(report.tile.empty());
@@ -655,6 +701,10 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	CHECK(registered(head + airports) == head + airports + mine);
 	CHECK(registered(head) == head + mine);
 	CHECK(registered(head + airports.substr(0, airports.size() - 1)) == head + airports + mine);
+	const std::string unknown = "SCENERY_PACKS Custom Scenery/zOrtho/\n# SCENERY_PACK Custom Scenery/zOrtho/\n\n";		// No pack's line: it stays as it is
+	CHECK(registered(head + unknown + airports + unknown + ortho) == head + unknown + airports + unknown + mine + ortho);
+	CHECK(registered(head + airports + unknown) == head + airports + mine + unknown);
+	CHECK(registered("I\r1000 Version\rSCENERY\r\rSCENERY_PACK Custom Scenery/zOrtho/\r") == "I\r1000 Version\rSCENERY\r\r\n" + mine + "SCENERY_PACK Custom Scenery/zOrtho/\r");
 	CHECK(registered(head + mine + airports + ortho) == head + mine + airports + ortho);	// Where the user put it
 	CHECK_FALSE(listing.added);
 	CHECK(clash(listing.hides) == "Airport+47-123");

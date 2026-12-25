@@ -85,7 +85,7 @@ namespace SceneryEditorX::ProjectFile
 	 * @param sourceFile The file it was read from, in its scenery pack.
 	 * @param packFolder The new pack's folder, usually <X-Plane 12>/Custom Scenery/<name>. Created as needed.
 	 * @param report What was made; empty when the export failed.
-	 * @return False with the reason: nothing was written, or what was written has been removed again.
+	 * @return False with the reason: nothing was written, or what was written has been removed again (the reason names what couldn't be).
 	 */
 	bool ExportMeshPack(const XPlane::DsfFile &tile, const std::filesystem::path &sourceFile, const std::filesystem::path &packFolder, const MeshPackOptions &options,
 		MeshPackReport &report, std::string *error = nullptr);

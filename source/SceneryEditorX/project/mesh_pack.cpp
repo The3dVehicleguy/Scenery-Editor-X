@@ -92,8 +92,18 @@ namespace SceneryEditorX::ProjectFile
 			std::error_code ec;
 			if (fs::file_size(path, ec) != bytes.size() || ec)
 				return false;
-			std::string existing;
-			return VFS::ReadFile(path, existing) && existing.size() == bytes.size() && std::memcmp(existing.data(), bytes.data(), bytes.size()) == 0;
+			std::ifstream file(path, std::ios::binary);
+			std::vector<char> block(1 << 20);		// A tile can take hundreds of megabytes, and is in memory twice already
+			for (size_t at = 0; file;)
+			{
+				const size_t read = ReadBlock(file, block);
+				if (read > bytes.size() - at || std::memcmp(block.data(), bytes.data() + at, read) != 0)
+					return false;
+				at += read;
+				if (read < block.size())
+					return file.eof() && at == bytes.size();
+			}
+			return false;
 		}
 
 		/** @brief True when a name is taken: a link whose target is missing (a drive that isn't connected) is there all the same, and stays. */
@@ -103,17 +113,50 @@ namespace SceneryEditorX::ProjectFile
 			return fs::exists(fs::symlink_status(path, ec));
 		}
 
-		/* @brief Removes the files and folders an export made, unless it got to the end. */
+		/** @brief Removes a file this export has written. */
+		bool RemoveMade(const fs::path &path, std::error_code &ec)
+		{
+			if (fs::remove(path, ec) || !ec)
+				return true;
+			// A copy is read-only when its source is, and Windows doesn't always remove those
+			std::error_code ignored;
+			fs::permissions(path, fs::perms::owner_write, fs::perm_options::add, ignored);
+			return fs::remove(path, ec) || !ec;
+		}
+
+		/** @brief Removes the files and folders an export made, unless it got to the end. Files that stay are named after the error. */
 		class Rollback
 		{
 		public:
+			explicit Rollback(std::string *error) : m_Error(error) {}
+			Rollback(const Rollback &) = delete;
+			Rollback &operator=(const Rollback &) = delete;
+
 			~Rollback()
 			{
 				if (m_Kept)
 					return;
-				std::error_code ec;
+				std::error_code ec, reason;
+				const fs::path *first = nullptr;
+				size_t left = 0;
 				for (const fs::path &path : m_Made)
-					fs::remove(path, ec);
+				{
+					if (RemoveMade(path, ec) || left++ > 0)
+						continue;
+					first = &path;
+					reason = ec;
+				}
+				if (first && m_Error)
+				{
+					try
+					{
+						*m_Error += "; " + VFS::ToUtf8(*first) + (left > 1 ? " and " + std::to_string(left - 1) + " more" : "") + " couldn't be removed again: " + reason.message();
+					}
+					catch (const std::exception &)
+					{
+						// Out of memory: what stopped the export matters more
+					}
+				}
 				for (auto it = m_Folders.rbegin(); it != m_Folders.rend(); ++it)
 					fs::remove(*it, ec);		// Only empty ones go
 			}
@@ -137,6 +180,7 @@ namespace SceneryEditorX::ProjectFile
 			void Keep() { m_Kept = true; }
 
 		private:
+			std::string *m_Error;
 			std::vector<fs::path> m_Made;
 			std::vector<fs::path> m_Folders;	// Parents first
 			bool m_Kept = false;
@@ -290,7 +334,7 @@ namespace SceneryEditorX::ProjectFile
 				needed += copies.back().bytes;
 			}
 
-			Rollback rollback;
+			Rollback rollback(error);
 			if (!rollback.MakeFolders(tileFile.parent_path(), error))
 				return false;
 			if (const fs::space_info space = fs::space(tileFile.parent_path(), ec); !ec && space.available < needed)

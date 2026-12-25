@@ -295,31 +295,6 @@ namespace SceneryEditorX::XPlane
 			return true;
 		}
 
-		/* @brief Where each entry's line starts in the list's text, in the entries' order, then where the last one ends. */
-		std::vector<size_t> FindPackLines(const std::string &text)
-		{
-			std::vector<size_t> lines;
-			size_t end = text.size();
-			for (size_t start = 0; start < text.size();)
-			{
-				const size_t next = std::min(text.find('\n', start), text.size() - 1) + 1;
-				const std::string_view line = std::string_view(text).substr(start, next - start);
-				const size_t first = line.find_first_not_of(" \t");
-				if (first != std::string_view::npos && line.substr(first).starts_with("SCENERY_PACK"))
-				{
-					const size_t value = line.find_first_of(" \t", first);
-					if (value != std::string_view::npos && line.find_first_not_of(" \t\r\n", value) != std::string_view::npos)
-					{
-						lines.push_back(start);
-						end = next;
-					}
-				}
-				start = next;
-			}
-			lines.push_back(end);
-			return lines;
-		}
-
 		/** @brief The tiles of a pack, "+40-130/+47-123.dsf", sorted. */
 		std::vector<fs::path> FindTiles(const fs::path &packageFolder)
 		{
@@ -414,13 +389,10 @@ namespace SceneryEditorX::XPlane
 		MeshPackListing found;		// All of it before the file changes
 		if (const std::optional<size_t> above = FindMeshPlace(list, FindTiles(packageFolder), known, found))
 		{
-			const std::vector<size_t> lines = FindPackLines(list.text);
-			if (lines.size() != list.entries.size() + 1)
-				return Fail(error, VFS::ToUtf8(list.file) + " has lines the editor doesn't understand");
-			size_t at = lines[*above];
+			size_t at = *above < list.entries.size() ? list.entries[*above].lineStart : list.entries.empty() ? list.text.size() : list.entries.back().lineEnd;
 			if (at > 0 && list.text[at - 1] != '\n')
 			{
-				// The last line has no end yet
+				// The last line has no end yet, or only a CR
 				const std::string newline = list.line.ends_with("\r\n") ? "\r\n" : "\n";
 				list.text.insert(at, newline);
 				at += newline.size();
