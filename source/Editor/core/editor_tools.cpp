@@ -39,6 +39,7 @@
 #include "editor_selection.h"
 #include "editor_commands.h"
 #include "editor_theme.h"
+#include "editor_traffic.h"
 #include "editor_visibility.h"
 #include "facade_tool.h"
 #include "node_tool.h"
@@ -767,6 +768,9 @@ namespace SceneryEditorX::EditorTools
 	bool GetFrameBox(ViewFraming::Box &box)
 	{
 		box = ViewFraming::Box();
+		// A problem picked in the TRAFFIC panel, until something else is selected
+		if (EditorTraffic::GetFrameBox(box))
+			return true;
 		// Working on nodes: the picked nodes, not the whole shape (a modeling package's vertex level)
 		std::vector<XPlane::Point2> nodes;
 		if (OnNodes(GetTool()) && NodeTool::GetSelectedNodePoints(nodes))

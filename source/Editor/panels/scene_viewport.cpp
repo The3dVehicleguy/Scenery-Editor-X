@@ -40,6 +40,7 @@
 #include <Editor/core/lighting_overlay.h>
 #include <Editor/core/lighting_workspace_ui.h>
 #include <Editor/core/node_tool.h>
+#include <Editor/core/traffic_overlay.h>
 #include <Editor/core/transform_tool.h>
 #include <Editor/core/viewport_menus.h>
 #include <Editor/core/viewport_view.h>
@@ -239,7 +240,10 @@ namespace SceneryEditorX
 					LightingWorkspaceUI::DrawViewportToolbar(m_Context, view);
 				}
 				else
+				{
+					TrafficOverlay::Draw(view, canvasHovered && !EditorTools::IsBusy());	// Under the gizmo, handles and hints
 					EditorTools::EndViewport(m_Context, view, canvasHovered, renderWidth, renderHeight);
+				}
 				DrawOverlay(camera, imageMin);
 				// While isolating: what is shown, and the way back
 				if (!lighting)

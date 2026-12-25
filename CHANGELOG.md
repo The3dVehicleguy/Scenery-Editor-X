@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **A tile's terrain as a custom mesh pack** (0.2.254.755, #146). The first step toward editing X-Plane 12's landscape:
+- **A tile's terrain as a custom mesh pack** (0.2.255.757, #146). The first step toward editing X-Plane 12's landscape:
   the editor can now write a base mesh, not only read one. `--export-mesh "<lat>;<lon>;<folder>"` finds the terrain
   X-Plane draws for a 1 x 1 degree tile and writes the whole tile, with its forests, beaches, roads, objects, raster
   layers and properties, as a scenery pack of its own, together with any terrain art the source pack keeps in its own
@@ -22,6 +22,20 @@ versions.
   are kept within about half an inch (13 mm) in place and a quarter inch (6 mm) in height, and corners at one place always stay
   together; a DSF read in part says so (`DsfFile::leftOut`) and isn't written; `FindDsfDifference` compares two DSFs;
   `project/mesh_pack.*`, `project/pack_art.*`, `xplane/xp_base_mesh.*`.
+- **Airport traffic checks, taxi route test and overlay** (0.2.255.756, the first part of #145). The new **TRAFFIC**
+  panel, docked next to AIRPORTS, finds what keeps X-Plane 12's AI aircraft and ground trucks from using the open
+  airport: taxi lines cut off from the rest, ending nowhere or crossing without a node, runways without a taxi line or a
+  way to the ramp, missing or misplaced active zones, ramp starts that can't reach a runway, block a taxi line or have
+  no room to push back, taxiways too narrow for the aircraft parked on them, winds and weather no flow takes, and truck
+  parking without a route. A click on a problem selects it and goes there; F frames it again. **TAXI ROUTE TEST** finds
+  the way between a ramp start and a runway for an aircraft size, with its length, taxiways and the runways it holds
+  short of. **TRAFFIC FLOW** shows the flow X-Plane picks for a wind, ceiling, visibility and time. The viewport can
+  draw it all: taxi lines colored by aircraft size, active zones, truck routes, the tested route and problem markers.
+  Nothing moves yet. New options `--traffic-overlay`, `--traffic-route` and `--traffic-problem`, and a manual chapter,
+  *Checking airport traffic*. The default panel layout has the new tab, so docked panels go back to their default places
+  once. For developers: `xplane/xp_taxi_graph.*`, `xp_traffic_flow.*` and `xp_traffic_checks.*` (std-only,
+  `XPlaneFormatTests` tag `[traffic]`), `Editor/core/editor_traffic.*` and `traffic_overlay.*`,
+  `Editor/panels/traffic_panel.*`; perf scope `Main: traffic overlay`.
 
 ### Changed
 
@@ -31,14 +45,14 @@ versions.
 
 ### Fixed
 
-- **Scenery pack exports copy all the art their art names** (0.2.254.755). An export now follows decal libraries
+- **Scenery pack exports copy all the art their art names** (0.2.255.757). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
   ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500
   more files found, and none lost.
-- **A damaged terrain tile no longer crashes the editor** (0.2.254.755). Opening an airport on a DSF whose point pool
+- **A damaged terrain tile no longer crashes the editor** (0.2.255.757). Opening an airport on a DSF whose point pool
   has no planes read from address zero, and a pool or road chain with a damaged count could ask for gigabytes of
   memory. The first is skipped and named as left out, the others are refused or cut to what the file holds.
-- **`--export-scenery` takes a relative folder from where the command is run** (0.2.254.755), as `--project` does, not
+- **`--export-scenery` takes a relative folder from where the command is run** (0.2.255.757), as `--project` does, not
   from the editor's own folder; and a folder with a slash at its end is recognized as being in Custom Scenery, so its
   pack is listed in `scenery_packs.ini`.
 - **Minimizing the editor no longer hangs it** (0.2.252.753). Once minimized, the editor stopped reading its window's

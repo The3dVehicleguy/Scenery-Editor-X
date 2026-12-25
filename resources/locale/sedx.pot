@@ -237,6 +237,10 @@ msgid "Track Library Folder..."
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
+msgid "Traffic"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
 msgid "Viewport"
 msgstr ""
 
@@ -1652,6 +1656,19 @@ msgstr ""
 msgid "The selected sign is locked: unlock it to write into it"
 msgstr ""
 
+#. Beside a taxi route in the viewport, where an aircraft waits before a runway: {} is the runway ("09/27")
+#: source/Editor/core/traffic_overlay.cpp
+#, python-brace-format
+msgid "Hold short {}"
+msgstr ""
+
+#: source/Editor/core/traffic_overlay.cpp
+#, python-brace-format
+msgid "and {} more"
+msgid_plural "and {} more"
+msgstr[0] ""
+msgstr[1] ""
+
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/properties_panel.cpp
@@ -2084,6 +2101,7 @@ msgid "UTC offset"
 msgstr ""
 
 #: source/Editor/panels/environment_panel.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Visibility"
 msgstr ""
 
@@ -2109,10 +2127,12 @@ msgid "Wetness builds while it rains and dries afterwards, instead of following 
 msgstr ""
 
 #: source/Editor/panels/environment_panel.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Wind from"
 msgstr ""
 
 #: source/Editor/panels/environment_panel.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Wind speed"
 msgstr ""
 
@@ -2623,6 +2643,7 @@ msgid "Delete"
 msgstr ""
 
 #: source/Editor/panels/lights_panel.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Direction"
 msgstr ""
 
@@ -2812,6 +2833,7 @@ msgstr ""
 #: source/Editor/panels/outliner_panel.cpp
 #: source/Editor/panels/project_panel.cpp
 #: source/Editor/panels/settings_panels.cpp
+#: source/Editor/panels/traffic_panel.cpp
 msgid "Show"
 msgstr ""
 
@@ -4938,6 +4960,209 @@ msgid_plural "and {} more problems"
 msgstr[0] ""
 msgstr[1] ""
 
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Active zones"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Aircraft size"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Along"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Arrival"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Arrivals"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Beside the taxi lines: where aircraft need a clearance because a runway is in use for arrivals or departures, or its ILS is"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Ceiling"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Choose..."
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Click to see it in the viewport; F frames it again"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Colored by the largest aircraft each line takes; arrows point along one-way lines, and runway lines are white"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Departure"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Departures"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Draw the airport's traffic setup over the viewport"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Flow in use"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Holds short of"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Magnetic, as the flows' rules are"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Needs taxi routes and a ramp start"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "No problems found"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "None for size {} aircraft"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "None takes this weather"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Open an airport to check its taxi routes, ramp starts, truck routes and traffic flows"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "PROBLEMS"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Problems"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Ramp start"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Route"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Runway"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Show in viewport"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "Size {} gets there"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "TAXI ROUTE TEST"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "TRAFFIC"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/traffic_panel.cpp
+msgid "TRAFFIC FLOW"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Take the ramp start selected in the viewport"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Taxi lines"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "The ramp start's"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "The ramp start's: {}"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "This airport has no taxi routes: X-Plane makes simple ones up from the runways and ramp starts."
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "This airport has no traffic flows: X-Plane makes its own"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Time (UTC)"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Truck routes"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+msgid "Unnamed taxi lines"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{:.0f} ft ({:.0f} m)"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{:.1f} mi ({:.1f} km)"
+msgstr ""
+
+#. An aircraft size (ICAO code letter) and the widest wings it allows
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} (wingspan up to {:.0f} ft)"
+msgstr ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} error"
+msgid_plural "{} errors"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{} warning"
+msgid_plural "{} warnings"
+msgstr[0] ""
+msgstr[1] ""
+
+#. A runway the traffic flow below uses: "27, in use"
+#: source/Editor/panels/traffic_panel.cpp
+#, python-brace-format
+msgid "{}, in use"
+msgstr ""
+
 #: source/Editor/panels/xplane_library_panel.cpp
 msgid "Also list scenery packages without a library.txt"
 msgstr ""
@@ -5168,4 +5393,100 @@ msgstr ""
 #: source/SceneryEditorX/renderer/ui/i18n_imgui.cpp
 msgctxt "imgui"
 msgid "Size column to fit"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Active zones far from their runway"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Gates with no room to push back"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Missing active zones"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Names of runways that don't exist"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "One-way taxi lines with no way out"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Ramp starts far from the taxi lines"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Ramp starts that block a taxi line"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Ramp starts with no taxi route to a runway"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Runway taxi lines off the runway"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Runway taxi lines that are too short"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Runways with no taxi route to the ramp"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Runways without a taxi line"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Taxi lines not connected to the rest"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Taxi lines that cross without a node"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Taxi lines that end away from ramp starts"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Taxi nodes on no taxi line"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Taxiways too narrow for a ramp start's aircraft"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Traffic flows without arrivals or departures"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Truck destinations without trucks"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Truck parking far from the truck routes"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Truck parking with no route to the ramp"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Truck routes across a runway"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Weather without a traffic flow"
+msgstr ""
+
+#: source/SceneryEditorX/xplane/xp_traffic_checks.cpp
+msgid "Winds without a traffic flow"
 msgstr ""
