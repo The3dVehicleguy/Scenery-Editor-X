@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Terrain edit areas, layers and overlays** (0.2.262.763, the second part of #146). The new **TERRAIN** panel changes
+- **Terrain edit areas, layers and overlays** (0.2.264.765, the second part of #146). The new **TERRAIN** panel changes
   X-Plane 12's ground: draw an edit area in the viewport (or take a square around a place, or a whole tile), and the
   editor loads the terrain there, in scenery projects without an airport too. Inside it the ground can be raised,
   lowered or leveled, with a blend along the outline. The changes are kept in the project as layers on top of the tile
@@ -56,9 +56,9 @@ versions.
 
 ### Changed
 
-- **A damaged project file can't end the editor** (0.2.262.763): a number no type holds, or more data than there is
+- **A damaged project file can't end the editor** (0.2.264.765): a number no type holds, or more data than there is
   memory for, is reported like any other error.
-- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.262.763) instead of up to a second: only the
+- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.264.765) instead of up to a second: only the
   start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
 - **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
   formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
@@ -68,10 +68,10 @@ versions.
 
 ### Fixed
 
-- **Ground, pavement and lines no longer flash white** (0.2.262.763) for a moment after a load or an edit. Each new
+- **Ground, pavement and lines no longer flash white** (0.2.264.765) for a moment after a load or an edit. Each new
   material got its place in the renderer's table after the frame's draws had noted it, so its first frame was drawn with
   another material.
-- **A compressed terrain tile that fails its checksum is reported** (0.2.262.763) instead of being shown damaged.
+- **A compressed terrain tile that fails its checksum is reported** (0.2.264.765) instead of being shown damaged.
 - **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.261.762). Only MSVC had been
   building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
   X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or
