@@ -45,8 +45,8 @@ namespace SceneryEditorX::XPlane
 	{
 		if (m_Kept.empty())
 			return step == 0;
-		const size_t nearest = std::min(static_cast<size_t>(step / KEPT_EVERY), m_Kept.size() - 1);
-		if (step < m_Run.GetSteps() || nearest * KEPT_EVERY > m_Run.GetSteps())
+		const size_t nearest = std::min(static_cast<size_t>(step / m_KeptEvery), m_Kept.size() - 1);
+		if (step < m_Run.GetSteps() || nearest * m_KeptEvery > m_Run.GetSteps())
 		{
 			// What was kept at the airport as it was before an edit goes on at the one there is now, and so does all after it
 			TrafficSimulation kept = m_Kept[nearest];
@@ -68,14 +68,24 @@ namespace SceneryEditorX::XPlane
 		if (m_Kept.empty())
 			return;
 		m_Run.ChangeAirport(airport, projection);
-		m_Kept.resize(std::min(m_Kept.size(), static_cast<size_t>(m_Run.GetSteps() / KEPT_EVERY) + 1));		// What comes after now is different
+		m_Kept.resize(std::min(m_Kept.size(), static_cast<size_t>(m_Run.GetSteps() / m_KeptEvery) + 1));		// What comes after now is different
 	}
 
 	void TrafficTimeline::Step()
 	{
 		m_Run.Step();
 		m_End = std::max(m_End, m_Run.GetSteps());
-		if (m_Run.GetSteps() == m_Kept.size() * KEPT_EVERY)
+		if (m_Run.GetSteps() != m_Kept.size() * m_KeptEvery)
+			return;
+		if (m_Kept.size() == MOST_KEPT)
+		{
+			// Every other one goes, and the next is due when twice as many steps are over
+			for (size_t i = 1; 2 * i < m_Kept.size(); ++i)
+				m_Kept[i] = std::move(m_Kept[2 * i]);
+			m_Kept.resize((m_Kept.size() + 1) / 2);
+			m_KeptEvery *= 2;
+		}
+		if (m_Run.GetSteps() == m_Kept.size() * m_KeptEvery)
 			m_Kept.push_back(m_Run);
 	}
 

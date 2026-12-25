@@ -131,6 +131,8 @@ namespace SceneryEditorX::XPlane
 	{
 		uint32_t edge = 0;
 		bool forward = true;				// Along the edge's from -> to
+
+		bool operator==(const TaxiRouteStep &) const = default;
 	};
 
 	/** @brief Which way a route may leave the place it starts from, along the edge that place is on. */

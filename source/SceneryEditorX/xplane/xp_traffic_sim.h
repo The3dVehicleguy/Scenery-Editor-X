@@ -98,6 +98,7 @@ namespace SceneryEditorX::XPlane
 
 	/** @brief The types an airport's traffic is made of, largest first. */
 	const std::vector<AircraftType> &GetTrafficAircraftTypes();
+	/** @param type One of GetTrafficAircraftTypes(). */
 	AircraftShape GetAircraftShape(const AircraftType &type);
 
 	/** @brief True when a ramp start takes an aircraft: its size and its kind. */

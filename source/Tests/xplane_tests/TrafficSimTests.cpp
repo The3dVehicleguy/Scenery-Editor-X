@@ -931,6 +931,116 @@ TEST_CASE("A timeline shows a run at any time", "[xplane][traffic]")
 		CHECK(timeline.GetRun().GetFingerprint() == earlier.GetFingerprint());
 		CHECK(timeline.GetEnd() == 6000);
 	}
+	SECTION("with an airport that is edited again and again, and moved back in between")
+	{
+		const AptAirport first = field.airport;
+		field.Remove(field.laneIn);
+		const AptAirport second = field.airport;
+		// What it shows is always the run as it was up to there, going on at the airport of the moment
+		const auto expect = [&](const std::vector<std::pair<uint64_t, const AptAirport *>> &edits, const uint64_t step)
+		{
+			TrafficSimulation simulation = start;
+			for (const auto &[at, airport] : edits)
+			{
+				while (simulation.GetSteps() < at)
+					simulation.Step();
+				simulation.ChangeAirport(*airport, field.projection);
+			}
+			while (simulation.GetSteps() < step)
+				simulation.Step();
+			return simulation.GetFingerprint();
+		};
+		timeline.ChangeAirport(second, field.projection);
+		REQUIRE(timeline.MoveTo(5300, ALL));
+		CHECK(timeline.GetRun().GetFingerprint() == expect({ { 5000, &second } }, 5300));
+		timeline.ChangeAirport(first, field.projection);
+		REQUIRE(timeline.MoveTo(5500, ALL));
+		CHECK(timeline.GetRun().GetFingerprint() == expect({ { 5000, &second }, { 5300, &first } }, 5500));
+		// Back to before both edits: from a copy that is two airports behind
+		REQUIRE(timeline.MoveTo(3600, ALL));
+		CHECK(timeline.GetRun().GetFingerprint() == expect({ { 3600, &first } }, 3600));
+		timeline.ChangeAirport(second, field.projection);
+		REQUIRE(timeline.MoveTo(4000, ALL));
+		CHECK(timeline.GetRun().GetFingerprint() == expect({ { 3600, &first }, { 3600, &second } }, 4000));
+		// Further back, on past where it was edited, and back once more
+		REQUIRE(timeline.MoveTo(1200, ALL));
+		REQUIRE(timeline.MoveTo(5000, ALL));
+		CHECK(timeline.GetRun().GetFingerprint() == expect({ { 1200, &second } }, 5000));
+		REQUIRE(timeline.MoveTo(2400, ALL));
+		CHECK(timeline.GetRun().GetFingerprint() == expect({ { 1200, &second } }, 2400));
+	}
+}
+
+TEST_CASE("A timeline keeps a limited number of copies, however long the run", "[xplane][traffic]")
+{
+	BusyField field;
+	const TrafficSimulation start(field.airport, field.projection, Only(12, 12));
+	constexpr uint32_t ALL = 1000000;
+	constexpr uint64_t END = 3 * TrafficTimeline::MOST_KEPT * TrafficTimeline::KEPT_EVERY + 100;
+	TrafficTimeline timeline(start);
+	REQUIRE(timeline.MoveTo(END, ALL));
+
+	// Without steps to work out it goes no further than the copy before
+	std::vector<uint64_t> kept;
+	for (uint64_t step = 0; step < END; step += TrafficTimeline::KEPT_EVERY)
+	{
+		(void)timeline.MoveTo(step, 0);
+		CHECK(timeline.GetRun().GetSteps() <= step);
+		if (kept.empty() || kept.back() != timeline.GetRun().GetSteps())
+			kept.push_back(timeline.GetRun().GetSteps());
+	}
+	CHECK(kept.size() <= TrafficTimeline::MOST_KEPT);
+	CHECK(kept.size() > TrafficTimeline::MOST_KEPT / 2);
+	CHECK(kept.front() == 0);
+	for (size_t i = 1; i < kept.size(); ++i)
+		REQUIRE(kept[i] - kept[i - 1] == kept[1]);		// Evenly over all of it
+	CHECK(timeline.GetEnd() == END);
+
+	// Everywhere it is still the same run
+	TrafficSimulation simulation = start;
+	for (const uint64_t step : { uint64_t(100), 2 * kept[1] + 7, END / 2, END })
+	{
+		CAPTURE(step);
+		while (simulation.GetSteps() < step)
+			simulation.Step();
+		REQUIRE(timeline.MoveTo(step, ALL));
+		CHECK(timeline.GetRun().GetFingerprint() == simulation.GetFingerprint());
+	}
+	REQUIRE(timeline.MoveTo(1000, ALL));
+	REQUIRE(timeline.MoveTo(END + 500, ALL));
+	while (simulation.GetSteps() < END + 500)
+		simulation.Step();
+	CHECK(timeline.GetRun().GetFingerprint() == simulation.GetFingerprint());
+}
+
+TEST_CASE("An aircraft that waits keeps its way while that stays the same", "[xplane][traffic]")
+{
+	// More than the runway takes, and nobody comes the other way: all that changes is whose turn it is
+	BusyField field;
+	TrafficSimulation simulation(field.airport, field.projection, Only(0, 60));
+	struct Seen
+	{
+		std::shared_ptr<const TrafficPlan> plan;
+		std::string runway;
+		uint32_t longest = 0;
+	};
+	std::map<uint32_t, Seen> seen;
+	uint32_t longest = 0;
+	for (int i = 0; i < 2 * 14400; ++i)
+	{
+		simulation.Step();
+		for (const TrafficAircraft &aircraft : simulation.GetAircraft())
+		{
+			if (aircraft.phase != TrafficPhase::Parked || !aircraft.departing || !aircraft.plan)
+				continue;
+			Seen &last = seen[aircraft.id];
+			if (last.plan && last.runway == aircraft.runway)
+				REQUIRE(last.plan == aircraft.plan);
+			last = { aircraft.plan, aircraft.runway, 0 };
+			longest = std::max(longest, aircraft.waitedSteps);
+		}
+	}
+	CHECK(longest > 2 * 60 * TrafficSimulation::STEPS_PER_SECOND);		// It looked for a way more than once
 }
 
 TEST_CASE("A run plays at any speed", "[xplane][traffic]")

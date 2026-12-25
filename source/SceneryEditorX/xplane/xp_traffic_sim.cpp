@@ -30,6 +30,7 @@
  */
 #include "xp_traffic_sim.h"
 #include <algorithm>
+#include <cassert>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -122,7 +123,8 @@ namespace SceneryEditorX::XPlane
 				if (data.type == type)
 					return data;
 			}
-			return TYPES[5];
+			assert(false && "Not one of GetTrafficAircraftTypes()");
+			return TYPES[5];		// A narrow-body's
 		}
 
 		int64_t Millimeters(const double meters)
@@ -222,6 +224,8 @@ namespace SceneryEditorX::XPlane
 			int64_t clear = 0;				// Where the runway is behind
 			int64_t steps = 0;				// It takes from a stop at the line until the runway is free again
 			bool crossing = true;
+
+			bool operator==(const Pass &) const = default;
 		};
 
 		uint32_t runway = TAXI_NONE;
@@ -247,6 +251,8 @@ namespace SceneryEditorX::XPlane
 		int64_t runwayPassed = 0;
 		int64_t start = 0;					// Along the path: where an aircraft that was on its way already goes on
 		bool stranded = false;				// It stops at the path's end until there is a way on
+
+		bool operator==(const TrafficPlan &) const = default;
 
 		/** @brief Where a step starts. */
 		[[nodiscard]] int64_t StartOf(const uint32_t step) const { return step == 0 ? taxiStart : stepEnds[step - 1]; }
@@ -1814,7 +1820,9 @@ namespace SceneryEditorX::XPlane
 
 		static void SetPlan(TrafficAircraft &aircraft, std::shared_ptr<const TrafficPlan> plan)
 		{
-			aircraft.plan = std::move(plan);
+			// One that waits looks for a way every minute: while that is the same, all copies of the run share the plan
+			if (!aircraft.plan || !plan || *aircraft.plan != *plan)
+				aircraft.plan = std::move(plan);
 			aircraft.along = aircraft.previousAlong = 0;
 			aircraft.claimed = aircraft.reserved = aircraft.passed = aircraft.nextRunway = 0;
 			aircraft.clearances.clear();

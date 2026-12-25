@@ -94,6 +94,8 @@ namespace SceneryEditorX::XPlane
 		 */
 		[[nodiscard]] double GetHeading(int64_t along, int64_t wheelbase) const;
 
+		bool operator==(const TrafficPath &) const = default;
+
 	private:
 		std::vector<TrafficPoint> m_Points;
 		std::vector<int64_t> m_Alongs;
