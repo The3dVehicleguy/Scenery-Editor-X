@@ -645,4 +645,57 @@ TEST_CASE("Problems come in the order of the checks", "[xplane][traffic]")
 	CHECK(problems[2].check == TrafficCheck::FlowWindGap);
 }
 
+TEST_CASE("A problem is found again after an edit renumbers the airport", "[xplane][traffic]")
+{
+	const auto problem = [](const std::string &message, const std::vector<Point2> &points)
+	{
+		TrafficProblem made;
+		made.message = message;
+		made.points = points;
+		return made;
+	};
+	const std::vector<TrafficProblem> problems = { problem("Ramp start A1 is far away", { { 0, 0 } }), problem("Ramp start A1 is far away", { { 800, 100 } }), problem("Flow 1 is empty", {}) };
+
+	SECTION("by its place when others say the same")
+	{
+		CHECK(FindSameProblem(problems, problem("Ramp start A1 is far away", { { 0, 0 } })) == 0);
+		CHECK(FindSameProblem(problems, problem("Ramp start A1 is far away", { { 800, 100 } })) == 1);
+		CHECK(FindSameProblem(problems, problem("Ramp start A1 is far away", { { 790, 130 } })) == 1);		// Moved a little by the edit
+	}
+	SECTION("by its words when it has no place, or lost it")
+	{
+		CHECK(FindSameProblem(problems, problem("Flow 1 is empty", {})) == 2);
+		CHECK(FindSameProblem(problems, problem("Ramp start A1 is far away", {})) == 0);
+		CHECK(FindSameProblem(problems, problem("Flow 1 is empty", { { 5, 5 } })) == 2);
+	}
+	SECTION("not when nothing says the same")
+	{
+		CHECK(FindSameProblem(problems, problem("Ramp start A2 is far away", { { 0, 0 } })) == -1);
+		CHECK(FindSameProblem({}, problems[0]) == -1);
+	}
+	SECTION("at an airport with two gates of one name")
+	{
+		CompleteField field;
+		field.Ramp("Twin", 1000, 3000, 0.0f);
+		field.Ramp("Twin", 2000, 3000, 0.0f);
+		const auto twins = [](const std::vector<TrafficProblem> &all)
+		{
+			std::vector<int> found;
+			for (size_t i = 0; i < all.size(); ++i)
+				if (all[i].check == TrafficCheck::RampFar)
+					found.push_back(static_cast<int>(i));
+			return found;
+		};
+		const std::vector<TrafficProblem> before = field.Check();
+		REQUIRE(twins(before).size() == 2);
+		const TrafficProblem picked = before[static_cast<size_t>(twins(before)[1])];
+		CHECK(picked.message == before[static_cast<size_t>(twins(before)[0])].message);
+
+		field.airport.startups.erase(field.airport.startups.begin());		// Every ramp start gets another number
+		const std::vector<TrafficProblem> after = field.Check();
+		REQUIRE(twins(after).size() == 2);
+		CHECK(FindSameProblem(after, picked) == twins(after)[1]);
+	}
+}
+
 // -------------------------------------------------------

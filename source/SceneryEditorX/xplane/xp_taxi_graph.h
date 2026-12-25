@@ -239,6 +239,9 @@ namespace SceneryEditorX::XPlane
 		/**
 		 * @brief The shortest route between two places that follows one-way edges and the aircraft's size, and taxis along
 		 * a runway only when it is cleared. Crossing a runway's active zone is allowed, holding short of it first.
+		 * @note A start or an end part way along an edge the aircraft may not use (too narrow, or a runway that isn't
+		 * cleared) has no route, however close the next node is: standing on a node is fine. FindNearest and FindWithin
+		 * give places on edges of the aircraft's size only.
 		 */
 		[[nodiscard]] TaxiRoute FindRoute(const TaxiRouteRequest &request) const;
 

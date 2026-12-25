@@ -643,6 +643,7 @@ namespace SceneryEditorX
 		return dirtyFlag;
 	}
 	void Window::WaitEvents() { SDL_WaitEvent(nullptr); }
+	void Window::WaitForEvent(const std::chrono::milliseconds timeout) { SDL_WaitEventTimeout(nullptr, static_cast<Sint32>(timeout.count())); }
 	float Window::GetDeltaTime() { return deltaTime; }
 	bool Window::GetShouldClose() { return shouldClose; }
 	float Window::GetDeltaScroll() { return deltaScroll; }
@@ -687,6 +688,18 @@ namespace SceneryEditorX
 		event.type = SDL_EVENT_WINDOW_MINIMIZED;
 		event.window.windowID = SDL_GetWindowID(s_Window);
 		SDL_PushEvent(&event);
+	}
+
+	void Window::BringToFront()
+	{
+		SEDX_CORE_ASSERT(s_Window, "Window is not initialized");
+
+		if (IsMinimized())
+			SDL_RestoreWindow(s_Window);	// SDL sends the restored event itself
+
+		// Wayland has no way to take a minimize back, and SDL hears there only of those the editor asked for itself. The
+		// raise is a request to the compositor, which shows the window or marks it as wanting attention
+		SDL_RaiseWindow(s_Window);
 	}
 
 	void Window::Show()

@@ -207,6 +207,16 @@ namespace SceneryEditorX
 		static bool BeginFrame();
 
 		/**
+		 * @brief Take the place of a frame that isn't rendered (minimized, or no size to render at).
+		 *
+		 * The UI's frames go on meanwhile (a detached panel, the minimized editor's frame a second), and the UI frees its
+		 * image descriptors by counting them (IMAGE_DESCRIPTOR_LIFETIME in ui_impl.cpp). So a skipped frame waits for its
+		 * frame fence and submits it again, as a rendered one does, and no frame gets further ahead of the GPU than
+		 * MAX_FRAMES_IN_FLIGHT. Called by BeginFrame() on the render thread.
+		 */
+		static void SkipFrame();
+
+		/**
 		 * @brief End command buffer recording for the current frame.
 		 * 
 		 * Finalizes command buffer recording and transitions swapchain image

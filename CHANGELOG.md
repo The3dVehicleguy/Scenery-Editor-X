@@ -22,7 +22,7 @@ versions.
   `--traffic-wind` and `--traffic-aircraft`. For developers: `xplane/xp_traffic_path.*`, `xp_traffic_sim.*` and
   `xp_traffic_timeline.*` (std-only, tag `[traffic]`), `Editor/core/traffic_player.*` and `traffic_models.*`; perf scope
   `Main: traffic run`; `--traffic-selftest` plays a run, clicks an aircraft and edits the airport under it.
-- **Airport traffic checks, taxi route test and overlay** (0.2.249.750, the first part of #145). The new **TRAFFIC**
+- **Airport traffic checks, taxi route test and overlay** (0.2.255.756, the first part of #145). The new **TRAFFIC**
   panel, docked next to AIRPORTS, finds what keeps X-Plane 12's AI aircraft and ground trucks from using the open
   airport: taxi lines cut off from the rest, ending nowhere or crossing without a node, runways without a taxi line or a
   way to the ramp, missing or misplaced active zones, ramp starts that can't reach a runway, block a taxi line or have
@@ -37,8 +37,23 @@ versions.
   `XPlaneFormatTests` tag `[traffic]`), `Editor/core/editor_traffic.*` and `traffic_overlay.*`,
   `Editor/panels/traffic_panel.*`; perf scope `Main: traffic overlay`.
 
+### Changed
+
+- **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
+  372 commits after the one of 2026-11-27 used before. SDL opens the editor's windows and reads the mouse, the keyboard
+  and the clipboard; this brings its fixes for Windows, X11, Wayland and macOS.
+
 ### Fixed
 
+- **Minimizing the editor no longer hangs it** (0.2.252.753). Once minimized, the editor stopped reading its window's
+  events, so it never learned that it was restored or closed: the window couldn't be brought back, it kept a processor
+  core busy, and only ending the process helped. It now reads events all the time and sleeps between them while
+  minimized. One frame a second still runs, so autosave, an airport that is loading, Scenery Gateway transfers and the
+  update check carry on, more slowly. A panel dragged out into its own window keeps working at full speed while the main
+  window is minimized; the 3D view in such a window stands still until the main window is back. Closing the minimized
+  editor from the taskbar with unsaved light edits brings the window back, so its question can be seen. For developers:
+  `FramePacing::GetEventWait()` (`core/application/frame_pacing.h`, std-only, `EnvironmentTests` tag `[frame-pacing]`),
+  `Window::WaitForEvent()`, `Window::BringToFront()`.
 - **The render thread's shutdown no longer depends on its caller, and long thread names stay on macOS** (0.2.245.746).
   `RenderThread::Terminate()` now waits for the frame in flight before it sends the last frame: a frame handed over
   while another was still being drawn would have been lost, and the editor would have hung on its way out. The
