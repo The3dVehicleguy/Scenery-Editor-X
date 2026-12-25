@@ -80,8 +80,12 @@ fetch fmt fmtlib/fmt 12.2.1 include
 fetch spdlog gabime/spdlog v1.17.0 include
 fetch portable-file-dialogs samhocevar/portable-file-dialogs 0.1.0
 fetch stb nothings/stb 2c980bb59875b0d32144a71867fbdebb2f77cd20
-# CMakeLists.txt takes xMath's main branch too, and patches it the same way
-fetch xmath The3dVehicleguy/xMath main
+# CMakeLists.txt takes xMath's main branch too, and patches it the same way. The commit it is at now is fetched, so that
+# a copy from an earlier run doesn't stay behind; without a network that copy is used.
+xmath_commit=$(git ls-remote https://github.com/The3dVehicleguy/xMath.git refs/heads/main 2>/dev/null | cut -f1) || true
+if [ -n "$xmath_commit" ] || [ ! -f "$DEPS/xmath.ref" ]; then
+	fetch xmath The3dVehicleguy/xMath "${xmath_commit:-main}"
+fi
 cmake -DXMATH_DIR="$DEPS/xmath" -P cmake/patch_xmath.cmake
 
 # The Vulkan SDK's layout: volk/volk.h, vma/vk_mem_alloc.h, slang/slang.h
@@ -109,8 +113,8 @@ if [ "$COMPILER" = gcc ]; then
 fi
 
 case "$PLATFORM" in
-	linux) SKIP='/platform/(windows/(context|entrypoint)|mac/)|/imgui_impl_win32\.' ;;
-	macos) SKIP='/platform/(windows/(context|entrypoint)|linux/)|/imgui_impl_win32\.' ;;
+	linux) SKIP='/platform/(windows|mac)/|/imgui_impl_win32[.]' ;;
+	macos) SKIP='/platform/(windows|linux)/|/imgui_impl_win32[.]' ;;
 	windows) SKIP='^$' ;;
 esac
 
@@ -118,8 +122,10 @@ esac
 list_sources() {
 	local folder=$1
 	shift
-	# A font tool of Dear ImGui's that is a program of its own isn't in the build
-	find "$SOURCE/$folder" -name '*.cpp' | grep -vE "$SKIP" | grep -v '/binary_to_compressed_c\.cpp$' | sort |
+	# The one Windows platform source every platform builds is crash_diagnostics. A font tool of Dear ImGui's that is a
+	# program of its own isn't in the build
+	find "$SOURCE/$folder" -name '*.cpp' | awk -v skip="$SKIP" '/\/platform\/windows\/crash_diagnostics[.]/ || $0 !~ skip' |
+		grep -v '/binary_to_compressed_c\.cpp$' | sort |
 		if [ $# -gt 0 ]; then grep -F "$(printf '%s\n' "$@")" || true; else cat; fi
 }
 
