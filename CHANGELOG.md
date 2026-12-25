@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **A tile's terrain as a custom mesh pack** (0.2.255.757, #146). The first step toward editing X-Plane 12's landscape:
+- **A tile's terrain as a custom mesh pack** (0.2.265.766, #146). The first step toward editing X-Plane 12's landscape:
   the editor can now write a base mesh, not only read one. `--export-mesh "<lat>;<lon>;<folder>"` finds the terrain
   X-Plane draws for a 1 x 1 degree tile and writes the whole tile, with its forests, beaches, roads, objects, raster
   layers and properties, as a scenery pack of its own, together with any terrain art the source pack keeps in its own
@@ -39,22 +39,32 @@ versions.
 
 ### Changed
 
+- **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
+  formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
   372 commits after the one of 2026-11-27 used before. SDL opens the editor's windows and reads the mouse, the keyboard
   and the clipboard; this brings its fixes for Windows, X11, Wayland and macOS.
 
 ### Fixed
 
-- **Scenery pack exports copy all the art their art names** (0.2.255.757). An export now follows decal libraries
+- **Scenery pack exports copy all the art their art names** (0.2.265.766). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
   ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500
   more files found, and none lost.
-- **A damaged terrain tile no longer crashes the editor** (0.2.255.757). Opening an airport on a DSF whose point pool
+- **A damaged terrain tile no longer crashes the editor** (0.2.265.766). Opening an airport on a DSF whose point pool
   has no planes read from address zero, and a pool or road chain with a damaged count could ask for gigabytes of
   memory. The first is skipped and named as left out, the others are refused or cut to what the file holds.
-- **`--export-scenery` takes a relative folder from where the command is run** (0.2.255.757), as `--project` does, not
+- **`--export-scenery` takes a relative folder from where the command is run** (0.2.265.766), as `--project` does, not
   from the editor's own folder; and a folder with a slash at its end is recognized as being in Custom Scenery, so its
   pack is listed in `scenery_packs.ini`.
+- **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.261.762). Only MSVC had been
+  building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
+  X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or
+  Wayland), the log's header describes the computer on Linux and macOS, the Steam search looks in their usual folders,
+  and only Windows builds link Windows' libraries. Nothing changes on Windows. The Linux and macOS editors haven't been
+  linked or started yet. For developers: `scripts/ci/editor_syntax_check.sh` and the **Editor syntax** workflow check
+  every source with g++ on Linux and Apple clang on macOS; `cmake/patch_xmath.cmake` patches xMath when it is fetched;
+  `SEDX_VERSION` now has 16 bits for each part, as patch numbers have passed 255.
 - **Minimizing the editor no longer hangs it** (0.2.252.753). Once minimized, the editor stopped reading its window's
   events, so it never learned that it was restored or closed: the window couldn't be brought back, it kept a processor
   core busy, and only ending the process helped. It now reads events all the time and sleeps between them while

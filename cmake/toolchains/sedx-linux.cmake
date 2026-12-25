@@ -42,12 +42,8 @@ ADD_COMPILE_OPTIONS(
     $<$<COMPILE_LANG_AND_ID:CXX,Clang,GNU>:-Wpedantic>
 )
 
-SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -DVK_USE_PLATFORM_WAYLAND_KHR")
-
-ADD_COMPILE_DEFINITIONS(
-    SEDX_PLATFORM_LINUX
-    VK_USE_PLATFORM_XLIB_KHR
-)
+# No VK_USE_PLATFORM_XLIB_KHR / _WAYLAND_KHR: SDL creates the surfaces, and X11's macros break our names
+ADD_COMPILE_DEFINITIONS(SEDX_PLATFORM_LINUX)
 
 # Attempt to copy Vulkan layer settings from typical user location
 SET(_vk_cfg_src "$ENV{HOME}/.local/share/vulkan/settings.d/vk_layer_settings.txt")

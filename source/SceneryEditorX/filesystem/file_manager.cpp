@@ -32,7 +32,9 @@
 #include "file_system.h"
 #include "vfs.h"
 #include <codecvt>
-#include <commdlg.h>
+#ifdef SEDX_PLATFORM_WINDOWS
+	#include <commdlg.h>
+#endif
 #include <SDL3/SDL_misc.h>
 #include <SDL3/SDL_process.h>
 #include <SceneryEditorX/asset/asset_extensions.h>

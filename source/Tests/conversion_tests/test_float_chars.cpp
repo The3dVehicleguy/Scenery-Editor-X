@@ -10,7 +10,7 @@
 
 /**
  * FloatChars (utils/float_chars.h): std::from_chars / std::to_chars for float and double, with a fallback where Apple's
- * libc++ doesn't have them for the macOS 13.0 deployment target. Where the standard functions exist, the fallback is
+ * libc++ doesn't have them for the deployment target (from_chars, for macOS 13.3). Where the standard functions exist, the fallback is
  * compared with them character for character; everywhere (macOS included) the public functions are checked against
  * known text and read back what they write.
  */

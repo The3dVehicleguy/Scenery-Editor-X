@@ -44,7 +44,11 @@ namespace SceneryEditorX
 		{
 			const std::time_t seconds = spdlog::log_clock::to_time_t(time);
 			std::tm local{};
+#ifdef _WIN32
 			localtime_s(&local, &seconds);
+#else
+			localtime_r(&seconds, &local);
+#endif
 
 			char buffer[16];
 			std::strftime(buffer, sizeof(buffer), "%H:%M:%S", &local);
