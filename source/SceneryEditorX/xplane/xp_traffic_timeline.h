@@ -56,7 +56,7 @@ namespace SceneryEditorX::XPlane
 		/** @brief The run where the timeline is now. */
 		[[nodiscard]] const TrafficSimulation &GetRun() const { return m_Run; }
 
-		/** @brief The latest step the run has been to. */
+		/** @brief The latest step the run has been to. An edit leaves it: a slider that ends there stays as long as it was. */
 		[[nodiscard]] uint64_t GetEnd() const { return m_End; }
 
 		/**
@@ -66,7 +66,11 @@ namespace SceneryEditorX::XPlane
 		 */
 		bool MoveTo(uint64_t step, uint32_t most);
 
-		/** @brief Goes on from now at an airport that was edited. Moving back shows what was, going on from there at the airport as it is now. */
+		/**
+		 * @brief Goes on from now at an airport that was edited. Moving back shows what was, going on from there at the
+		 * airport as it is now. Copies from later on are dropped: they show the airport as it was, so moving there again
+		 * works it out anew.
+		 */
 		void ChangeAirport(const AptAirport &airport, const GeoProjection &projection);
 
 	private:

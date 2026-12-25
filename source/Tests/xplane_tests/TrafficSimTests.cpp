@@ -903,6 +903,7 @@ TEST_CASE("A timeline shows a run at any time", "[xplane][traffic]")
 		edited.ChangeAirport(field.airport, field.projection);
 		timeline.ChangeAirport(field.airport, field.projection);
 		CHECK(timeline.GetRun().GetFingerprint() == edited.GetFingerprint());
+		CHECK(timeline.GetEnd() == 5000);
 		// What was before is as it was...
 		REQUIRE(timeline.MoveTo(2400, ALL));
 		TrafficSimulation earlier = start;
@@ -918,8 +919,10 @@ TEST_CASE("A timeline shows a run at any time", "[xplane][traffic]")
 		earlier.ChangeAirport(field.airport, field.projection);
 		while (earlier.GetSteps() < 6000)
 			earlier.Step();
+		CHECK(timeline.GetEnd() == 5000);		// Moving back and going on from there doesn't change it either
 		REQUIRE(timeline.MoveTo(6000, ALL));
 		CHECK(timeline.GetRun().GetFingerprint() == earlier.GetFingerprint());
+		CHECK(timeline.GetEnd() == 6000);
 	}
 }
 
