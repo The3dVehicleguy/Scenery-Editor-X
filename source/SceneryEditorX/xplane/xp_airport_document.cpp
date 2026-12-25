@@ -33,7 +33,7 @@
 #include "xp_text.h"
 #include <algorithm>
 #include <fstream>
-#include <map>
+#include <iterator>
 #include <optional>
 
 // -------------------------------------------------------
@@ -319,9 +319,91 @@ namespace SceneryEditorX::XPlane
 			lines.push_back(end);
 			return lines;
 		}
+
+		/** @brief The tiles of a pack, "+40-130/+47-123.dsf", sorted. */
+		std::vector<fs::path> FindTiles(const fs::path &packageFolder)
+		{
+			std::vector<fs::path> tiles;
+			std::error_code ec;
+			const fs::path navData = packageFolder / "Earth nav data";
+			for (fs::recursive_directory_iterator it(navData, ec), end; !ec && it != end; it.increment(ec))
+			{
+				if (it->path().extension() == ".dsf")
+					tiles.push_back(it->path().lexically_relative(navData));
+			}
+			std::ranges::sort(tiles);
+			return tiles;
+		}
+
+		/** @brief Whether a tile is an overlay, read when it isn't known yet. */
+		std::optional<bool> GetTileKind(const fs::path &file, TileKinds &known)
+		{
+			const auto [it, added] = known.try_emplace(file);
+			if (bool overlay = false; added && ReadIsOverlay(file, overlay))
+				it->second = overlay;
+			return it->second;
+		}
+
+		/**
+		 * @brief Finds where a mesh pack goes in the list, and which packs it hides or is hidden by there. Changes nothing.
+		 * @param known The tiles read so far; the ones the answer depends on are added.
+		 * @return The entry it goes above (their count: below them all), nothing when it is listed already.
+		 */
+		std::optional<size_t> FindMeshPlace(const PackList &list, const std::vector<fs::path> &tiles, TileKinds &known, MeshPackListing &listing)
+		{
+			const auto findTile = [&tiles, &known](const SceneryPackEntry &entry, const bool overlays)
+			{
+				return std::ranges::find_if(tiles, [&entry, &known, overlays](const fs::path &tile)
+				{
+					const std::optional<fs::path> file = VFS::FindCaseInsensitive(entry.path / "Earth nav data" / tile);
+					return file && GetTileKind(*file, known) == overlays;
+				});
+			};
+			const auto hasTiles = [&](const SceneryPackEntry &entry, const bool overlays) { return findTile(entry, overlays) != tiles.end(); };
+			using Entry = std::vector<SceneryPackEntry>::const_iterator;
+			const auto findClash = [&](Entry entry, const Entry end, const bool overlays)
+			{
+				for (; entry != end; ++entry)
+				{
+					if (!entry->enabled)
+						continue;
+					if (const auto tile = findTile(*entry, overlays); tile != tiles.end())
+						return MeshPackListing::Clash{ VFS::ToUtf8(VFS::NormalizeFolder(entry->path).filename()), VFS::ToUtf8(tile->stem()) };
+				}
+				return MeshPackListing::Clash();
+			};
+
+			const Entry begin = list.entries.begin(), end = list.entries.end();
+			if (const Entry listed = list.listed; listed != end)
+			{
+				listing.enabled = listed->enabled;
+				if (listing.enabled)
+				{
+					listing.hides = findClash(listed + 1, end, true);
+					listing.hiddenBy = findClash(begin, listed, false);
+				}
+				return std::nullopt;
+			}
+			// A pack that is switched off hides nothing: it only counts where it lies on the terrain replaced
+			Entry above = std::ranges::find_if(begin, end, [&hasTiles](const SceneryPackEntry &entry) { return entry.enabled && hasTiles(entry, false); });
+			while (above != begin && !std::prev(above)->enabled && hasTiles(*std::prev(above), false))
+				--above;
+			listing.hides = findClash(above, end, true);	// Below terrain that hid them before, for one
+			return static_cast<size_t>(above - begin);
+		}
 	}
 
-	bool RegisterMeshPack(const fs::path &xplaneRoot, const fs::path &packageFolder, std::string *error, MeshPackListing *listing)
+	TileKinds ReadTileKinds(const fs::path &xplaneRoot, const fs::path &packageFolder)
+	{
+		TileKinds known;
+		PackList list;
+		MeshPackListing listing;
+		if (ReadPackList(xplaneRoot, packageFolder, list, nullptr))
+			FindMeshPlace(list, FindTiles(packageFolder), known, listing);
+		return known;
+	}
+
+	bool RegisterMeshPack(const fs::path &xplaneRoot, const fs::path &packageFolder, std::string *error, MeshPackListing *listing, TileKinds known)
 	{
 		if (listing)
 			*listing = MeshPackListing();
@@ -329,85 +411,27 @@ namespace SceneryEditorX::XPlane
 		if (!ReadPackList(xplaneRoot, packageFolder, list, error))
 			return false;
 
-		std::vector<fs::path> tiles;	// "+40-130/+47-123.dsf"
-		std::error_code ec;
-		const fs::path navData = packageFolder / "Earth nav data";
-		for (fs::recursive_directory_iterator it(navData, ec), end; !ec && it != end; it.increment(ec))
+		MeshPackListing found;		// All of it before the file changes
+		if (const std::optional<size_t> above = FindMeshPlace(list, FindTiles(packageFolder), known, found))
 		{
-			if (it->path().extension() == ".dsf")
-				tiles.push_back(it->path().lexically_relative(navData));
-		}
-		std::ranges::sort(tiles);
-		// Telling overlays from terrain takes the whole tile, half a second for a large compressed one: each is read once
-		std::map<fs::path, std::optional<bool>> known;	// Nothing for a tile that can't be read
-		const auto isOverlay = [&known](const fs::path &file)
-		{
-			const auto [it, added] = known.try_emplace(file);
-			if (bool overlay = false; added && ReadIsOverlay(file, overlay))
-				it->second = overlay;
-			return it->second;
-		};
-		const auto findTile = [&tiles, &isOverlay](const SceneryPackEntry &entry, const bool overlays)
-		{
-			return std::ranges::find_if(tiles, [&entry, &isOverlay, overlays](const fs::path &tile)
+			const std::vector<size_t> lines = FindPackLines(list.text);
+			if (lines.size() != list.entries.size() + 1)
+				return Fail(error, VFS::ToUtf8(list.file) + " has lines the editor doesn't understand");
+			size_t at = lines[*above];
+			if (at > 0 && list.text[at - 1] != '\n')
 			{
-				const std::optional<fs::path> file = VFS::FindCaseInsensitive(entry.path / "Earth nav data" / tile);
-				return file && isOverlay(*file) == overlays;
-			});
-		};
-		const auto hasTiles = [&](const SceneryPackEntry &entry, const bool overlays) { return findTile(entry, overlays) != tiles.end(); };
-		using Entry = std::vector<SceneryPackEntry>::const_iterator;
-		const auto findClash = [&](Entry entry, const Entry end, const bool overlays)
-		{
-			for (; entry != end; ++entry)
-			{
-				if (!entry->enabled)
-					continue;
-				if (const auto tile = findTile(*entry, overlays); tile != tiles.end())
-					return MeshPackListing::Clash{ VFS::ToUtf8(VFS::NormalizeFolder(entry->path).filename()), VFS::ToUtf8(tile->stem()) };
+				// The last line has no end yet
+				const std::string newline = list.line.ends_with("\r\n") ? "\r\n" : "\n";
+				list.text.insert(at, newline);
+				at += newline.size();
 			}
-			return MeshPackListing::Clash();
-		};
-
-		if (list.listed != list.entries.end())
-		{
-			if (listing)
-			{
-				listing->enabled = list.listed->enabled;
-				if (listing->enabled)
-				{
-					listing->hides = findClash(list.listed + 1, list.entries.end(), true);
-					listing->hiddenBy = findClash(list.entries.begin(), list.listed, false);
-				}
-			}
-			return true;
+			list.text.insert(at, list.line);
+			if (!VFS::WriteFileAtomic(VFS::ResolveCase(list.file), list.text, error))
+				return false;
+			found.added = true;
 		}
-
-		const std::vector<size_t> lines = FindPackLines(list.text);
-		if (lines.size() != list.entries.size() + 1)
-			return Fail(error, VFS::ToUtf8(list.file) + " has lines the editor doesn't understand");
-		// A pack that is switched off hides nothing: it only counts where it lies on the terrain replaced
-		size_t above = static_cast<size_t>(std::ranges::find_if(list.entries, [&hasTiles](const SceneryPackEntry &entry) { return entry.enabled && hasTiles(entry, false); }) -
-			list.entries.begin());
-		while (above > 0 && !list.entries[above - 1].enabled && hasTiles(list.entries[above - 1], false))
-			--above;
-		size_t at = lines[above];
-		if (at > 0 && list.text[at - 1] != '\n')
-		{
-			// The last line has no end yet
-			const std::string newline = list.line.ends_with("\r\n") ? "\r\n" : "\n";
-			list.text.insert(at, newline);
-			at += newline.size();
-		}
-		list.text.insert(at, list.line);
-		if (!VFS::WriteFileAtomic(VFS::ResolveCase(list.file), list.text, error))
-			return false;
 		if (listing)
-		{
-			// Below terrain that hid them before, for one
-			listing->added = true;
-			listing->hides = findClash(list.entries.begin() + static_cast<std::ptrdiff_t>(above), list.entries.end(), true);
-		}
+			*listing = std::move(found);
 		return true;
 	}
 

@@ -32,6 +32,8 @@
 #include "xp_airport_index.h"
 #include "xp_apt.h"
 #include <filesystem>
+#include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -148,14 +150,24 @@ namespace SceneryEditorX::XPlane
 		Clash hiddenBy;				// The first pack above it with terrain for one of its tiles, which X-Plane draws instead
 	};
 
+	/** @brief Tiles by file: true for an overlay, false for terrain, nothing for one that can't be read. */
+	using TileKinds = std::map<std::filesystem::path, std::optional<bool>>;
+
+	/**
+	 * @brief Reads which tiles of the packs listed are overlays, as far as RegisterMeshPack has to know. That takes the whole
+	 * file each time, half a second for a large compressed one: a job thread can do it ahead. Changes nothing.
+	 */
+	TileKinds ReadTileKinds(const std::filesystem::path &xplaneRoot, const std::filesystem::path &packageFolder);
+
 	/**
 	 * @brief Lists a base mesh pack in Custom Scenery/scenery_packs.ini when it isn't listed: below the overlays, since
 	 * X-Plane leaves out everything ranked under a tile's base mesh, but just above the first pack switched on that has
 	 * terrain for one of its tiles, which it replaces. A pack X-Plane finds by itself goes to the top, over the airports.
 	 * One that is listed stays where it is: @p listing says what that means.
+	 * @param known What ReadTileKinds found; tiles that aren't in it are read here.
 	 */
 	bool RegisterMeshPack(const std::filesystem::path &xplaneRoot, const std::filesystem::path &packageFolder, std::string *error = nullptr,
-		MeshPackListing *listing = nullptr);
+		MeshPackListing *listing = nullptr, TileKinds known = {});
 
 	/**
 	 * @brief A new airport ready to edit: metadata, one runway (land) / water runway (seaplane) / helipad (heliport)

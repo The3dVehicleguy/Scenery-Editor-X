@@ -388,6 +388,18 @@ TEST_CASE("Mesh pack exports that are refused", "[mesh-pack]")
 	const std::atomic<bool> cancel = true;
 	options.cancel = &cancel;
 	refused(source / TILE, pack, "Cancelled");
+	refused(scratch.path / "Broken" / TILE, pack, "Cancelled");		// Not even read
+	CHECK_FALSE(ExportMeshPack(MakeMesh(), source / TILE, pack, options, report, &error));	// One in memory already
+	CHECK(error == "Cancelled");
+	CHECK_FALSE(fs::exists(pack));
+
+	// Halfway: while it looks for the tile's art
+	std::atomic<bool> later = false;
+	int asked = 0;
+	options.cancel = &later;
+	options.isLibraryPath = [&later, &asked](const std::string_view path) { later = true; ++asked; return path.starts_with("lib/"); };
+	refused(source / TILE, pack, "Cancelled");
+	CHECK(asked == 1);		// It stopped at the next one
 }
 
 TEST_CASE("A mesh pack export that fails halfway takes back what it wrote", "[mesh-pack]")
@@ -592,12 +604,27 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	MeshPackListing listing;
 	const auto clash = [](const MeshPackListing::Clash &found) { return found.pack + found.tile; };
 	fs::path folder = custom / "New Mesh";
+	size_t read = 0;	// Tiles read ahead: the ones the pack's place depends on, no others
 	const auto registered = [&](const std::string &text)
 	{
 		WriteText(ini, text);
 		INFO(error);
+		const TileKinds kinds = ReadTileKinds(scratch.path, folder);	// Changes nothing
+		CHECK(ReadText(ini) == text);
+		read = kinds.size();
 		REQUIRE(RegisterMeshPack(scratch.path, folder, &error, &listing));
-		return ReadText(ini);
+		const std::string list = ReadText(ini);
+		const MeshPackListing alone = listing;
+
+		// The same with the tiles read ahead
+		WriteText(ini, text);
+		REQUIRE(RegisterMeshPack(scratch.path, folder, &error, &listing, kinds));
+		CHECK(ReadText(ini) == list);
+		CHECK(listing.added == alone.added);
+		CHECK(listing.enabled == alone.enabled);
+		CHECK(clash(listing.hides) == clash(alone.hides));
+		CHECK(clash(listing.hiddenBy) == clash(alone.hiddenBy));
+		return list;
 	};
 	const std::string head = "I\n1000 Version\nSCENERY\n\n", mine = "SCENERY_PACK Custom Scenery/New Mesh/\n";
 	const std::string airports = "SCENERY_PACK Custom Scenery/Airport/\nSCENERY_PACK *GLOBAL_AIRPORTS*\nSCENERY_PACK Custom Scenery/Other Tile/\n";
@@ -612,6 +639,7 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	CHECK(clash(listing.hides) == "Airport+47-123");
 	CHECK(registered(head + airports + off) == head + airports + mine + off);
 	CHECK(registered(head + off + airports) == head + off + airports + mine);				// Switched off, at the top where X-Plane puts new packs
+	CHECK(read == 2);			// The airport's and Global Airports', not the one switched off
 	CHECK(registered(head + off + airports + ortho) == head + off + airports + mine + ortho);
 	folder = custom / "New Mesh" / "";
 	CHECK(registered(head + airports + ortho) == head + airports + mine + ortho);
@@ -635,6 +663,7 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	CHECK(registered(head + switchedOff + airports + ortho) == head + switchedOff + airports + ortho);
 	CHECK_FALSE(listing.enabled);
 	CHECK(clash(listing.hides) == "");
+	CHECK(read == 0);
 
 	// A pack with two tiles: the clash names the one it is about
 	WriteTile(custom / "New Mesh" / OTHER, MakeMesh());
@@ -650,7 +679,18 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	}
 	CHECK(registered(windows) == expected);
 
+	// What was read ahead isn't read again: here the ortho pack's tile is said to be an overlay
+	WriteText(ini, head + airports + ortho);
+	TileKinds kinds = ReadTileKinds(scratch.path, custom / "New Mesh");
+	REQUIRE(kinds.size() == 3);
+	CHECK(kinds.at(custom / "Airport" / TILE) == true);
+	CHECK(kinds.at(custom / "zOrtho" / TILE) == false);
+	kinds.at(custom / "zOrtho" / TILE) = true;
+	REQUIRE(RegisterMeshPack(scratch.path, custom / "New Mesh", &error, &listing, kinds));
+	CHECK(ReadText(ini) == head + airports + ortho + mine);
+
 	fs::remove(ini);
+	CHECK(ReadTileKinds(scratch.path, custom / "New Mesh").empty());
 	CHECK_FALSE(RegisterMeshPack(scratch.path, custom / "New Mesh", &error));
 
 	// The project's own packs still go to the top

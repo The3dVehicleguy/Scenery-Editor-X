@@ -123,12 +123,14 @@ namespace SceneryEditorX::ProjectDialogs
 				bool exported = false;
 				MeshPackReport report;
 				fs::path source;
+				XPlane::TileKinds kinds;	// The tiles it shares with other packs, for its place in scenery_packs.ini
 				std::string error;
 			};
 
 			double latitude = 0.0;
 			double longitude = 0.0;
 			fs::path folder;
+			fs::path xplaneRoot;			// Empty when the folder isn't in Custom Scenery: the pack isn't listed then
 			std::atomic<bool> cancel = false;
 			std::future<Result> job;		// Not valid until the library index is there
 		};
@@ -295,7 +297,58 @@ namespace SceneryEditorX::ProjectDialogs
 			return mesh;
 		}
 
-		/** @brief Once per frame: starts the mesh export when the library index is there, and logs what came of it. */
+		/** @brief Waits for a mesh export's job, logs what came of it and lists the pack in scenery_packs.ini. On the main thread, as every change of that file. */
+		void FinishMeshExport(const std::unique_ptr<MeshExport> done)
+		{
+			MeshExport::Result result = done->job.get();
+			if (!result.exported)
+			{
+				if (done->cancel)
+					EDITOR_INFO_TAG(LOG_TAG, "Mesh export to {} stopped as the editor closes: {}", VFS::ToUtf8(done->folder), result.error);
+				else
+					EDITOR_ERROR_TAG(LOG_TAG, "Mesh export to {} failed: {}", VFS::ToUtf8(done->folder), result.error);
+				return;
+			}
+			const MeshPackReport &report = result.report;
+			EDITOR_INFO_TAG(LOG_TAG, "Exported the terrain of {} to {}: {} patches, {} triangles, {} rasters, {} objects, {} polygons, {} roads ({:.1f} MB), {} art files, {} files written",
+				VFS::ToUtf8(result.source), VFS::ToUtf8(report.tile), report.patches, report.triangles, report.rasters, report.objects, report.polygons, report.roads,
+				static_cast<double>(report.tileBytes) / (1024.0 * 1024.0), report.art, report.written.size());
+			for (const std::string &warning : report.warnings)
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: {}", warning);
+
+			// X-Plane would put a new pack above the airports, and leave out everything below a tile's terrain
+			if (done->xplaneRoot.empty())
+			{
+				EDITOR_INFO_TAG(LOG_TAG, "Mesh export: to fly it, move the folder into Custom Scenery and list it in scenery_packs.ini below the airports");
+				return;
+			}
+			std::string error;
+			XPlane::MeshPackListing listing;
+			bool listed = false;
+			try
+			{
+				listed = XPlane::RegisterMeshPack(done->xplaneRoot, done->folder, &error, &listing, std::move(result.kinds));
+			}
+			catch (const std::exception &exception)
+			{
+				error = exception.what();	// Out of memory for a tile the job couldn't read either, for one
+			}
+			if (!listed)
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: not listed in scenery_packs.ini ({}); X-Plane would put it above the airports and hide them", error);
+			else if (!listing.enabled)
+				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already, and switched off there");
+			else
+			{
+				if (listing.hides.pack.empty() && listing.hiddenBy.pack.empty())
+					EDITOR_INFO_TAG(LOG_TAG, "Mesh export: {}", listing.added ? "listed in scenery_packs.ini, below the airports" : "the pack is listed in scenery_packs.ini already");
+				if (!listing.hiddenBy.pack.empty())
+					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: X-Plane draws the terrain of {} for the tile {}, not the new pack's: move the new pack above it in scenery_packs.ini", listing.hiddenBy.pack, listing.hiddenBy.tile);
+				if (!listing.hides.pack.empty())
+					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini above {}, whose scenery in the tile {} it hides: move the terrain below the airports", listing.hides.pack, listing.hides.tile);
+			}
+		}
+
+		/** @brief Once per frame: starts the mesh export when the library index is there, and ends it once its job is done. */
 		void TickMeshExport()
 		{
 			std::unique_ptr<MeshExport> &mesh = S().mesh;
@@ -310,7 +363,9 @@ namespace SceneryEditorX::ProjectDialogs
 				options.protectedFolders = GetProtectedFolders();
 				options.isLibraryPath = MakeLibraryTest(index);
 				options.cancel = &mesh->cancel;
-				mesh->job = std::async(std::launch::async, [index, options, latitude = mesh->latitude, longitude = mesh->longitude, folder = mesh->folder]
+				if (IsInCustomScenery(mesh->folder))
+					mesh->xplaneRoot = XPlaneRoot();
+				mesh->job = std::async(std::launch::async, [index, options, latitude = mesh->latitude, longitude = mesh->longitude, folder = mesh->folder, root = mesh->xplaneRoot]
 				{
 					MeshExport::Result result;
 					if (!index)
@@ -329,47 +384,21 @@ namespace SceneryEditorX::ProjectDialogs
 						result.exported = false;
 						result.error = exception.what();
 					}
+					try
+					{
+						// Here, not in FinishMeshExport: reading the other packs' tiles would hold up the editor
+						if (result.exported && !root.empty())
+							result.kinds = XPlane::ReadTileKinds(root, folder);
+					}
+					catch (const std::exception &)
+					{
+						result.kinds.clear();	// Read when the pack is listed
+					}
 					return result;
 				});
 			}
-			if (mesh->job.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-				return;
-
-			const std::unique_ptr<MeshExport> done = std::move(mesh);
-			const MeshExport::Result result = done->job.get();
-			if (!result.exported)
-			{
-				EDITOR_ERROR_TAG(LOG_TAG, "Mesh export to {} failed: {}", VFS::ToUtf8(done->folder), result.error);
-				return;
-			}
-			const MeshPackReport &report = result.report;
-			EDITOR_INFO_TAG(LOG_TAG, "Exported the terrain of {} to {}: {} patches, {} triangles, {} rasters, {} objects, {} polygons, {} roads ({:.1f} MB), {} art files, {} files written",
-				VFS::ToUtf8(result.source), VFS::ToUtf8(report.tile), report.patches, report.triangles, report.rasters, report.objects, report.polygons, report.roads,
-				static_cast<double>(report.tileBytes) / (1024.0 * 1024.0), report.art, report.written.size());
-			for (const std::string &warning : report.warnings)
-				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: {}", warning);
-
-			// X-Plane would put a new pack above the airports, and leave out everything below a tile's terrain
-			if (!IsInCustomScenery(done->folder))
-			{
-				EDITOR_INFO_TAG(LOG_TAG, "Mesh export: to fly it, move the folder into Custom Scenery and list it in scenery_packs.ini below the airports");
-				return;
-			}
-			std::string error;
-			XPlane::MeshPackListing listing;
-			if (!XPlane::RegisterMeshPack(XPlaneRoot(), done->folder, &error, &listing))
-				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: not listed in scenery_packs.ini ({}); X-Plane would put it above the airports and hide them", error);
-			else if (!listing.enabled)
-				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already, and switched off there");
-			else
-			{
-				if (listing.hides.pack.empty() && listing.hiddenBy.pack.empty())
-					EDITOR_INFO_TAG(LOG_TAG, "Mesh export: {}", listing.added ? "listed in scenery_packs.ini, below the airports" : "the pack is listed in scenery_packs.ini already");
-				if (!listing.hiddenBy.pack.empty())
-					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: X-Plane draws the terrain of {} for the tile {}, not the new pack's: move the new pack above it in scenery_packs.ini", listing.hiddenBy.pack, listing.hiddenBy.tile);
-				if (!listing.hides.pack.empty())
-					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini above {}, whose scenery in the tile {} it hides: move the terrain below the airports", listing.hides.pack, listing.hides.tile);
-			}
+			if (mesh->job.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+				FinishMeshExport(std::move(mesh));
 		}
 
 		/* @brief Exports the open project; logs and keeps the report. */
@@ -1065,8 +1094,10 @@ namespace SceneryEditorX::ProjectDialogs
 	{
 		if (std::unique_ptr<MeshExport> &mesh = S().mesh)
 		{
-			mesh->cancel.store(true, std::memory_order_relaxed);	// It stops at its next file and takes back what it wrote
-			mesh.reset();		// The job's future waits for that
+			mesh->cancel.store(true, std::memory_order_relaxed);	// It stops at its next step or file and takes back what it wrote
+			if (mesh->job.valid())
+				FinishMeshExport(std::move(mesh));		// Waits for that. An export that was through already is still listed: X-Plane would put it above the airports
+			mesh.reset();
 		}
 	}
 

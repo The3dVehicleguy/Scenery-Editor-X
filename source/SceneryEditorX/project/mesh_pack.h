@@ -60,7 +60,7 @@ namespace SceneryEditorX::ProjectFile
 	{
 		std::vector<std::filesystem::path> protectedFolders;	// Never written into (X-Plane's Global Scenery, Resources)
 		std::function<bool(std::string_view)> isLibraryPath;	// True for a virtual path a library exports (the editor's library index)
-		const std::atomic<bool> *cancel = nullptr;				// Set by another thread: the export stops and takes back what it wrote
+		const std::atomic<bool> *cancel = nullptr;				// Set by another thread: the export stops at its next step or file and takes back what it wrote
 	};
 
 	struct MeshPackReport

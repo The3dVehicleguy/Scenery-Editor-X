@@ -228,12 +228,16 @@ namespace SceneryEditorX::ProjectFile
 				return Fail(error, VFS::ToUtf8(sourceFile) + " is an overlay: it has no terrain of its own");
 			if (tile.terrainPatches.empty())
 				return Fail(error, VFS::ToUtf8(sourceFile) + " has no terrain");
+			if (IsCancelled(options))
+				return Fail(error, "Cancelled");	// Between the steps: writing a very large tile takes a second
 
 			// The tile, read back before anything is written: a mesh can't be judged by looking at the file
 			std::vector<uint8_t> bytes;
 			std::string reason;
 			if (!XPlane::WriteDsf(tile, bytes, &reason))
 				return Fail(error, "The tile can't be written: " + reason);
+			if (IsCancelled(options))
+				return Fail(error, "Cancelled");
 			{
 				XPlane::DsfReadOptions whole;
 				whole.terrain = true;
@@ -243,6 +247,8 @@ namespace SceneryEditorX::ProjectFile
 					return Fail(error, "The tile written can't be read back: " + reason);
 				if (!readBack->leftOut.empty())
 					return Fail(error, "The tile written doesn't read back whole: " + readBack->leftOut.front());
+				if (IsCancelled(options))
+					return Fail(error, "Cancelled");
 				if (const std::string difference = XPlane::FindDsfDifference(tile, *readBack, match); !difference.empty())
 					return Fail(error, "The tile written isn't the same: " + difference);
 			}
@@ -351,6 +357,8 @@ namespace SceneryEditorX::ProjectFile
 	bool ExportMeshPack(const fs::path &sourceFile, const fs::path &packFolder, const MeshPackOptions &options, MeshPackReport &report, std::string *error)
 	{
 		report = MeshPackReport();
+		if (IsCancelled(options))
+			return Fail(error, "Cancelled");
 		XPlane::DsfReadOptions whole;
 		whole.terrain = true;
 		whole.rasters = true;
