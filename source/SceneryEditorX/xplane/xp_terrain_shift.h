@@ -77,12 +77,19 @@ namespace SceneryEditorX::XPlane
 		/** @brief Moves an entity with the ground under it. @return True when it moved. */
 		bool MoveEntity(uint64_t entityId) const;
 
+		/**
+		 * @brief Whether something moved or asked about so far stands where only one of the two terrains is. Without terrain it
+		 * was placed on the flat ground and cut along nothing, so it has to be built again rather than moved.
+		 */
+		[[nodiscard]] bool HasOtherCover() const { return m_OtherCover; }
+
 	private:
 		bool MoveVertex(Vertex_PosTexNorTan &vertex) const;
 
 		const TerrainSurface &m_Before;
 		const TerrainSurface &m_After;
 		Bounds2 m_Bounds;
+		mutable bool m_OtherCover = false;
 	};
 }
 

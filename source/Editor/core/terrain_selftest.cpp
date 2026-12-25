@@ -102,11 +102,12 @@ namespace SceneryEditorX::TerrainSelfTest
 			std::vector<TerrainEditArea> areasBefore;	// Of the project, and before the step tested
 			std::vector<TerrainEditArea> areasThen;
 			Ground original, raised, leveled;
-			std::map<uint64_t, double> standing;	// The airport's signs, lights ... and how high they are over the ground
+			std::map<std::pair<int, uint32_t>, double> standing;	// The airport's signs, lights ... and how high they are over the ground
 			uint64_t history = 0;
 			uint64_t selection = 0;
 			uint64_t generation = 0;
 			int steps = 0;							// Undo steps made
+			int atSea = 0;							// ... of them for an area at sea
 			ImVec2 from, to, hold;					// "hold": where the mouse holds a corner, from its middle
 			fs::path folder;
 		};
@@ -150,11 +151,11 @@ namespace SceneryEditorX::TerrainSelfTest
 			return ground;
 		}
 
-		/** @brief How high the airport's things that stand on the ground are over it, by entity. */
-		std::map<uint64_t, double> GetStanding()
+		/** @brief How high the airport's things that stand on the ground are over it, by kind and row. */
+		std::map<std::pair<int, uint32_t>, double> GetStanding()
 		{
 			using Kind = XPlane::AirportElementKind;
-			std::map<uint64_t, double> standing;
+			std::map<std::pair<int, uint32_t>, double> standing;
 			Scene *scene = Scene::GetActive();
 			if (!scene)
 				return standing;
@@ -168,23 +169,23 @@ namespace SceneryEditorX::TerrainSelfTest
 					if (!scene->GetRegistry().valid(handle))
 						continue;
 					if (const TransformComponent *transform = scene->GetRegistry().try_get<TransformComponent>(handle))
-						standing[id] = transform->translation.y - ViewportView::GroundHeight(transform->translation.x, transform->translation.z);
+						standing[{ static_cast<int>(kind), index }] = transform->translation.y - ViewportView::GroundHeight(transform->translation.x, transform->translation.z);
 				}
 			}
 			return standing;
 		}
 
 		/** @brief The most any of them is nearer to the ground or farther from it than before, feet. */
-		double GetDrift(const std::map<uint64_t, double> &before)
+		double GetDrift(const std::map<std::pair<int, uint32_t>, double> &before)
 		{
 			double drift = 0.0;
-			const std::map<uint64_t, double> now = GetStanding();
-			for (const auto &[id, height] : now)
+			const std::map<std::pair<int, uint32_t>, double> now = GetStanding();
+			for (const auto &[thing, height] : before)
 			{
-				if (const auto was = before.find(id); was != before.end())
-					drift = std::max(drift, std::abs(height - was->second) / METERS_PER_FOOT);
+				const auto is = now.find(thing);
+				drift = is == now.end() ? 1.0e9 : std::max(drift, std::abs(height - is->second) / METERS_PER_FOOT);
 			}
-			return now.size() == before.size() ? drift : 1.0e9;
+			return drift;
 		}
 
 		struct Changes
@@ -517,8 +518,41 @@ namespace SceneryEditorX::TerrainSelfTest
 			{
 				State &state = S();
 				Check(GetGround() == state.leveled && Areas() == state.areasThen, "... with the tile the edits were made on");
+				// The changes of one layer, whatever the others do
+				EditorTerrain::GetView().overlay.changes = EditorTerrain::GetView().changesOfLayer = true;
+				EditorTerrain::SelectLayer(state.area, state.layer);
 				return true;
 			});
+			Wait(3);
+			Add("one layer's changes", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(TerrainOverlayView::GetChangeRange() == 50.0f, std::format("the raising layer's changes reach {} ft, under the leveling one", TerrainOverlayView::GetChangeRange()));
+				TerrainFill fill;
+				fill.meters = -50.0 * METERS_PER_FOOT;
+				fill.blendMeters = 200.0 * METERS_PER_FOOT;
+				Check(EditorTerrain::ClearLayer(state.area, state.second) && EditorTerrain::FillLayer(state.area, state.second, fill), "the layer above lowers what it raises");
+				return true;
+			});
+			Wait(3);
+			Add("canceled changes", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(TerrainOverlayView::GetChangeRange() == 50.0f, std::format("... and its changes still show: {} ft", TerrainOverlayView::GetChangeRange()));
+				Check(EditorTerrain::SetLayerHidden(state.area, state.layer, true), "it hides");
+				return true;
+			});
+			Wait(3);
+			Add("a hidden layer's changes", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(TerrainOverlayView::GetChangeRange() == 10.0f, std::format("... and changes nothing: the colors are back at {} ft", TerrainOverlayView::GetChangeRange()));
+				Check(EditorHistory::Undo() && EditorHistory::Undo() && EditorHistory::Undo() && Areas() == state.areasThen, "all of that undoes");
+				EditorTerrain::GetView().overlay.changes = EditorTerrain::GetView().changesOfLayer = false;
+				EditorTerrain::SelectLayer(state.area, state.second);
+				return true;
+			});
+			Wait(3);
 			// Overlays and the readout -----------------------------------------
 			Add("overlays", [](const ViewportView &)
 			{
@@ -619,6 +653,32 @@ namespace SceneryEditorX::TerrainSelfTest
 				return true;
 			});
 			Wait(40);
+			Add("mouse to a side", [](const ViewportView &view)
+			{
+				State &state = S();
+				const XPlane::TerrainRing &ring = Areas().back().ring;
+				const std::pair<double, double> place(ring[0].first + (ring[1].first - ring[0].first) * 0.3, ring[0].second + (ring[1].second - ring[0].second) * 0.3);
+				ImVec2 at;
+				Check(ToScreen(view, place, at), "a side is in view");
+				state.to = at;
+				UI::SetScriptedMouse(at, false);
+				return true;
+			});
+			Wait(4);
+			Add("click a side", [](const ViewportView &) { UI::SetScriptedMouse(S().to, true); return S().frames >= 3; });
+			Add("let the side go", [](const ViewportView &) { UI::SetScriptedMouse(S().to, false); return S().frames >= 4; });
+			Add("side clicked", [](const ViewportView &view)
+			{
+				State &state = S();
+				const XPlane::TerrainRing &ring = Areas().back().ring;
+				ImVec2 at;
+				const bool added = ring.size() == state.areasThen.back().ring.size() + 1;
+				Check(added && ToScreen(view, ring[1], at) && std::hypot(at.x - state.to.x, at.y - state.to.y) < 2.0f, "a click on a side puts a corner there");
+				Check(EditorHistory::Undo() && Areas() == state.areasThen, "... and undoes");
+				state.to = ImVec2(state.from.x + 45.0f, state.from.y - 10.0f);
+				return true;
+			});
+			Wait(40);
 			Add("drag", [](const ViewportView &)
 			{
 				const State &state = S();
@@ -693,6 +753,25 @@ namespace SceneryEditorX::TerrainSelfTest
 				// Without the edits the tile has to be X-Plane's again
 				state.areasThen = Areas();
 				Check(EditorTerrain::RemoveArea(state.area), "the area with all the edits is removed");
+				// The only edits left are at sea, where there is no tile to write: the pack's own tile still is
+				state.atSea = 0;
+				const std::vector<XPlane::LibraryPackage> &packages = XPlane::LibraryManager::GetIndex()->GetPackages();
+				for (const auto &[south, east] : { std::pair(-1, 0), { 1, 0 }, { 0, 1 }, { 0, -1 }, { -1, 1 }, { -1, -1 }, { 1, 1 }, { 1, -1 } })
+				{
+					const double latitude = std::floor(state.latitude) + south + 0.5, longitude = std::floor(state.longitude) + east + 0.5;
+					fs::path file;
+					bool missing = false;
+					if (XPlane::FindBaseMesh(packages, static_cast<int>(std::floor(latitude)), static_cast<int>(std::floor(longitude)), std::vector<fs::path>(), file, nullptr, &missing) || !missing)
+						continue;
+					if (!EditorTerrain::AddSquareArea(latitude, longitude, AREA_FEET))
+						continue;		// Too far
+					TerrainFill fill;
+					fill.meters = 10.0;
+					const TerrainEditArea *area = EditorTerrain::GetSelectedArea();
+					state.atSea = area && EditorTerrain::FillLayer(area->id, area->layers.front().id, fill) ? 2 : 1;
+					Check(state.atSea == 2, std::format("ground is raised at sea, at {:.1f}, {:.1f}", latitude, longitude));
+					break;
+				}
 				std::string error;
 				const bool exporting = ProjectDialogs::ExportTerrain(state.folder / "Mesh", &error);
 				Check(exporting, "... and the pack is written again" + error);
@@ -703,7 +782,14 @@ namespace SceneryEditorX::TerrainSelfTest
 			{
 				const State &state = S();
 				const ProjectDialogs::MeshExportStatus &status = ProjectDialogs::GetMeshExportStatus();
-				Check(!status.failed && status.text.find("original") != std::string::npos, "the tile the edits are gone from is written without them: " + status.text);
+				std::string text = status.text;
+				std::ranges::replace(text, '\n', ' ');
+				Check(!status.failed && text.find("original") != std::string::npos, "the tile the edits are gone from is written without them: " + text);
+				Check(state.atSea == 0 || text.find("Left out") != std::string::npos, state.atSea ? "... and the one at sea is named" : "... (no tile at sea near)");
+				bool undone = true;
+				for (int i = 0; i < state.atSea; ++i)
+					undone &= EditorHistory::Undo();
+				Check(undone && Areas().size() + 1 == state.areasThen.size(), "the edits at sea are gone again");
 				std::string error;
 				const bool exporting = ProjectDialogs::ExportTerrain(state.folder / "Other", &error);
 				Check(exporting, "a pack without a tile to write is tried" + error);

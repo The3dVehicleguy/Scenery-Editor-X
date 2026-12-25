@@ -1268,7 +1268,8 @@ namespace SceneryEditorX::XPlane
 
 		/**
 		 * @brief Loads the terrain again for the same place. What stands on it moves along with the ground, unless that comes from
-		 * other files now: GetSourceGeneration() says so to those who have to build it again then.
+		 * other files now, or something stands where there was no terrain before (or is none any more): GetSourceGeneration() says
+		 * so to those who have to build it again then.
 		 */
 		void LoadAgain(State &state)
 		{
@@ -1295,9 +1296,13 @@ namespace SceneryEditorX::XPlane
 				return;
 			}
 			// The tile's own scenery was built on the new ground just now
-			const TerrainShift shift(before, state.surface, state.surface.GetBounds());
+			Bounds2 both = before.GetBounds();
+			both.Add(state.surface.GetBounds());
+			const TerrainShift shift(before, state.surface, both);
 			for (const auto &listener : state.shiftListeners)
 				listener(shift);
+			if (shift.HasOtherCover())
+				++state.sourceGeneration;
 		}
 	}
 

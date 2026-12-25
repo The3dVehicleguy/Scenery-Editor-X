@@ -137,7 +137,7 @@ namespace SceneryEditorX::TerrainOverlayView
 			const double old = before + SceneTerrain::GetDatumElevation() + GetTerrainCurvatureDrop(vertex.x, vertex.z);
 			if (vertex.y == before)
 			{
-				// Either the layers cancel each other here, or it is at the water's edge, which none of them moves
+				// Either the layers cancel each other here, or it is on the shore of the tile next to it, which none of them moves
 				const std::shared_ptr<const TerrainHeightStack> &all = SceneTerrain::GetEdits().heights;
 				if (!all || std::abs(all->At(longitude, latitude).Apply(old) - old) > 0.001)
 					return 0.0f;
@@ -176,6 +176,18 @@ namespace SceneryEditorX::TerrainOverlayView
 			for (size_t i = 0; i < indices.size(); ++i)
 				indices[i] = static_cast<uint32_t>(i);
 
+			// Corners at the water's edge, which no layer moves
+			std::vector<std::pair<float, float>> shore;
+			for (const TerrainMeshPart &part : parts)
+			{
+				if (!of || !part.water || part.overlay)
+					continue;
+				for (const TerrainVertex &vertex : part.vertices)
+					shore.emplace_back(vertex.x, vertex.z);
+			}
+			std::ranges::sort(shore);
+			const auto isAtWater = [&shore](const TerrainVertex &vertex) { return std::ranges::binary_search(shore, std::pair(vertex.x, vertex.z)); };
+
 			std::map<std::string, LandClass> classes;
 			double low = 1.0e9, high = -1.0e9, largestChange = 0.0;
 			for (size_t p = 0; p < parts.size(); ++p)
@@ -211,7 +223,8 @@ namespace SceneryEditorX::TerrainOverlayView
 					for (size_t k = 0; k < 3; ++k)
 					{
 						const TerrainVertex &corner = *corners[k];
-						const float change = GetChange(corner, unedited.empty() ? corner.y : unedited[part.indices[i + k]], of.get());
+						const float height = unedited.empty() ? corner.y : unedited[part.indices[i + k]];
+						const float change = part.water || (of && isAtWater(corner)) ? 0.0f : GetChange(corner, height, of.get());
 						largestChange = std::max(largestChange, static_cast<double>(std::abs(change)));
 						vertices.emplace_back(Vec3(corner.x, corner.y, corner.z), Vec2(change, part.water ? std::max(corner.t, 0.0f) : -1.0f), normal,
 							Vec3(color, static_cast<float>(k), 0.0f));

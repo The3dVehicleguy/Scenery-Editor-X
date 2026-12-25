@@ -189,8 +189,9 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] static uint64_t GetGeneration();
 
 		/**
-		 * @brief Changes when the terrain was loaded again from other files, or from ones that may have changed. What is draped on it
-		 * was cut along the triangles it had: it has to be built again rather than moved (AddShiftListener).
+		 * @brief Changes when the terrain was loaded again from other files, or from ones that may have changed, or when it now ends
+		 * elsewhere under something that stands on it. What is draped on it was cut along the triangles it had: it has to be built
+		 * again rather than moved (AddShiftListener).
 		 */
 		[[nodiscard]] static uint64_t GetSourceGeneration();
 

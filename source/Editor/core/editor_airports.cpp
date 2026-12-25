@@ -478,7 +478,7 @@ namespace SceneryEditorX::EditorAirports
 				const bool terrainReplaced = SceneTerrain::GetSourceGeneration() != state.terrainSource;
 				if (libraryChanged || terrainSwitched || terrainReplaced)
 				{
-					EDITOR_INFO_TAG(LOG_TAG, "{}: rebuilding {}", libraryChanged ? "The X-Plane library index changed" : !terrainSwitched ? "The terrain comes from other files" :
+					EDITOR_INFO_TAG(LOG_TAG, "{}: rebuilding {}", libraryChanged ? "The X-Plane library index changed" : !terrainSwitched ? "There is other terrain under the airport" :
 						SceneTerrain::IsEnabled() ? "Terrain switched on" : "Terrain switched off", state.document->GetTitle());
 					state.terrainEnabled = SceneTerrain::IsEnabled();
 					state.terrainSource = SceneTerrain::GetSourceGeneration();

@@ -660,11 +660,11 @@ namespace SceneryEditorX::EditorTerrain
 					const float dx = b.x - a.x, dy = b.y - a.y, length = std::max(dx * dx + dy * dy, 1e-6f);
 					const float t = std::clamp(((mouse.x - a.x) * dx + (mouse.y - a.y) * dy) / length, 0.0f, 1.0f);
 					const float distance = Distance(ImVec2(a.x + dx * t, a.y + dy * t), mouse);
-					if (distance > nearest)
+					// Halfway along on screen isn't halfway along on the ground: take the ground at that point of the image
+					std::pair<double, double> place;
+					if (distance > nearest || !ToPlace(view, ImVec2(a.x + dx * t, a.y + dy * t), place))
 						continue;
 					nearest = distance;
-					std::pair<double, double> place;
-					GetFrame().ToGeo({ side[p].x + (side[p + 1].x - side[p].x) * t, side[p].z + (side[p + 1].z - side[p].z) * t }, place.first, place.second);
 					s.insert = place;
 					s.insertAt = i + 1;
 				}

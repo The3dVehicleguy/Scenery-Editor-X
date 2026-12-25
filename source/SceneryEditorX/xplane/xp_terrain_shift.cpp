@@ -57,7 +57,9 @@ namespace SceneryEditorX::XPlane
 		if (!m_Bounds.valid || x < m_Bounds.minX || x > m_Bounds.maxX || z < m_Bounds.minZ || z > m_Bounds.maxZ)
 			return 0.0f;
 		float before = 0.0f, after = 0.0f;
-		return m_Before.HeightAt(x, z, before) && m_After.HeightAt(x, z, after) ? after - before : 0.0f;
+		const bool was = m_Before.HeightAt(x, z, before), is = m_After.HeightAt(x, z, after);
+		m_OtherCover |= was != is;
+		return was && is ? after - before : 0.0f;
 	}
 
 	bool TerrainShift::Reaches(const Bounds2 &area) const
@@ -102,7 +104,9 @@ namespace SceneryEditorX::XPlane
 		if (x < m_Bounds.minX || x > m_Bounds.maxX || z < m_Bounds.minZ || z > m_Bounds.maxZ)
 			return false;
 		float before = 0.0f, after = 0.0f, was[3], is[3];
-		if (!m_Before.HeightAt(x, z, before, was) || !m_After.HeightAt(x, z, after, is))
+		const bool stood = m_Before.HeightAt(x, z, before, was), stands = m_After.HeightAt(x, z, after, is);
+		m_OtherCover |= stood != stands;
+		if (!stood || !stands)
 			return false;
 		const bool followsGround = std::abs(vertex.nor[0] - was[0]) < 1e-3f && std::abs(vertex.nor[1] - was[1]) < 1e-3f && std::abs(vertex.nor[2] - was[2]) < 1e-3f;
 		const bool turns = followsGround && (was[0] != is[0] || was[1] != is[1] || was[2] != is[2]);

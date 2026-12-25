@@ -502,7 +502,7 @@ namespace SceneryEditorX::ProjectDialogs
 							const bool cancelled = options.cancel->load(std::memory_order_relaxed);
 							if (!cancelled && i >= reached)
 								result.kept.push_back(error);
-							else if (!cancelled && report.missing && reached > 1)
+							else if (!cancelled && report.missing && tiles.size() > 1)
 								result.missing.push_back(XPlane::GetDsfTileName(south + 0.5, west + 0.5));
 							else
 							{
