@@ -38,6 +38,7 @@
 #include "editor_history.h"
 #include "editor_scene.h"
 #include "editor_selection.h"
+#include "editor_terrain.h"
 #include "editor_tools.h"
 #include "editor_traffic.h"
 #include "editor_updates.h"
@@ -46,6 +47,7 @@
 #include "project_dialogs.h"
 #include "project_hub.h"
 #include "sign_placement.h"
+#include "terrain_selftest.h"
 #include "tools_selftest.h"
 #include "editor_theme.h"
 #include "editor_ui.h"
@@ -74,6 +76,7 @@
 #include <Editor/panels/second_viewport_panel.h>
 #include <Editor/panels/settings_panels.h>
 #include <Editor/panels/sign_editor_panel.h>
+#include <Editor/panels/terrain_panel.h>
 #include <Editor/panels/traffic_panel.h>
 #include <Editor/panels/xplane_library_panel.h>
 #include <Editor/settings/editor_preferences.h>
@@ -143,6 +146,7 @@ namespace SceneryEditorX
 		constexpr PanelInfo PANEL_XPLANE			= { "XPlaneLibrary",	"X-PLANE LIBRARY###XPlaneLibrary", TrNoop("X-Plane Library"),	SEDX_ICON_PLANE };
 		constexpr PanelInfo PANEL_AIRPORTS			= { "Airports",			"AIRPORTS###Airports", TrNoop("Airports"),				SEDX_ICON_GLOBE };
 		constexpr PanelInfo PANEL_TRAFFIC			= { "Traffic",			"TRAFFIC###Traffic", TrNoop("Traffic"),				SEDX_ICON_RANDOM };
+		constexpr PanelInfo PANEL_TERRAIN			= { "Terrain",			"TERRAIN###Terrain", TrNoop("Terrain"),				SEDX_ICON_AREA_CHART };
 		constexpr PanelInfo PANEL_PROJECT			= { "Project",			"PROJECT###Project", TrNoop("Project"),				SEDX_ICON_FILE_TEXT };
 		constexpr PanelInfo PANEL_FACADES			= { "FacadeInspector",	"FACADES###FacadeInspector", TrNoop("Facades"),		SEDX_ICON_BUILDING_O };
 		constexpr PanelInfo PANEL_FACADE_EDITOR		= { "FacadeEditor",		"FACADE EDITOR###FacadeEditor", TrNoop("Facade Editor"),		SEDX_ICON_PICTURE_O };
@@ -156,13 +160,13 @@ namespace SceneryEditorX
 
 		constexpr PanelInfo s_StripPanels[] =
 		{
-			PANEL_PROPERTIES, PANEL_OUTLINER, PANEL_PROJECT, PANEL_AIRPORTS, PANEL_TRAFFIC, PANEL_XPLANE, PANEL_FACADES,
+			PANEL_PROPERTIES, PANEL_OUTLINER, PANEL_PROJECT, PANEL_AIRPORTS, PANEL_TRAFFIC, PANEL_TERRAIN, PANEL_XPLANE, PANEL_FACADES,
 			PANEL_FACADE_EDITOR, PANEL_SIGN_EDITOR, PANEL_ENVIRONMENT, PANEL_ASSETS, PANEL_CONSOLE,
 			PANEL_SCENE_SETTINGS, PANEL_CAMERA, PANEL_RENDERER, PANEL_VIEWPORT, PANEL_VIEWPORT2
 		};
 
 		/* Bump when the default layout changes so existing users get the new arrangement once. */
-		constexpr const char *DOCKSPACE_NAME = "SEDX_EditorDockspace_v10";
+		constexpr const char *DOCKSPACE_NAME = "SEDX_EditorDockspace_v11";
 
 		constexpr ImGuiWindowFlags SIDE_BAR_FLAGS = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings;
 
@@ -309,6 +313,7 @@ namespace SceneryEditorX
 		XPlane::LibraryManager::Init();
 		EditorAirports::Init();
 		EditorTraffic::Init();
+		EditorTerrain::Init();
 		EditorProjects::Init(m_UserPreferences);
 		LoadEnvironmentTables();
 		EditorScenario::Init();		// --env-scenario: after the airports, so its airport wins over --xp-airport
@@ -370,6 +375,7 @@ namespace SceneryEditorX
 		m_PanelManager.reset();
 		AssetThumbnails::Shutdown();	// Before the renderer frees the device: the thumbnail atlas is on the GPU
 		EditorProjects::Shutdown();	// Keeps unsaved project work as recovery data while the scene still exists
+		EditorTerrain::Shutdown();
 		EditorAirports::Shutdown();
 		XPlane::SceneObjects::Shutdown();
 		XPlane::LibraryManager::Shutdown();
@@ -391,6 +397,7 @@ namespace SceneryEditorX
 		m_PanelManager->AddPanel<XPlaneLibraryPanel>(PanelCategory::Editor, PANEL_XPLANE.id, PANEL_XPLANE.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<AirportPanel>(PanelCategory::Editor, PANEL_AIRPORTS.id, PANEL_AIRPORTS.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<TrafficPanel>(PanelCategory::Editor, PANEL_TRAFFIC.id, PANEL_TRAFFIC.name.text, true, &m_Context);
+		m_PanelManager->AddPanel<TerrainPanel>(PanelCategory::Editor, PANEL_TERRAIN.id, PANEL_TERRAIN.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<ProjectPanel>(PanelCategory::Editor, PANEL_PROJECT.id, PANEL_PROJECT.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeInspectorPanel>(PanelCategory::Editor, PANEL_FACADES.id, PANEL_FACADES.name.text, true, &m_Context);
 		m_PanelManager->AddPanel<FacadeEditorPanel>(PanelCategory::Editor, PANEL_FACADE_EDITOR.id, PANEL_FACADE_EDITOR.name.text, false, &m_Context);
@@ -481,6 +488,10 @@ namespace SceneryEditorX
 		}
 
 		// Project: the startup project, scene edits flowing into it, autosave, the window title
+		{
+			SEDX_PERF_SCOPE("Main: EditorTerrain::Tick");
+			EditorTerrain::Tick(&m_Context);	// Before the project's, which puts its objects back on the ground this moves
+		}
 		{
 			SEDX_PERF_SCOPE("Main: EditorProjects::Tick");
 			EditorProjects::Tick(&m_Context);
@@ -844,6 +855,7 @@ namespace SceneryEditorX
 		// The workspace hides the SIGN EDITOR and draws its own viewport overlay: a sign placement armed before it
 		// would wait, unseen, for the next click on the ground after it closes
 		SignPlacement::Cancel();
+		EditorTerrain::Cancel();
 
 		if (!m_LightingPanelsShown)
 		{
@@ -1115,6 +1127,7 @@ namespace SceneryEditorX
 		const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.28f, nullptr, &center);
 
 		ImGui::DockBuilderDockWindow(PANEL_PROPERTIES.window, left);
+		ImGui::DockBuilderDockWindow(PANEL_TERRAIN.window, left);
 		ImGui::DockBuilderDockWindow(PANEL_OUTLINER.window, rightTop);
 		ImGui::DockBuilderDockWindow(PANEL_PROJECT.window, rightTop);
 		ImGui::DockBuilderDockWindow(PANEL_SCENE_SETTINGS.window, rightBottom);
@@ -1290,6 +1303,10 @@ namespace SceneryEditorX
 				m_EntityBenchPending = true; // Entity handle lookups / copies, once the scene has settled
 			else if (args[i] == "--lighting-selftest")
 				LightingSelfTest::Enable(); // drives the Lighting Editor on a temporary object and logs PASS / FAIL
+			else if (args[i] == "--terrain-selftest")
+				TerrainSelfTest::Enable(); // drives the open project's terrain edit areas and logs PASS / FAIL
+			else if (args[i] == "--terrain-showcase")
+				TerrainSelfTest::EnableShowcase(); // an edit area raised in the open project, for captures
 			else if (args[i] == "--tools-selftest")
 				ToolsSelfTest::Enable(); // drives the viewport tools (picking, moves, node edits, undo) and logs PASS / FAIL
 			else if (args[i] == "--tools-selftest-showcase")

@@ -37,6 +37,7 @@
 #include "editor_project.h"
 #include "editor_scene.h"
 #include "editor_selection.h"
+#include "editor_terrain.h"
 #include "editor_commands.h"
 #include "editor_theme.h"
 #include "editor_traffic.h"
@@ -45,6 +46,7 @@
 #include "node_tool.h"
 #include "selection_bounds.h"
 #include "sign_placement.h"
+#include "terrain_selftest.h"
 #include "tools_selftest.h"
 #include "transform_tool.h"
 #include "viewport_gizmo.h"
@@ -518,12 +520,14 @@ namespace SceneryEditorX::EditorTools
 		s.lastView = view;
 		const ImGuiIO &io = ImGui::GetIO();
 		// An armed sign placement (SIGN EDITOR) sees left clicks on the image before any tool: no pick, box or gizmo
-		const bool placing = SignPlacement::HandleViewport(context, view,
+		bool placing = SignPlacement::HandleViewport(context, view,
 			imageHovered && !s.pressed && !ViewportMenus::IsOpen());
+		// So does a terrain edit area being drawn or reshaped (TERRAIN panel)
+		placing |= EditorTerrain::HandleViewport(context, view, imageHovered && !s.pressed && !placing && !SignPlacement::IsArmed() && !ViewportMenus::IsOpen());
 		// The tools get the mouse unless the camera has it (Alt orbits, right / middle buttons look and pan), a box is
 		// being drawn or a sign is being placed
 		const bool cameraButtons = io.KeyAlt || ImGui::IsMouseDown(ImGuiMouseButton_Right) || ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-		const bool allowInput = imageHovered && !s.pressed && !cameraButtons && !placing && !SignPlacement::IsArmed();
+		const bool allowInput = imageHovered && !s.pressed && !cameraButtons && !placing && !SignPlacement::IsArmed() && !EditorTerrain::IsArmed();
 
 		bool owns = false;
 		switch (s.tool)
@@ -572,7 +576,7 @@ namespace SceneryEditorX::EditorTools
 			// A left press on the image that no tool took: a click (pick) or, once it moves, a box. Never while a sign
 			// placement is armed: a left click it didn't take (during a camera drag, say) reaches nothing else.
 			if (!s.toolOwnsMouse && canvasHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !io.KeyAlt &&
-				!SignPlacement::IsArmed())
+				!SignPlacement::IsArmed() && !EditorTerrain::IsArmed())
 			{
 				s.pressed = true;
 				s.marquee = false;
@@ -640,6 +644,8 @@ namespace SceneryEditorX::EditorTools
 				const bool quick = dx * dx + dy * dy < MENU_CLICK_DRAG * MENU_CLICK_DRAG && ImGui::GetTime() - s.rightPressTime < MENU_CLICK_SECONDS;
 				if (quick && SignPlacement::IsArmed())
 					SignPlacement::Cancel();	// It cancels an armed sign placement instead (no menu)
+				else if (quick && EditorTerrain::IsArmed())
+					EditorTerrain::OnRightClick();
 				else if (quick && !(s.tool == Tool::Facade && FacadeTool::OnRightClick(context)))
 				{
 					int x = 0, y = 0;
@@ -655,7 +661,7 @@ namespace SceneryEditorX::EditorTools
 
 			// What is under the cursor (asked again when the mouse or the scene moved; one request at a time). Not
 			// while a sign is being placed: a click would place it, not select what is highlighted.
-			const bool placing = SignPlacement::IsArmed();
+			const bool placing = SignPlacement::IsArmed() || EditorTerrain::IsArmed();
 			const bool idle = canvasHovered && !s.pressed && !s.toolOwnsMouse && !IsBusy() && !placing &&
 				!ImGui::IsAnyMouseDown();
 			if (idle)
@@ -688,16 +694,19 @@ namespace SceneryEditorX::EditorTools
 			// Wall labels of the selected facades follow the other tools too (the facade tool draws its own)
 			if (s.tool != Tool::Facade && !OnNodes(s.tool))
 				FacadeTool::DrawLabels(view);
+			EditorTerrain::DrawViewport(view, canvasHovered || (s.toolOwnsMouse && view.Contains(mouse)));
 			DrawOverlay(view);
 		}
 		if (ToolsSelfTest::IsEnabled())
 			ToolsSelfTest::Tick(context, view, renderWidth, renderHeight);
+		if (TerrainSelfTest::IsEnabled())
+			TerrainSelfTest::Tick(context, view);
 	}
 
 	bool IsBusy()
 	{
 		const State &s = S();
-		return (s.pressed && s.marquee) || TransformTool::IsUsing() || NodeTool::IsDragging();
+		return (s.pressed && s.marquee) || TransformTool::IsUsing() || NodeTool::IsDragging() || EditorTerrain::IsDragging();
 	}
 
 	void HandleShortcuts(EditorContext *context)
@@ -729,6 +738,8 @@ namespace SceneryEditorX::EditorTools
 		// node types then (issue 79). Asked of the camera, so they stay tool keys whenever it doesn't fly with them
 		// (input locked, another window has the keyboard).
 		if (EditorCamera::TakesFlyKeys() && ViewportCamera::IsFlyKeyPressed())
+			return;
+		if (EditorTerrain::HandleShortcuts())
 			return;
 		// Shift+letter: the node tool's node types, straighten and B-spline; the facade tool's Enter, Backspace and modes
 		if (GetTool() == Tool::Nodes && NodeTool::HandleShortcuts())
@@ -769,7 +780,7 @@ namespace SceneryEditorX::EditorTools
 	{
 		box = ViewFraming::Box();
 		// A problem picked in the TRAFFIC panel, until something else is selected
-		if (EditorTraffic::GetFrameBox(box))
+		if (EditorTraffic::GetFrameBox(box) || EditorTerrain::GetFrameBox(box))
 			return true;
 		// Working on nodes: the picked nodes, not the whole shape (a modeling package's vertex level)
 		std::vector<XPlane::Point2> nodes;
@@ -793,6 +804,8 @@ namespace SceneryEditorX::EditorTools
 
 	bool DeleteSelection(EditorContext *context)
 	{
+		if (EditorTerrain::IsArmed())
+			return EditorTerrain::DeleteCorner();	// Never the selection meanwhile
 		if (OnNodes(GetTool()) && NodeTool::GetSelectedNodeCount() > 0)
 			return NodeTool::DeleteSelectedNodes();
 		if (TransformTool::IsUsing() || NodeTool::IsDragging())
@@ -893,6 +906,11 @@ namespace SceneryEditorX::EditorTools
 			SignPlacement::Cancel();
 			return;
 		}
+		if (EditorTerrain::IsArmed())
+		{
+			EditorTerrain::Cancel();
+			return;
+		}
 		if (TransformTool::IsUsing())
 		{
 			TransformTool::Cancel();
@@ -929,6 +947,8 @@ namespace SceneryEditorX::EditorTools
 		const State &s = S();
 		if (SignPlacement::IsArmed())
 			return SignPlacement::GetHint();
+		if (EditorTerrain::IsArmed())
+			return EditorTerrain::GetHint();
 		if (s.pressed && s.marquee)
 			return OnNodes(s.tool) && NodeTool::HasShapes() ? "Box: select the nodes inside" : "Box: select everything visible inside (Shift adds, Ctrl removes)";
 

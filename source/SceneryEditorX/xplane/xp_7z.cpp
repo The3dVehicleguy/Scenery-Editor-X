@@ -32,6 +32,8 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <fstream>
+#include <new>
 
 // The decoder runs a few hundred million bit decodes per Global Scenery tile: keep it optimized in MSVC debug builds
 // too, or loading the terrain around an airport takes tens of seconds there.
@@ -259,9 +261,10 @@ namespace SceneryEditorX::XPlane
 			/**
 			 * @brief Decodes into out[position, end). Matches may reach back to dictionaryStart (where the last dictionary
 			 * reset was), not before it; position bits count from there too.
+			 * @param part Start: the stream goes on after end, so a match may too; the rest of it is dropped.
 			 * @return False on corrupt data (an end marker before end counts as corrupt: 7-zip records the exact size).
 			 */
-			bool Decode(RangeDecoder &rc, uint8_t *out, size_t &position, const size_t end, const size_t dictionaryStart, std::string *error)
+			bool Decode(RangeDecoder &rc, uint8_t *out, size_t &position, const size_t end, const size_t dictionaryStart, const LzmaPart part, std::string *error)
 			{
 				const uint32_t pbMask = (1u << m_Pb) - 1;
 				const uint32_t lpMask = (1u << m_Lp) - 1;
@@ -354,7 +357,11 @@ namespace SceneryEditorX::XPlane
 
 					length += MATCH_MIN_LEN;
 					if (length > end - pos)
-						return Fail(error, "LZMA match runs past the recorded size");
+					{
+						if (part == LzmaPart::Whole)
+							return Fail(error, "LZMA match runs past the recorded size");
+						length = static_cast<uint32_t>(end - pos);
+					}
 					const uint8_t *from = out + pos - m_Rep0 - 1;
 					uint8_t *to = out + pos;
 					for (uint32_t i = 0; i < length; ++i)
@@ -428,6 +435,7 @@ namespace SceneryEditorX::XPlane
 		};
 
 		constexpr uint64_t MAX_UNPACK_SIZE = 1ull << 31;		// 2 GB: far above any DSF tile
+		constexpr size_t START_HEADER_SIZE = 32;				// The signature, the version and where the end header is; packed data follows
 
 		class HeaderReader
 		{
@@ -522,8 +530,12 @@ namespace SceneryEditorX::XPlane
 			uint32_t crc = 0;
 			uint64_t unpackStreams = 1;			// Files in the folder (SubStreamsInfo)
 			std::vector<uint64_t> streamSizes;	// Their sizes when more than one
+			std::optional<uint32_t> firstFileCrc;	// Where SubStreamsInfo has it: 7-zip puts the CRC of a single file there, not in the folder
 
+			/** @brief Whether one coder turns one packed stream into the files: all that is unpacked here, and what the sizes below are right for. */
+			[[nodiscard]] bool IsSingleCoder() const { return coders.size() == 1 && packedStreams == 1 && unpackSizes.size() == 1; }
 			[[nodiscard]] uint64_t GetUnpackSize() const { return unpackSizes.empty() ? 0 : unpackSizes.back(); }
+			[[nodiscard]] uint64_t GetFirstFileSize() const { return streamSizes.empty() ? GetUnpackSize() : std::min(streamSizes.front(), GetUnpackSize()); }
 		};
 
 		struct StreamsInfo
@@ -566,6 +578,7 @@ namespace SceneryEditorX::XPlane
 
 		bool ReadFolder(HeaderReader &reader, Folder &folder, std::string *error)
 		{
+			constexpr uint64_t MAX_STREAMS = 64;
 			const uint64_t coders = reader.Number();
 			if (coders == 0 || coders > 32)
 				return Fail(error, "7-zip folder with " + std::to_string(coders) + " coders");
@@ -584,11 +597,13 @@ namespace SceneryEditorX::XPlane
 				}
 				if (flags & 0x20)
 					coder.properties = reader.Bytes(reader.Number());
+				if (coder.inStreams > MAX_STREAMS || coder.outStreams > MAX_STREAMS)	// Checked one by one: the sums could wrap around
+					return Fail(error, "Corrupt 7-zip folder");
 				totalIn += coder.inStreams;
 				totalOut += coder.outStreams;
 				folder.coders.push_back(std::move(coder));
 			}
-			if (totalOut == 0 || totalOut > 64 || totalIn > 64)
+			if (totalOut == 0 || totalOut > MAX_STREAMS || totalIn > MAX_STREAMS)
 				return Fail(error, "Corrupt 7-zip folder");
 			folder.bindPairs = totalOut - 1;
 			for (uint64_t i = 0; i < folder.bindPairs; ++i)
@@ -722,6 +737,14 @@ namespace SceneryEditorX::XPlane
 								count += folder.unpackStreams == 1 && folder.hasCrc ? 0 : folder.unpackStreams;
 							std::vector<std::pair<bool, uint32_t>> digests;
 							ReadDigests(reader, count, digests);
+
+							// The first one is the first folder's, unless that has none coming
+							if (!digests.empty() && digests.front().first)
+							{
+								Folder &first = info.folders.front();
+								if (first.unpackStreams > 1 || (first.unpackStreams == 1 && !first.hasCrc))
+									first.firstFileCrc = digests.front().second;
+							}
 						}
 						else
 							return Fail(error, "Unexpected 7-zip substreams property " + std::to_string(id));
@@ -732,55 +755,66 @@ namespace SceneryEditorX::XPlane
 			}
 		}
 
-		/* @brief Unpacks folder 0 of a streams info whose packed data starts at packBase in the archive. */
-		bool DecodeFirstFolder(const uint8_t *archive, const size_t archiveSize, const StreamsInfo &info, std::vector<uint8_t> &out, std::string *error)
+		/** @brief Checks that folder 0 of a streams info can be unpacked and that its packed data (from START_HEADER_SIZE + packPosition on) is in the archive. */
+		bool CheckFirstFolder(const StreamsInfo &info, const uint64_t archiveSize, std::string *error)
 		{
 			if (info.folders.empty() || info.packSizes.empty())
 				return Fail(error, "The 7-zip archive holds no data");
 			const Folder &folder = info.folders.front();
-			if (folder.coders.size() != 1 || folder.packedStreams != 1)
+			if (!folder.IsSingleCoder())
 				return Fail(error, "7-zip filter chains (BCJ, encryption) aren't supported");
 
-			const uint64_t packStart = 32 + info.packPosition;
-			const uint64_t packSize = info.packSizes.front();
-			if (packStart > archiveSize || packSize > archiveSize - packStart)
+			const uint64_t streams = archiveSize - START_HEADER_SIZE;
+			if (info.packPosition > streams || info.packSizes.front() > streams - info.packPosition)
 				return Fail(error, "The 7-zip archive is truncated");
-			const uint64_t unpackSize = folder.GetUnpackSize();
-			if (unpackSize > MAX_UNPACK_SIZE)
-				return Fail(error, "The 7-zip archive unpacks to " + std::to_string(unpackSize) + " bytes");
+			if (folder.GetUnpackSize() > MAX_UNPACK_SIZE)
+				return Fail(error, "The 7-zip archive unpacks to " + std::to_string(folder.GetUnpackSize()) + " bytes");
+			return true;
+		}
 
-			out.assign(static_cast<size_t>(unpackSize), 0);
-			const uint8_t *packed = archive + packStart;
+		/** @brief Unpacks a folder that CheckFirstFolder accepts, or the start of it, into out, sized to the part asked for. */
+		bool DecodeFolder(const Folder &folder, const uint8_t *packed, const size_t packSize, std::vector<uint8_t> &out, const LzmaPart part, std::string *error)
+		{
 			const Coder &coder = folder.coders.front();
 			static constexpr uint8_t LZMA_ID[] = { 0x03, 0x01, 0x01 };
 			if (coder.id.size() == 3 && std::equal(coder.id.begin(), coder.id.end(), LZMA_ID))
+				return DecodeLzma(coder.properties.data(), coder.properties.size(), packed, packSize, out.data(), out.size(), error, part);
+			if (coder.id.size() == 1 && coder.id[0] == 0x21)
+				return DecodeLzma2(packed, packSize, out.data(), out.size(), error, part);
+			if (coder.id.size() == 1 && coder.id[0] == 0x00)
 			{
-				if (!DecodeLzma(coder.properties.data(), coder.properties.size(), packed, static_cast<size_t>(packSize), out.data(), out.size(), error))
-					return false;
-			}
-			else if (coder.id.size() == 1 && coder.id[0] == 0x21)
-			{
-				if (!DecodeLzma2(packed, static_cast<size_t>(packSize), out.data(), out.size(), error))
-					return false;
-			}
-			else if (coder.id.size() == 1 && coder.id[0] == 0x00)
-			{
-				if (packSize < unpackSize)
+				if (packSize < out.size())
 					return Fail(error, "The 7-zip archive is truncated");
-				std::memcpy(out.data(), packed, out.size());
-			}
-			else
-			{
-				std::string id;
-				for (const uint8_t byte : coder.id)
-				{
-					static constexpr char HEX[] = "0123456789abcdef";
-					id += HEX[byte >> 4];
-					id += HEX[byte & 15];
-				}
-				return Fail(error, "Unsupported 7-zip compression method " + id);
+				std::copy_n(packed, out.size(), out.data());
+				return true;
 			}
 
+			std::string id;
+			for (const uint8_t byte : coder.id)
+			{
+				static constexpr char HEX[] = "0123456789abcdef";
+				id += HEX[byte >> 4];
+				id += HEX[byte & 15];
+			}
+			return Fail(error, "Unsupported 7-zip compression method " + id);
+		}
+
+		/** @brief Unpacks folder 0 of a streams info, all of it. */
+		bool DecodeFirstFolder(const uint8_t *archive, const size_t archiveSize, const StreamsInfo &info, std::vector<uint8_t> &out, std::string *error)
+		{
+			if (!CheckFirstFolder(info, archiveSize, error))
+				return false;
+			const Folder &folder = info.folders.front();
+			try
+			{
+				out.assign(static_cast<size_t>(folder.GetUnpackSize()), 0);
+			}
+			catch (const std::bad_alloc &)
+			{
+				return Fail(error, "There isn't enough memory to unpack the 7-zip archive (" + std::to_string(folder.GetUnpackSize() >> 20) + " MB)");
+			}
+			if (!DecodeFolder(folder, archive + START_HEADER_SIZE + info.packPosition, static_cast<size_t>(info.packSizes.front()), out, LzmaPart::Whole, error))
+				return false;
 			if (folder.hasCrc && Crc32(out.data(), out.size()) != folder.crc)
 				return Fail(error, "The 7-zip archive fails its CRC check");
 			return true;
@@ -793,6 +827,134 @@ namespace SceneryEditorX::XPlane
 				value = (value << 8) | p[i];
 			return value;
 		}
+
+		/** @brief Where an archive's end header is, from the archive's first byte on. */
+		struct EndHeader
+		{
+			uint64_t offset = 0;
+			uint64_t size = 0;
+			uint32_t crc = 0;
+		};
+
+		/** @brief Finds the end header from the first START_HEADER_SIZE bytes of an archive (or all there are). */
+		bool FindEndHeader(const uint8_t *start, const uint64_t archiveSize, EndHeader &found, std::string *error)
+		{
+			if (archiveSize < START_HEADER_SIZE || !Is7zArchive(start, START_HEADER_SIZE))
+				return Fail(error, "Not a 7-zip archive");
+			if (start[6] != 0)
+				return Fail(error, "Unsupported 7-zip format version " + std::to_string(start[6]));
+
+			const uint64_t offset = ReadLe64(start + 12);
+			found.size = ReadLe64(start + 20);
+			found.crc = static_cast<uint32_t>(start[28]) | (static_cast<uint32_t>(start[29]) << 8) | (static_cast<uint32_t>(start[30]) << 16) | (static_cast<uint32_t>(start[31]) << 24);
+			const uint64_t streams = archiveSize - START_HEADER_SIZE;
+			if (offset > streams || found.size > streams - offset || found.size == 0)
+				return Fail(error, "The 7-zip archive is truncated (or a multi-volume part)");
+			found.offset = START_HEADER_SIZE + offset;
+			return true;
+		}
+
+		/** @brief Copies the end header of an archive held in memory, as it is. */
+		bool CopyEndHeader(const uint8_t *data, const size_t size, std::vector<uint8_t> &header, std::string *error)
+		{
+			EndHeader place;
+			if (!FindEndHeader(data, size, place, error))
+				return false;
+			header.assign(data + place.offset, data + place.offset + place.size);
+			return Crc32(header.data(), header.size()) == place.crc || Fail(error, "The 7-zip header fails its CRC check");
+		}
+
+		/**
+		 * @brief Reads an end header up to its list of files: their names aren't needed, the first file is the first stream.
+		 * @param packed Set when the header is packed itself: the streams info then says where it is, not where the files are.
+		 */
+		bool ReadHeader(const std::vector<uint8_t> &header, StreamsInfo &info, bool &packed, std::string *error)
+		{
+			HeaderReader reader(header.data(), header.size());
+			const uint64_t type = reader.Number();
+			packed = type == ID_ENCODED_HEADER;
+			if (packed)
+				return ReadStreamsInfo(reader, info, error);
+			if (type != ID_HEADER)
+				return Fail(error, "Unexpected 7-zip header type " + std::to_string(type));
+
+			for (;;)
+			{
+				const uint64_t id = reader.Number();
+				if (reader.Bad())
+					return Fail(error, "Truncated 7-zip header");
+				if (id == ID_END || id == ID_FILES_INFO)
+					return true;
+				if (id == ID_ARCHIVE_PROPERTIES)
+				{
+					for (;;)
+					{
+						const uint64_t property = reader.Number();
+						if (property == 0 || reader.Bad())
+							break;
+						reader.Skip(reader.Number());
+					}
+				}
+				else if (id == ID_ADDITIONAL_STREAMS_INFO)
+				{
+					StreamsInfo additional;
+					if (!ReadStreamsInfo(reader, additional, error))
+						return false;
+				}
+				else if (id == ID_MAIN_STREAMS_INFO)
+				{
+					if (!ReadStreamsInfo(reader, info, error))
+						return false;
+				}
+				else
+					return Fail(error, "Unexpected 7-zip header property " + std::to_string(id));
+			}
+		}
+
+		/** @brief What a header says about the first file, or nothing when it doesn't (see Read7zFirstFileInfo). */
+		std::optional<SevenZipFileInfo> GetFirstFileInfo(const StreamsInfo &info, const bool packed)
+		{
+			if (packed || info.folders.empty())
+				return std::nullopt;
+			const Folder &folder = info.folders.front();
+			if (!folder.IsSingleCoder() || (folder.unpackStreams > 1 && folder.streamSizes.empty()))
+				return std::nullopt;
+			if (folder.firstFileCrc)
+				return SevenZipFileInfo{ folder.GetFirstFileSize(), *folder.firstFileCrc };
+			if (folder.unpackStreams == 1 && folder.hasCrc)
+				return SevenZipFileInfo{ folder.GetUnpackSize(), folder.crc };
+			return std::nullopt;
+		}
+
+		/** @brief Reads bytes from somewhere in a file. */
+		bool ReadPart(std::ifstream &file, const uint64_t offset, uint8_t *out, const size_t count)
+		{
+			file.seekg(static_cast<std::streamoff>(offset));
+			return static_cast<bool>(file.read(reinterpret_cast<char *>(out), static_cast<std::streamsize>(count)));
+		}
+
+		/** @brief Opens an archive and reads its end header as it is: two small parts of the file (see ReadHeader for info and packed). */
+		bool OpenArchive(const std::filesystem::path &path, std::ifstream &file, uint64_t &archiveSize, StreamsInfo &info, bool &packed, std::string *error)
+		{
+			file.open(path, std::ios::binary | std::ios::ate);
+			const std::streamoff size = file ? static_cast<std::streamoff>(file.tellg()) : -1;
+			if (size < 0)
+				return Fail(error, "Could not open the file");
+			archiveSize = static_cast<uint64_t>(size);
+
+			uint8_t start[START_HEADER_SIZE] = {};
+			if (!ReadPart(file, 0, start, static_cast<size_t>(std::min<uint64_t>(archiveSize, sizeof(start)))))
+				return Fail(error, "Could not read the file");
+			EndHeader place;
+			if (!FindEndHeader(start, archiveSize, place, error))
+				return false;
+			std::vector<uint8_t> header(static_cast<size_t>(place.size));
+			if (!ReadPart(file, place.offset, header.data(), header.size()))
+				return Fail(error, "Could not read the file");
+			if (Crc32(header.data(), header.size()) != place.crc)
+				return Fail(error, "The 7-zip header fails its CRC check");
+			return ReadHeader(header, info, packed, error);
+		}
 	}
 
 	// -------------------------------------------------------
@@ -804,25 +966,40 @@ namespace SceneryEditorX::XPlane
 
 	uint32_t Crc32(const uint8_t *data, const size_t size, uint32_t crc)
 	{
-		static const std::array<uint32_t, 256> table = []
+		// Eight bytes at a time, table n for the byte that n more follow: a tile unpacks to as much as 217 MB
+		static const std::array<std::array<uint32_t, 256>, 8> tables = []
 		{
-			std::array<uint32_t, 256> t{};
+			std::array<std::array<uint32_t, 256>, 8> t{};
 			for (uint32_t i = 0; i < 256; ++i)
 			{
 				uint32_t c = i;
 				for (int k = 0; k < 8; ++k)
 					c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
-				t[i] = c;
+				t[0][i] = c;
+			}
+			for (size_t n = 1; n < t.size(); ++n)
+			{
+				for (size_t i = 0; i < 256; ++i)
+					t[n][i] = t[0][t[n - 1][i] & 0xFF] ^ (t[n - 1][i] >> 8);
 			}
 			return t;
 		}();
 		crc = ~crc;
-		for (size_t i = 0; i < size; ++i)
-			crc = table[(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
+		size_t i = 0;
+		for (; size - i >= 8; i += 8)
+		{
+			const uint8_t *p = data + i;
+			crc ^= static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
+			crc = tables[7][crc & 0xFF] ^ tables[6][(crc >> 8) & 0xFF] ^ tables[5][(crc >> 16) & 0xFF] ^ tables[4][crc >> 24] ^
+				  tables[3][p[4]] ^ tables[2][p[5]] ^ tables[1][p[6]] ^ tables[0][p[7]];
+		}
+		for (; i < size; ++i)
+			crc = tables[0][(crc ^ data[i]) & 0xFF] ^ (crc >> 8);
 		return ~crc;
 	}
 
-	bool DecodeLzma(const uint8_t *properties, const size_t propertiesSize, const uint8_t *data, const size_t size, uint8_t *out, const size_t outSize, std::string *error)
+	bool DecodeLzma(const uint8_t *properties, const size_t propertiesSize, const uint8_t *data, const size_t size, uint8_t *out, const size_t outSize, std::string *error,
+		const LzmaPart part)
 	{
 		if (!properties || propertiesSize < 5)
 			return Fail(error, "LZMA properties missing");
@@ -835,16 +1012,16 @@ namespace SceneryEditorX::XPlane
 		if (!rc.Init(data, size))
 			return Fail(error, "Corrupt LZMA stream start");
 		size_t position = 0;
-		return decoder.Decode(rc, out, position, outSize, 0, error);
+		return decoder.Decode(rc, out, position, outSize, 0, part, error);
 	}
 
-	bool DecodeLzma2(const uint8_t *data, const size_t size, uint8_t *out, const size_t outSize, std::string *error)
+	bool DecodeLzma2(const uint8_t *data, const size_t size, uint8_t *out, const size_t outSize, std::string *error, const LzmaPart part)
 	{
 		LzmaDecoder decoder;
 		bool haveProperties = false;
 		bool haveDictionary = false;
 		size_t in = 0, position = 0, dictionaryStart = 0;
-		for (;;)
+		while (part == LzmaPart::Whole || position < outSize)
 		{
 			if (in >= size)
 				return Fail(error, "LZMA2 data ends early");
@@ -857,8 +1034,10 @@ namespace SceneryEditorX::XPlane
 				// Stored chunk (0x01 also resets the dictionary)
 				if (in + 2 > size)
 					return Fail(error, "LZMA2 data ends early");
-				const size_t chunk = ((static_cast<size_t>(data[in]) << 8) | data[in + 1]) + 1;
+				size_t chunk = ((static_cast<size_t>(data[in]) << 8) | data[in + 1]) + 1;
 				in += 2;
+				if (part == LzmaPart::Start)
+					chunk = std::min(chunk, outSize - position);
 				if (control == 0x01)
 				{
 					dictionaryStart = position;
@@ -878,8 +1057,8 @@ namespace SceneryEditorX::XPlane
 
 			if (in + 4 > size)
 				return Fail(error, "LZMA2 data ends early");
-			const size_t unpacked = ((static_cast<size_t>(control & 0x1F) << 16) | (static_cast<size_t>(data[in]) << 8) | data[in + 1]) + 1;
-			const size_t packed = ((static_cast<size_t>(data[in + 2]) << 8) | data[in + 3]) + 1;
+			size_t unpacked = ((static_cast<size_t>(control & 0x1F) << 16) | (static_cast<size_t>(data[in]) << 8) | data[in + 1]) + 1;
+			size_t packed = ((static_cast<size_t>(data[in + 2]) << 8) | data[in + 3]) + 1;
 			in += 4;
 			const uint32_t reset = (control >> 5) & 3;	// 0 none, 1 state, 2 state + properties, 3 everything + dictionary
 			if (reset == 3)
@@ -904,12 +1083,23 @@ namespace SceneryEditorX::XPlane
 				decoder.ResetState();
 			}
 
+			// Where only the start is wanted, out and the data may both end inside this chunk
+			LzmaPart chunkPart = LzmaPart::Whole;
+			if (part == LzmaPart::Start)
+			{
+				packed = std::min(packed, size - in);
+				if (unpacked > outSize - position)
+				{
+					unpacked = outSize - position;
+					chunkPart = LzmaPart::Start;
+				}
+			}
 			if (packed > size - in || unpacked > outSize - position)
 				return Fail(error, "LZMA2 chunk runs past the data");
 			RangeDecoder rc;
 			if (!rc.Init(data + in, packed))
 				return Fail(error, "Corrupt LZMA2 chunk");
-			if (!decoder.Decode(rc, out, position, position + unpacked, dictionaryStart, error))
+			if (!decoder.Decode(rc, out, position, position + unpacked, dictionaryStart, chunkPart, error))
 				return false;
 			in += packed;
 		}
@@ -921,79 +1111,83 @@ namespace SceneryEditorX::XPlane
 	bool Extract7zFirstFile(const uint8_t *data, const size_t size, std::vector<uint8_t> &out, std::string *error)
 	{
 		out.clear();
-		if (!Is7zArchive(data, size) || size < 32)
-			return Fail(error, "Not a 7-zip archive");
-		if (data[6] != 0)
-			return Fail(error, "Unsupported 7-zip format version " + std::to_string(data[6]));
-
-		const uint64_t nextOffset = ReadLe64(data + 12);
-		const uint64_t nextSize = ReadLe64(data + 20);
-		const uint32_t nextCrc = static_cast<uint32_t>(data[28]) | (static_cast<uint32_t>(data[29]) << 8) | (static_cast<uint32_t>(data[30]) << 16) | (static_cast<uint32_t>(data[31]) << 24);
-		if (nextOffset > size - 32 || nextSize > size - 32 - nextOffset || nextSize == 0)
-			return Fail(error, "The 7-zip archive is truncated (or a multi-volume part)");
-		if (Crc32(data + 32 + nextOffset, static_cast<size_t>(nextSize)) != nextCrc)
-			return Fail(error, "The 7-zip header fails its CRC check");
-
-		std::vector<uint8_t> header(data + 32 + nextOffset, data + 32 + nextOffset + nextSize);
+		std::vector<uint8_t> header;
+		if (!CopyEndHeader(data, size, header, error))
+			return false;
 		for (int depth = 0; depth < 4; ++depth)
 		{
-			HeaderReader reader(header.data(), header.size());
-			const uint64_t type = reader.Number();
-			if (type == ID_ENCODED_HEADER)
+			StreamsInfo info;
+			bool packed = false;
+			if (!ReadHeader(header, info, packed, error))
+				return false;
+			std::vector<uint8_t> unpacked;
+			if (!DecodeFirstFolder(data, size, info, unpacked, error))
+				return false;
+			if (packed)
 			{
-				StreamsInfo info;
-				if (!ReadStreamsInfo(reader, info, error))
-					return false;
-				std::vector<uint8_t> decoded;
-				if (!DecodeFirstFolder(data, size, info, decoded, error))
-					return false;
-				header = std::move(decoded);
+				header = std::move(unpacked);
 				continue;
 			}
-			if (type != ID_HEADER)
-				return Fail(error, "Unexpected 7-zip header type " + std::to_string(type));
 
-			StreamsInfo main;
-			for (;;)
-			{
-				const uint64_t id = reader.Number();
-				if (reader.Bad())
-					return Fail(error, "Truncated 7-zip header");
-				if (id == ID_END || id == ID_FILES_INFO)
-					break;		// The names aren't needed: the first file is the first stream
-				if (id == ID_ARCHIVE_PROPERTIES)
-				{
-					for (;;)
-					{
-						const uint64_t property = reader.Number();
-						if (property == 0 || reader.Bad())
-							break;
-						reader.Skip(reader.Number());
-					}
-				}
-				else if (id == ID_ADDITIONAL_STREAMS_INFO)
-				{
-					StreamsInfo additional;
-					if (!ReadStreamsInfo(reader, additional, error))
-						return false;
-				}
-				else if (id == ID_MAIN_STREAMS_INFO)
-				{
-					if (!ReadStreamsInfo(reader, main, error))
-						return false;
-				}
-				else
-					return Fail(error, "Unexpected 7-zip header property " + std::to_string(id));
-			}
-
-			if (!DecodeFirstFolder(data, size, main, out, error))
-				return false;
-			const Folder &folder = main.folders.front();
-			if (folder.unpackStreams > 1 && !folder.streamSizes.empty() && folder.streamSizes.front() < out.size())
-				out.resize(static_cast<size_t>(folder.streamSizes.front()));
+			const Folder &folder = info.folders.front();
+			unpacked.resize(static_cast<size_t>(folder.GetFirstFileSize()));
+			if (folder.firstFileCrc && Crc32(unpacked.data(), unpacked.size()) != *folder.firstFileCrc)
+				return Fail(error, "The 7-zip archive fails its CRC check");
+			out = std::move(unpacked);
 			return true;
 		}
 		return Fail(error, "7-zip headers nest too deep");
+	}
+
+	bool Extract7zFirstFileStart(const std::filesystem::path &path, const size_t count, std::vector<uint8_t> &out, std::string *error)
+	{
+		out.clear();
+		std::ifstream file;
+		uint64_t archiveSize = 0;
+		StreamsInfo info;
+		bool packedHeader = false;
+		if (!OpenArchive(path, file, archiveSize, info, packedHeader, error))
+			return false;
+		if (packedHeader)
+			return Fail(error, "The 7-zip archive's header is packed");
+		if (!CheckFirstFolder(info, archiveSize, error))
+			return false;
+
+		// LZMA makes what it can't compress a few percent longer at most; the decoder says when that wasn't enough
+		const Folder &folder = info.folders.front();
+		std::vector<uint8_t> start(static_cast<size_t>(std::min<uint64_t>(count, folder.GetFirstFileSize())));
+		std::vector<uint8_t> packed(static_cast<size_t>(std::min<uint64_t>(info.packSizes.front(), static_cast<uint64_t>(start.size()) + start.size() / 16 + 1024)));
+		if (!ReadPart(file, START_HEADER_SIZE + info.packPosition, packed.data(), packed.size()))
+			return Fail(error, "Could not read the file");
+		if (!DecodeFolder(folder, packed.data(), packed.size(), start, LzmaPart::Start, error))
+			return false;
+		out = std::move(start);
+		return true;
+	}
+
+	bool Read7zFirstFileInfo(const uint8_t *data, const size_t size, std::optional<SevenZipFileInfo> &info, std::string *error)
+	{
+		info.reset();
+		std::vector<uint8_t> header;
+		StreamsInfo streams;
+		bool packed = false;
+		if (!CopyEndHeader(data, size, header, error) || !ReadHeader(header, streams, packed, error))
+			return false;
+		info = GetFirstFileInfo(streams, packed);
+		return true;
+	}
+
+	bool Read7zFirstFileInfo(const std::filesystem::path &path, std::optional<SevenZipFileInfo> &info, std::string *error)
+	{
+		info.reset();
+		std::ifstream file;
+		uint64_t archiveSize = 0;
+		StreamsInfo streams;
+		bool packed = false;
+		if (!OpenArchive(path, file, archiveSize, streams, packed, error))
+			return false;
+		info = GetFirstFileInfo(streams, packed);
+		return true;
 	}
 }
 

@@ -29,8 +29,9 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--traffic-overlay <0\|1>` | Draws the open airport's [traffic setup](airport-traffic.md) over the viewport from the start (`1`), or not (`0`). |
 | `--traffic-problem <n>` | Picks the *n*th problem (from 1) the [TRAFFIC](airport-traffic.md) panel lists once the airport is open: shows, selects and frames it. |
 | `--traffic-route "<ramp start>,<runway end>[,in]"` | Tests the taxi route from a ramp start to a runway end once the airport is open, for example `--traffic-route "Gate A1,22R"`; `,in` tests the way in after landing. The result is logged, and drawn with `--traffic-overlay 1`. |
+| `--terrain-overlay <names>` | Switches on [terrain overlays](terrain-editing.md) from the start, separated by commas: `outlines`, `contours`, `wireframe`, `elevation`, `slope`, `water`, `changes`, `classes` and `before` (the terrain before the edits). All of them but the outlines are in the picture `--capture-png` saves, too. |
 | `--viewport2` | Opens VIEWPORT 2 at startup. |
-| `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `Traffic`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
+| `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `Traffic`, `Terrain`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
 | `--library-search <text>` | Starts the X-PLANE LIBRARY with this search. |
 | `--library-grid` | Starts the X-PLANE LIBRARY in thumbnail grid view. |
 | `--library-select <virtual path>` | Starts the X-PLANE LIBRARY with this asset selected (for example `lib/airport/Ramp_Equipment/Air_Start_1.obj`), its preview and details showing. |
@@ -46,7 +47,8 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--new-scenery-project "Name;lat;lon[;folder]"` | Creates a scenery project. Leave the coordinates empty for a project without a reference point. |
 | `--show-dialog new` / `export` | Opens the New Project or Export dialog at startup. |
 | `--gateway-clone "<scenery id>[;folder]"` | Downloads a Scenery Gateway submission, clones it into a project folder (in the folder given, else where the last clone went, else `Documents/Scenery Editor X/Projects`) and opens the project. |
-| `--export-scenery [folder]` | Exports the opened project as a scenery pack (into its own folder, or the folder given) once it has loaded. |
+| `--export-scenery [folder]` | Exports the opened project as a scenery pack (into its own folder, or the folder given) once it has loaded. A relative folder starts where the command is run. |
+| `--export-mesh "<lat>;<lon>;<folder>"` | Writes the terrain X-Plane draws at this place, the whole 1 × 1 degree tile with its forests, roads and beaches, as a custom mesh pack in the folder given (a relative one starts where the command is run). Without a project the tile is a copy of the original, unchanged, that other tools can edit. With one (`--project`), its shown [terrain layers](terrain-editing.md) are applied, and a tile the project wrote there before is replaced, unless another program has changed it since; a project that can't be opened stops the export. When the layers reach into other tiles, the log names them: export each of those to the same folder too. Terrain art the source pack keeps in its own folder is copied along. Files that are there already are never replaced: the export stops if one differs. In a folder directly in Custom Scenery the pack is also listed in `scenery_packs.ini`, below the airports and above the terrain it replaces; X-Plane itself would put a new pack at the top, where a mesh hides the scenery of every airport in the tile. A pack that is listed already stays where it is. The log says what was written, what X-Plane will miss, and which listed pack covers the new one or is hidden by it. |
 | `--project-autosave <seconds>` | How often unsaved changes are written to the recovery file (60 by default). |
 
 ## Camera
@@ -119,6 +121,8 @@ Without these options the editor starts at 10:00 local time on July 15, in clear
 | `--renderdoc` | Loads RenderDoc's capture library at startup (developers; RenderDoc must be installed). |
 | `--tools-selftest` | Runs the editor's automated viewport tool tests on the open airport or project and logs PASS / FAIL. For developers: it edits the scene (and undoes its edits). |
 | `--sign-selftest` | Runs the SIGN EDITOR's automated tests on the open airport: placing a sign, **Update selected sign** and undo, then signs drawn with a sign kit (the airport's default kit, else a made-up one) and their **Sign kit** and **Padding** edits, with the edits undone afterwards. With a saved project open (`--project`), it also imports a made-up sign kit into the project (linked, then copied into its folder) the way **SIGN KITS** does, and undoes that. Logs PASS / FAIL and a summary. For developers. |
+| `--terrain-selftest` | Runs the TERRAIN panel's automated tests on the open project (areas drawn and reshaped, layers, undo, overlays, the readout), and logs PASS / FAIL and a summary. For developers: it undoes its own edits, but a run that fails can leave some of them, so use a new project. With an airport in the project it also checks that the airport follows the ground. |
+| `--terrain-showcase` | Adds an edit area with raised ground to the open project and frames it, for pictures. For developers. |
 | `--lighting-selftest` | Runs the Lighting Editor's automated tests on an object it writes to a temporary folder, and logs PASS / FAIL and a summary. With `--project`, it also checks that the project comes through untouched. For developers. |
 
 ### Vulkan check exit codes

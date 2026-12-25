@@ -33,6 +33,7 @@
 #include "xp_overlay_shading.h"
 #include "xp_scene.h"
 #include "xp_terrain_scene.h"
+#include "xp_terrain_shift.h"
 #include "xp_texture_loader.h"
 #include <algorithm>
 #include <atomic>
@@ -190,6 +191,14 @@ namespace SceneryEditorX::XPlane
 			uint32_t placementOffset = 0;	// Its DSF placement minus the group's first
 		};
 
+		/** @brief A placed object and the ground it stands on. */
+		struct ObjectState
+		{
+			uint64_t entity = 0;
+			double groundX = 0.0, groundZ = 0.0;
+			bool msl = false;				// At an elevation of its own: it doesn't move with the ground
+		};
+
 		/* @brief What one group shows: its entity, its own mesh (so it can be rebuilt alone), its parts and objects. */
 		struct GroupState
 		{
@@ -199,7 +208,7 @@ namespace SceneryEditorX::XPlane
 			std::string name;
 			Ref<Mesh> mesh;
 			std::vector<PartState> parts;
-			std::vector<uint64_t> objects;
+			std::vector<ObjectState> objects;
 			Bounds2 bounds;
 			uint32_t triangles = 0;
 			uint32_t missingTextures = 0;
@@ -319,8 +328,8 @@ namespace SceneryEditorX::XPlane
 			keys.erase(group.entity);
 			for (const PartState &part : group.parts)
 				keys.erase(part.entity);
-			for (const uint64_t object : group.objects)
-				keys.erase(object);
+			for (const ObjectState &object : group.objects)
+				keys.erase(object.entity);
 			if (entt::registry *registry = GetRegistry(); registry && FindHandle(*registry, group.entity) != entt::null)
 			{
 				if (const Entity entity = Scene::TryGetEntityWithUUID(UUID(group.entity)))
@@ -500,7 +509,7 @@ namespace SceneryEditorX::XPlane
 				}
 				Attach(registry, objectHandle, handle);
 				keys[objectId] = group.key;
-				state.objects.push_back(objectId);
+				state.objects.push_back({ objectId, object->graded ? object->groundX : object->x, object->graded ? object->groundZ : object->z, object->msl });
 			}
 		}
 
@@ -727,6 +736,28 @@ namespace SceneryEditorX::XPlane
 	{
 		m_Impl->onTerrain = onTerrain;
 		m_Impl->clip = clip;
+	}
+
+	void OverlayScene::FollowTerrain(const TerrainShift &shift)
+	{
+		if (!m_Impl->onTerrain)
+			return;
+		for (auto &[key, group] : m_Impl->groups)
+		{
+			if (group.mesh && shift.Reaches(group.bounds))
+			{
+				std::vector<uint64_t> entities;
+				for (const Impl::PartState &part : group.parts)
+					entities.push_back(part.entity);
+				shift.MoveMesh(*group.mesh, entities);
+			}
+			Forest3d::MoveTrees(group.entity, shift);
+			for (const Impl::ObjectState &object : group.objects)
+			{
+				if (!object.msl)
+					shift.MoveEntity(object.entity, object.groundX, object.groundZ);
+			}
+		}
 	}
 
 	void OverlayScene::Clear()

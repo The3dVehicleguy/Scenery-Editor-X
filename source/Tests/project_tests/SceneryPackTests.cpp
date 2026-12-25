@@ -400,7 +400,7 @@ TEST_CASE("ExportSceneryPack writes apt.dat, DSF tiles and the pack's art", "[pa
 	hidden.latitude = 47.4493;
 	hidden.longitude = -122.3087;
 	hidden.hidden = true;
-	airport.children.push_back(hidden);
+	AirportItem(project).children.push_back(hidden);		// Found again: the tree may have moved the items
 
 	ExportOptions options;
 	ExportReport report;

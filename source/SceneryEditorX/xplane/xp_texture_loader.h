@@ -147,7 +147,8 @@ namespace SceneryEditorX::XPlane
 
 		/**
 		 * @brief Reads and decodes a texture file and builds its mip chain, without touching the GPU. Thread-safe.
-		 * Skips the decoding when the GPU cache already has the file.
+		 * Skips the decoding when the GPU cache already has the file. Never throws: what goes wrong, running out of memory
+		 * included, is the result's error.
 		 * @param path File to load (see ResolveTexturePath()); empty gives "no texture".
 		 * @param usage What the texture is for.
 		 */
@@ -187,6 +188,10 @@ namespace SceneryEditorX::XPlane
 		/* @brief Number of cached textures and their approximate GPU size in bytes. */
 		static size_t GetCacheCount();
 		static uint64_t GetCacheBytes();
+
+	private:
+		/** @brief Decode() without its guard: may throw, such as std::bad_alloc for a huge texture. */
+		static DecodedTexture DecodeFile(const std::filesystem::path &path, TextureUsage usage);
 	};
 
 }

@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include "scenery_pack.h"
+#include "pack_art.h"
 #include "project_dsf.h"
 #include "project_io.h"
 #include <SceneryEditorX/filesystem/vfs.h>
@@ -132,88 +133,19 @@ namespace SceneryEditorX::ProjectFile
 				   (name[1 + latDigits] == '+' || name[1 + latDigits] == '-') && digits(name.substr(2 + latDigits));
 		}
 
-		/**
-		 * @brief Files a text art asset names beside itself: textures (TEXTURE..., with the .dds / .png twin X-Plane
-		 * swaps in), and the objects an .agp / .str / .fac places. Paths are relative to the asset's folder.
-		 */
-		std::vector<std::string> FindAssetReferences(const std::string &text)
-		{
-			static constexpr std::string_view EXTENSIONS[] = { ".png", ".dds", ".obj", ".agp", ".fac", ".for", ".pol", ".lin", ".str" };
-			std::vector<std::string> out;
-			size_t start = 0;
-			while (start < text.size())
-			{
-				size_t end = text.find('\n', start);
-				if (end == std::string::npos)
-					end = text.size();
-				const std::string_view line = Trim(std::string_view(text).substr(start, end - start));
-				start = end + 1;
-
-				// Tokens: the keyword, then the first one naming a file
-				std::vector<std::string_view> tokens;
-				for (size_t i = 0; i < line.size();)
-				{
-					while (i < line.size() && (line[i] == ' ' || line[i] == '\t'))
-						++i;
-					const size_t from = i;
-					while (i < line.size() && line[i] != ' ' && line[i] != '\t')
-						++i;
-					if (i > from)
-						tokens.push_back(line.substr(from, i - from));
-				}
-				if (tokens.size() < 2)
-					continue;
-				const std::string keyword(tokens[0]);
-				if (!keyword.starts_with("TEXTURE") && keyword != "OBJECT" && keyword != "OBJ" && keyword != "FACADE" && keyword != "DECAL" && keyword != "DECAL_LIB")
-					continue;
-				for (size_t i = 1; i < tokens.size(); ++i)
-				{
-					const std::string token(tokens[i]);
-					if (std::ranges::any_of(EXTENSIONS, [&token](const std::string_view extension) { return EndsWithNoCase(token, extension); }))
-					{
-						out.push_back(token);
-						break;
-					}
-				}
-			}
-			return out;
-		}
-
 		/* @brief Copies a pack-relative asset (and what it names) from the project folder into the pack, once each. */
-		bool CopyAsset(const VFS::FileSystem &vfs, const std::string &relative, std::set<std::string> &copied, ExportReport &report, std::string *error, const int depth = 0)
+		bool CopyAsset(const VFS::FileSystem &vfs, const std::string &relative, std::set<std::string> &copied, ExportReport &report, std::string *error)
 		{
-			const std::string normalized = VFS::NormalizeRelative(relative);
-			if (normalized.empty() || !copied.insert(ToLowerAscii(normalized)).second || depth > 4)
-				return true;
-			const std::string from = VFS::MakeVirtualPath(SOURCE, normalized);
-			if (!vfs.Exists(from))
-				return true;	// Its twin texture or a library file: nothing to copy
-			const std::string to = VFS::MakeVirtualPath(PACK, normalized);
-			if (!vfs.Copy(from, to, true, error))
-				return false;
-			if (const std::optional<fs::path> written = vfs.Resolve(to))
-				report.written.push_back(*written);
-			++report.assets;
-
-			// What the asset names, beside it
-			const bool textual = !EndsWithNoCase(normalized, ".png") && !EndsWithNoCase(normalized, ".dds");
-			std::string text;
-			if (textual && vfs.Read(from, text))
+			std::vector<std::string> files;		// None for a library file
+			CollectArt(vfs, SOURCE, relative, copied, files);
+			for (const std::string &file : files)
 			{
-				const size_t slash = normalized.rfind('/');
-				const std::string folder = slash == std::string::npos ? std::string() : normalized.substr(0, slash + 1);
-				for (const std::string &reference : FindAssetReferences(text))
-				{
-					const std::string path = folder + reference;
-					if (!CopyAsset(vfs, path, copied, report, error, depth + 1))
-						return false;
-					// X-Plane loads foo.dds in place of foo.png (and the other way round) when it's there
-					const std::string base = path.substr(0, path.size() - 4);
-					if (EndsWithNoCase(path, ".png") && !CopyAsset(vfs, base + ".dds", copied, report, error, depth + 1))
-						return false;
-					if (EndsWithNoCase(path, ".dds") && !CopyAsset(vfs, base + ".png", copied, report, error, depth + 1))
-						return false;
-				}
+				const std::string to = VFS::MakeVirtualPath(PACK, file);
+				if (!vfs.Copy(VFS::MakeVirtualPath(SOURCE, file), to, true, error))
+					return false;
+				if (const std::optional<fs::path> written = vfs.Resolve(to))
+					report.written.push_back(*written);
+				++report.assets;
 			}
 			return true;
 		}
@@ -555,7 +487,8 @@ namespace SceneryEditorX::ProjectFile
 
 		/**
 		 * @brief Copies the textures a kit OBJ names (relative to its own folder in the kit), with the .dds / .png twin
-		 * X-Plane loads in place of the name. A texture in neither spelling, or outside the kit, is a warning (once).
+		 * X-Plane loads in place of the name, and a decal library or particle system the kit has. A texture in neither
+		 * spelling, or outside the kit, is a warning (once).
 		 * @param where The OBJ's path in the kit ("" for a generated sign, which sits at the kit's root).
 		 * @param named What names it, for the warning.
 		 */
@@ -565,7 +498,7 @@ namespace SceneryEditorX::ProjectFile
 		{
 			const size_t slash = where.rfind('/');
 			const std::string folder = slash == std::string::npos ? std::string() : where.substr(0, slash + 1);
-			for (const std::string &reference : FindAssetReferences(obj))
+			for (const std::string &reference : FindArtReferences(".obj", obj))
 			{
 				bool escaped = false;
 				const std::string path = VFS::NormalizeRelative(folder + reference, &escaped);
@@ -575,6 +508,19 @@ namespace SceneryEditorX::ProjectFile
 					{
 						report.warnings.push_back("kit '" + kitId + "': " + named + " names " + reference +
 							", which isn't in the kit folder: not copied");
+					}
+					continue;
+				}
+				if (!EndsWithNoCase(path, ".png") && !EndsWithNoCase(path, ".dds"))
+				{
+					// A decal library ("lib/g10/decals/grass.dcl") or particle system: X-Plane's own unless the kit has it
+					std::set<std::string> seen;
+					std::vector<std::string> files;
+					CollectArt(vfs, kit.mount, path, seen, files);
+					for (const std::string &file : files)
+					{
+						if (!CopyKitFile(vfs, kit, file, copied, report, error))
+							return false;
 					}
 					continue;
 				}

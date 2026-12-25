@@ -29,21 +29,22 @@ website and PDF (below).
 14. [Building airport signs](chapters/sign-editor.md)
 15. [Sign kits](chapters/sign-kits.md)
 16. [Checking airport traffic](chapters/airport-traffic.md)
-17. [Editing an object's lights](chapters/lighting-editor.md)
-18. [Road networks](chapters/roads.md)
-19. [Time, weather and the X-Plane 12 look](chapters/environment.md)
-20. [Importing and exporting](chapters/import-export.md)
+17. [Editing the terrain](chapters/terrain-editing.md)
+18. [Editing an object's lights](chapters/lighting-editor.md)
+19. [Road networks](chapters/roads.md)
+20. [Time, weather and the X-Plane 12 look](chapters/environment.md)
+21. [Importing and exporting](chapters/import-export.md)
 
 **Part IV · Reference**
 
-21. [Keyboard and mouse reference](chapters/shortcuts.md)
-22. [Menu reference](chapters/menus.md)
-23. [Panel reference](chapters/panels.md)
-24. [Command-line options](chapters/command-line.md)
-25. [Project file formats](chapters/file-formats.md)
-26. [Where Scenery Editor X keeps files](chapters/file-locations.md)
-27. [Troubleshooting](chapters/troubleshooting.md)
-28. [Glossary](chapters/glossary.md)
+22. [Keyboard and mouse reference](chapters/shortcuts.md)
+23. [Menu reference](chapters/menus.md)
+24. [Panel reference](chapters/panels.md)
+25. [Command-line options](chapters/command-line.md)
+26. [Project file formats](chapters/file-formats.md)
+27. [Where Scenery Editor X keeps files](chapters/file-locations.md)
+28. [Troubleshooting](chapters/troubleshooting.md)
+29. [Glossary](chapters/glossary.md)
 
 **Appendices**
 

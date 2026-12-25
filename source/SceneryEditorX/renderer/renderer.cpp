@@ -1046,6 +1046,25 @@ namespace SceneryEditorX
 				GeometryBuffer::BuildIfDirty();
 			}
 
+#pragma region Materials
+
+			// Before the draw calls, which note their material's slot (WriteDrawData): after them, whatever a load or an edit
+			// just made would draw its first frame with the slots of before, white or with another material's textures
+			{
+				SEDX_PERF_SCOPE("Render: Materials");
+				const bool initialize = GetFrameNumber() == 0;
+				const bool weatherArtChanged = ConsumeWeatherArtChange();
+				if (initialize || Scene::UpdateSceneChanges(ComponentType::Material).IsDirty() || weatherArtChanged)
+				{
+					UpdateMaterials(m_CmdList_Present);
+					BindlessManager::UpdateImages(&m_Bindless_Textures, m_Bindless_TextureCount);
+					BindlessManager::UpdateBuffer(BindlessResource::MaterialParameters, GetBuffer(Renderer_Buffer::MaterialParameters));
+					GpuScene::OnMaterialsChanged(); // material slots were reassigned
+				}
+			}
+
+#pragma endregion
+
 			{
 				SEDX_PERF_SCOPE("Render: UpdateDrawCalls");
 				UpdateDrawCalls(m_CmdList_Present);
@@ -1121,21 +1140,6 @@ namespace SceneryEditorX
 						}
 						UpdateLights(m_CmdList_Present);
 						BindlessManager::UpdateBuffer(BindlessResource::LightParameters, GetBuffer(Renderer_Buffer::LightParameters));
-					}
-				}
-
-#pragma endregion
-#pragma region Materials
-
-				{
-					SEDX_PERF_SCOPE("Render: Materials");
-					const bool weatherArtChanged = ConsumeWeatherArtChange();
-					if (initialize || Scene::UpdateSceneChanges(ComponentType::Material).IsDirty() || weatherArtChanged)
-					{
-						UpdateMaterials(m_CmdList_Present);
-						BindlessManager::UpdateImages(&m_Bindless_Textures, m_Bindless_TextureCount);
-						BindlessManager::UpdateBuffer(BindlessResource::MaterialParameters, GetBuffer(Renderer_Buffer::MaterialParameters));
-						GpuScene::OnMaterialsChanged(); // material slots were reassigned
 					}
 				}
 

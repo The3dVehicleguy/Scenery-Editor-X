@@ -58,7 +58,9 @@ namespace SceneryEditorX::ProjectFile
 	 *
 	 * Chunks: INFO (project header, datum, preferences, properties), LIBS (library references), SKIT (sign kits, only
 	 * when the project lists some), APRT (one per airport, in order), ITEM (the scene hierarchy), LIBR (library
-	 * projects' library.txt). Unknown tags are skipped, so newer editors can add chunks without breaking older ones.
+	 * projects' library.txt), TERR (the terrain areas and their layers, without heights, only when there are some), THGT
+	 * (the heights of one terrain layer, one for each layer that has any). Unknown tags are skipped, so newer editors can
+	 * add chunks without breaking older ones.
 	 */
 
 	inline constexpr uint16_t SEX_FORMAT_MAJOR = 1;
@@ -94,6 +96,7 @@ namespace SceneryEditorX::ProjectFile
 		uint64_t items = 0;
 		uint64_t library = 0;
 		std::vector<uint64_t> airports;		// Parallel to SceneryProject::airports
+		std::unordered_map<std::string, uint64_t> terrainHeights;	// By TerrainLayer::id
 	};
 
 	/**

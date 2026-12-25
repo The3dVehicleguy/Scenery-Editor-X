@@ -40,6 +40,8 @@
 
 namespace SceneryEditorX::XPlane
 {
+	class TerrainShift;
+
 	/**
 	 * @class OverlayScene
 	 * @brief Shows OverlayBuilder output in the active scene, under one root entity: an entity per group (a project item,
@@ -112,6 +114,12 @@ namespace SceneryEditorX::XPlane
 		 * what has no terrain under it isn't drawn (drapes are cut at the terrain's edge; facades and objects off it go).
 		 */
 		void SetOnTerrain(bool onTerrain, bool clip = false);
+
+		/**
+		 * @brief Moves what stands on the terrain with the ground a height edit moved: drapes, facades, forests, 3D trees and
+		 * objects, except the ones at an elevation above sea level. Nothing when the groups aren't on the terrain.
+		 */
+		void FollowTerrain(const TerrainShift &shift);
 
 		/* @brief Removes the root and everything below it and releases the mesh, materials and textures. */
 		void Clear();

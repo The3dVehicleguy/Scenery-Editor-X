@@ -30,6 +30,9 @@
  */
 #include "project_document.h"
 #include <algorithm>
+#include <array>
+#include <cstring>
+#include <type_traits>
 
 // -------------------------------------------------------
 
@@ -53,6 +56,26 @@ namespace SceneryEditorX::ProjectFile
 			for (const SceneryItem &child : item.children)
 				CollectAirportIds(child, ids);
 		}
+
+		/** @brief Checksum of a terrain layer's heights, to tell whether they are still those of the last autosave. */
+		uint64_t HashTerrainHeights(const XPlane::TerrainHeights &heights)
+		{
+			using Block = XPlane::TerrainHeightBlock;
+			static_assert(std::is_trivially_copyable_v<Block> && sizeof(Block) == sizeof(Block::x) + sizeof(Block::y) + sizeof(Block::add) + sizeof(Block::cover) &&
+						  sizeof(Block) % sizeof(uint64_t) == 0, "The block is hashed as it lies in memory");
+			uint64_t hash = heights.size();
+			for (const Block &block : heights)
+			{
+				std::array<uint64_t, sizeof(Block) / sizeof(uint64_t)> words;
+				std::memcpy(words.data(), &block, sizeof(Block));
+				for (const uint64_t word : words)
+				{
+					hash = (hash ^ word) * 0x9E3779B97F4A7C15ull;
+					hash ^= hash >> 32;		// The product carries changes only toward the high bits
+				}
+			}
+			return hash;
+		}
 	}
 
 	// -------------------------------------------------------
@@ -65,6 +88,9 @@ namespace SceneryEditorX::ProjectFile
 		++m_Structure;
 		m_InfoRevision = m_LibrariesRevision = m_ItemsRevision = m_LibraryRevision = 1;
 		m_AirportRevisions.assign(m_Project.airports.size(), 1);
+		++m_TerrainRevision;
+		m_TerrainLayers.clear();
+		m_TerrainUnchecked = false;
 		m_Index.clear();
 		m_IndexStructure = ~uint64_t(0);
 		m_EncodeCache.Clear();
@@ -159,9 +185,10 @@ namespace SceneryEditorX::ProjectFile
 
 		SaveOptions options;
 		options.wed = m_SaveSettings.wed;
-		const SexSectionRevisions revisions = GetSectionRevisions();
+		SexSectionRevisions revisions;
 		if (m_SaveSettings.useEncodeCache)
 		{
+			revisions = GetSectionRevisions();
 			options.sex.cache = &m_EncodeCache;
 			options.sex.revisions = &revisions;
 		}
@@ -307,6 +334,7 @@ namespace SceneryEditorX::ProjectFile
 			case Section::Items:		m_ItemsRevision = revision; ++m_Structure; break;
 			case Section::Library:		m_LibraryRevision = revision; break;
 			case Section::SignKits:		break;	// Only the document's revision: its chunk isn't cached
+			case Section::Terrain:		++m_TerrainRevision; m_TerrainUnchecked = true; break;
 			case Section::Airport:
 				m_AirportRevisions.resize(m_Project.airports.size(), revision);
 				if (airport < m_AirportRevisions.size())
@@ -317,6 +345,8 @@ namespace SceneryEditorX::ProjectFile
 			case Section::All:
 				m_InfoRevision = m_LibrariesRevision = m_ItemsRevision = m_LibraryRevision = revision;
 				m_AirportRevisions.assign(m_Project.airports.size(), revision);
+				++m_TerrainRevision;
+				m_TerrainUnchecked = true;
 				++m_Structure;
 				break;
 		}
@@ -327,13 +357,52 @@ namespace SceneryEditorX::ProjectFile
 		if (!m_Open)
 			return;
 		Touch(section, airport);
+		Advance();
+	}
+
+	void ProjectDocument::MarkTerrainLayer(const std::string_view layerId)
+	{
+		if (!m_Open)
+			return;
+		TerrainLayerState &state = m_TerrainLayers[std::string(layerId)];
+		++state.revision;
+		state.hash.reset();
+		++m_TerrainRevision;
+		Advance();
+	}
+
+	void ProjectDocument::Advance()
+	{
 		++m_Revision;
 		if (m_Revision < 2)
 			m_Revision = 2;		// Revision 1 means "new / restored, unsaved"
 	}
 
-	SexSectionRevisions ProjectDocument::GetSectionRevisions() const
+	void ProjectDocument::CheckTerrainLayers()
 	{
+		for (const TerrainEditArea &area : m_Project.terrainAreas)
+		{
+			for (const TerrainLayer &layer : area.layers)
+			{
+				if (layer.heights.empty())
+					continue;	// No chunk
+				TerrainLayerState &state = m_TerrainLayers[layer.id];
+				if (state.hash && !m_TerrainUnchecked)
+					continue;
+				// Heights other than those last encoded under this id (another layer, or an earlier state put back by an undo)
+				// get a new revision, so the cache never answers for them; the same ones keep theirs and aren't encoded again
+				const uint64_t hash = HashTerrainHeights(layer.heights);
+				if (state.revision == 0 || (state.hash && *state.hash != hash))
+					++state.revision;
+				state.hash = hash;
+			}
+		}
+		m_TerrainUnchecked = false;
+	}
+
+	SexSectionRevisions ProjectDocument::GetSectionRevisions()
+	{
+		CheckTerrainLayers();
 		SexSectionRevisions revisions;
 		revisions.info = m_InfoRevision;
 		revisions.libraries = m_LibrariesRevision;
@@ -342,6 +411,8 @@ namespace SceneryEditorX::ProjectFile
 		revisions.airports = m_AirportRevisions;
 		// An airport added without Mark() must never be served from the cache
 		revisions.airports.resize(m_Project.airports.size(), 0);
+		for (const auto &[id, state] : m_TerrainLayers)
+			revisions.terrainHeights.emplace(id, state.revision);
 		return revisions;
 	}
 

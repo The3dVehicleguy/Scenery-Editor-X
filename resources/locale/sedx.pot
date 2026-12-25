@@ -233,6 +233,10 @@ msgid "Sign Editor"
 msgstr ""
 
 #: source/Editor/core/editor_layer.cpp
+msgid "Terrain"
+msgstr ""
+
+#: source/Editor/core/editor_layer.cpp
 msgid "Track Library Folder..."
 msgstr ""
 
@@ -330,6 +334,92 @@ msgstr ""
 
 #: source/Editor/core/editor_project.cpp
 msgid "Write the project as an X-Plane scenery pack: Earth nav data/apt.dat, the DSF tiles and the pack's own art"
+msgstr ""
+
+#. The name a new terrain edit area gets
+#: source/Editor/core/editor_terrain.cpp
+#, python-brace-format
+msgid "Area {}"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "Choose a layer"
+msgstr ""
+
+#. The viewport's help line while a terrain edit area is drawn
+#: source/Editor/core/editor_terrain.cpp
+msgid "Edit area: click the ground for each corner  |  Backspace: take the last one back  |  Esc: cancel"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "Edit area: click the ground for the next corner  |  Enter, right-click or the first corner: finish  |  Backspace: take the last one back  |  Esc: cancel"
+msgstr ""
+
+#. The viewport's help line while a terrain edit area's outline is changed
+#: source/Editor/core/editor_terrain.cpp
+msgid "Edit area: drag a corner, or a side to add one  |  Del: remove the corner under the cursor  |  Esc or right-click: done"
+msgstr ""
+
+#. The name a new layer of terrain edits gets
+#: source/Editor/core/editor_terrain.cpp
+#, python-brace-format
+msgid "Layer {}"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "That changes nothing"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The area is too large to be filled at once: a whole tile is the most"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The height or the blend is out of range"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The latitude or longitude is out of range"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+#: source/Editor/panels/terrain_panel.cpp
+msgid "The layer is hidden"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+#: source/Editor/panels/terrain_panel.cpp
+msgid "The layer is locked"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The outline crosses itself"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The outline crosses the 180 degree meridian: make one area on each side"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The outline encloses nothing"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The outline isn't on the globe"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+msgid "The outline needs three corners"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+#, python-brace-format
+msgid "The outline reaches farther than {:.0f} miles from the place shown"
+msgstr ""
+
+#: source/Editor/core/editor_terrain.cpp
+#, python-brace-format
+msgid "Tile {}"
 msgstr ""
 
 #. Placeholder in the search boxes of the panels
@@ -1115,6 +1205,7 @@ msgstr ""
 #: source/Editor/core/project_dialogs.cpp
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/environment_panel.cpp
+#: source/Editor/panels/terrain_panel.cpp
 msgid "Latitude"
 msgstr ""
 
@@ -1131,6 +1222,7 @@ msgstr ""
 #: source/Editor/core/project_dialogs.cpp
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/environment_panel.cpp
+#: source/Editor/panels/terrain_panel.cpp
 msgid "Longitude"
 msgstr ""
 
@@ -1209,6 +1301,10 @@ msgid "Airport name"
 msgstr ""
 
 #: source/Editor/core/project_dialogs.cpp
+msgid "An export is still running"
+msgstr ""
+
+#: source/Editor/core/project_dialogs.cpp
 msgid "Art the project places from its own folder (objects/..., textures/...), with the textures it names. Library art stays in its library."
 msgstr ""
 
@@ -1248,11 +1344,22 @@ msgstr ""
 
 #: source/Editor/core/project_dialogs.cpp
 #: source/Editor/panels/project_panel.cpp
+#: source/Editor/panels/terrain_panel.cpp
 msgid "Export"
 msgstr ""
 
 #: source/Editor/core/project_dialogs.cpp
 msgid "ICAO code"
+msgstr ""
+
+#. {} is one or more tiles, "+40-072, +40-071"
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "Left out, since X-Plane has no terrain there: {}"
+msgstr ""
+
+#: source/Editor/core/project_dialogs.cpp
+msgid "No project is open"
 msgstr ""
 
 #: source/Editor/core/project_dialogs.cpp
@@ -1301,6 +1408,24 @@ msgid "The ground in the middle of the viewport: the new scenery lines up with w
 msgstr ""
 
 #: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "The pack couldn't be listed in scenery_packs.ini ({}). X-Plane would put it above the airports and hide them."
+msgstr ""
+
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "The pack is above {} in scenery_packs.ini and hides its scenery in the tile {}: move the pack below the airports."
+msgstr ""
+
+#: source/Editor/core/project_dialogs.cpp
+msgid "The pack is switched off in scenery_packs.ini"
+msgstr ""
+
+#: source/Editor/core/project_dialogs.cpp
+msgid "The project's shown layers don't change the terrain"
+msgstr ""
+
+#: source/Editor/core/project_dialogs.cpp
 msgid "The scenery pack's folder and the project file are named after it"
 msgstr ""
 
@@ -1322,6 +1447,11 @@ msgstr ""
 msgid "X-Plane 12's Custom Scenery folder: the pack loads in X-Plane where it's made"
 msgstr ""
 
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "X-Plane draws the terrain of {} for the tile {}: move the new pack above it in scenery_packs.ini."
+msgstr ""
+
 #. {0} signs drawn with sign kits, {1} sign objects written for them, {2} sign posts
 #: source/Editor/core/project_dialogs.cpp
 #, python-brace-format
@@ -1334,6 +1464,27 @@ msgstr[1] ""
 #, python-brace-format
 msgid "{} field to fix"
 msgid_plural "{} fields to fix"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "{} tile has the original terrain again, since no shown layer reaches it any more"
+msgid_plural "{} tiles have the original terrain again, since no shown layer reaches them any more"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "{} tile was written before that"
+msgid_plural "{} tiles were written before that"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/core/project_dialogs.cpp
+#, python-brace-format
+msgid "{} tile written to {}"
+msgid_plural "{} tiles written to {}"
 msgstr[0] ""
 msgstr[1] ""
 
@@ -1461,6 +1612,7 @@ msgstr ""
 #: source/Editor/panels/lights_panel.cpp
 #: source/Editor/panels/project_panel.cpp
 #: source/Editor/panels/properties_panel.cpp
+#: source/Editor/panels/terrain_panel.cpp
 msgid "Name"
 msgstr ""
 
@@ -1742,6 +1894,7 @@ msgstr ""
 
 #: source/Editor/panels/airport_panel.cpp
 #: source/Editor/panels/environment_panel.cpp
+#: source/Editor/panels/terrain_panel.cpp
 msgid "Elevation"
 msgstr ""
 
@@ -2029,6 +2182,7 @@ msgid "PRESETS"
 msgstr ""
 
 #: source/Editor/panels/environment_panel.cpp
+#: source/Editor/panels/terrain_panel.cpp
 msgid "Place"
 msgstr ""
 
@@ -4957,6 +5111,393 @@ msgstr ""
 #, python-brace-format
 msgid "and {} more problem"
 msgid_plural "and {} more problems"
+msgstr[0] ""
+msgstr[1] ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Add a layer above the selected one"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Add a layer to change the ground"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Add square"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Add whole tile"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "All layers"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "An edit area is where the project changes X-Plane's terrain. The terrain there is loaded and can be edited"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Apply to the area"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Area"
+msgstr ""
+
+#. Heading over latitude, longitude and size of a new terrain edit area
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Around a place"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "At (ft MSL)"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Below zero lowers the ground"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Blend (ft)"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "By (ft)"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Change"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Change the outline in the viewport: drag its corners and sides"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Changes"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Choose the X-Plane 12 folder in the X-PLANE LIBRARY panel first."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Clear the layer"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Color strength"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Contours every"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Double-click to rename"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Draw it in the viewport"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/terrain_panel.cpp
+msgid "EDIT AREA"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/terrain_panel.cpp
+msgid "GROUND"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Hide the layer: the ground is as if it weren't there"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Its folder in X-Plane's Custom Scenery"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/terrain_panel.cpp
+msgid "LAYERS"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Land class"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Land classes"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Level"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Lock the layer against changes"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/terrain_panel.cpp
+msgid "MESH PACK"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Move the layer down"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Move the layer up: its edits are applied after those below it"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Name the pack"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "New area"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "No scenery pack has tile {}, which these edits were made on ({})."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "No terrain is loaded. X-Plane's Global Scenery may not be installed there"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Open a project to edit the terrain. What the viewport shows of it can be chosen below."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Open an airport, or a project with an edit area, to see its terrain."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Outlines of the edit areas"
+msgstr ""
+
+#. The name of the scenery pack (a folder in X-Plane's Custom Scenery) the terrain is exported to
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Pack"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Raise or lower"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Read the terrain again from its files"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Remove the area and its layers from the project"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Remove the layer with its edits"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Selected layer"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Show the area in the viewport"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Show the layer"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Shows X-Plane's own terrain without the project's layers. Nothing in the project changes"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Size"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Size (ft)"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Slope"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Stop drawing"
+msgstr ""
+
+#. A panel title, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/terrain_panel.cpp
+msgid "TERRAIN"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Terrain before the edits"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "The 1 x 1 degree tile the place is in. It takes a while to load and a lot of memory to show"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "The area isn't shown: it is too far from the place shown, or no scenery pack has terrain there"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "The edit areas are larger than {:.0f} square miles together: they are shown without the tile's trees, buildings and roads."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "The project doesn't change X-Plane's terrain yet. Add an edit area where it should."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "The project has no place in the world yet: its first area goes around the coordinates below"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "The terrain is switched off in the RENDERER panel"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Tile"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "Tile {} comes from {} now. These edits were made on the one of {} and are applied to the new one: check them."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "Tile {} of {} has changed since these edits were made. They are applied to the new one: check them."
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/terrain_panel.cpp
+msgid "UNDER THE CURSOR"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Unlock the layer"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Use the new tile"
+msgstr ""
+
+#. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
+#: source/Editor/panels/terrain_panel.cpp
+msgid "VIEW"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Water depth"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "Water, {:.0f} ft deep"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "What the layers raise and lower"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Width of the slope along the inside of the outline, over which the ground gets back to its old height"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Wireframe"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Writes the tiles the shown layers change, whole, as a scenery pack that X-Plane draws in place of its own terrain. Exporting again replaces the pack's tiles."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+msgid "Writing the tiles..."
+msgstr ""
+
+#. A layer of terrain edits levels the ground at an elevation above sea level
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "at {:.1f} ft"
+msgstr ""
+
+#. A layer of terrain edits levels the ground at an elevation above sea level
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "at {:.1f} to {:.1f} ft"
+msgstr ""
+
+#. Feet, after a number
+#: source/Editor/panels/terrain_panel.cpp
+msgid "ft"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:+.0f} ft"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:+.1f} ft"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:+.1f} to {:+.1f} ft"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:.0f} ft"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:.0f}% ({:.0f} degrees)"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:.1f} ft MSL ({:.1f} m)"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:.1f}% ({:.1f} degrees)"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:.2f} sq mi ({:.0f} acres)"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{:.6f}, {:.6f}"
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "{} corner at the water's edge keeps its height"
+msgid_plural "{} corners at the water's edge keep their height"
 msgstr[0] ""
 msgstr[1] ""
 

@@ -117,6 +117,13 @@ namespace SceneryEditorX::VFS
 	bool IsInside(const std::filesystem::path &path, const std::filesystem::path &folder);
 
 	/**
+	 * @brief A folder as the user gave it, made absolute, without "." and ".." and without a slash at its end (whose
+	 * parent would be the folder itself). Empty stays empty.
+	 * @param base Where a relative folder starts: the folder a command was run in; empty for the working directory.
+	 */
+	std::filesystem::path NormalizeFolder(const std::filesystem::path &folder, const std::filesystem::path &base = {});
+
+	/**
 	 * @brief A key two spellings of one path share: normal, '/' separators, no trailing slash, lower-case (ASCII) on
 	 * the platforms whose file systems ignore case (Windows, macOS). For sets and maps of folders.
 	 */
@@ -153,7 +160,10 @@ namespace SceneryEditorX::VFS
 	/* @brief Creates a folder and its parents (fine when it exists). */
 	bool CreateFolders(const std::filesystem::path &path, std::string *error = nullptr);
 
-	/* @brief Copies a file (folders created as needed). Without @p overwrite an existing target fails. (Not "CopyFile": windows.h makes that a macro.) */
+	/**
+	 * @brief Copies a file with its permissions (folders created as needed). Without @p overwrite an existing target fails and stays as it is,
+	 * even one that comes up at the same moment. (Not "CopyFile": windows.h makes that a macro.)
+	 */
 	bool CopyRegularFile(const std::filesystem::path &from, const std::filesystem::path &to, bool overwrite, std::string *error = nullptr);
 
 	// -------------------------------------------------------

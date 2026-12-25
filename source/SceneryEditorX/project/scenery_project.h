@@ -33,6 +33,7 @@
 #include <SceneryEditorX/xplane/xp_apt.h>
 #include <SceneryEditorX/xplane/xp_library.h>
 #include <SceneryEditorX/xplane/xp_sign_kit.h>
+#include <SceneryEditorX/xplane/xp_terrain_edit.h>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -283,6 +284,56 @@ namespace SceneryEditorX::ProjectFile
 		bool operator==(const SignKitReference &) const = default;
 	};
 
+	/** @brief What a terrain edit layer changes. */
+	enum class TerrainLayerKind : uint8_t
+	{
+		Heights								// The ground's height (TerrainLayer::heights)
+	};
+
+	/**
+	 * @brief A tile of X-Plane's terrain as it was when edits were made on it, to tell when X-Plane draws another one
+	 * there. Nothing in it depends on the machine: projects are shared.
+	 */
+	struct TerrainTileRecord
+	{
+		int latitude = 0;					// Its south-west corner, whole degrees
+		int longitude = 0;
+		std::string pack;					// Its scenery pack, relative to X-Plane's folder, '/' separated
+		uint64_t size = 0;					// XPlane::TileIdentity's: bytes of its DSF, unpacked,
+		std::string checksum;				// and "crc32:89abcdef" or "md5:..."
+
+		bool operator==(const TerrainTileRecord &) const = default;
+	};
+
+	/** @brief One layer of edits in a terrain area, on top of X-Plane's terrain and the layers below it. */
+	struct TerrainLayer
+	{
+		std::string id;						// Unique among the layers of every area, and stable across saves
+		std::string name;
+		TerrainLayerKind kind = TerrainLayerKind::Heights;
+		bool hidden = false;
+		bool locked = false;
+		XPlane::TerrainHeights heights;		// After an edit: ProjectDocument::MarkTerrainLayer
+
+		bool operator==(const TerrainLayer &) const = default;
+	};
+
+	/** @brief An outline in which the project edits X-Plane's terrain (doc: "TerrainAreas"), with the layers of edits. */
+	struct TerrainEditArea
+	{
+		std::string id;						// Unique among the areas, and stable across saves
+		std::string name;
+		XPlane::TerrainRing ring;			// Latitude / longitude, the first point not repeated
+		std::vector<TerrainTileRecord> tiles;	// The tiles the edits were made on
+		std::vector<TerrainLayer> layers;	// Bottom first
+
+		/** @brief A layer by its id, or nullptr. */
+		[[nodiscard]] TerrainLayer *FindLayer(std::string_view layerId);
+		[[nodiscard]] const TerrainLayer *FindLayer(std::string_view layerId) const;
+
+		bool operator==(const TerrainEditArea &) const = default;
+	};
+
 	/**
 	 * @brief A named filter of the editor's X-Plane library browser, saved with the project so a team shares its views
 	 * of the libraries (sidewalks, this airport's hangars, broken exports...).
@@ -335,6 +386,7 @@ namespace SceneryEditorX::ProjectFile
 		std::vector<LibraryFilter> libraryFilters;		// The library browser's saved filters (not in WorldEditor files)
 		ProjectViewState view;							// What the editor's view hides and locks (not in WorldEditor files)
 		std::vector<SignKitReference> signKits;			// Sign kits the airports' signs use (not in WorldEditor files)
+		std::vector<TerrainEditArea> terrainAreas;		// Edits of X-Plane's terrain (not in WorldEditor files)
 
 		[[nodiscard]] ProjectAirport *FindAirport(std::string_view id);
 		[[nodiscard]] const ProjectAirport *FindAirport(std::string_view id) const;
@@ -355,6 +407,10 @@ namespace SceneryEditorX::ProjectFile
 
 		/* @brief A LibraryReference by its short id, or nullptr. */
 		[[nodiscard]] const LibraryReference *FindLibrary(std::string_view shortId) const;
+
+		/** @brief A terrain area by its id, or nullptr. */
+		[[nodiscard]] TerrainEditArea *FindTerrainArea(std::string_view id);
+		[[nodiscard]] const TerrainEditArea *FindTerrainArea(std::string_view id) const;
 	};
 
 	// -------------------------------------------------------
@@ -385,17 +441,18 @@ namespace SceneryEditorX::ProjectFile
 
 	/**
 	 * @brief Repairs what a hand-edited or merged file can get wrong, so the rest of the editor can rely on it:
-	 * items without an id (or repeating one) get a fresh id, Airport items whose airport is missing are dropped,
-	 * airports no item places are added at the top level, libraries get missing short ids. Nothing else is filled in,
-	 * so opening and saving an untouched project writes the same bytes.
+	 * items, terrain areas and terrain layers without an id (or repeating one) get a fresh id, Airport items whose
+	 * airport is missing are dropped, airports no item places are added at the top level, libraries get missing short
+	 * ids. Nothing else is filled in, so opening and saving an untouched project writes the same bytes.
 	 * @return What was changed (empty when the project was already consistent).
 	 */
 	std::vector<std::string> NormalizeProject(SceneryProject &project);
 
 	/**
 	 * @brief Checks a project for problems X-Plane or the exporters would trip on: coordinates out of range, shapes
-	 * with too few nodes, items without a resource, unknown library references, duplicate ids, every airport's apt.dat
-	 * problems (XPlane::ValidateAptAirport) and its sign kits (see the overload taking ProjectSignKits). The kits are
+	 * with too few nodes, items without a resource, unknown library references, duplicate ids, terrain areas whose
+	 * outline or heights can't be used, every airport's apt.dat problems (XPlane::ValidateAptAirport) and its sign kits
+	 * (see the overload taking ProjectSignKits). It runs after every edit, so it stays cheap. The kits are
 	 * read from their folders relative to @p projectFolder (LoadProjectSignKits, only when the project lists kits);
 	 * "" reads none, as for a project that has no folder yet. A project that lists no sign kits gets the same findings
 	 * whatever the folder.
@@ -409,7 +466,7 @@ namespace SceneryEditorX::ProjectFile
 	 */
 	bool GetProjectCenter(const SceneryProject &project, double &latitude, double &longitude);
 
-	/* @brief Bounding box of every coordinate in the project (airports and items). False when there is none. */
+	/** @brief Bounding box of every coordinate in the project (airports, items and terrain areas). False when there is none. */
 	bool GetProjectBounds(const SceneryProject &project, double &south, double &west, double &north, double &east);
 
 	/* @brief Library virtual paths and pack-relative files the items use, sorted and unique. */

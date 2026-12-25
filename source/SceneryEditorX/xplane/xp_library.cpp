@@ -438,6 +438,8 @@ namespace SceneryEditorX::XPlane
 				continue;
 
 			SceneryPackEntry entry;
+			entry.lineStart = static_cast<size_t>(line.data() - text.data());
+			entry.lineEnd = reader.GetPosition();
 			entry.enabled = enabled;
 			entry.rawPath = std::string(RestOfLine(line, 1));
 			if (entry.rawPath.empty())

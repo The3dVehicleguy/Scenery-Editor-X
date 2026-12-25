@@ -248,6 +248,15 @@ namespace SceneryEditorX::EditorProjects
 	/* @brief The local frame the project is drawn in (+X east, -Z north, meters): where item coordinates land in the scene. */
 	const XPlane::GeoProjection &GetProjection();
 
+	/**
+	 * @brief Centers the scene on the project when it was put there before the project had any place (nothing in it, no
+	 * datum) and it has one now. Does nothing otherwise.
+	 */
+	void CenterScene(EditorContext *context);
+
+	/** @brief Whether the project has a place in the world yet, which the scene is centered on. */
+	bool HasPlace();
+
 	/* @brief A road network (.net) a road item names, parsed once (null when it can't be found or read). */
 	const XPlane::RoadNetworkAsset *GetRoadNetwork(const std::string &resource);
 

@@ -9,6 +9,36 @@ versions.
 
 ### Added
 
+- **Terrain edit areas, layers and overlays** (0.2.266.767, the second part of #146). The new **TERRAIN** panel changes
+  X-Plane 12's ground: draw an edit area in the viewport (or take a square around a place, or a whole tile), and the
+  editor loads the terrain there, in scenery projects without an airport too. Inside it the ground can be raised,
+  lowered or leveled, with a blend along the outline. The changes are kept in the project as layers on top of the tile
+  X-Plane draws, custom meshes included, which can be hidden, locked, renamed, reordered and removed; everything undoes.
+  Objects, trees, roads, pavement and lights follow the ground at once, and water and its shore keep their level. The
+  project notes the tile the edits were made on: when X-Plane or a scenery pack brings another one, the panel says so
+  and applies the layers to it. The viewport can show contour lines, a wireframe, colors for elevation, slope, water
+  depth, land classes and the layers' changes, and the terrain before the edits; the panel reads out the elevation,
+  slope, land class and tile under the cursor. **MESH PACK** writes the edited tiles as a scenery pack for X-Plane and
+  replaces only tiles the same project wrote before and nothing has changed since; a tile the edits are gone from gets
+  its own ground back. Neighboring tiles still meet where one of them has the shore. `--export-mesh` does the same for
+  one tile with `--project`. New manual chapter,
+  *Editing the terrain*. The default panel layout has the new tab, so docked panels go back to their default places
+  once. An older editor that saves such a project drops its terrain edits. For developers:
+  `xplane/xp_terrain_edit.*`, `xp_terrain_shift.*`, `renderer/terrain_overlay.h`, `Editor/core/editor_terrain.*`,
+  `terrain_overlay_view.*`, `Editor/panels/terrain_panel.*`, `--terrain-selftest`; edit areas in `.edX` and `.sex`.
+- **A tile's terrain as a custom mesh pack** (0.2.265.766, #146). The first step toward editing X-Plane 12's landscape:
+  the editor can now write a base mesh, not only read one. `--export-mesh "<lat>;<lon>;<folder>"` finds the terrain
+  X-Plane draws for a 1 x 1 degree tile and writes the whole tile, with its forests, beaches, roads, objects, raster
+  layers and properties, as a scenery pack of its own, together with any terrain art the source pack keeps in its own
+  folder. An unedited tile comes out the same: 436 tiles (Global Scenery and custom meshes) read back with every
+  terrain corner bit for bit where it was. The export reads its own tile back and compares it before anything is
+  written, never replaces a file that is there already, and takes back what it wrote when it fails. In Custom Scenery
+  the pack is listed in `scenery_packs.ini` below the airports and above the terrain it replaces. The written tile isn't
+  compressed, so it is several times the size of a Global Scenery one. For developers: `WriteDsf` writes terrain patches
+  and rasters and puts points back on the scales of the file they came from (`DsfFile::poolScales`); new terrain corners
+  are kept within about half an inch (13 mm) in place and a quarter inch (6 mm) in height, and corners at one place always stay
+  together; a DSF read in part says so (`DsfFile::leftOut`) and isn't written; `FindDsfDifference` compares two DSFs;
+  `project/mesh_pack.*`, `project/pack_art.*`, `xplane/xp_base_mesh.*`.
 - **Airport traffic checks, taxi route test and overlay** (0.2.255.756, the first part of #145). The new **TRAFFIC**
   panel, docked next to AIRPORTS, finds what keeps X-Plane 12's AI aircraft and ground trucks from using the open
   airport: taxi lines cut off from the rest, ending nowhere or crossing without a node, runways without a taxi line or a
@@ -26,6 +56,12 @@ versions.
 
 ### Changed
 
+- **A damaged project file can't end the editor** (0.2.266.767): a number no type holds, or more data than there is
+  memory for, is reported like any other error.
+- **Running out of memory while scenery loads can't end the editor** (0.2.269.770): a texture or terrain tile there is no memory
+  for is left out and named in the log.
+- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.266.767) instead of up to a second: only the
+  start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
 - **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
   formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
@@ -34,6 +70,20 @@ versions.
 
 ### Fixed
 
+- **Ground, pavement and lines no longer flash white** (0.2.266.767) for a moment after a load or an edit. Each new
+  material got its place in the renderer's table after the frame's draws had noted it, so its first frame was drawn with
+  another material.
+- **A compressed terrain tile that fails its checksum is reported** (0.2.266.767) instead of being shown damaged.
+- **Scenery pack exports copy all the art their art names** (0.2.265.766). An export now follows decal libraries
+  (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
+  ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500
+  more files found, and none lost.
+- **A damaged terrain tile no longer crashes the editor** (0.2.265.766). Opening an airport on a DSF whose point pool
+  has no planes read from address zero, and a pool or road chain with a damaged count could ask for gigabytes of
+  memory. The first is skipped and named as left out, the others are refused or cut to what the file holds.
+- **`--export-scenery` takes a relative folder from where the command is run** (0.2.265.766), as `--project` does, not
+  from the editor's own folder; and a folder with a slash at its end is recognized as being in Custom Scenery, so its
+  pack is listed in `scenery_packs.ini`.
 - **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.261.762). Only MSVC had been
   building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
   X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or

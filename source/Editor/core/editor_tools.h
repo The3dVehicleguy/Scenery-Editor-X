@@ -60,7 +60,8 @@ namespace SceneryEditorX::EditorTools
 	 * X switches the gizmo between world and local axes, Ctrl inverts snapping while dragging, Ctrl+D duplicates.
 	 * A quick right-click (no drag) opens the quad menu for what is under the cursor (ViewportMenus).
 	 * While the SIGN EDITOR's Place in scene is armed (SignPlacement), left clicks on the image go to it before any
-	 * tool, and Esc or a quick right-click cancel it (the selection stays).
+	 * tool, and Esc or a quick right-click cancel it (the selection stays). A terrain edit area being drawn or reshaped
+	 * (EditorTerrain) takes them the same way.
 	 */
 
 	enum class Tool : uint8_t

@@ -43,11 +43,12 @@ namespace SceneryEditorX::ProjectFile
 	 *
 	 *  - deterministic: the same project always produces the same bytes (keys in a fixed order, numbers in their
 	 *    shortest round-trip form, LF line endings, a final newline), so saving without changes leaves no diff
-	 *  - one record per line: a placed object, a node, a runway end... is one line, so an edit is a one-line diff and
-	 *    merges of independent edits rarely conflict
+	 *  - one record per line: a placed object, a node, a runway end, a row of 32 terrain height posts... is one line, so
+	 *    an edit is a one-line diff and merges of independent edits rarely conflict
 	 *  - stable ids: items keep their id for life (references and diffs follow them across renames and moves)
 	 *  - lenient reading: comments are allowed, missing keys take their defaults, a wrong type or an unknown key is a
-	 *    warning rather than a failure (hand edits and merges stay openable); only broken JSON fails
+	 *    warning rather than a failure (hand edits and merges stay openable); only broken JSON fails. A block of terrain
+	 *    heights with a row or a number missing or too many is left out as a whole: its other values would shift
 	 *
 	 * Also reads the early layout from "docs/edx File Format Documentation.md" (a single "Airport" object with
 	 * ICAO / City / DatumLat... keys and "Libraries" inside it).

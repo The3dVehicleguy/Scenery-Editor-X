@@ -81,6 +81,7 @@ namespace SceneryEditorX::ProjectFile
 			Items,			// The scene hierarchy
 			Library,		// Library projects' library.txt
 			SignKits,		// The sign kits list (the .sex SKIT chunk is written afresh each time)
+			Terrain,		// The terrain areas and their layers: names, order, outlines, layers added, removed, replaced or put back
 			All
 		};
 
@@ -148,6 +149,12 @@ namespace SceneryEditorX::ProjectFile
 		/* @brief Revision of the last edit to the scene hierarchy (Section::Items); what the scene draws of the items is current while it stays. */
 		[[nodiscard]] uint64_t GetItemsRevision() const { return m_ItemsRevision; }
 
+		/**
+		 * @brief Changes with every change to the terrain areas, their layers and the layers' heights, and when another
+		 * project is opened; never returns to an earlier value. Terrain edits leave the items' and the structure's revision.
+		 */
+		[[nodiscard]] uint64_t GetTerrainRevision() const { return m_TerrainRevision; }
+
 		/* @brief "MySceneryProject *" when there are unsaved changes. */
 		[[nodiscard]] std::string GetTitle() const;
 
@@ -158,6 +165,13 @@ namespace SceneryEditorX::ProjectFile
 
 		/* @brief Records an edit to a section (airport: its index). Call after changing GetProject() directly. */
 		void Mark(Section section, size_t airport = NO_INDEX);
+
+		/**
+		 * @brief Records an edit to the heights of one terrain layer, which autosaves then encode again. Everything else about
+		 * the terrain areas is Mark(Section::Terrain): it is right whatever became of the layers (the next autosave compares
+		 * a checksum of each layer's heights), but reads them all once. Call it once per stroke, not per mouse move.
+		 */
+		void MarkTerrainLayer(std::string_view layerId);
 
 		/* @brief An item by id, through an index rebuilt only after the hierarchy changed. */
 		[[nodiscard]] SceneryItem *FindItem(std::string_view id);
@@ -189,7 +203,9 @@ namespace SceneryEditorX::ProjectFile
 		bool Write(const std::filesystem::path &path, ProjectFormat format, bool bind, std::string *error);
 		void ResetState();
 		void Touch(Section section, size_t airport);
-		[[nodiscard]] SexSectionRevisions GetSectionRevisions() const;
+		void Advance();
+		void CheckTerrainLayers();
+		[[nodiscard]] SexSectionRevisions GetSectionRevisions();
 		[[nodiscard]] std::filesystem::path GetRecoveryKey() const;
 		void RebuildIndex();
 
@@ -211,6 +227,17 @@ namespace SceneryEditorX::ProjectFile
 		uint64_t m_ItemsRevision = 1;
 		uint64_t m_LibraryRevision = 1;
 		std::vector<uint64_t> m_AirportRevisions;
+
+		/** @brief What the encode cache's bytes of a terrain layer's heights are good for. */
+		struct TerrainLayerState
+		{
+			uint64_t revision = 0;			// 0: never encoded
+			std::optional<uint64_t> hash;	// Of the heights at that revision; none after MarkTerrainLayer, until they are encoded
+		};
+
+		uint64_t m_TerrainRevision = 0;
+		std::unordered_map<std::string, TerrainLayerState> m_TerrainLayers;		// By id; removed layers stay, they may come back
+		bool m_TerrainUnchecked = false;	// Section::Terrain was marked: any layer's heights may be other ones
 
 		std::unordered_map<std::string, SceneryItem *> m_Index;
 		uint64_t m_IndexStructure = ~uint64_t(0);

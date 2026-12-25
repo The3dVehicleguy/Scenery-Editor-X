@@ -40,6 +40,8 @@
 
 namespace SceneryEditorX::XPlane
 {
+	class TerrainShift;
+
 	/**
 	 * @class Forest3d
 	 * @brief X-Plane 12's 3D trees: the MESH a forest's TREE names with MESH_3D, drawn near the camera while the forest's
@@ -70,6 +72,9 @@ namespace SceneryEditorX::XPlane
 		 */
 		static uint32_t Plant(entt::registry &registry, entt::entity parent, const std::filesystem::path &forestFile, const std::vector<OverlayTree3d> &trees,
 			const std::string &name);
+
+		/** @brief Moves the trees planted below an entity with the ground a height edit moved (its frame is the terrain's). */
+		static void MoveTrees(uint64_t parentId, const TerrainShift &shift);
 
 		/* @brief Gives the tree kinds their trees in reach of the render camera when it has moved far enough. Once per frame. */
 		static void Update();
