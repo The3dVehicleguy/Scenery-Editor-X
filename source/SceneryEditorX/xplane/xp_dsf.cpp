@@ -31,6 +31,7 @@
 #include "xp_dsf.h"
 #include "xp_7z.h"
 #include <SceneryEditorX/filesystem/vfs.h>
+#include <SceneryEditorX/utils/float_chars.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -55,6 +56,31 @@ namespace SceneryEditorX::XPlane
 		{
 			return (static_cast<uint32_t>(static_cast<uint8_t>(a)) << 24) | (static_cast<uint32_t>(static_cast<uint8_t>(b)) << 16) |
 				   (static_cast<uint32_t>(static_cast<uint8_t>(c)) << 8) | static_cast<uint32_t>(static_cast<uint8_t>(d));
+		}
+
+		/**
+		 * @brief Reads the number a property's text starts with, after blanks and a '+', whatever decimal point the system uses.
+		 * @param text Left with what follows the number.
+		 * @return False, with value and text unchanged, when it doesn't start with one.
+		 */
+		bool ReadNumber(std::string_view &text, double &value)
+		{
+			std::string_view number = text.substr(std::min(text.find_first_not_of(" \t\r\n"), text.size()));
+			if (number.size() > 1 && number[0] == '+' && number[1] != '-')
+				number.remove_prefix(1);
+			const auto [end, ec] = Utils::FloatChars::FromChars(number.data(), number.data() + number.size(), value);
+			if (ec != std::errc())
+				return false;
+			text = number.substr(static_cast<size_t>(end - number.data()));
+			return true;
+		}
+
+		/** @brief The number a property's text starts with, 0 when it doesn't start with one. */
+		double ToNumber(std::string_view text)
+		{
+			double value = 0.0;
+			ReadNumber(text, value);
+			return value;
 		}
 
 		constexpr uint32_t ATOM_HEAD = FourCC('H', 'E', 'A', 'D');
@@ -468,10 +494,10 @@ namespace SceneryEditorX::XPlane
 					++at;
 				if (at >= text.size())
 					break;
-				const std::string token(text.substr(at, std::min(text.find_first_of("/, \t", at), text.size()) - at));
-				char *end = nullptr;
-				const double number = std::strtod(token.c_str(), &end);
-				if (end == token.c_str() || *end != '\0')
+				const std::string_view token = text.substr(at, std::min(text.find_first_of("/, \t", at), text.size()) - at);
+				std::string_view rest = token;
+				double number = 0.0;
+				if (!ReadNumber(rest, number) || !rest.empty())
 					return false;
 				values.push_back(number);
 				at += token.size();
@@ -803,10 +829,10 @@ namespace SceneryEditorX::XPlane
 
 		for (const auto &[key, value] : out.properties)
 		{
-			if (key == "sim/west") out.west = std::atof(value.c_str());
-			else if (key == "sim/south") out.south = std::atof(value.c_str());
-			else if (key == "sim/east") out.east = std::atof(value.c_str());
-			else if (key == "sim/north") out.north = std::atof(value.c_str());
+			if (key == "sim/west") out.west = ToNumber(value);
+			else if (key == "sim/south") out.south = ToNumber(value);
+			else if (key == "sim/east") out.east = ToNumber(value);
+			else if (key == "sim/north") out.north = ToNumber(value);
 		}
 
 		if (!haveCommands)
@@ -2181,9 +2207,20 @@ namespace SceneryEditorX::XPlane
 		};
 
 		/* @brief "w/s/e/n[;...]" exclusion bounds. */
-		bool ParseExclusionBounds(const std::string &value, double &west, double &south, double &east, double &north)
+		bool ParseExclusionBounds(std::string_view value, double &west, double &south, double &east, double &north)
 		{
-			return std::sscanf(value.c_str(), "%lf/%lf/%lf/%lf", &west, &south, &east, &north) == 4;
+			for (double *bound : { &west, &south, &east, &north })
+			{
+				if (bound != &west)
+				{
+					if (!value.starts_with('/'))
+						return false;
+					value.remove_prefix(1);
+				}
+				if (!ReadNumber(value, *bound))
+					return false;
+			}
+			return true;
 		}
 
 		/* @brief Last whole-degree tile index a range [from, to] reaches (a range ending on a tile edge stays below it). */
@@ -2431,7 +2468,7 @@ namespace SceneryEditorX::XPlane
 		{
 			if (dsf.IsOverlay())
 				return Fail(error, "An overlay DSF (sim/overlay 1) can't have terrain patches");
-			const auto bound = [&dsf](const std::string_view key) { return std::atof(std::string(dsf.GetProperty(key)).c_str()); };
+			const auto bound = [&dsf](const std::string_view key) { return ToNumber(dsf.GetProperty(key)); };
 			const double west = bound("sim/west"), south = bound("sim/south"), east = bound("sim/east"), north = bound("sim/north");
 			if (!(west < east && south < north))
 				return Fail(error, "The DSF has terrain but no bounds (sim/west, sim/south, sim/east, sim/north)");

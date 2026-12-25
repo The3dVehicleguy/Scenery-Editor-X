@@ -410,8 +410,11 @@ namespace SceneryEditorX::ProjectFile
 						return conflict(to);
 					continue;
 				}
-				copies.push_back({ *from, to, static_cast<uint64_t>(fs::file_size(*from, ec)) });
-				needed += copies.back().bytes;
+				const uint64_t size = fs::file_size(*from, ec);
+				if (ec)
+					return Fail(error, "Could not read " + VFS::ToUtf8(*from) + ": " + ec.message());
+				copies.push_back({ *from, to, size });
+				needed += size;
 			}
 
 			Rollback rollback(error);
