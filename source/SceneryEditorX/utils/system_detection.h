@@ -91,10 +91,14 @@
 	#elif TARGET_OS_MAC == 1
 		#define SEDX_PLATFORM_MACOS
 		#include <unistd.h>
+		#include <csignal>
 		#include <sys/types.h>
 		#include <pwd.h>
-		#define VK_USE_PLATFORM_METAL_EXT
+		#ifndef VK_USE_PLATFORM_METAL_EXT
+			#define VK_USE_PLATFORM_METAL_EXT
+		#endif
 		#include <vulkan/vulkan.h>
+		constexpr char dirSeparator = '/';
 	#else
 		#error "Unknown Apple platform!"
 	#endif
@@ -120,9 +124,10 @@
 	#include <csignal>
 	#include <sys/types.h>
 	#include <pwd.h>
-	#ifndef VK_USE_PLATFORM_XLIB_KHR
-	#define VK_USE_PLATFORM_XLIB_KHR
-	#endif
+	/**
+	 * No VK_USE_PLATFORM_XLIB_KHR: it brings in X11's headers, whose macros (None, Always, Success, Bool...) break our
+	 * names. SDL creates the surfaces, so nothing here needs X11's types.
+	 */
 	#include <vulkan/vulkan.h>
 	constexpr char dirSeparator = '/';
 #else
@@ -135,17 +140,18 @@
 ///				BUILD TYPE DETECTION			   ///
 //////////////////////////////////////////////////////
 
-#if defined(_DEBUG) || defined(DEBUG)
+#if defined(_DEBUG) || defined(DEBUG) || defined(SEDX_DEBUG)
 	#ifndef SEDX_DEBUG
 		#define SEDX_DEBUG
 	#endif
 	#define SEDX_BUILD_TYPE "Debug"
-	#define SEDX_DEBUGBREAK() __debugbreak()
-	#if defined(SEDX_PLATFORM_LINUX)
+	#if defined(SEDX_PLATFORM_WINDOWS)
+		#define SEDX_DEBUGBREAK() __debugbreak()
+	#else
 		#define SEDX_DEBUGBREAK() raise(SIGTRAP)
 	#endif
 	#define APP_USE_VULKAN_DEBUG_REPORT
-#elif defined(_RELEASE) || defined(NDEBUG) || defined(RELEASE)
+#elif defined(_RELEASE) || defined(NDEBUG) || defined(RELEASE) || defined(SEDX_RELEASE)
 	#ifndef SEDX_RELEASE
 		#define SEDX_RELEASE
 	#endif

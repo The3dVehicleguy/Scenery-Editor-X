@@ -1,0 +1,73 @@
+# Checks that Linux's g++ and Apple clang accept every source of the editor (scripts/ci/editor_syntax_check.sh). The
+# editor is only ever built with MSVC, so without this nobody notices when a change stops the Linux or macOS build.
+# Syntax only: no Vulkan SDK, vcpkg or GPU, and nothing is linked or run. A failing job can be repeated locally with the
+# same command. Not part of the unit tests, which releases wait for: releases are Windows builds for now.
+name: Editor syntax
+
+on:
+  pull_request:
+    branches: [ dev ]
+    paths:
+      - source/**
+      - dependency/**
+      - cmake/patch_xmath.cmake
+      - scripts/ci/editor_syntax_check.sh
+      - .github/workflows/editor-syntax.yml
+  push:
+    branches: [ dev ]
+    paths:
+      - source/**
+      - dependency/**
+      - cmake/patch_xmath.cmake
+      - scripts/ci/editor_syntax_check.sh
+      - .github/workflows/editor-syntax.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editor-syntax-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  editor-syntax:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (g++)
+            os: ubuntu-latest
+            cxx: g++
+          - name: macOS (Apple clang)
+            os: macos-latest
+            cxx: clang++
+    env:
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The submodules use SSH URLs; only the ones whose headers the editor's sources include are needed
+      - name: Submodules (SDL, entt, json, libconfig)
+        run: >-
+          git -c 'url.https://github.com/.insteadOf=git@github.com:'
+          submodule update --init --depth 1 dependency/SDL dependency/entt dependency/json dependency/libconfig
+
+      # macOS has both in its SDK
+      - name: libcurl and zlib headers
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libcurl4-openssl-dev zlib1g-dev
+
+      - name: Debug
+        run: bash scripts/ci/editor_syntax_check.sh
+
+      - name: Release
+        if: ${{ !cancelled() }}
+        run: bash scripts/ci/editor_syntax_check.sh --release

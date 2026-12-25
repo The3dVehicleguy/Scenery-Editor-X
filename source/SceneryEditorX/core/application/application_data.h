@@ -60,11 +60,12 @@ namespace SceneryEditorX
 		static inline std::string versionString = SEDX_VERSION_STRING;
 
 		/**
-		 * @brief Numeric version identifier.
-		 * Used for version comparison and compatibility checks
+		 * @brief Numeric version identifier: major, minor, patch and build in 16 bits each, so newer versions are larger.
 		 * Defined by SEDX_VERSION macro
 		 */
-		static inline uint32_t version = SEDX_VERSION;
+		static constexpr uint64_t version = SEDX_VERSION;
+		static_assert(version == (static_cast<uint64_t>(SEDX_MAJOR) << 48 | static_cast<uint64_t>(SEDX_MINOR) << 32 | static_cast<uint64_t>(SEDX_PATCH) << 16 | SEDX_BUILD),
+			"SEDX_VERSION in resource.h doesn't match SEDX_MAJOR / MINOR / PATCH / BUILD");
 
 		ThreadingPolicy coreThreadingPolicy = ThreadingPolicy::MultiThreaded;
 		bool fullscreen = false;

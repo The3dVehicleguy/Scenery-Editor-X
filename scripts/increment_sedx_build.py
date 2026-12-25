@@ -69,8 +69,8 @@ if build > 65535:  # wrap if exceeding 16-bit limit
 # Build the version string
 version_string = f"{major}.{minor}.{patch}.{build}"
 
-# Calculate packed hex: 8 bits each for major/minor/patch, 16 bits for build
-hex_val = (major << 32) | (minor << 24) | (patch << 16) | build
+# Calculate packed hex: 16 bits for each part, as in the executable's file version
+hex_val = (major << 48) | (minor << 32) | (patch << 16) | build
 
 # Update lines
 new_lines = []
@@ -80,7 +80,7 @@ for line in lines:
     elif m := patterns["string"].match(line):
         line = f'{m.group(1)}"{version_string}"'
     elif m := patterns["hex"].match(line):
-        line = f"{m.group(1)}0x{hex_val:010X}"
+        line = f"{m.group(1)}0x{hex_val:016X}"
     new_lines.append(line)
 
 # Write back

@@ -424,6 +424,17 @@ The same workflow runs `cmake -P cmake/tests/triplet_detection.cmake` (CMake onl
 triplet `cmake/detect-platform-compiler.cmake` picks when neither the user nor a preset sets one, for each host,
 generator and compiler hint. Add a case there when that logic changes.
 
+`bash scripts/ci/editor_syntax_check.sh [--release] [<part of a path> ...]` checks that GCC or Clang (`CXX`) accepts every
+source of the editor itself, `AppCore` and `SceneryEditorX`: syntax only, a few minutes, no Vulkan SDK, vcpkg or GPU. It
+fetches the third-party headers it needs once, into `build/editor-syntax/deps`. The **Editor syntax** workflow
+(`.github/workflows/editor-syntax.yml`) runs it with g++ on Linux and Apple clang on macOS. Everybody builds with MSVC,
+which takes code the others refuse, so run it for changes to shared headers or per-OS code (it works with MSYS2's
+compilers too). When a target gets a new library, or its CMake file leaves out a source on some platform, change the
+script as well. What usually breaks: a Windows header or function outside `#ifdef SEDX_PLATFORM_WINDOWS`, a member
+template reusing its class's parameter name, a `Ref<T>` member with `= nullptr` where `T` is only declared (GCC),
+`unsigned long long` literals mixed with `uint64_t` in templates (`unsigned long` on Linux), and X11's macros (`None`,
+`Always`, `Success`...), which is why nothing may define `VK_USE_PLATFORM_XLIB_KHR`.
+
 `build_linux_tests/` and `dependency/Catch2/build-linux/` are throwaway build output — do not commit them.
 
 ### Full cross-platform build (reference; needs a Vulkan-capable host, not this VM)
@@ -476,6 +487,7 @@ install CMake + Vulkan SDK, set `VULKAN_SDK`/`XPLANE_12_SDK`, and use the `windo
 | `validate-github-forms.yml` | changes under `.github/` | `python .github/scripts/validate_github_forms.py` (forms, labels, triage map; a tab in a form breaks it on GitHub) and actionlint. |
 | `sync-labels.yml` | `labels.json` changes, or run by hand | Creates and recolours labels; never deletes. |
 | `unit-tests.yml` | pull requests into `dev` / `release`, pushes to `dev` / `master` / `release`, called by `release.yml` | The standard-library Catch2 suites on Linux, macOS and Windows (`scripts/ci/build_unit_tests.sh`). |
+| `editor-syntax.yml` | pull requests into `dev` and pushes to `dev` touching `source/`, `dependency/` or the check | Checks that g++ on Linux and Apple clang on macOS accept every source of the editor (`scripts/ci/editor_syntax_check.sh`); nothing is linked or run. |
 | `release.yml` | a pushed `v*` tag; pull requests changing the release pipeline (dry run) | The release gate (`scripts/ci/release_gate.sh`: tag `v<SEDX_VERSION_STRING>` on the `release` branch, newer than every release, a `## <version>` CHANGELOG section), the unit tests, the Windows Release build + installer (`scripts/ci/build_release_windows.ps1`), then a GitHub release with the setup and its SHA-256, which the editor's update check offers. Dry runs publish nothing. See `docs/RELEASING.md`. |
 | `vcpkg-packages.yml` | pushes to `dev` / `release` / `master` changing `vcpkg.json` or the vcpkg submodule, Mondays, by hand, dependency pull requests | Builds the vcpkg ports once and uploads them as the artifact `vcpkg-x64-windows` (`scripts/ci/vcpkg_prebuilt.ps1`); the release job restores the newest set from a push / schedule / manual run on `dev` / `release` / `master`, read-only. Spec: `spec/spec-process-cicd-vcpkg-packages.md`. |
 | `localization.yml` | pull requests into `dev` touching `source/`, `resources/locale/`, `tools/i18n/` | Tests `tools/i18n` on the three platforms; extracts the strings, updates the catalogs, lists added / removed text in the run summary, runs `check` and `lint`, and commits the refreshed `resources/locale` files to the pull request's branch (pull before pushing again). |
@@ -490,9 +502,10 @@ from `master` too: changes to them take effect once they reach `master`.
 - `master` is the default branch, so `Closes #N` in a pull request into `dev` doesn't close the issue: list the issues
   in the pull request, and they're closed by hand or by the `dev` -> `master` release pull request.
 - Each change set that changes the app bumps the version in `source/resource.h`: `SEDX_PATCH` +1, `SEDX_BUILD` +1,
-  `SEDX_VERSION_STRING`, and `SEDX_VERSION` (hex of the four parts, 0.2.63.564 -> `0x00023F0234`). Take the highest
-  version on any branch (`git fetch` then `git show origin/<branch>:source/resource.h`) + 1, since parallel branches race
-  for numbers. Changes to `.github/`, docs or tests alone don't bump it.
+  `SEDX_VERSION_STRING`, and `SEDX_VERSION` (16 bits for each of the four parts, 0.2.63.564 ->
+  `0x00000002003F0234`; the build fails when it doesn't match). Take the highest version on any branch (`git fetch` then
+  `git show origin/<branch>:source/resource.h`) + 1, since parallel branches race for numbers. Changes to `.github/`,
+  docs or tests alone don't bump it.
 - Keep code std-only, or behind per-OS branches implemented for Windows, Linux and macOS.
 - **Mark user-facing text for translation** (`docs/localization-system-documentation.md`): `TrL("...")` for ImGui labels
   that are IDs (windows, menus, buttons, checkboxes, tabs, tree nodes), `Tr("...")` for display text, `TrF` / `TrNF` for

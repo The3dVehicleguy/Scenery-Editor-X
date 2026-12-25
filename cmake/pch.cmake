@@ -1,6 +1,11 @@
 FUNCTION(SEDX_ENABLE_PCH target header)
     IF(TARGET ${target} AND EXISTS "${header}")
-        IF(COMMAND TARGET_PRECOMPILE_HEADERS)
+        IF(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+            # GCC forgets the #pragma once of a precompiled header that starts with a byte order mark, as many of ours
+            # and xMath's do, and reports redefinitions: include the header in each source instead
+            MESSAGE(STATUS "Including the PCH header of ${target} without precompiling it (GCC)")
+            TARGET_COMPILE_OPTIONS(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include \"${header}\">")
+        ELSEIF(COMMAND TARGET_PRECOMPILE_HEADERS)
             MESSAGE(STATUS "Enabling PCH for ${target}")
             TARGET_PRECOMPILE_HEADERS(${target} PRIVATE ${header})
         ELSE()

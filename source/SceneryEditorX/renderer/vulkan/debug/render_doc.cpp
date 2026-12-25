@@ -39,7 +39,7 @@
 		#define RENDERDOC_ENABLED 1
 		#include "renderdoc/app/renderdoc_app.h"
 	#elif RENDERDOC_ENABLED & !SEDX_PLATFORM_WINDOWS
-		#include "renderdoc_app.h"
+		#include "renderdoc/app/renderdoc_app.h"
 	#endif
 #endif
 

@@ -32,6 +32,14 @@ versions.
 
 ### Fixed
 
+- **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.259.760). Only MSVC had been
+  building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
+  X11's macros. The Linux build no longer needs X11's headers and asks SDL which Vulkan surface to use (Xcb, Xlib or
+  Wayland), the log's header describes the computer on Linux and macOS, the Steam search looks in their usual folders,
+  and only Windows builds link Windows' libraries. Nothing changes on Windows. The Linux and macOS editors haven't been
+  linked or started yet. For developers: `scripts/ci/editor_syntax_check.sh` and the **Editor syntax** workflow check
+  every source with g++ on Linux and Apple clang on macOS; `cmake/patch_xmath.cmake` patches xMath when it is fetched;
+  `SEDX_VERSION` now has 16 bits for each part, as patch numbers have passed 255.
 - **Minimizing the editor no longer hangs it** (0.2.252.753). Once minimized, the editor stopped reading its window's
   events, so it never learned that it was restored or closed: the window couldn't be brought back, it kept a processor
   core busy, and only ending the process helped. It now reads events all the time and sleeps between them while

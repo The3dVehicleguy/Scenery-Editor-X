@@ -32,9 +32,11 @@
 
 #include "SceneryEditorX/filesystem/file_system.h"
 
-#include <minwinbase.h>
-#include <sysinfoapi.h>
-#include <timezoneapi.h>
+#ifdef SEDX_PLATFORM_WINDOWS
+	#include <minwinbase.h>
+	#include <sysinfoapi.h>
+	#include <timezoneapi.h>
+#endif
 #include <cerrno>
 #include <cstdio>
 #include <SceneryEditorX/core/application/application_data.h>
@@ -48,7 +50,9 @@
 	#include <process.h>
 	#include <share.h>
 #else
+	#include <ctime>
 	#include <sys/file.h>
+	#include <sys/utsname.h>
 	#include <unistd.h>
 #endif
 
@@ -548,6 +552,7 @@ namespace SceneryEditorX
 	void Log::LogHeader()
 	{
 		AppData stats;
+	#ifdef SEDX_PLATFORM_WINDOWS
 		// -------------------------------------------------------
 		// TODO: Refactor this code to use enum case values for the different processor architectures. (Example: x86, x64, ARM/ AMD, Intel i9)
 		SYSTEM_INFO sysInfo;
@@ -594,6 +599,24 @@ namespace SceneryEditorX
 		SEDX_CORE_INFO("Minimum EditorApplication Address: {}", sysInfo.lpMinimumApplicationAddress);
 		SEDX_CORE_INFO("Maximum EditorApplication Address: {}", sysInfo.lpMaximumApplicationAddress);
 		SEDX_CORE_INFO("Active Processor Mask: {}", sysInfo.dwActiveProcessorMask);
+	#else
+		const std::time_t now = std::time(nullptr);
+		std::tm utc{};
+		std::tm local{};
+		gmtime_r(&now, &utc);
+		localtime_r(&now, &local); // For its time zone's name
+		utsname machine{};
+		uname(&machine);
+
+		SEDX_CORE_INFO("============================================");
+		SEDX_CORE_INFO("System Information");
+		SEDX_CORE_INFO("Operating System: {} ({} {})", GetOsName(), machine.sysname, machine.release);
+		SEDX_CORE_INFO("{:02}:{:02}:{:02} {:02}/{:02}/{:04}", utc.tm_hour, utc.tm_min, utc.tm_sec, utc.tm_mday, utc.tm_mon + 1, utc.tm_year + 1900);
+		SEDX_CORE_INFO("Time Zone: {}", local.tm_zone ? local.tm_zone : "");
+		SEDX_CORE_INFO("Processor Architecture: {}", machine.machine);
+		SEDX_CORE_INFO("Processor Cores: {}", sysconf(_SC_NPROCESSORS_ONLN));
+		SEDX_CORE_INFO("Page Size: {}", sysconf(_SC_PAGESIZE));
+	#endif
 		SEDX_CORE_INFO("============================================");
 		SEDX_CORE_INFO("============================================");
 		SEDX_CORE_INFO("Scenery Editor X");
