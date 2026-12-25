@@ -134,19 +134,8 @@ void ErrMsg(const T &errorMessage)
     MessageBoxW(nullptr, errorWStr.c_str(), L"Error", MB_OK | MB_ICONERROR);
 #endif
 #ifdef SEDX_PLATFORM_APPLE
-    autoreleasepool {
-		NSString *errorStr = [NSString stringWithUTF8String:errorMessage.c_str()];
-		NSString *nsTitle = [NSString stringWithUTF8String:"Error"];
-
-    	NSAlert *alert = [[NSAlert alloc] init];
-		[alert setMessageText:nsTitle];
-		[alert setInformativeText:errorStr];
-		[alert setAlertStyle:NSAlertStyleCritical]; // Use Critical style for errors
-		[alert runModal];
-    }
-    // For other platforms, log to console and potentially show via GLFW
+    // No message box: NSAlert needs Objective-C++, and this header is plain C++
     spdlog::error("Error: {}", errorStr);
-    // Note: If you have an active GLFW window, you could trigger a custom ImGui popup here
 #endif
 #ifdef SEDX_PLATFORM_LINUX
     throw std::runtime_error(errorStr);

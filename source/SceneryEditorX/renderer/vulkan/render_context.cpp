@@ -32,6 +32,9 @@
 #include "debug/graphics_debug.h"
 #include "descriptor_pool_manager.h"
 #include <algorithm>
+#include <cstring>
+#include <SDL3/SDL_error.h>
+#include <SDL3/SDL_vulkan.h>
 #include <SceneryEditorX/core/application/application.h>
 #include <SceneryEditorX/core/application/application_data.h>
 #include <SceneryEditorX/logging/asserts.h>
@@ -193,10 +196,20 @@ namespace SceneryEditorX
 
 		#ifdef SEDX_PLATFORM_WINDOWS
 			instanceExtensions.push_back(VK_KHR_WIN32_SURFACE_EXTENSION_NAME);
-		#elif defined(SEDX_PLATFORM_LINUX)
-			instanceExtensions.push_back(VK_KHR_XLIB_SURFACE_EXTENSION_NAME);
-		#elif defined(SEDX_PLATFORM_MACOS)
-			instanceExtensions.push_back(VK_EXT_METAL_SURFACE_EXTENSION_NAME);
+		#else
+			// SDL creates the surface (the window exists by now): Xcb, Xlib or Wayland on Linux, Metal on macOS
+			uint32_t surfaceExtensionCount = 0;
+			const char *const *surfaceExtensions = SDL_Vulkan_GetInstanceExtensions(&surfaceExtensionCount);
+			if (!surfaceExtensions)
+			{
+				SEDX_CORE_ERROR_TAG("RenderContext", "SDL has no Vulkan surface extensions: {}", SDL_GetError());
+				surfaceExtensionCount = 0;
+			}
+			for (uint32_t i = 0; i < surfaceExtensionCount; ++i)
+			{
+				if (std::strcmp(surfaceExtensions[i], VK_KHR_SURFACE_EXTENSION_NAME) != 0)
+					instanceExtensions.push_back(surfaceExtensions[i]);
+			}
 		#endif
 
 			std::vector<const char *> instanceLayers;
@@ -227,8 +240,10 @@ namespace SceneryEditorX
 				VK_KHR_ROBUSTNESS_2_EXTENSION_NAME,
 				VK_KHR_EXTERNAL_MEMORY_EXTENSION_NAME,
 				VK_KHR_EXTERNAL_SEMAPHORE_EXTENSION_NAME,
+		#ifdef SEDX_PLATFORM_WINDOWS
 				VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME,
 				VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME,
+		#endif
 				VK_KHR_TIMELINE_SEMAPHORE_EXTENSION_NAME,
 				VK_KHR_DEDICATED_ALLOCATION_EXTENSION_NAME,
 				VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,

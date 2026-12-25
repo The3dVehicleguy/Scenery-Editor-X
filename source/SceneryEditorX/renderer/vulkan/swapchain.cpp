@@ -31,7 +31,6 @@
 #include "swapchain.h"
 #include "render_context.h"
 #include <chrono>
-#include <tlhelp32.h>
 #include <thread>
 #include <utility>
 #include <vector>

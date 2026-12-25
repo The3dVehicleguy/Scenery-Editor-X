@@ -92,9 +92,9 @@ TARGET_LINK_LIBRARIES(SceneryEditorX
 		libconfig++
 		XPSceneryLib::XPSceneryLib
 		SDL3::SDL3
-		dxgi
-		d3d12
-		Shell32.lib
+		$<$<BOOL:${WIN32}>:dxgi>
+		$<$<BOOL:${WIN32}>:d3d12>
+		$<$<BOOL:${WIN32}>:Shell32.lib>
 		xMath::xMath
 		Freetype::Freetype
 		edX
@@ -115,7 +115,7 @@ TARGET_COMPILE_DEFINITIONS(SceneryEditorX
 		$<$<CONFIG:Debug>:SEDX_DEBUG>
 		$<$<CONFIG:Release>:SEDX_RELEASE>
 		SPDLOG_USE_STD_FORMAT
-		VK_USE_PLATFORM_WIN32_KHR
+		$<$<BOOL:${WIN32}>:VK_USE_PLATFORM_WIN32_KHR>
 		VK_USE_64_BIT_NON_DISPATCHABLE_HANDLES
 		CURL_STATICLIB
 )
