@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Airport traffic checks, taxi route test and overlay** (0.2.249.750, the first part of #145). The new **TRAFFIC**
+- **Airport traffic checks, taxi route test and overlay** (0.2.255.756, the first part of #145). The new **TRAFFIC**
   panel, docked next to AIRPORTS, finds what keeps X-Plane 12's AI aircraft and ground trucks from using the open
   airport: taxi lines cut off from the rest, ending nowhere or crossing without a node, runways without a taxi line or a
   way to the ramp, missing or misplaced active zones, ramp starts that can't reach a runway, block a taxi line or have
@@ -23,7 +23,7 @@ versions.
   once. For developers: `xplane/xp_taxi_graph.*`, `xp_traffic_flow.*` and `xp_traffic_checks.*` (std-only,
   `XPlaneFormatTests` tag `[traffic]`), `Editor/core/editor_traffic.*` and `traffic_overlay.*`,
   `Editor/panels/traffic_panel.*`; perf scope `Main: traffic overlay`.
-  
+
 ### Changed
 
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
