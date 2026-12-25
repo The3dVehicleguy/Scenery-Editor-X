@@ -40,12 +40,14 @@ namespace SceneryEditorX::XPlane
 {
 	/**
 	 * @class TrafficTimeline
-	 * @brief A run that can be looked at anywhere from its start: it keeps a copy for every minute, and steps on from the nearest.
+	 * @brief A run that can be looked at anywhere from its start: it keeps a copy for every minute, and steps on from the
+	 * nearest. After MOST_KEPT minutes it keeps every other one, then every fourth...
 	 */
 	class TrafficTimeline
 	{
 	public:
 		static constexpr uint64_t KEPT_EVERY = 60 * TrafficSimulation::STEPS_PER_SECOND;	// Steps
+		static constexpr size_t MOST_KEPT = 240;	// Copies: a day has them 8 minutes apart, up to a second of work to step through at the largest airports
 
 		TrafficTimeline() = default;
 		explicit TrafficTimeline(TrafficSimulation start);
@@ -77,7 +79,8 @@ namespace SceneryEditorX::XPlane
 		void Step();
 
 		TrafficSimulation m_Run;
-		std::vector<TrafficSimulation> m_Kept;		// At KEPT_EVERY times its index
+		std::vector<TrafficSimulation> m_Kept;		// At m_KeptEvery times its index
+		uint64_t m_KeptEvery = KEPT_EVERY;			// Steps
 		uint64_t m_End = 0;
 	};
 
