@@ -30,6 +30,8 @@
  */
 #pragma once
 #include <SceneryEditorX/xplane/xp_dsf.h>
+#include <SceneryEditorX/xplane/xp_library.h>
+#include <SceneryEditorX/xplane/xp_terrain_edit.h>
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
@@ -52,20 +54,24 @@ namespace SceneryEditorX::ProjectFile
 	 * orthophotos of a custom mesh) is copied beside the tile, since a DSF finds it relative to its own pack.
 	 *
 	 * An export never replaces a file: one that is in the folder already with the same contents stays, one with other
-	 * contents (someone's mesh, or the overlay of an airport) stops the export before anything is written. Standard library
-	 * only.
+	 * contents (someone's mesh, or the overlay of an airport) stops the export before anything is written. The one exception
+	 * is a tile the same project has exported before, which names it (TERRAIN_PROJECT_PROPERTY). Standard library only.
 	 */
 
 	struct MeshPackOptions
 	{
 		std::vector<std::filesystem::path> protectedFolders;	// Never written into (X-Plane's Global Scenery, Resources)
 		std::function<bool(std::string_view)> isLibraryPath;	// True for a virtual path a library exports (the editor's library index)
+		std::string project;									// Uuid of the project exporting; empty without one
 		const std::atomic<bool> *cancel = nullptr;				// Set by another thread: the export stops at its next step or file and takes back what it wrote
 	};
 
 	struct MeshPackReport
 	{
+		std::filesystem::path source;						// The DSF it was made from
 		std::filesystem::path tile;							// The DSF written
+		bool replaced = false;								// In place of the project's export before
+		XPlane::TerrainHeightsReport heights;				// What the project's edits changed
 		std::vector<std::filesystem::path> written;			// Every file written (none when they were all there already)
 		std::vector<std::string> warnings;					// Nothing failed, but X-Plane may miss something
 		uint64_t tileBytes = 0;
@@ -89,6 +95,17 @@ namespace SceneryEditorX::ProjectFile
 	 */
 	bool ExportMeshPack(const XPlane::DsfFile &tile, const std::filesystem::path &sourceFile, const std::filesystem::path &packFolder, const MeshPackOptions &options,
 		MeshPackReport &report, std::string *error = nullptr);
+
+	/**
+	 * @brief Writes a tile with a project's edits: the terrain X-Plane would draw there without the project's own exports,
+	 * its heights changed by the project's layers, and the project named in it. Exporting again replaces that tile.
+	 * @param packages X-Plane's scenery packs, which the tile is looked for in.
+	 * @param latitude The tile's southern edge, whole degrees.
+	 * @param longitude The tile's western edge, whole degrees.
+	 * @param options With the project's uuid.
+	 */
+	bool ExportEditedTile(const std::vector<XPlane::LibraryPackage> &packages, int latitude, int longitude, const XPlane::TerrainHeightStack &heights,
+		const std::filesystem::path &packFolder, const MeshPackOptions &options, MeshPackReport &report, std::string *error = nullptr);
 
 	/** @brief The same for a tile as it is on disk, unedited. */
 	bool ExportMeshPack(const std::filesystem::path &sourceFile, const std::filesystem::path &packFolder, const MeshPackOptions &options, MeshPackReport &report,

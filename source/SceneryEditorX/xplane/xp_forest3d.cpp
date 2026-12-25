@@ -31,6 +31,7 @@
 #include "xp_forest3d.h"
 #include "xp_assets.h"
 #include "xp_object.h"
+#include "xp_terrain_shift.h"
 #include "xp_texture_loader.h"
 #include <algorithm>
 #include <cmath>
@@ -454,6 +455,22 @@ namespace SceneryEditorX::XPlane
 			}
 			s_DrawnTrees += planting.drawn;
 			++it;
+		}
+	}
+
+	void Forest3d::MoveTrees(const uint64_t parentId, const TerrainShift &shift)
+	{
+		for (const std::unique_ptr<Planting> &planting : s_Plantings)
+		{
+			if (planting->parent != parentId)
+				continue;
+			for (OverlayTree3d &tree : planting->trees)
+			{
+				const float rise = shift.GetRise(tree.x, tree.z);
+				tree.y += rise;
+				if (rise != 0.0f)
+					planting->filled = false;	// Update() places the ones in reach again
+			}
 		}
 	}
 

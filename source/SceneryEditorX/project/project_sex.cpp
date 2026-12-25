@@ -30,6 +30,7 @@
  */
 #include "project_sex.h"
 #include "project_archive.h"
+#include <unordered_set>
 
 // -------------------------------------------------------
 
@@ -48,6 +49,8 @@ namespace SceneryEditorX::ProjectFile
 		constexpr const char *TAG_ENVIRONMENT = "ENVR";
 		constexpr const char *TAG_LIBRARY_FILTERS = "LFLT";
 		constexpr const char *TAG_VIEW = "VIEW";
+		constexpr const char *TAG_TERRAIN = "TERR";
+		constexpr const char *TAG_TERRAIN_HEIGHTS = "THGT";
 
 		constexpr uint32_t CHUNK_VERSION = 1;
 
@@ -66,6 +69,32 @@ namespace SceneryEditorX::ProjectFile
 			a.Field("datum", v.datum);
 			a.Properties("wed-preferences", v.wedPreferences);
 			a.Properties("properties", v.properties);
+		}
+
+		/** @brief The TERR chunk's payload. The areas are the project's own: with their heights they are too big to copy. */
+		struct TerrainRecord
+		{
+			std::vector<TerrainEditArea> *areas = nullptr;
+			std::vector<std::string> layersWithHeights;		// Ids, each with a THGT chunk: what is missing can be told
+		};
+
+		template<typename A> void Visit(A &a, TerrainRecord &v)
+		{
+			a.Field("areas", *v.areas);
+			a.Field("layers-with-heights", v.layersWithHeights);
+		}
+
+		/** @brief A THGT chunk's payload. */
+		struct TerrainHeightsRecord
+		{
+			std::string layer;								// TerrainLayer::id
+			XPlane::TerrainHeights *heights = nullptr;
+		};
+
+		template<typename A> void Visit(A &a, TerrainHeightsRecord &v)
+		{
+			a.Field("layer", v.layer);
+			a.Field("heights", *v.heights);
 		}
 
 		template<typename T>
@@ -124,6 +153,36 @@ namespace SceneryEditorX::ProjectFile
 			std::string tag;
 			std::string bytes;
 		};
+
+		/**
+		 * @brief Gives the terrain layers the heights read from their own chunks, by id. What doesn't fit together (chunks lost
+		 * to damage) is a warning: a layer keeps its place without its heights, heights whose layer is gone are left out.
+		 */
+		void AttachTerrainHeights(SceneryProject &project, std::vector<std::pair<std::string, XPlane::TerrainHeights>> &heights,
+			const std::vector<std::string> &layersWithHeights, std::vector<std::string> *warnings)
+		{
+			std::unordered_set<std::string> expected(layersWithHeights.begin(), layersWithHeights.end());
+			for (TerrainEditArea &area : project.terrainAreas)
+			{
+				for (TerrainLayer &layer : area.layers)
+				{
+					// Layers sharing an id (NormalizeProject gives the second another one) take theirs in the order written
+					const auto it = std::ranges::find(heights, layer.id, &std::pair<std::string, XPlane::TerrainHeights>::first);
+					if (it != heights.end())
+					{
+						layer.heights = std::move(it->second);
+						heights.erase(it);
+					}
+					else if (expected.contains(layer.id) && warnings)
+						warnings->push_back("Terrain layer '" + layer.name + "' of area '" + area.name + "' lost its heights");
+				}
+			}
+			for (const auto &[layer, blocks] : heights)
+			{
+				if (warnings)
+					warnings->push_back("The heights of the terrain layer " + layer + " were left out: the layer itself was lost");
+			}
+		}
 	}
 
 	// -------------------------------------------------------
@@ -176,6 +235,29 @@ namespace SceneryEditorX::ProjectFile
 			chunks.push_back({ TAG_LIBRARY_FILTERS, Encode(project.libraryFilters) });
 		if (!project.view.IsEmpty())
 			chunks.push_back({ TAG_VIEW, Encode(project.view) });
+		if (!project.terrainAreas.empty())
+		{
+			TerrainRecord record{ const_cast<std::vector<TerrainEditArea> *>(&project.terrainAreas), {} };	// Only read
+			std::vector<PendingChunk> heights;
+			std::unordered_set<std::string> written;
+			for (const TerrainEditArea &area : project.terrainAreas)
+			{
+				for (const TerrainLayer &layer : area.layers)
+				{
+					if (layer.heights.empty())
+						continue;
+					record.layersWithHeights.push_back(layer.id);
+					// Keyed by the layer's id, like the airports. A second layer with that id must not get the first one's bytes
+					const auto revision = revisions.terrainHeights.find(layer.id);
+					const bool known = written.insert(layer.id).second && revision != revisions.terrainHeights.end();
+					const TerrainHeightsRecord entry{ layer.id, const_cast<XPlane::TerrainHeights *>(&layer.heights) };
+					heights.push_back({ TAG_TERRAIN_HEIGHTS,
+						EncodeCached(entry, options, std::string(TAG_TERRAIN_HEIGHTS) + ":" + layer.id, known ? revision->second : 0) });
+				}
+			}
+			chunks.push_back({ TAG_TERRAIN, Encode(record) });
+			chunks.insert(chunks.end(), std::make_move_iterator(heights.begin()), std::make_move_iterator(heights.end()));
+		}
 		for (const SexExtraChunk &extra : options.extraChunks)
 			chunks.push_back({ extra.tag, extra.bytes });
 
@@ -284,11 +366,17 @@ namespace SceneryEditorX::ProjectFile
 
 		const auto *bytes = static_cast<const uint8_t *>(data);
 		bool sawInfo = false;
-		size_t airportIndex = 0;
+		size_t airportIndex = 0, heightsIndex = 0;
+		std::vector<std::string> layersWithHeights;
+		std::vector<std::pair<std::string, XPlane::TerrainHeights>> terrainHeights;		// By layer id, until every chunk is read
 		for (const SexChunkInfo &chunk : chunks)
 		{
 			const std::string_view payload(reinterpret_cast<const char *>(bytes + chunk.offset), static_cast<size_t>(chunk.size));
-			const std::string label = chunk.tag == TAG_AIRPORT ? chunk.tag + " " + std::to_string(airportIndex++) : chunk.tag;
+			std::string label = chunk.tag;
+			if (chunk.tag == TAG_AIRPORT)
+				label += " " + std::to_string(airportIndex++);
+			else if (chunk.tag == TAG_TERRAIN_HEIGHTS)
+				label += " " + std::to_string(heightsIndex++);
 
 			const auto damaged = [&](const std::string &reason)
 			{
@@ -369,6 +457,23 @@ namespace SceneryEditorX::ProjectFile
 				if (!decoded)
 					out.view = {};
 			}
+			else if (chunk.tag == TAG_TERRAIN)
+			{
+				TerrainRecord record{ &out.terrainAreas, {} };
+				decoded = Decode(payload, record, decodeError);
+				if (decoded)
+					layersWithHeights = std::move(record.layersWithHeights);
+				else
+					out.terrainAreas.clear();
+			}
+			else if (chunk.tag == TAG_TERRAIN_HEIGHTS)
+			{
+				XPlane::TerrainHeights heights;
+				TerrainHeightsRecord record{ {}, &heights };
+				decoded = Decode(payload, record, decodeError);
+				if (decoded)
+					terrainHeights.emplace_back(std::move(record.layer), std::move(heights));
+			}
 			// Other tags: extra data (cache stamps) or chunks from a newer editor
 
 			if (!decoded && !damaged(decodeError))
@@ -391,6 +496,7 @@ namespace SceneryEditorX::ProjectFile
 			warnings->push_back("Written by a newer editor (format " + std::to_string(out.info.formatVersion) + "); data it added may not be kept");
 		out.info.formatVersion = FORMAT_VERSION;
 
+		AttachTerrainHeights(out, terrainHeights, layersWithHeights, warnings);
 		const std::vector<std::string> changes = NormalizeProject(out);
 		if (warnings)
 			warnings->insert(warnings->end(), changes.begin(), changes.end());

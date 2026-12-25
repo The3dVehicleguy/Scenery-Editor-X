@@ -55,7 +55,8 @@ namespace SceneryEditorX::ProjectDialogs
 	 * Command line (verification runs): --new-airport-project "ICAO;Name;Country;lat;lon;elevation ft[;folder]" creates
 	 * and opens a project; --export-scenery [folder] exports the project once it's open and logs the report;
 	 * --show-dialog new|export opens a dialog at startup (for screenshots); --export-mesh "lat;lon;folder" writes the
-	 * terrain X-Plane draws for a 1 x 1 degree tile as a custom mesh pack (project/mesh_pack.h), without a project.
+	 * terrain X-Plane draws for a 1 x 1 degree tile as a custom mesh pack (project/mesh_pack.h): unchanged without a
+	 * project, with the project's terrain edits with one (--project).
 	 * Main thread only.
 	 */
 
@@ -96,6 +97,23 @@ namespace SceneryEditorX::ProjectDialogs
 
 	/* @brief Exports the open project again with the last settings (into its own folder the first time). */
 	bool QuickExport();
+
+	/** @brief Writes every tile the open project's shown terrain layers change into a mesh pack, on a thread of its own. */
+	struct MeshExportStatus
+	{
+		bool running = false;
+		bool failed = false;
+		std::string text;				// What came of the last one, translated; empty before the first
+	};
+
+	/**
+	 * @brief Starts exporting the open project's terrain. The layers as they are now are what gets written.
+	 * @param folder The pack's folder, usually <X-Plane 12>/Custom Scenery/<name>.
+	 * @param error Why nothing was started.
+	 */
+	bool ExportTerrain(const std::filesystem::path &folder, std::string *error = nullptr);
+
+	[[nodiscard]] const MeshExportStatus &GetMeshExportStatus();
 
 	/* @brief Draws the open dialog. Call every frame. */
 	void Draw(EditorContext *context);

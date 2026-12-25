@@ -29,7 +29,9 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "xp_dsf.h"
 #include "xp_library.h"
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <vector>
@@ -53,15 +55,55 @@ namespace SceneryEditorX::XPlane
 
 	/**
 	 * @brief The DSF that holds the terrain X-Plane draws for a tile.
-	 * @param except A pack to pass over: the one an export is about to write, whose tile is a copy of an earlier one. May be empty.
+	 * @param except Packs to pass over: those the editor writes itself, whose tiles are copies of an earlier one, edited or not.
+	 * Empty paths count for nothing.
 	 * @return False (with the reason) when no pack has the tile, or one that might be the base mesh can't be read: taking
-	 * the next one instead would quietly give other terrain than X-Plane's.
+	 * the next one instead would quietly give other terrain than X-Plane's. How much of a tile that looks at, see ReadIsOverlay.
 	 */
+	bool FindBaseMesh(const std::vector<LibraryPackage> &packages, int latitude, int longitude, const std::vector<std::filesystem::path> &except,
+		std::filesystem::path &file, std::string *error = nullptr);
+
+	/** @brief The same with one pack to pass over, or none (an empty path). */
 	bool FindBaseMesh(const std::vector<LibraryPackage> &packages, int latitude, int longitude, const std::filesystem::path &except, std::filesystem::path &file,
 		std::string *error = nullptr);
 
-	/* @brief Whether a DSF file is an overlay (true) or a base mesh (false). False is returned when it can't be read. */
+	/**
+	 * @brief Reads a tile's properties alone, without the rest of it: about 0.1 ms.
+	 * @param tile Gets the properties and nothing else.
+	 * @note Damage further in the file goes unnoticed, as for ReadIsOverlay.
+	 * @return False (with the reason) when the start can't be read, or the file was cut short.
+	 */
+	bool ReadTileProperties(const std::filesystem::path &file, DsfFile &tile, std::string *error = nullptr);
+
+	/**
+	 * @brief Whether a DSF file is an overlay (true) or a base mesh (false), from the properties at its start.
+	 * @note Only as much of the tile is read as that takes, so damage further in goes unnoticed: LoadDsf reports it. A tile that was cut
+	 * short is noticed, since the end of an archive and the atoms of a plain DSF are looked for.
+	 * @return False (with the reason) when the start can't be read, or the file was cut short.
+	 */
 	bool ReadIsOverlay(const std::filesystem::path &file, bool &overlay, std::string *error = nullptr);
+
+	/**
+	 * @brief What tells a tile's file from another version of it, cheap enough to look up whenever the scenery changes. Two files with
+	 * the same identity hold the same DSF, as surely as a size and a checksum can tell. The other way round it says less: a tile whose
+	 * terrain is the same but was compressed, unpacked or written by another program since has another identity.
+	 */
+	struct TileIdentity
+	{
+		uint64_t size = 0;			// Bytes of the DSF, unpacked
+		std::string checksum;		// "crc32:89abcdef" for a 7-zip compressed tile, "md5:" and 32 digits for a plain one
+
+		bool operator==(const TileIdentity &) const = default;
+	};
+
+	/**
+	 * @brief Reads a tile's identity from the few bytes that hold it: the end header of a 7-zip archive, the MD5 footer of a plain DSF.
+	 * An archive whose header doesn't tell (none of X-Plane's) is unpacked.
+	 * @note The checksum is the one the file carries. Whether the rest of the file agrees with it isn't checked.
+	 * @param identity Left as it is when the file can't be read.
+	 * @return False (with the reason) for a file that can't be read or is neither a 7-zip archive nor a DSF.
+	 */
+	bool ReadTileIdentity(const std::filesystem::path &file, TileIdentity &identity, std::string *error = nullptr);
 
 	/* @brief The scenery pack a tile's file is in ("<pack>/Earth nav data/+40-130/+47-123.dsf"), or an empty path when it isn't in one. */
 	std::filesystem::path GetTilePack(const std::filesystem::path &tileFile);

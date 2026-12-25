@@ -74,6 +74,10 @@ namespace SceneryEditorX
 		// mesh
 		void SetMesh(Mesh* mesh, const uint32_t sub_mesh_index = 0);
 		void SetMesh(const MeshType type);
+
+		/** @brief Takes up vertices that moved in the mesh it draws already: the bounds, and the place CreateGpuBuffers() gave them. */
+		void RefreshMesh();
+		[[nodiscard]] uint32_t GetSubMeshIndex() const { return m_sub_mesh_index; }
 		void GetGeometry(std::vector<uint32_t>* indices, std::vector<Vertex_PosTexNorTan>* vertices) const;
 		uint32_t GetLodCount() const;
 		uint32_t GetLodIndex() const { return m_lod_index; }

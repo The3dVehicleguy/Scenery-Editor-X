@@ -36,6 +36,7 @@
 #include "xp_overlay_scene.h"
 #include "xp_overlay_shading.h"
 #include "xp_terrain.h"
+#include "xp_terrain_shift.h"
 #include "xp_texture_loader.h"
 #include <algorithm>
 #include <chrono>
@@ -48,6 +49,7 @@
 #include <map>
 #include <set>
 #include <utility>
+#include <SceneryEditorX/environment/environment.h>
 #include <SceneryEditorX/environment/season_model.h>
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/logging/logging.hpp>
@@ -195,6 +197,23 @@ namespace SceneryEditorX::XPlane
 			uint32_t unsupported = 0;
 		};
 
+		/** @brief A tile of the terrain as it was read, kept for the height edits: its patches and the rasters they need. */
+		struct TerrainTile
+		{
+			int lat = 0, lon = 0;
+			fs::path file;
+			DsfFile dsf;
+		};
+
+		/** @brief What shows one of the terrain's parts. */
+		struct DrawnPart
+		{
+			size_t part = 0;
+			uint32_t subMesh = 0;
+			uint64_t entity = 0;
+			bool companions = false;		// Every vertex is followed by its companion with the border mask's s / t
+		};
+
 		/* @brief DSF files read ahead, unpacked, by path: Load() reads them from here instead of the disk. */
 		using ReadAhead = std::map<fs::path, std::shared_ptr<const std::vector<uint8_t>>>;
 
@@ -236,6 +255,18 @@ namespace SceneryEditorX::XPlane
 			};
 			std::vector<WaterPart> waterParts;
 			bool waterShown = true;							// Which of the two the parts have
+
+			// Height edits: the terrain is built from the tiles again with other heights, on the same triangles
+			TerrainEdits edits;
+			std::vector<TerrainTile> tiles;
+			TerrainBuildOptions build;						// What the parts were built with; its area holds the edit areas too
+			std::vector<TerrainMeshPart> builtParts;		// What the surface was built from
+			std::vector<size_t> partTiles;					// The tile of each
+			std::vector<std::vector<float>> uneditedHeights;	// Per part, y of its vertices without the edits; empty where they are the same
+			std::vector<DrawnPart> drawnParts;
+			TerrainArea sceneryArea;						// Where the tile's scenery is drawn
+			bool sceneryLimited = false;					// Not in the edit areas, which are too large for it
+			std::vector<std::function<void(const TerrainShift &)>> shiftListeners;
 		};
 
 		State &GetState()
@@ -275,22 +306,66 @@ namespace SceneryEditorX::XPlane
 			Scene::ParentChanged(child);	// under a hidden parent, it is hidden too
 		}
 
-		/* @brief A key for "the same terrain": frame, area rings and margin. */
-		std::string MakeAreaKey(const GeoProjection &projection, const TerrainArea &area)
+		/** @brief A key for "the same terrain": frame, area rings and their margins, whose exported tiles are passed over, library and season. */
+		std::string MakeAreaKey(const GeoProjection &projection, const TerrainArea &area, const std::string &project)
 		{
 			char text[128];
-			std::snprintf(text, sizeof(text), "%.7f,%.7f,%.1f|", projection.GetDatumLatitude(), projection.GetDatumLongitude(), area.margin);
-			std::string key = text;
-			for (const std::vector<Point2> &ring : area.rings)
+			std::snprintf(text, sizeof(text), "%.7f,%.7f|", projection.GetDatumLatitude(), projection.GetDatumLongitude());
+			std::string key = text + project + "|";
+			for (size_t ring = 0; ring < area.rings.size(); ++ring)
 			{
-				for (const Point2 &p : ring)
+				std::snprintf(text, sizeof(text), "%.1f:", area.GetMargin(ring));
+				key += text;
+				for (const Point2 &p : area.rings[ring])
 				{
 					std::snprintf(text, sizeof(text), "%.1f,%.1f;", p.x, p.z);
 					key += text;
 				}
 				key += "|";
 			}
-			return key;
+			return key + "#" + std::to_string(LibraryManager::GetGeneration()) + "#s" + std::to_string(LibraryManager::GetSeason());
+		}
+
+		/** @brief Twice the area of a ring, whichever way around it goes. */
+		double TwiceAreaOf(const std::vector<Point2> &ring)
+		{
+			double twice = 0.0;
+			for (size_t i = 0; i < ring.size(); ++i)
+			{
+				const Point2 &p = ring[i], &q = ring[(i + 1) % ring.size()];
+				twice += p.x * q.z - q.x * p.z;
+			}
+			return std::abs(twice);
+		}
+
+		/**
+		 * @brief An area with the edit areas added, each with its own margin. Those whose surroundings the others show already
+		 * are left out: drawing, reshaping or removing them doesn't load the terrain again.
+		 */
+		TerrainArea AddEditAreas(const TerrainArea &area, const std::vector<TerrainRing> &edits, const GeoProjection &projection)
+		{
+			TerrainArea all = area;
+			all.margins.clear();
+			for (size_t ring = 0; ring < area.rings.size(); ++ring)
+				all.margins.push_back(area.GetMargin(ring));
+			std::vector<std::vector<Point2>> added;
+			for (const TerrainRing &edit : edits)
+			{
+				if (edit.size() < 3)
+					continue;
+				std::vector<Point2> &ring = added.emplace_back();
+				for (const auto &[latitude, longitude] : edit)
+					ring.push_back(projection.ToLocal(latitude, longitude));
+			}
+			std::ranges::stable_sort(added, std::ranges::greater(), TwiceAreaOf);
+			for (std::vector<Point2> &ring : added)
+			{
+				if (all.Covers(ring, SceneTerrain::EDIT_AREA_MARGIN))
+					continue;
+				all.rings.push_back(std::move(ring));
+				all.margins.push_back(SceneTerrain::EDIT_AREA_MARGIN);
+			}
+			return all;
 		}
 
 		/* @brief "spring" ... "winter" for a library season bit, "unseasoned" for none. */
@@ -312,10 +387,11 @@ namespace SceneryEditorX::XPlane
 		/**
 		 * @brief The DSF holding a tile's base mesh: the first of its files (FindTileFiles) that isn't an overlay. Reads it
 		 * with terrain and rasters (limited to the area), and collects the exclusion zones of the overlays above it (Global
-		 * Airports, custom scenery). Files read ahead are read from there.
+		 * Airports, custom scenery). Files read ahead are read from there. A tile the project exported itself is passed over:
+		 * its edits are in it, and the terrain they are made on is the one below.
 		 */
-		bool ReadBaseMesh(const int lat, const int lon, const DsfReadOptions &options, const ReadAhead &readAhead, DsfFile &out, fs::path &file,
-						  std::vector<DsfExclusion> &exclusions)
+		bool ReadBaseMesh(const int lat, const int lon, const DsfReadOptions &options, const ReadAhead &readAhead, const std::string &project, DsfFile &out,
+						  fs::path &file, std::vector<DsfExclusion> &exclusions)
 		{
 			for (const fs::path &found : FindTileFiles(LibraryManager::GetIndex()->GetPackages(), lat, lon))
 			{
@@ -334,6 +410,8 @@ namespace SceneryEditorX::XPlane
 						exclusions.push_back(std::move(zone));
 					continue;
 				}
+				if (HasTerrainOfProject(dsf, project))
+					continue;
 				out = std::move(dsf);
 				file = found;
 				return true;
@@ -699,6 +777,26 @@ namespace SceneryEditorX::XPlane
 			return state.groundsMask.Contains(p);
 		}
 
+		/** @brief Whether the tile's own scenery is drawn at a place that has terrain. */
+		bool InSceneryArea(const State &state, const Point2 &p)
+		{
+			return !state.sceneryLimited || state.sceneryArea.Overlaps(p, p, p);
+		}
+
+		/**
+		 * @brief Where the tile's scenery is drawn: everywhere there is terrain, unless the edit areas are too large for it
+		 * (SceneTerrain::MAX_SCENERY_SQUARE_MILES); then just around what the terrain was loaded for.
+		 */
+		TerrainArea GetSceneryArea(State &state, const TerrainArea &wanted)
+		{
+			constexpr double SQUARE_METERS_PER_SQUARE_MILE = 1609.344 * 1609.344;
+			double squareMeters = 0.0;
+			for (size_t ring = state.area.rings.size(); ring < wanted.rings.size(); ++ring)
+				squareMeters += 0.5 * TwiceAreaOf(wanted.rings[ring]);
+			state.sceneryLimited = squareMeters > SceneTerrain::MAX_SCENERY_SQUARE_MILES * SQUARE_METERS_PER_SQUARE_MILE;
+			return state.sceneryLimited ? state.area : wanted;
+		}
+
 		std::string ExtensionOf(const std::string &path)
 		{
 			const size_t dot = path.find_last_of('.');
@@ -728,7 +826,29 @@ namespace SceneryEditorX::XPlane
 			{
 				const Point2 local = state.projection.ToLocal(latitude, longitude);
 				float y = 0.0f;
-				return state.surface.HeightAt(local.x, local.z, y);
+				return state.surface.HeightAt(local.x, local.z, y) && InSceneryArea(state, local);
+			};
+			// Areas may lie far apart in a tile: what is between them needn't be planted tree by tree to find that out
+			std::vector<Bounds2> areas;
+			for (size_t ring = 0; ring < state.sceneryArea.rings.size(); ++ring)
+			{
+				Bounds2 bounds = GetBounds(state.sceneryArea.rings[ring]);
+				const double margin = state.sceneryArea.GetMargin(ring);
+				bounds.minX -= margin;
+				bounds.minZ -= margin;
+				bounds.maxX += margin;
+				bounds.maxZ += margin;
+				areas.push_back(bounds);
+			}
+			const auto reachesArea = [&](const DsfPolygonPlacement &polygon)
+			{
+				Bounds2 bounds;
+				for (const DsfPoint &point : polygon.windings[0])
+					bounds.Add(state.projection.ToLocal(point.Latitude(), point.Longitude()));
+				return std::ranges::any_of(areas, [&bounds](const Bounds2 &area)
+				{
+					return bounds.maxX >= area.minX && bounds.minX <= area.maxX && bounds.maxZ >= area.minZ && bounds.minZ <= area.maxZ;
+				});
 			};
 
 			std::erase_if(dsf.polygons, [&](const DsfPolygonPlacement &polygon)
@@ -740,7 +860,11 @@ namespace SceneryEditorX::XPlane
 					++tile.unsupported;
 					return true;
 				}
-				if (extension == "for" || polygon.windings.empty() || polygon.windings[0].empty())
+				if (polygon.windings.empty() || polygon.windings[0].empty())
+					return false;
+				if (!reachesArea(polygon))
+					return true;
+				if (extension == "for")
 					return false;
 				const bool building = extension == "fac";
 				if (building && !onTerrain(polygon.windings[0][0].Longitude(), polygon.windings[0][0].Latitude()))
@@ -824,24 +948,25 @@ namespace SceneryEditorX::XPlane
 			state.sceneryShown = true;
 			state.sceneryAutogen = SceneTerrain::IsAutogenEnabled();
 			state.sceneryTrees3d = Renderer::GetFeatures().trees3d;
-			if (state.surface.IsEmpty() || state.sceneryTiles.empty())
+			if (state.surface.IsEmpty() || state.sceneryTiles.empty() || state.sceneryArea.rings.empty())
 				return;
 			const auto start = std::chrono::steady_clock::now();
 
 			OverlayBuilder::Options options;
-			for (const std::vector<Point2> &ring : state.area.rings)
+			options.areaMargin = 0.0;
+			for (size_t ring = 0; ring < state.sceneryArea.rings.size(); ++ring)
 			{
-				for (const Point2 &point : ring)
+				for (const Point2 &point : state.sceneryArea.rings[ring])
 					options.area.Add(point);
+				options.areaMargin = std::max(options.areaMargin, state.sceneryArea.GetMargin(ring));
 			}
-			options.areaMargin = state.area.margin;
 			options.layerHeight = &SceneryLayerHeight;
 			options.drawAutogen = SceneTerrain::IsAutogenEnabled();
 			// Autogen tiles, buildings and objects only on the terrain and off the airport's grounds
 			options.keepAutogen = [&state](const Point2 &point)
 			{
 				float y = 0.0f;
-				return state.surface.HeightAt(point.x, point.z, y) && !OnGrounds(state, point);
+				return state.surface.HeightAt(point.x, point.z, y) && !OnGrounds(state, point) && InSceneryArea(state, point);
 			};
 
 			std::vector<OverlayBuild> builds;
@@ -872,7 +997,7 @@ namespace SceneryEditorX::XPlane
 				options.keepTree = [&state, &forestZones](const Point2 &point)
 				{
 					float y = 0.0f;
-					if (!state.surface.HeightAt(point.x, point.z, y) || OnGrounds(state, point))
+					if (!state.surface.HeightAt(point.x, point.z, y) || OnGrounds(state, point) || !InSceneryArea(state, point))
 						return false;
 					if (!forestZones.empty())
 					{
@@ -949,9 +1074,159 @@ namespace SceneryEditorX::XPlane
 			state.root = 0;
 			state.parts.clear();
 			state.waterParts.clear();
+			state.drawnParts.clear();
 			state.mesh.Reset();
 			state.materials.clear();
 			state.textures.clear();
+		}
+
+		/**
+		 * @brief Builds the terrain's parts from its tiles, with the height edits or without. Always the same triangles in the same
+		 * order: only heights, normals and the depth of the water differ.
+		 */
+		std::vector<TerrainMeshPart> BuildParts(const State &state, const TerrainHeightStack *heights, std::vector<size_t> &partTiles, TerrainHeightsReport &report)
+		{
+			std::vector<TerrainMeshPart> parts;
+			partTiles.clear();
+			report = {};
+			double west = 0.0, south = 0.0, east = 0.0, north = 0.0;
+			const bool edited = heights && heights->GetBounds(west, south, east, north);
+			for (size_t i = 0; i < state.tiles.size(); ++i)
+			{
+				const DsfFile &tile = state.tiles[i].dsf;
+				if (edited && east >= tile.west && west <= tile.east && north >= tile.south && south <= tile.north)
+				{
+					DsfFile changed = tile;
+					const TerrainHeightsReport applied = ApplyTerrainHeights(changed, *heights);
+					report.corners += applied.corners;
+					report.shoreCorners += applied.shoreCorners;
+					report.posts += applied.posts;
+					BuildTerrainMeshes(changed, state.projection, state.build, parts);
+				}
+				else
+					BuildTerrainMeshes(tile, state.projection, state.build, parts);
+				partTiles.resize(parts.size(), i);
+			}
+			return parts;
+		}
+
+		std::vector<float> GetHeights(const TerrainMeshPart &part)
+		{
+			std::vector<float> heights;
+			heights.reserve(part.vertices.size());
+			for (const TerrainVertex &vertex : part.vertices)
+				heights.push_back(vertex.y);
+			return heights;
+		}
+
+		/** @brief The drawn vertex of a terrain vertex, lifted over the base for a border patch, with one of its two s / t pairs. */
+		Vertex_PosTexNorTan MakeVertex(const TerrainVertex &vertex, const float lift, const bool companion)
+		{
+			const Vec3 normal(vertex.nx, vertex.ny, vertex.nz);
+			const Vec3 tangent = xMath::Normalize(Vec3(1.0f, 0.0f, 0.0f) - normal * vertex.nx);	// East, along the surface
+			return Vertex_PosTexNorTan(Vec3(vertex.x, vertex.y + lift, vertex.z), companion ? Vec2(vertex.s2, vertex.t2) : Vec2(vertex.s, vertex.t), normal, tangent);
+		}
+
+		/**
+		 * @brief Border patches are the lowest drapes (drape order 0): GetDrapeLift(0), 1 cm, over the base, and so under every
+		 * other drape (the depth the drape depth pass writes must agree with the drape order).
+		 */
+		float GetPartLift(const TerrainMeshPart &part)
+		{
+			return part.overlay ? GetDrapeLift(0.0f) : 0.0f;
+		}
+
+		/**
+		 * @brief Gives the loaded terrain the heights of the current edits and moves everything that stands on it along.
+		 * @return False when the triangles aren't the same ones, so that it has to be loaded again.
+		 */
+		bool ApplyHeights(State &state)
+		{
+			const auto start = std::chrono::steady_clock::now();
+			TerrainHeightsReport report;
+			std::vector<size_t> partTiles;
+			std::vector<TerrainMeshPart> parts = BuildParts(state, state.edits.heights.get(), partTiles, report);
+			TerrainSurface before = state.surface;
+			if (partTiles != state.partTiles || !state.surface.SetHeights(parts))
+				return false;
+
+			// Where the ground moved or turned: the triangles around every corner that did
+			Bounds2 moved;
+			std::vector<uint8_t> changedParts(parts.size(), 0);
+			for (size_t p = 0; p < parts.size(); ++p)
+			{
+				const TerrainMeshPart &was = state.builtParts[p], &is = parts[p];
+				if (was.vertices.size() != is.vertices.size() || was.indices != is.indices)
+				{
+					state.surface = std::move(before);
+					return false;
+				}
+				std::vector<uint8_t> changed(is.vertices.size(), 0);
+				for (size_t v = 0; v < is.vertices.size(); ++v)
+				{
+					const TerrainVertex &a = was.vertices[v], &b = is.vertices[v];
+					changed[v] = a.y != b.y || a.nx != b.nx || a.ny != b.ny || a.nz != b.nz;
+				}
+				for (size_t i = 0; i + 2 < is.indices.size(); i += 3)
+				{
+					if (!changed[is.indices[i]] && !changed[is.indices[i + 1]] && !changed[is.indices[i + 2]])
+						continue;
+					changedParts[p] = 1;
+					for (size_t k = 0; k < 3; ++k)
+						moved.Add(Point2{ is.vertices[is.indices[i + k]].x, is.vertices[is.indices[i + k]].z });
+				}
+			}
+			state.stats.editedCorners = static_cast<uint32_t>(report.corners);
+			state.stats.shoreCorners = static_cast<uint32_t>(report.shoreCorners);
+			if (!moved.valid)
+				return true;
+
+			for (size_t p = 0; p < parts.size(); ++p)
+			{
+				if (!changedParts[p])
+					continue;
+				std::vector<float> &unedited = state.uneditedHeights[p];
+				if (unedited.empty())
+					unedited = GetHeights(state.builtParts[p]);
+				if (unedited == GetHeights(parts[p]))
+					unedited.clear();
+			}
+			state.builtParts = std::move(parts);
+
+			std::vector<Vertex_PosTexNorTan> &vertices = state.mesh->GetVertices();
+			for (const DrawnPart &drawn : state.drawnParts)
+			{
+				if (!changedParts[drawn.part] || state.mesh->GetSubMesh(drawn.subMesh).lods.empty())
+					continue;
+				const TerrainMeshPart &part = state.builtParts[drawn.part];
+				const float lift = GetPartLift(part);
+				size_t at = state.mesh->GetSubMesh(drawn.subMesh).lods.front().vertex_offset;
+				for (const TerrainVertex &vertex : part.vertices)
+				{
+					vertices[at++] = MakeVertex(vertex, lift, false);
+					if (drawn.companions)
+						vertices[at++] = MakeVertex(vertex, lift, true);
+				}
+			}
+			state.mesh->CreateGpuBuffers();
+			for (const DrawnPart &drawn : state.drawnParts)
+			{
+				const Entity entity = Scene::TryGetEntityWithUUID(UUID(drawn.entity));
+				Entity *stored = entity ? Scene::GetStoredEntity(entity) : nullptr;
+				if (Renderable *renderable = stored ? stored->GetComponent<Renderable>() : nullptr)
+					renderable->RefreshMesh();
+			}
+
+			++state.generation;
+			const TerrainShift shift(before, state.surface, moved);
+			const double terrainMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+			if (state.scenery)
+				state.scenery->FollowTerrain(shift);
+			for (const auto &listener : state.shiftListeners)
+				listener(shift);
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: height edits applied: {} corners differ from the tile, {} at the water's edge kept, in {:.0f} ms ({:.0f} ms the terrain, the rest what stands on it)",
+				state.name, report.corners, report.shoreCorners, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), terrainMilliseconds);
+			return true;
 		}
 
 		/* @brief Gives the water parts X-Plane's water or the flat surface, as the water switch asks. */
@@ -975,6 +1250,25 @@ namespace SceneryEditorX::XPlane
 
 	// -------------------------------------------------------
 
+	namespace
+	{
+		/** @brief The key the terrain would have, loaded again with the current edits. */
+		std::string MakeStateKey(const State &state)
+		{
+			return MakeAreaKey(state.projection, AddEditAreas(state.area, state.edits.areas, state.projection), state.edits.project);
+		}
+
+		/** @brief Loads the terrain again for the same place. */
+		void LoadAgain(State &state)
+		{
+			const GeoProjection projection = state.projection;
+			const TerrainArea area = state.area;
+			const std::string name = state.name;
+			const std::vector<std::vector<Point2>> grounds = state.grounds;
+			SceneTerrain::Load(projection, area, name, state.fallbackElevation, grounds);
+		}
+	}
+
 	bool SceneTerrain::Load(const GeoProjection &projection, const TerrainArea &area, const std::string &name, const double fallbackElevation,
 							const std::vector<std::vector<Point2>> &grounds)
 	{
@@ -985,8 +1279,14 @@ namespace SceneryEditorX::XPlane
 			Unload();
 			return false;
 		}
+		const TerrainArea wanted = AddEditAreas(area, state.edits.areas, projection);
+		if (wanted.rings.empty())
+		{
+			Unload();
+			return false;
+		}
 		const uint8_t season = LibraryManager::GetSeason();
-		const std::string areaKey = MakeAreaKey(projection, area) + "#" + std::to_string(LibraryManager::GetGeneration()) + "#s" + std::to_string(season);
+		const std::string areaKey = MakeAreaKey(projection, wanted, state.edits.project);
 		if (state.root != 0 && state.areaKey == areaKey)
 		{
 			if (entt::registry *registry = GetRegistry(); registry && FindHandle(*registry, state.root) != entt::null)
@@ -997,6 +1297,9 @@ namespace SceneryEditorX::XPlane
 		state.projection = projection;
 		state.season = season;
 		state.fallbackElevation = fallbackElevation;
+		state.name = name;
+		state.area = area;
+		state.grounds = grounds;
 
 		const auto start = std::chrono::steady_clock::now();
 		entt::registry *registry = GetRegistry();
@@ -1010,7 +1313,6 @@ namespace SceneryEditorX::XPlane
 		options.terrain = true;
 		options.rasters = true;
 		options.rasterNames = { "elevation", "sea_level", "spr1", "spr2", "sum1", "sum2", "fal1", "fal2", "win1", "win2" };
-		area.GetGeoBox(projection, options.areaWest, options.areaSouth, options.areaEast, options.areaNorth);
 
 		struct Tile
 		{
@@ -1020,18 +1322,19 @@ namespace SceneryEditorX::XPlane
 			std::vector<DsfExclusion> exclusions;
 		};
 		std::vector<std::future<std::unique_ptr<Tile>>> reads;
-		for (int lat = static_cast<int>(std::floor(options.areaSouth)); lat <= static_cast<int>(std::floor(options.areaNorth)); ++lat)
+		for (const TerrainTileBox &box : wanted.GetTiles(projection))
 		{
-			for (int lon = static_cast<int>(std::floor(options.areaWest)); lon <= static_cast<int>(std::floor(options.areaEast)); ++lon)
+			options.areaWest = box.west;
+			options.areaSouth = box.south;
+			options.areaEast = box.east;
+			options.areaNorth = box.north;
+			reads.push_back(std::async(std::launch::async, [lat = box.latitude, lon = box.longitude, options, &readAhead, &project = state.edits.project]() -> std::unique_ptr<Tile>
 			{
-				reads.push_back(std::async(std::launch::async, [lat, lon, options, &readAhead]() -> std::unique_ptr<Tile>
-				{
-					auto tile = std::make_unique<Tile>();
-					tile->lat = lat;
-					tile->lon = lon;
-					return ReadBaseMesh(lat, lon, options, readAhead, tile->dsf, tile->file, tile->exclusions) ? std::move(tile) : nullptr;
-				}));
-			}
+				auto tile = std::make_unique<Tile>();
+				tile->lat = lat;
+				tile->lon = lon;
+				return ReadBaseMesh(lat, lon, options, readAhead, project, tile->dsf, tile->file, tile->exclusions) ? std::move(tile) : nullptr;
+			}));
 		}
 		std::vector<std::unique_ptr<Tile>> tiles;
 		for (auto &read : reads)
@@ -1046,7 +1349,7 @@ namespace SceneryEditorX::XPlane
 		}
 		const double readMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 
-		// y = 0 at the terrain's height under the frame's datum
+		// y = 0 at the terrain's height under the frame's datum, as the tile has it: height edits must not move everything else
 		state.datumElevation = fallbackElevation;
 		const double datumLat = projection.GetDatumLatitude(), datumLon = projection.GetDatumLongitude();
 		for (const std::unique_ptr<Tile> &tile : tiles)
@@ -1056,25 +1359,49 @@ namespace SceneryEditorX::XPlane
 				state.datumElevation = elevation->Sample(datumLon, datumLat, tile->dsf.west, tile->dsf.south, tile->dsf.east, tile->dsf.north);
 		}
 
-		TerrainBuildOptions build;
-		build.datumElevation = state.datumElevation;
-		build.area = area;
-		build.waterCellSize = Renderer::GetEnvironmentConstants().water.gridCellM;	// Room for water.slang's tessellation
-		struct TileParts
-		{
-			const Tile *tile = nullptr;
-			std::vector<TerrainMeshPart> parts;
-		};
-		std::vector<TileParts> built;
-		std::vector<TerrainMeshPart> all;
+		state.build = {};
+		state.build.datumElevation = state.datumElevation;
+		state.build.area = wanted;
+		state.build.waterCellSize = Renderer::GetEnvironmentConstants().water.gridCellM;	// Room for water.slang's tessellation
+
+		// The tiles as they are in the file, for the height edits; the rest of each stays with its scenery (below)
+		state.tiles.clear();
 		for (const std::unique_ptr<Tile> &tile : tiles)
 		{
-			TileParts &entry = built.emplace_back();
-			entry.tile = tile.get();
-			BuildTerrainMeshes(tile->dsf, projection, build, entry.parts);
-			all.insert(all.end(), entry.parts.begin(), entry.parts.end());
+			TerrainTile &kept = state.tiles.emplace_back();
+			kept.lat = tile->lat;
+			kept.lon = tile->lon;
+			kept.file = tile->file;
+			kept.dsf.west = tile->dsf.west;
+			kept.dsf.south = tile->dsf.south;
+			kept.dsf.east = tile->dsf.east;
+			kept.dsf.north = tile->dsf.north;
+			kept.dsf.terrainDefinitions = tile->dsf.terrainDefinitions;
+			kept.dsf.terrainPatches = std::move(tile->dsf.terrainPatches);
+			for (DsfRaster &raster : tile->dsf.rasters)
+			{
+				if (raster.name == "elevation" || raster.name == "sea_level")
+					kept.dsf.rasters.push_back(std::move(raster));
+			}
+			tile->dsf.terrainPatches = {};
+			tile->dsf.rasters = {};
 		}
-		state.surface.Build(all);
+
+		TerrainHeightsReport heightsReport;
+		state.builtParts = BuildParts(state, nullptr, state.partTiles, heightsReport);
+		state.uneditedHeights.assign(state.builtParts.size(), {});
+		if (state.edits.heights && !state.edits.heights->IsEmpty())
+		{
+			std::vector<TerrainMeshPart> edited = BuildParts(state, state.edits.heights.get(), state.partTiles, heightsReport);
+			for (size_t p = 0; p < edited.size() && p < state.builtParts.size(); ++p)
+			{
+				if (std::vector<float> heights = GetHeights(state.builtParts[p]); heights != GetHeights(edited[p]))
+					state.uneditedHeights[p] = std::move(heights);
+			}
+			state.builtParts = std::move(edited);
+		}
+		state.surface.Build(state.builtParts);
+		const auto tileOf = [&](const size_t part) -> const Tile * { return tiles[state.partTiles[part]].get(); };
 
 		// Land classes: their .ter (resolved for the tile's library region) and every texture they use, decoded on workers
 		std::map<std::string, TerrainType> types;	// By resolved file
@@ -1102,17 +1429,18 @@ namespace SceneryEditorX::XPlane
 			float floorStrength = 1.0f;
 		};
 		std::map<const Tile *, TileWater> tileWater;
-		for (const TileParts &entry : built)
+		for (size_t p = 0; p < state.builtParts.size(); ++p)
 		{
-			if (!std::ranges::any_of(entry.parts, [](const TerrainMeshPart &part) { return part.water && !part.indices.empty(); }))
+			const Tile *tile = tileOf(p);
+			if (!state.builtParts[p].water || state.builtParts[p].indices.empty() || tileWater.contains(tile))
 				continue;
-			TileWater &water = tileWater[entry.tile];
-			water.map = WaterMapPath(entry.tile->lat, entry.tile->lon);
+			TileWater &water = tileWater[tile];
+			water.map = WaterMapPath(tile->lat, tile->lon);
 			if (!water.map.empty())
 				request(water.map.parent_path(), water.map.filename().string(), TextureUsage::DataAlbedo);
 			PolygonDecal decal;
 			fs::path base;
-			if (FindSeaFloorDecal(entry.tile->lat, entry.tile->lon, decal, base))
+			if (FindSeaFloorDecal(tile->lat, tile->lon, decal, base))
 			{
 				water.floorDecal = TextureLoader::ResolveTexturePath(base, decal.texture);
 				water.floorStrength = decal.strength;
@@ -1121,47 +1449,46 @@ namespace SceneryEditorX::XPlane
 		}
 
 		uint32_t missing = 0;
-		for (const TileParts &entry : built)
+		for (size_t p = 0; p < state.builtParts.size(); ++p)
 		{
-			for (const TerrainMeshPart &part : entry.parts)
+			const TerrainMeshPart &part = state.builtParts[p];
+			const Tile *tile = tileOf(p);
+			if (part.water || typeOf.contains({ tile, part.definition }))
+				continue;
+			const fs::path file = ResolveTerrain(part.definition, tile->file, tile->lat, tile->lon);
+			const std::string key = VFS::ToUtf8(file);
+			typeOf[{ tile, part.definition }] = key;
+			if (types.contains(key))
+				continue;
+			TerrainType type = LoadTerrainType(file);
+			if (!type.loaded)
 			{
-				if (part.water || typeOf.contains({ entry.tile, part.definition }))
-					continue;
-				const fs::path file = ResolveTerrain(part.definition, entry.tile->file, entry.tile->lat, entry.tile->lon);
-				const std::string key = VFS::ToUtf8(file);
-				typeOf[{ entry.tile, part.definition }] = key;
-				if (types.contains(key))
-					continue;
-				TerrainType type = LoadTerrainType(file);
-				if (!type.loaded)
-				{
-					++missing;
-					SEDX_CORE_WARN_TAG(LOG_TAG, "Terrain type not found or unreadable: {}", part.definition);
-				}
-				else
-				{
-					const TerrainAsset &ter = type.asset;
-					const fs::path folder = file.parent_path();
-					request(folder, ter.texture, TextureUsage::Albedo);
-					request(folder, ter.textureNormal, TextureUsage::Normal);
-					request(folder, ter.compositeTexture, TextureUsage::Albedo);
-					request(folder, ter.compositeNoise, TextureUsage::Data);
-					request(folder, ter.borderTexture, TextureUsage::Data);
-					request(folder, ter.hill.texture, TextureUsage::Albedo);
-					request(folder, ter.cliff.texture, TextureUsage::Albedo);
-					request(folder, ter.farTexture, TextureUsage::Albedo);
-					request(folder, ter.textureLit, TextureUsage::Lit);
-					request(folder, ter.tileMap, TextureUsage::Data);
-					int details = 0, normals = 0;
-					for (const auto &[decal, base] : type.decals)
-					{
-						int &count = decal.normal ? normals : details;
-						if (count++ < 2)
-							request(base, decal.texture, decal.normal ? TextureUsage::Normal : TextureUsage::Decal);
-					}
-				}
-				types.emplace(key, std::move(type));
+				++missing;
+				SEDX_CORE_WARN_TAG(LOG_TAG, "Terrain type not found or unreadable: {}", part.definition);
 			}
+			else
+			{
+				const TerrainAsset &ter = type.asset;
+				const fs::path folder = file.parent_path();
+				request(folder, ter.texture, TextureUsage::Albedo);
+				request(folder, ter.textureNormal, TextureUsage::Normal);
+				request(folder, ter.compositeTexture, TextureUsage::Albedo);
+				request(folder, ter.compositeNoise, TextureUsage::Data);
+				request(folder, ter.borderTexture, TextureUsage::Data);
+				request(folder, ter.hill.texture, TextureUsage::Albedo);
+				request(folder, ter.cliff.texture, TextureUsage::Albedo);
+				request(folder, ter.farTexture, TextureUsage::Albedo);
+				request(folder, ter.textureLit, TextureUsage::Lit);
+				request(folder, ter.tileMap, TextureUsage::Data);
+				int details = 0, normals = 0;
+				for (const auto &[decal, base] : type.decals)
+				{
+					int &count = decal.normal ? normals : details;
+					if (count++ < 2)
+						request(base, decal.texture, decal.normal ? TextureUsage::Normal : TextureUsage::Decal);
+				}
+			}
+			types.emplace(key, std::move(type));
 		}
 		std::vector<TextureRequest *> pending;
 		for (auto &[key, entry] : requests)
@@ -1193,8 +1520,10 @@ namespace SceneryEditorX::XPlane
 			Ref<MaterialAsset> flatWater;	// Water: the material with the water switch off
 			bool border = false;
 			bool water = false;
+			bool companions = false;
 			uint32_t order = 0;
 			uint32_t subMesh = 0;
+			size_t part = 0;
 		};
 		const auto loadedTexture = [&state](const fs::path &file, const TextureUsage usage) -> ImageResource *
 		{
@@ -1203,78 +1532,74 @@ namespace SceneryEditorX::XPlane
 		};
 		std::vector<Drawn> drawn;
 		uint32_t triangles = 0;
-		for (const TileParts &entry : built)
+		for (size_t p = 0; p < state.builtParts.size(); ++p)
 		{
-			for (const TerrainMeshPart &part : entry.parts)
+			const TerrainMeshPart &part = state.builtParts[p];
+			const Tile *tile = tileOf(p);
+			if (part.indices.empty())
+				continue;
+			Drawn item;
+			bool borderCompanions = false;
+			item.border = part.overlay;
+			item.water = part.water;
+			item.order = part.order;
+			if (part.water)
 			{
-				if (part.indices.empty())
-					continue;
-				Drawn item;
-				bool borderCompanions = false;
-				item.border = part.overlay;
-				item.water = part.water;
-				item.order = part.order;
-				if (part.water)
+				auto flat = state.materials.find("water");
+				if (flat == state.materials.end())
+					flat = state.materials.emplace("water", MakeFlatWaterMaterial()).first;
+				const std::string key = "water|" + std::to_string(tile->lat) + "," + std::to_string(tile->lon);
+				auto it = state.materials.find(key);
+				if (it == state.materials.end())
 				{
-					auto flat = state.materials.find("water");
-					if (flat == state.materials.end())
-						flat = state.materials.emplace("water", MakeFlatWaterMaterial()).first;
-					const std::string key = "water|" + std::to_string(entry.tile->lat) + "," + std::to_string(entry.tile->lon);
-					auto it = state.materials.find(key);
-					if (it == state.materials.end())
-					{
-						const TileWater &water = tileWater[entry.tile];
-						it = state.materials.emplace(key, MakeWaterMaterial(state, entry.tile->lat, entry.tile->lon, loadedTexture(water.map, TextureUsage::DataAlbedo),
-							loadedTexture(water.floorDecal, TextureUsage::Data), water.floorStrength)).first;
-					}
-					item.material = it->second;
-					item.flatWater = flat->second;
-					item.name = "Water";
+					const TileWater &water = tileWater[tile];
+					it = state.materials.emplace(key, MakeWaterMaterial(state, tile->lat, tile->lon, loadedTexture(water.map, TextureUsage::DataAlbedo),
+						loadedTexture(water.floorDecal, TextureUsage::Data), water.floorStrength)).first;
 				}
-				else
-				{
-					const std::string &typeKey = typeOf[{ entry.tile, part.definition }];
-					const TerrainType &type = types[typeKey];
-					if (!type.loaded)
-						continue;
-					const std::string key = typeKey + (part.overlay ? "|border" : "");
-					auto it = state.materials.find(key);
-					if (it == state.materials.end())
-						it = state.materials.emplace(key, MakeTerrainMaterial(state, type, part.overlay)).first;
-					item.material = it->second;
-					item.name = type.file.stem().string() + (part.overlay ? " (border)" : "");
-					borderCompanions = BorderUvFollows(*item.material);
-				}
-
-				// An overlay of terrain that isn't PROJECTED has two s / t pairs, its base texture's and its border mask's,
-				// and a vertex holds one: each vertex is followed by a companion (the same vertex with the border s / t)
-				// that no triangle uses, which the g-buffer's vertex stage reads (xp_terrain_border_uv_follows)
-				// at vertex_id + SV_StartVertexLocation + 1 in the global geometry buffer, in every draw path. The pairs stay
-				// in order: the mesh has no flags (no optimizing) and AddGeometry makes no LODs
-				std::vector<Vertex_PosTexNorTan> vertices;
-				vertices.reserve(part.vertices.size() * (borderCompanions ? 2 : 1));
-				// Border patches are the lowest drapes (drape order 0): GetDrapeLift(0), 1 cm, over the base, and so under
-				// every other drape (the depth the drape depth pass writes must agree with the drape order; the tile's
-				// scenery used to sit under them, 1 - 6 mm up)
-				const float lift = part.overlay ? GetDrapeLift(0.0f) : 0.0f;
-				for (const TerrainVertex &v : part.vertices)
-				{
-					const Vec3 normal(v.nx, v.ny, v.nz);
-					const Vec3 tangent = xMath::Normalize(Vec3(1.0f, 0.0f, 0.0f) - normal * v.nx);	// East, along the surface
-					vertices.emplace_back(Vec3(v.x, v.y + lift, v.z), Vec2(v.s, v.t), normal, tangent);
-					if (borderCompanions)
-						vertices.emplace_back(Vec3(v.x, v.y + lift, v.z), Vec2(v.s2, v.t2), normal, tangent);
-				}
-				std::vector<uint32_t> indices = part.indices;
-				if (borderCompanions)
-				{
-					for (uint32_t &index : indices)
-						index *= 2;
-				}
-				state.mesh->AddGeometry(vertices, indices, false, &item.subMesh);
-				triangles += static_cast<uint32_t>(indices.size() / 3);
-				drawn.push_back(std::move(item));
+				item.material = it->second;
+				item.flatWater = flat->second;
+				item.name = "Water";
 			}
+			else
+			{
+				const std::string &typeKey = typeOf[{ tile, part.definition }];
+				const TerrainType &type = types[typeKey];
+				if (!type.loaded)
+					continue;
+				const std::string key = typeKey + (part.overlay ? "|border" : "");
+				auto it = state.materials.find(key);
+				if (it == state.materials.end())
+					it = state.materials.emplace(key, MakeTerrainMaterial(state, type, part.overlay)).first;
+				item.material = it->second;
+				item.name = type.file.stem().string() + (part.overlay ? " (border)" : "");
+				borderCompanions = BorderUvFollows(*item.material);
+			}
+
+			// An overlay of terrain that isn't PROJECTED has two s / t pairs, its base texture's and its border mask's,
+			// and a vertex holds one: each vertex is followed by a companion (the same vertex with the border s / t)
+			// that no triangle uses, which the g-buffer's vertex stage reads (xp_terrain_border_uv_follows)
+			// at vertex_id + SV_StartVertexLocation + 1 in the global geometry buffer, in every draw path. The pairs stay
+			// in order: the mesh has no flags (no optimizing) and AddGeometry makes no LODs
+			std::vector<Vertex_PosTexNorTan> vertices;
+			vertices.reserve(part.vertices.size() * (borderCompanions ? 2 : 1));
+			const float lift = GetPartLift(part);
+			for (const TerrainVertex &vertex : part.vertices)
+			{
+				vertices.push_back(MakeVertex(vertex, lift, false));
+				if (borderCompanions)
+					vertices.push_back(MakeVertex(vertex, lift, true));
+			}
+			std::vector<uint32_t> indices = part.indices;
+			if (borderCompanions)
+			{
+				for (uint32_t &index : indices)
+					index *= 2;
+			}
+			state.mesh->AddGeometry(vertices, indices, false, &item.subMesh);
+			triangles += static_cast<uint32_t>(indices.size() / 3);
+			item.part = p;
+			item.companions = borderCompanions;
+			drawn.push_back(std::move(item));
 		}
 		if (drawn.empty())
 		{
@@ -1296,6 +1621,7 @@ namespace SceneryEditorX::XPlane
 			if (!renderable)
 				continue;
 			renderable->SetMesh(state.mesh.Get(), item.subMesh);
+			state.drawnParts.push_back({ item.part, item.subMesh, GetId(*registry, handle), item.companions });
 			if (item.water)
 			{
 				state.waterParts.push_back({ GetId(*registry, handle), item.material, item.flatWater });
@@ -1321,6 +1647,8 @@ namespace SceneryEditorX::XPlane
 		state.stats.missingTypes = missing;
 		state.stats.textures = static_cast<uint32_t>(state.textures.size());
 		state.stats.datumElevation = state.datumElevation;
+		state.stats.editedCorners = static_cast<uint32_t>(heightsReport.corners);
+		state.stats.shoreCorners = static_cast<uint32_t>(heightsReport.shoreCorners);
 		state.stats.loadMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		std::string files;
 		for (const std::unique_ptr<Tile> &tile : tiles)
@@ -1330,10 +1658,10 @@ namespace SceneryEditorX::XPlane
 			readMilliseconds, readAhead.size(), readAhead.size() == 1 ? "" : "s");
 
 		// The tiles' own scenery, kept filtered so its switch can show it again without reading the tiles
-		state.name = name;
-		state.area = area;
-		state.grounds = grounds;
 		state.groundsMask.Build(grounds);
+		state.sceneryArea = GetSceneryArea(state, wanted);
+		if (state.sceneryLimited)
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: the edit areas are larger than {:.0f} square miles together, so they are shown without the tile's scenery", name, MAX_SCENERY_SQUARE_MILES);
 		for (std::unique_ptr<Tile> &tile : tiles)
 		{
 			SceneryTile &scenery = state.sceneryTiles.emplace_back();
@@ -1341,8 +1669,6 @@ namespace SceneryEditorX::XPlane
 			scenery.lon = tile->lon;
 			scenery.file = tile->file;
 			scenery.dsf = std::move(tile->dsf);
-			scenery.dsf.terrainPatches = {};
-			scenery.dsf.rasters = {};
 			scenery.exclusions = std::move(tile->exclusions);
 			FilterScenery(scenery, state);
 		}
@@ -1408,6 +1734,99 @@ namespace SceneryEditorX::XPlane
 		return false;
 	}
 
+	void SceneTerrain::ApplyPlaceSeasons(const std::string &name, const double elevationMeters, const GeoProjection &projection)
+	{
+		const double latitude = projection.GetDatumLatitude(), longitude = projection.GetDatumLongitude();
+		Environment::World &world = Environment::Get();
+		world.SetAirportLocation(latitude, longitude, static_cast<float>(elevationMeters));	// The editor does it next frame: too late
+		std::array<float, 8> days{};
+		const auto start = std::chrono::steady_clock::now();
+		const bool read = ReadSeasonRasters(latitude, longitude, days);
+		const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+		world.SetSeasonRanges(read ? Environment::MakeDsfSeasonRanges(days) : std::nullopt, latitude, longitude);
+		const Environment::EnvironmentDerived &derived = world.GetDerived();
+		LibraryManager::SetSeason(derived.scenerySeason.bits);
+
+		const char *source = derived.seasonFromDsf ? "the DSF's season rasters" : "the fixed dates by latitude";
+		if (read)
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: {} on day {} from {} (spring {:.0f}-{:.0f}, summer {:.0f}-{:.0f}, fall {:.0f}-{:.0f}, winter {:.0f}-{:.0f}; read in {:.0f} ms); scenery art: {}",
+				name, Environment::GetSeasonName(derived.season.season), derived.dayOfYear, source, days[0], days[1], days[2], days[3], days[4], days[5], days[6],
+				days[7], milliseconds, Environment::GetSeasonName(derived.scenerySeason.season));
+		else
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: {} on day {} from {} (no season rasters); scenery art: {}", name, Environment::GetSeasonName(derived.season.season),
+				derived.dayOfYear, source, Environment::GetSeasonName(derived.scenerySeason.season));
+	}
+
+	bool SceneTerrain::SetEdits(TerrainEdits edits)
+	{
+		State &state = GetState();
+		const auto isNothing = [](const std::shared_ptr<const TerrainHeightStack> &heights) { return !heights || heights->IsEmpty(); };
+		const bool sameHeights = state.edits.heights == edits.heights || (isNothing(state.edits.heights) && isNothing(edits.heights));
+		state.edits = std::move(edits);
+		if (!IsLoaded())
+			return false;
+		const uint64_t generation = state.generation;
+		if (state.areaKey != MakeStateKey(state))
+			LoadAgain(state);
+		else if (!sameHeights && !ApplyHeights(state))
+		{
+			SEDX_CORE_WARN_TAG(LOG_TAG, "{}: the terrain has other triangles with the height edits, loading it again", state.name);
+			state.areaKey.clear();
+			LoadAgain(state);
+		}
+		return state.generation != generation;
+	}
+
+	void SceneTerrain::Reload()
+	{
+		State &state = GetState();
+		if (!IsLoaded())
+			return;
+		state.areaKey.clear();
+		LoadAgain(state);
+	}
+
+	const TerrainEdits &SceneTerrain::GetEdits()
+	{
+		return GetState().edits;
+	}
+
+	void SceneTerrain::AddShiftListener(std::function<void(const TerrainShift &shift)> listener)
+	{
+		GetState().shiftListeners.push_back(std::move(listener));
+	}
+
+	std::vector<SceneTerrain::TileInfo> SceneTerrain::GetTiles()
+	{
+		std::vector<TileInfo> tiles;
+		for (const TerrainTile &tile : GetState().tiles)
+			tiles.push_back({ tile.lat, tile.lon, tile.file });
+		return tiles;
+	}
+
+	const std::vector<TerrainMeshPart> &SceneTerrain::GetParts()
+	{
+		return GetState().builtParts;
+	}
+
+	size_t SceneTerrain::GetPartTile(const size_t part)
+	{
+		const State &state = GetState();
+		return part < state.partTiles.size() ? state.partTiles[part] : 0;
+	}
+
+	const std::vector<float> &SceneTerrain::GetUneditedHeights(const size_t part)
+	{
+		static const std::vector<float> SAME;
+		const State &state = GetState();
+		return part < state.uneditedHeights.size() ? state.uneditedHeights[part] : SAME;
+	}
+
+	bool SceneTerrain::IsSceneryLimited()
+	{
+		return GetState().sceneryLimited;
+	}
+
 	void SceneTerrain::Unload()
 	{
 		State &state = GetState();
@@ -1421,6 +1840,12 @@ namespace SceneryEditorX::XPlane
 		DestroyRoot(state);
 		Renderer::SetGroundShown(false);
 		state.surface.Clear();
+		state.tiles.clear();
+		state.builtParts.clear();
+		state.partTiles.clear();
+		state.uneditedHeights.clear();
+		state.sceneryArea = {};
+		state.sceneryLimited = false;
 		state.areaKey.clear();
 		state.stats = {};
 	}
@@ -1524,12 +1949,8 @@ namespace SceneryEditorX::XPlane
 		// Another season: its terrain and scenery art (EXPORT_SEASON) in place of this one's, as X-Plane reloads them
 		if (state.root != 0 && state.season != LibraryManager::GetSeason())
 		{
-			const GeoProjection projection = state.projection;
-			const TerrainArea area = state.area;
-			const std::string name = state.name;
-			const std::vector<std::vector<Point2>> grounds = state.grounds;
-			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: the season changed, loading the terrain again", name);
-			Load(projection, area, name, state.fallbackElevation, grounds);
+			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: the season changed, loading the terrain again", state.name);
+			LoadAgain(state);
 		}
 		if (Renderer::GetFeatures().water != state.waterShown)
 			ShowWater(state, Renderer::GetFeatures().water);

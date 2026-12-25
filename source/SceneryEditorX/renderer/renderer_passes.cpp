@@ -120,6 +120,11 @@ namespace SceneryEditorX
 		float s_ReferenceSplit = 0.5f;
 		float s_ReferenceGain = 4.0f;
 
+		// Terrain overlay (Renderer::SetTerrainOverlay), read by the render thread; no mesh while nothing is switched on
+		std::mutex s_TerrainOverlayMutex;
+		Ref<Mesh> s_TerrainOverlayMesh;
+		TerrainOverlaySettings s_TerrainOverlaySettings;
+
 		// XP12 emulation state (RENDERER panel, command line); set while the render thread is idle
 		RendererFeatures s_Features;
 		Renderer_DebugView s_DebugView = Renderer_DebugView::None;
@@ -464,9 +469,14 @@ namespace SceneryEditorX
 				Pass_DebugView(cmd, rt_output);
 			}
 
-			// Parity captures (--capture-png) read the output before anything editor-only is drawn on it
+			// Parity captures (--capture-png) read the output before anything editor-only is drawn on it, but for a terrain
+			// overlay that asks to be in them
 			if (mainView)
+			{
+				Pass_TerrainOverlay(cmd, rt_output, true);
 				FrameCapture::Record(cmd, rt_output, GetRenderTarget(Renderer_RenderTarget::gbuffer_depth));
+				Pass_TerrainOverlay(cmd, rt_output, false);
+			}
 
 			// (17) Editor overlays on the display image: selection / hover outlines, the reference image
 			ScenePicking::RecordOutline(cmd, rt_output);
@@ -1520,8 +1530,82 @@ namespace SceneryEditorX
 		});
 	}
 
+	void Renderer::SetTerrainOverlay(const Ref<Mesh> &mesh, const TerrainOverlaySettings &settings)
+	{
+		// The mesh shown until now goes last, once the lock is released: destroying it takes the geometry buffer's lock.
+		// The buffer keeps its space from being used again until the frames in flight are done with it
+		Ref<Mesh> shown = settings.IsAny() ? mesh : nullptr;
+		std::scoped_lock lock(s_TerrainOverlayMutex);
+		std::swap(s_TerrainOverlayMesh, shown);
+		s_TerrainOverlaySettings = settings;
+	}
+
+	void Renderer::Pass_TerrainOverlay(CommandList *cmdList, ImageResource *out, const bool inCaptures)
+	{
+		Ref<Mesh> mesh;
+		TerrainOverlaySettings settings;
+		{
+			std::scoped_lock lock(s_TerrainOverlayMutex);
+			if (!s_TerrainOverlayMesh || s_TerrainOverlaySettings.inCaptures != inCaptures)
+				return;
+			mesh = s_TerrainOverlayMesh;
+			settings = s_TerrainOverlaySettings;
+		}
+		if (!cmdList || cmdList->IsStickyInvalid() || !ShaderManager::IsShaderAvailable(Renderer_Shader::terrain_overlay))
+			return;
+
+		// The shader compares its depth with the g-buffer's pixel for pixel
+		ImageResource *depth = GetRenderTarget(Renderer_RenderTarget::gbuffer_depth);
+		ImageResource *albedo = GetRenderTarget(Renderer_RenderTarget::gbuffer_color);
+		const auto isUsable = [](ImageResource *image) { return image && image->Get() && *image->Get() != VK_NULL_HANDLE; };
+		if (!isUsable(out) || !isUsable(depth) || !isUsable(albedo))
+			return;
+		if (depth->GetWidth() != out->GetWidth() || depth->GetHeight() != out->GetHeight())
+			return;
+
+		const Buffer *vertices = mesh->GetVertexBuffer();
+		Buffer *indices = mesh->GetIndexBuffer();
+		const TerrainOverlayConstants values = MakeTerrainOverlayConstants(settings);
+		if (!vertices || !indices || mesh->GetSubMeshCount() == 0 || values[0] == 0.0f)
+			return;
+
+		GpuTimer::Scope scope(cmdList, "terrain overlay");
+		Shader *shader = ShaderManager::GetShader(Renderer_Shader::terrain_overlay);
+		PipelineState pso;
+		pso.name = "terrain_overlay";
+		pso.shaders[static_cast<uint32_t>(StageType::Vertex)] = shader;
+		pso.shaders[static_cast<uint32_t>(StageType::Fragment)] = shader;
+		pso.rasterizerState = GetRasterizerState(Renderer_RasterizerState::Solid);
+		pso.blendState = GetBlendState(Renderer_BlendState::Premultiplied);
+		pso.depthStencil_State = GetDepthStencilState(Renderer_DepthStencilState::Off);	// The shader tests it, with a tolerance
+		pso.renderTarget_ColorTextures[0] = out;
+		pso.clearColor[0] = RHI_COLOR_LOAD;
+		cmdList->SetPipelineState(pso);
+		if (cmdList->IsStickyInvalid())
+			return;
+
+		cmdList->SetTexture(Renderer_BindingsSrv::gbuffer_depth, depth);
+		cmdList->SetTexture(Renderer_BindingsSrv::gbuffer_albedo, albedo);
+		PushConstantBuffer_Pass constants{};
+		static_assert(sizeof(constants.v) == sizeof(values), "terrain_overlay.h fills the push constants' values");
+		std::ranges::copy(values, constants.v);
+		cmdList->PushConstants(constants);
+
+		cmdList->SetCullMode(CullMode::None);	// Ground seen from below is the shader's to leave out
+		cmdList->SetVertexBuffer(vertices, nullptr);
+		cmdList->SetIndexBuffer(indices);
+		for (uint32_t i = 0; i < mesh->GetSubMeshCount(); ++i)
+		{
+			// Not GetIndexCount(): a mesh that gave up its copy in memory (ReleaseCpuGeometry) has none left to count
+			const auto &lods = mesh->GetSubMesh(i).lods;
+			if (!lods.empty() && lods.front().index_count > 0)
+				cmdList->DrawIndexed(lods.front().index_count, 1, mesh->GetGlobalIndexOffset() + lods.front().index_offset, mesh->GetGlobalVertexOffset() + lods.front().vertex_offset);
+		}
+	}
+
 	void Renderer::DestroyForwardResources()
 	{
+		SetTerrainOverlay(nullptr, {});
 		{
 			std::scoped_lock lock(s_LightBillboardMutex);
 			s_LightBillboards.clear();

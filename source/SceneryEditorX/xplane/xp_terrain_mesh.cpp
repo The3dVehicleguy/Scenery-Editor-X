@@ -32,8 +32,11 @@
 #include "xp_terrain.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
+#include <numbers>
 #include <unordered_map>
+#include <utility>
 
 // Draping cuts every overlay triangle of an airport against the terrain: keep it optimized in MSVC debug builds too
 #if defined(_MSC_VER) && !defined(__clang__) && !defined(NDEBUG)
@@ -50,6 +53,10 @@ namespace SceneryEditorX::XPlane
 		constexpr double BARY_EPSILON = 1e-7;
 		constexpr double MIN_PIECE_AREA = 1e-6;		// Square meters: slivers from cutting along an edge are dropped
 		constexpr int MAX_CELLS_PER_AXIS = 1024;
+		constexpr double RAY_TOLERANCE = 0.01;		// Meters a hit's place may lie off its triangle's box, seen from above (rounding)
+		constexpr double RAY_SLACK = 2.0 * RAY_TOLERANCE;	// Meters around a ray in which cells are looked at: every hit within the tolerance is found
+		constexpr double TILE_BORDER = 1e-10;		// Degrees (0.0004 in, 0.01 mm) within which an edge lies on a tile's border
+		constexpr double MIN_REACH = 0.001;			// Meters around a ring without a size (a single point): there is terrain under it too
 
 		double Cross2(const double ax, const double az, const double bx, const double bz)
 		{
@@ -102,10 +109,114 @@ namespace SceneryEditorX::XPlane
 			return inside;
 		}
 
+		/** @brief Distance from a place to a filled ring's outline: negative inside, positive outside. */
+		double SignedDistance(const Point2 &p, const std::vector<Point2> &ring)
+		{
+			double distance = std::numeric_limits<double>::max();
+			for (size_t i = 0; i < ring.size(); ++i)
+				distance = std::min(distance, SegmentDistance(p, p, ring[i], ring[(i + 1) % ring.size()]));
+			return PointInRing(p, ring) ? -distance : distance;
+		}
+
 		bool PointInTriangle(const Point2 &p, const Point2 &a, const Point2 &b, const Point2 &c)
 		{
 			double bary[3];
 			return Barycentric(a.x, a.z, b.x, b.z, c.x, c.z, p.x, p.z, bary) && bary[0] >= 0.0 && bary[1] >= 0.0 && bary[2] >= 0.0;
+		}
+
+		/** @brief Narrows t0 .. t1 to where from + t * delta lies between low and high. @return False when nothing is left. */
+		bool ClipToRange(const double from, const double delta, const double low, const double high, double &t0, double &t1)
+		{
+			if (delta == 0.0)
+				return from >= low && from <= high;
+			const double a = (low - from) / delta, b = (high - from) / delta;
+			t0 = std::max(t0, std::min(a, b));
+			t1 = std::min(t1, std::max(a, b));
+			return t0 <= t1;
+		}
+
+		/** @brief The box around the part of a filled ring that lies in a box; invalid when none does. */
+		Bounds2 GetBoundsInside(const std::vector<Point2> &ring, const Bounds2 &box)
+		{
+			Bounds2 bounds;
+			for (size_t i = 0; i < ring.size(); ++i)
+			{
+				const Point2 &p = ring[i], &q = ring[(i + 1) % ring.size()];
+				const double dx = q.x - p.x, dz = q.z - p.z;
+				double t0 = 0.0, t1 = 1.0;
+				if (!ClipToRange(p.x, dx, box.minX, box.maxX, t0, t1) || !ClipToRange(p.z, dz, box.minZ, box.maxZ, t0, t1))
+					continue;
+				bounds.Add(Point2{ p.x + dx * t0, p.z + dz * t0 });
+				bounds.Add(Point2{ p.x + dx * t1, p.z + dz * t1 });
+			}
+			if (ring.size() >= 3)
+			{
+				for (const Point2 &corner : { Point2{ box.minX, box.minZ }, Point2{ box.maxX, box.minZ }, Point2{ box.maxX, box.maxZ }, Point2{ box.minX, box.maxZ } })
+				{
+					if (PointInRing(corner, ring))
+						bounds.Add(corner);
+				}
+			}
+			return bounds;
+		}
+
+		/** @brief Each ring's own box, without its margin. */
+		std::vector<Bounds2> GetRingBoxes(const TerrainArea &area)
+		{
+			std::vector<Bounds2> boxes;
+			boxes.reserve(area.rings.size());
+			for (const std::vector<Point2> &ring : area.rings)
+				boxes.push_back(GetBounds(ring));
+			return boxes;
+		}
+
+		/**
+		 * @brief TerrainArea::Overlaps() with the rings' boxes at hand, for testing a tile's triangles one after the other:
+		 * boxes first, then only the edges that come near the triangle.
+		 */
+		bool ReachesArea(const TerrainArea &area, const std::vector<Bounds2> &boxes, const Point2 &a, const Point2 &b, const Point2 &c)
+		{
+			if (area.rings.empty())
+				return true;
+			const Point2 corners[3] = { a, b, c };
+			const double triMinX = std::min({ a.x, b.x, c.x }), triMaxX = std::max({ a.x, b.x, c.x });
+			const double triMinZ = std::min({ a.z, b.z, c.z }), triMaxZ = std::max({ a.z, b.z, c.z });
+			for (size_t r = 0; r < area.rings.size(); ++r)
+			{
+				const std::vector<Point2> &ring = area.rings[r];
+				if (ring.empty())
+					continue;
+				const double margin = area.GetMargin(r);
+				const double minX = triMinX - margin, maxX = triMaxX + margin, minZ = triMinZ - margin, maxZ = triMaxZ + margin;
+				const Bounds2 &box = boxes[r];
+				if (box.maxX < minX || box.minX > maxX || box.maxZ < minZ || box.minZ > maxZ)
+					continue;
+
+				// Inside one another, or edges within the margin
+				if (ring.size() >= 3)
+				{
+					for (const Point2 &corner : corners)
+					{
+						if (PointInRing(corner, ring))
+							return true;
+					}
+				}
+				if (PointInTriangle(ring[0], a, b, c))
+					return true;
+				for (size_t i = 0; i < ring.size(); ++i)
+				{
+					const Point2 &p0 = ring[i];
+					const Point2 &p1 = ring[(i + 1) % ring.size()];
+					if (std::max(p0.x, p1.x) < minX || std::min(p0.x, p1.x) > maxX || std::max(p0.z, p1.z) < minZ || std::min(p0.z, p1.z) > maxZ)
+						continue;
+					for (int e = 0; e < 3; ++e)
+					{
+						if (SegmentDistance(p0, p1, corners[e], corners[(e + 1) % 3]) <= margin)
+							return true;
+					}
+				}
+			}
+			return false;
 		}
 
 		void Normalize(float &x, float &y, float &z)
@@ -304,69 +415,139 @@ namespace SceneryEditorX::XPlane
 
 	bool TerrainArea::Overlaps(const Point2 &a, const Point2 &b, const Point2 &c) const
 	{
-		if (rings.empty())
-			return true;
-		const Point2 corners[3] = { a, b, c };
-		const double triMinX = std::min({ a.x, b.x, c.x }) - margin, triMaxX = std::max({ a.x, b.x, c.x }) + margin;
-		const double triMinZ = std::min({ a.z, b.z, c.z }) - margin, triMaxZ = std::max({ a.z, b.z, c.z }) + margin;
-		for (const std::vector<Point2> &ring : rings)
-		{
-			if (ring.empty())
-				continue;
-			// Quick reject on the boxes
-			double minX = ring[0].x, maxX = ring[0].x, minZ = ring[0].z, maxZ = ring[0].z;
-			for (const Point2 &p : ring)
-			{
-				minX = std::min(minX, p.x);
-				maxX = std::max(maxX, p.x);
-				minZ = std::min(minZ, p.z);
-				maxZ = std::max(maxZ, p.z);
-			}
-			if (maxX < triMinX || minX > triMaxX || maxZ < triMinZ || minZ > triMaxZ)
-				continue;
+		return ReachesArea(*this, GetRingBoxes(*this), a, b, c);
+	}
 
-			// Inside one another, or edges within the margin
-			if (ring.size() >= 3)
+	bool TerrainArea::Covers(const std::vector<Point2> &ring, const double ringMargin) const
+	{
+		if (ring.size() < 3)
+			return false;
+		// Squares over the ring, split in four until each is either off the ring or, whole, deep enough in one of the area's
+		// rings: a distance changes by no more than the way to a square's corner within the square
+		constexpr double SMALLEST = 10.0;
+		constexpr int MOST_SQUARES = 4096;
+		const Bounds2 box = GetBounds(ring);
+		struct Square
+		{
+			Point2 center;
+			double half = 0.0;
+		};
+		std::vector<Square> squares = { { box.GetCenter(), std::max({ box.maxX - box.minX, box.maxZ - box.minZ, SMALLEST }) * 0.5 } };
+		for (int tested = 0; !squares.empty(); ++tested)
+		{
+			const auto [center, half] = squares.back();
+			squares.pop_back();
+			const double corner = half * std::numbers::sqrt2;
+			const double off = SignedDistance(center, ring);
+			if (off > corner)
+				continue;
+			bool deep = false, reached = off > 0.0;
+			for (size_t r = 0; r < rings.size() && !deep; ++r)
 			{
-				for (const Point2 &corner : corners)
-				{
-					if (PointInRing(corner, ring))
-						return true;
-				}
+				if (rings[r].size() < 3)
+					continue;
+				const double beyond = SignedDistance(center, rings[r]) + ringMargin - GetMargin(r);
+				deep = beyond + corner <= 0.0;
+				reached |= beyond <= 0.0;
 			}
-			if (PointInTriangle(ring[0], a, b, c))
-				return true;
-			for (size_t i = 0; i < ring.size(); ++i)
-			{
-				const Point2 &p0 = ring[i];
-				const Point2 &p1 = ring[(i + 1) % ring.size()];
-				for (int e = 0; e < 3; ++e)
-				{
-					if (SegmentDistance(p0, p1, corners[e], corners[(e + 1) % 3]) <= margin)
-						return true;
-				}
-			}
+			if (deep)
+				continue;
+			if (!reached || half <= SMALLEST || tested >= MOST_SQUARES)
+				return false;
+			const double quarter = half * 0.5;
+			for (const auto &[x, z] : { std::pair(-quarter, -quarter), std::pair(quarter, -quarter), std::pair(-quarter, quarter), std::pair(quarter, quarter) })
+				squares.push_back({ { center.x + x, center.z + z }, quarter });
 		}
-		return false;
+		return true;
 	}
 
 	void TerrainArea::GetGeoBox(const GeoProjection &projection, double &west, double &south, double &east, double &north) const
 	{
 		Bounds2 bounds;
-		for (const std::vector<Point2> &ring : rings)
+		const auto add = [&bounds](const Bounds2 &box, const double around)
 		{
-			for (const Point2 &p : ring)
-				bounds.Add(p);
+			bounds.Add(Point2{ box.minX - around, box.minZ - around });
+			bounds.Add(Point2{ box.maxX + around, box.maxZ + around });
+		};
+		for (size_t r = 0; r < rings.size(); ++r)
+		{
+			if (!rings[r].empty())
+				add(GetBounds(rings[r]), GetMargin(r));
 		}
 		if (!bounds.valid)
-			bounds.Add(Point2{});
+			add(Bounds2(), margin);
 		double lat0, lon0, lat1, lon1;
-		projection.ToGeo(Point2{ bounds.minX - margin, bounds.maxZ + margin }, lat0, lon0);	// South-west (z is south)
-		projection.ToGeo(Point2{ bounds.maxX + margin, bounds.minZ - margin }, lat1, lon1);	// North-east
+		projection.ToGeo(Point2{ bounds.minX, bounds.maxZ }, lat0, lon0);	// South-west (z is south)
+		projection.ToGeo(Point2{ bounds.maxX, bounds.minZ }, lat1, lon1);	// North-east
 		west = std::min(lon0, lon1);
 		east = std::max(lon0, lon1);
 		south = std::min(lat0, lat1);
 		north = std::max(lat0, lat1);
+	}
+
+	std::vector<TerrainTileBox> TerrainArea::GetTiles(const GeoProjection &projection) const
+	{
+		const double metersPerDegreeLat = projection.GetMetersPerDegreeLatitude();
+		const double metersPerDegreeLon = projection.GetMetersPerDegreeLongitude();
+		const bool atPole = metersPerDegreeLon <= 1.0;		// Every longitude is the datum's there, as in GeoProjection::ToGeo()
+		const auto snap = [](const double degrees)
+		{
+			const double border = std::round(degrees);
+			return std::abs(degrees - border) < TILE_BORDER ? border : degrees;
+		};
+
+		std::map<std::pair<int, int>, TerrainTileBox> tiles;	// By latitude, then longitude
+		std::vector<Point2> ring;								// In degrees: x longitude, not wrapped at 180, and z latitude
+		for (size_t r = 0; r < rings.size(); ++r)
+		{
+			ring.clear();
+			for (const Point2 &p : rings[r])
+				ring.push_back({ projection.GetDatumLongitude() + (atPole ? 0.0 : p.x / metersPerDegreeLon), projection.GetDatumLatitude() - p.z / metersPerDegreeLat });
+			const Bounds2 box = GetBounds(ring);
+			if (!box.valid || !std::isfinite(box.minX) || !std::isfinite(box.maxX) || !std::isfinite(box.minZ) || !std::isfinite(box.maxZ))
+				continue;
+			const bool flat = box.minX == box.maxX || box.minZ == box.maxZ;
+			const double reach = flat ? std::max(GetMargin(r), MIN_REACH) : GetMargin(r);
+			const double reachLat = reach / metersPerDegreeLat, reachLon = reach / (atPole ? metersPerDegreeLat : metersPerDegreeLon);
+
+			// The tiles under the ring's box, at most once around the globe
+			const double west = snap(box.minX - reachLon), east = std::min(snap(box.maxX + reachLon), west + 360.0);
+			const double south = std::max(snap(box.minZ - reachLat), -90.0), north = std::min(snap(box.maxZ + reachLat), 90.0);
+			for (int lat = static_cast<int>(std::floor(south)); lat < north; ++lat)
+			{
+				for (int lon = static_cast<int>(std::floor(west)); lon < east; ++lon)
+				{
+					// Terrain in the tile comes near nothing of the ring that lies farther than the margin outside it
+					const Bounds2 inside = GetBoundsInside(ring, Bounds2{ lon - reachLon, lat - reachLat, lon + 1 + reachLon, lat + 1 + reachLat, true });
+					if (!inside.valid)
+						continue;
+					const int wrap = static_cast<int>(std::floor((lon + 180) / 360.0)) * 360;
+					TerrainTileBox tile;
+					tile.latitude = lat;
+					tile.longitude = lon - wrap;
+					tile.west = std::max(snap(inside.minX - reachLon), static_cast<double>(lon)) - wrap;
+					tile.east = std::min(snap(inside.maxX + reachLon), lon + 1.0) - wrap;
+					tile.south = std::max(snap(inside.minZ - reachLat), static_cast<double>(lat));
+					tile.north = std::min(snap(inside.maxZ + reachLat), lat + 1.0);
+					if (tile.west >= tile.east || tile.south >= tile.north)
+						continue;
+					const auto [it, added] = tiles.try_emplace({ tile.latitude, tile.longitude }, tile);
+					if (added)
+						continue;
+					TerrainTileBox &all = it->second;
+					all.west = std::min(all.west, tile.west);
+					all.south = std::min(all.south, tile.south);
+					all.east = std::max(all.east, tile.east);
+					all.north = std::max(all.north, tile.north);
+				}
+			}
+		}
+
+		std::vector<TerrainTileBox> out;
+		out.reserve(tiles.size());
+		for (const auto &[place, tile] : tiles)
+			out.push_back(tile);
+		return out;
 	}
 
 	// -------------------------------------------------------
@@ -390,6 +571,7 @@ namespace SceneryEditorX::XPlane
 		std::vector<uint32_t> remap;
 		std::vector<Point2> local;
 		std::vector<uint8_t> needsNormal;
+		const std::vector<Bounds2> ringBoxes = GetRingBoxes(options.area);
 
 		for (size_t patchIndex = 0; patchIndex < dsf.terrainPatches.size(); ++patchIndex)
 		{
@@ -416,7 +598,7 @@ namespace SceneryEditorX::XPlane
 				uint32_t corner[3] = { patch.indices[t], patch.indices[t + 1], patch.indices[t + 2] };
 				if (corner[0] >= pointCount || corner[1] >= pointCount || corner[2] >= pointCount)
 					continue;
-				if (!options.area.Overlaps(local[corner[0]], local[corner[1]], local[corner[2]]))
+				if (!ReachesArea(options.area, ringBoxes, local[corner[0]], local[corner[1]], local[corner[2]]))
 					continue;
 
 				if (!part)
@@ -570,6 +752,7 @@ namespace SceneryEditorX::XPlane
 		m_Positions.clear();
 		m_Normals.clear();
 		m_Triangles.clear();
+		m_Parts.clear();
 		m_TriangleBoxes.clear();
 		m_Bounds = Bounds2();
 		m_Cells.clear();
@@ -582,11 +765,13 @@ namespace SceneryEditorX::XPlane
 	void TerrainSurface::Build(const std::vector<TerrainMeshPart> &parts)
 	{
 		Clear();
+		m_Parts.reserve(parts.size() + 1);
 		for (const TerrainMeshPart &part : parts)
 		{
+			const uint32_t base = static_cast<uint32_t>(m_Positions.size() / 3);
+			m_Parts.push_back({ base, GetTriangleCount() });
 			if (part.overlay)
 				continue;
-			const uint32_t base = static_cast<uint32_t>(m_Positions.size() / 3);
 			for (const TerrainVertex &vertex : part.vertices)
 			{
 				m_Positions.insert(m_Positions.end(), { vertex.x, vertex.y, vertex.z });
@@ -596,6 +781,7 @@ namespace SceneryEditorX::XPlane
 			for (const uint32_t index : part.indices)
 				m_Triangles.push_back(base + index);
 		}
+		m_Parts.push_back({ static_cast<uint32_t>(m_Positions.size() / 3), GetTriangleCount() });
 		const uint32_t triangles = GetTriangleCount();
 		if (triangles == 0)
 		{
@@ -660,6 +846,50 @@ namespace SceneryEditorX::XPlane
 			}
 		}
 		m_Stamp.assign(triangles, 0);
+	}
+
+	bool TerrainSurface::SetHeights(const std::vector<TerrainMeshPart> &parts)
+	{
+		if (IsEmpty() || m_Parts.size() != parts.size() + 1)
+			return false;
+
+		// Everything is looked at before anything is written
+		for (size_t p = 0; p < parts.size(); ++p)
+		{
+			const TerrainMeshPart &part = parts[p];
+			const PartStart &start = m_Parts[p], &end = m_Parts[p + 1];
+			if ((part.overlay ? 0 : part.vertices.size()) != end.vertex - start.vertex || (part.overlay ? 0 : part.indices.size() / 3) != end.triangle - start.triangle)
+				return false;
+			if (part.overlay)
+				continue;
+			for (size_t i = 0; i < part.vertices.size(); ++i)
+			{
+				const float *position = &m_Positions[(start.vertex + i) * 3];
+				if (part.vertices[i].x != position[0] || part.vertices[i].z != position[2])
+					return false;
+			}
+			for (size_t i = 0; i < part.indices.size(); ++i)
+			{
+				if (start.vertex + part.indices[i] != m_Triangles[static_cast<size_t>(start.triangle) * 3 + i])
+					return false;
+			}
+		}
+
+		for (size_t p = 0; p < parts.size(); ++p)
+		{
+			if (parts[p].overlay)
+				continue;
+			size_t at = static_cast<size_t>(m_Parts[p].vertex) * 3;
+			for (const TerrainVertex &vertex : parts[p].vertices)
+			{
+				m_Positions[at + 1] = vertex.y;
+				m_Normals[at] = vertex.nx;
+				m_Normals[at + 1] = vertex.ny;
+				m_Normals[at + 2] = vertex.nz;
+				at += 3;
+			}
+		}
+		return true;
 	}
 
 	void TerrainSurface::Gather(const double minX, const double minZ, const double maxX, const double maxZ, std::vector<uint32_t> &out) const
@@ -736,23 +966,26 @@ namespace SceneryEditorX::XPlane
 		const uint32_t t = Locate(x, z, bary);
 		if (t == NONE)
 			return false;
+		float smooth[3];
+		Interpolate(t, bary, y, normal ? normal : smooth);
+		return true;
+	}
+
+	void TerrainSurface::Interpolate(const uint32_t triangle, const double bary[3], float &y, float normal[3]) const
+	{
 		y = 0.0f;
 		float n[3] = { 0.0f, 0.0f, 0.0f };
 		for (int k = 0; k < 3; ++k)
 		{
-			const uint32_t vertex = m_Triangles[t * 3 + k];
+			const uint32_t vertex = m_Triangles[triangle * 3 + k];
 			y += static_cast<float>(bary[k]) * m_Positions[vertex * 3 + 1];
 			for (int axis = 0; axis < 3; ++axis)
 				n[axis] += static_cast<float>(bary[k]) * m_Normals[vertex * 3 + axis];
 		}
-		if (normal)
-		{
-			Normalize(n[0], n[1], n[2]);
-			normal[0] = n[0];
-			normal[1] = n[1];
-			normal[2] = n[2];
-		}
-		return true;
+		Normalize(n[0], n[1], n[2]);
+		normal[0] = n[0];
+		normal[1] = n[1];
+		normal[2] = n[2];
 	}
 
 	float TerrainSurface::HeightOr(const double x, const double z, const float fallback) const
@@ -763,38 +996,145 @@ namespace SceneryEditorX::XPlane
 
 	bool TerrainSurface::Raycast(const double origin[3], const double direction[3], const double maxDistance, double &distance) const
 	{
-		bool hit = false;
+		double bary[3];
+		return Cast(origin, direction, maxDistance, distance, bary) != NONE;
+	}
+
+	bool TerrainSurface::Pick(const double origin[3], const double direction[3], const double maxDistance, TerrainHit &hit) const
+	{
+		double distance, bary[3];
+		const uint32_t t = Cast(origin, direction, maxDistance, distance, bary);
+		if (t == NONE)
+			return false;
+		Describe(t, bary, hit);
+		hit.x = origin[0] + direction[0] * distance;
+		hit.y = origin[1] + direction[1] * distance;
+		hit.z = origin[2] + direction[2] * distance;
+		hit.distance = distance;
+		return true;
+	}
+
+	bool TerrainSurface::Probe(const double x, const double z, TerrainHit &hit) const
+	{
+		double bary[3];
+		const uint32_t t = Locate(x, z, bary);
+		if (t == NONE)
+			return false;
+		Describe(t, bary, hit);
+		hit.x = x;
+		hit.z = z;
+		hit.distance = 0.0;
+		return true;
+	}
+
+	void TerrainSurface::Describe(const uint32_t triangle, const double bary[3], TerrainHit &hit) const
+	{
+		float y = 0.0f;
+		Interpolate(triangle, bary, y, hit.normal);
+		hit.y = y;
+
+		const float *a = &m_Positions[m_Triangles[triangle * 3] * 3];
+		const float *b = &m_Positions[m_Triangles[triangle * 3 + 1] * 3];
+		const float *c = &m_Positions[m_Triangles[triangle * 3 + 2] * 3];
+		const double e1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+		const double e2[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+		const double up = e1[2] * e2[0] - e1[0] * e2[2] < 0.0 ? -1.0 : 1.0;
+		hit.facetNormal[0] = static_cast<float>(up * (e1[1] * e2[2] - e1[2] * e2[1]));
+		hit.facetNormal[1] = static_cast<float>(up * (e1[2] * e2[0] - e1[0] * e2[2]));
+		hit.facetNormal[2] = static_cast<float>(up * (e1[0] * e2[1] - e1[1] * e2[0]));
+		Normalize(hit.facetNormal[0], hit.facetNormal[1], hit.facetNormal[2]);
+
+		// The last part that starts at the triangle or before it: parts without triangles start where the next one does
+		const auto next = std::ranges::upper_bound(m_Parts, triangle, {}, &PartStart::triangle);
+		hit.part = static_cast<uint32_t>(next - m_Parts.begin()) - 1;
+	}
+
+	uint32_t TerrainSurface::Cast(const double origin[3], const double direction[3], const double maxDistance, double &distance, double bary[3]) const
+	{
 		distance = maxDistance;
-		const uint32_t triangles = GetTriangleCount();
-		for (uint32_t t = 0; t < triangles; ++t)
+		if (m_Cells.empty())
+			return NONE;
+		for (int axis = 0; axis < 3; ++axis)
 		{
-			// Moeller-Trumbore, both faces
-			const float *a = &m_Positions[m_Triangles[t * 3] * 3];
-			const float *b = &m_Positions[m_Triangles[t * 3 + 1] * 3];
-			const float *c = &m_Positions[m_Triangles[t * 3 + 2] * 3];
-			const double e1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
-			const double e2[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
-			const double p[3] = { direction[1] * e2[2] - direction[2] * e2[1], direction[2] * e2[0] - direction[0] * e2[2], direction[0] * e2[1] - direction[1] * e2[0] };
-			const double det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
-			if (std::abs(det) < 1e-12)
+			if (!std::isfinite(origin[axis]) || !std::isfinite(direction[axis]))
+				return NONE;
+		}
+
+		// The stretch of the ray over the grid
+		double begin = 0.0, end = maxDistance;
+		if (!ClipToRange(origin[0], direction[0], m_Bounds.minX - RAY_SLACK, m_Bounds.maxX + RAY_SLACK, begin, end) ||
+			!ClipToRange(origin[2], direction[2], m_Bounds.minZ - RAY_SLACK, m_Bounds.maxZ + RAY_SLACK, begin, end))
+			return NONE;
+
+		// Column by column along the axis the ray moves faster on, so that it crosses few rows in each. The cells come from
+		// where the ray enters and leaves a column rather than from steps added up, and take in RAY_SLACK around it.
+		const bool alongX = std::abs(direction[0]) >= std::abs(direction[2]);
+		const int major = alongX ? 0 : 2, minor = alongX ? 2 : 0;
+		const double majorMin = alongX ? m_Bounds.minX : m_Bounds.minZ, minorMin = alongX ? m_Bounds.minZ : m_Bounds.minX;
+		const int columns = alongX ? m_CellsX : m_CellsZ, rows = alongX ? m_CellsZ : m_CellsX;
+		const auto at = [&](const int axis, const double t) { return direction[axis] == 0.0 ? origin[axis] : origin[axis] + direction[axis] * t; };
+		const auto cellAt = [this](const double offset, const int cells) { return static_cast<int>(std::clamp(offset / m_CellSize, 0.0, cells - 1.0)); };
+
+		uint32_t nearest = NONE;
+		const int step = direction[major] < 0.0 ? -1 : 1;
+		const int last = cellAt(at(major, end) + step * RAY_SLACK - majorMin, columns);
+		for (int column = cellAt(at(major, begin) - step * RAY_SLACK - majorMin, columns); (last - column) * step >= 0; column += step)
+		{
+			const double low = majorMin + column * m_CellSize;
+			double enter = begin, leave = end;
+			if (!ClipToRange(origin[major], direction[major], low - RAY_SLACK, low + m_CellSize + RAY_SLACK, enter, leave))
 				continue;
-			const double inverse = 1.0 / det;
-			const double s[3] = { origin[0] - a[0], origin[1] - a[1], origin[2] - a[2] };
-			const double u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inverse;
-			if (u < 0.0 || u > 1.0)
-				continue;
-			const double q[3] = { s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0] };
-			const double v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * inverse;
-			if (v < 0.0 || u + v > 1.0)
-				continue;
-			const double along = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inverse;
-			if (along >= 0.0 && along < distance)
+			// A triangle reaches into other columns than the one it is hit in, so a hit only ends the search once the ray
+			// enters a column behind it
+			if (nearest != NONE && distance < enter)
+				break;
+
+			const double minorIn = at(minor, enter), minorOut = at(minor, leave);
+			const int lastRow = cellAt(std::max(minorIn, minorOut) + RAY_SLACK - minorMin, rows);
+			for (int row = cellAt(std::min(minorIn, minorOut) - RAY_SLACK - minorMin, rows); row <= lastRow; ++row)
 			{
-				distance = along;
-				hit = true;
+				const Cell &cell = m_Cells[alongX ? static_cast<size_t>(row) * m_CellsX + column : static_cast<size_t>(column) * m_CellsX + row];
+				for (uint32_t i = 0; i < cell.count; ++i)
+				{
+					// Moeller-Trumbore, both faces
+					const uint32_t t = m_CellTriangles[cell.first + i];
+					const float *a = &m_Positions[m_Triangles[t * 3] * 3];
+					const float *b = &m_Positions[m_Triangles[t * 3 + 1] * 3];
+					const float *c = &m_Positions[m_Triangles[t * 3 + 2] * 3];
+					const double e1[3] = { b[0] - a[0], b[1] - a[1], b[2] - a[2] };
+					const double e2[3] = { c[0] - a[0], c[1] - a[1], c[2] - a[2] };
+					const double p[3] = { direction[1] * e2[2] - direction[2] * e2[1], direction[2] * e2[0] - direction[0] * e2[2], direction[0] * e2[1] - direction[1] * e2[0] };
+					const double det = e1[0] * p[0] + e1[1] * p[1] + e1[2] * p[2];
+					if (std::abs(det) < 1e-12)
+						continue;
+					const double inverse = 1.0 / det;
+					const double s[3] = { origin[0] - a[0], origin[1] - a[1], origin[2] - a[2] };
+					const double u = (s[0] * p[0] + s[1] * p[1] + s[2] * p[2]) * inverse;
+					if (u < 0.0 || u > 1.0)
+						continue;
+					const double q[3] = { s[1] * e1[2] - s[2] * e1[1], s[2] * e1[0] - s[0] * e1[2], s[0] * e1[1] - s[1] * e1[0] };
+					const double v = (direction[0] * q[0] + direction[1] * q[1] + direction[2] * q[2]) * inverse;
+					if (v < 0.0 || u + v > 1.0)
+						continue;
+					const double along = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) * inverse;
+					// At the same distance the first triangle built, whichever cell comes first
+					if (along < 0.0 || !(along < distance || (along == distance && t < nearest && nearest != NONE)))
+						continue;
+
+					// A ray that runs in a triangle's plane but for rounding "hits" it anywhere: only where it is over it
+					const float *box = &m_TriangleBoxes[static_cast<size_t>(t) * 4];
+					const double x = at(0, along), z = at(2, along);
+					if (x < box[0] - RAY_TOLERANCE || x > box[2] + RAY_TOLERANCE || z < box[1] - RAY_TOLERANCE || z > box[3] + RAY_TOLERANCE)
+						continue;
+					distance = along;
+					nearest = t;
+					bary[0] = 1.0 - u - v;
+					bary[1] = u;
+					bary[2] = v;
+				}
 			}
 		}
-		return hit;
+		return nearest;
 	}
 
 	uint32_t TerrainSurface::Drape(std::vector<OverlayVertex> &vertices, std::vector<uint32_t> &indices, const bool clip) const

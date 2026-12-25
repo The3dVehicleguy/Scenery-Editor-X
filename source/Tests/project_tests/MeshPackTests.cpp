@@ -754,4 +754,137 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	CHECK(ReadText(ini) == head + mine + airports);
 }
 
+namespace
+{
+	/** @brief Every folder of a "Custom Scenery" as X-Plane's packs, in the order given, and the Global Scenery below them. */
+	std::vector<LibraryPackage> MakePackages(const fs::path &root, const std::vector<std::string> &custom)
+	{
+		std::vector<LibraryPackage> packages;
+		for (const std::string &name : custom)
+		{
+			LibraryPackage &package = packages.emplace_back();
+			package.name = name;
+			package.path = root / name;
+			package.priority = static_cast<int>(packages.size());
+		}
+		return packages;
+	}
+
+	/** @brief Ground raised by so many meters over all of MakeMesh()'s first square and beyond. */
+	TerrainHeightStack MakeRaise(const double meters)
+	{
+		TerrainHeights heights;
+		TerrainFill fill;
+		fill.meters = meters;
+		std::string error;
+		REQUIRE(FillTerrainHeights(heights, { { 47.45, -122.55 }, { 47.45, -122.45 }, { 47.65, -122.45 }, { 47.65, -122.55 } }, fill, &error));
+		TerrainHeightStack stack;
+		stack.Add(std::move(heights));
+		return stack;
+	}
+
+	/** @brief Height of a tile's first corner, which the edits above reach, and of one they don't. */
+	std::pair<double, double> GetHeights(const fs::path &file)
+	{
+		const DsfFile tile = LoadWhole(file);
+		return { tile.terrainPatches.at(0).points.at(2), tile.terrainPatches.at(1).points.at(5 + 2) };
+	}
+}
+
+TEST_CASE("A project's edits are written into a copy of the tile X-Plane draws", "[mesh-pack][terrain]")
+{
+	const Scratch scratch;
+	MakeSourcePack(scratch.path);
+	const fs::path pack = scratch.path / "My Mesh";
+	const std::vector<LibraryPackage> packages = MakePackages(scratch.path, { "My Mesh", "Ortho Mesh" });
+	MeshPackOptions options = WithLibrary();
+	options.project = "project-a";
+	MeshPackReport report;
+	std::string error;
+	REQUIRE(ExportEditedTile(packages, 47, -123, MakeRaise(10.0), pack, options, report, &error));
+
+	CHECK(report.source == scratch.path / "Ortho Mesh" / TILE);
+	CHECK(report.tile == pack / TILE);
+	CHECK_FALSE(report.replaced);
+	CHECK(report.heights.corners == 2);			// The first square's western side
+	CHECK(std::abs(report.heights.highestChange - 10.0) < 0.01);
+	CHECK(report.art == 5);
+	CHECK(std::abs(GetHeights(pack / TILE).first - 130.0) < 0.01);
+	CHECK(GetHeights(pack / TILE).second == 120.0);
+	const DsfFile written = LoadWhole(pack / TILE);
+	CHECK(GetTerrainProject(written) == "project-a");
+	CHECK(written.objects.size() == 1);
+	CHECK(GetTerrainProject(LoadWhole(report.source)).empty());
+
+	SECTION("Exported again, it replaces its own tile and starts from the original one, not from its own")
+	{
+		REQUIRE(ExportEditedTile(packages, 47, -123, MakeRaise(25.0), pack, options, report, &error));
+		CHECK(report.replaced);
+		CHECK(report.source == scratch.path / "Ortho Mesh" / TILE);
+		CHECK(report.written == std::vector<fs::path>{ pack / TILE });
+		CHECK(std::abs(GetHeights(pack / TILE).first - 145.0) < 0.01);
+
+		// The same once more leaves the file alone
+		const std::string before = ReadText(pack / TILE);
+		REQUIRE(ExportEditedTile(packages, 47, -123, MakeRaise(25.0), pack, options, report, &error));
+		CHECK_FALSE(report.replaced);
+		CHECK(report.written.empty());
+		CHECK(ReadText(pack / TILE) == before);
+	}
+	SECTION("Into another folder: the tile exported before is still not the source")
+	{
+		REQUIRE(ExportEditedTile(packages, 47, -123, MakeRaise(10.0), scratch.path / "Second", options, report, &error));
+		CHECK(report.source == scratch.path / "Ortho Mesh" / TILE);
+		CHECK(std::abs(GetHeights(scratch.path / "Second" / TILE).first - 130.0) < 0.01);
+	}
+	SECTION("Another project doesn't replace it")
+	{
+		const std::string before = ReadText(pack / TILE);
+		options.project = "project-b";
+		CHECK_FALSE(ExportEditedTile(packages, 47, -123, MakeRaise(5.0), pack, options, report, &error));
+		CHECK(error.find("other contents") != std::string::npos);
+		CHECK(ReadText(pack / TILE) == before);
+		CHECK(report.written.empty());
+	}
+	SECTION("Another project builds on it, and the first one passes over both")
+	{
+		MeshPackOptions other = WithLibrary();
+		other.project = "project-b";
+		const fs::path second = scratch.path / "Second Mesh";
+		const std::vector<LibraryPackage> both = MakePackages(scratch.path, { "Second Mesh", "My Mesh", "Ortho Mesh" });
+		REQUIRE(ExportEditedTile(both, 47, -123, MakeRaise(5.0), second, other, report, &error));
+		CHECK(report.source == pack / TILE);
+		CHECK(std::abs(GetHeights(second / TILE).first - 135.0) < 0.01);
+		CHECK(HasTerrainOfProject(LoadWhole(second / TILE), "project-a"));
+		CHECK(GetTerrainProject(LoadWhole(second / TILE)) == "project-b");
+
+		REQUIRE(ExportEditedTile(both, 47, -123, MakeRaise(20.0), pack, options, report, &error));
+		CHECK(report.source == scratch.path / "Ortho Mesh" / TILE);
+		CHECK(std::abs(GetHeights(pack / TILE).first - 140.0) < 0.01);
+		CHECK_FALSE(ExportEditedTile(both, 47, -123, MakeRaise(20.0), second, options, report, &error));	// The other project's
+	}
+	SECTION("Without the project's id nothing is replaced, not even its own tile")
+	{
+		CHECK_FALSE(ExportMeshPack(MakeMesh(90.0), scratch.path / "Ortho Mesh" / TILE, pack, WithLibrary(), report, &error));
+		CHECK(error.find("other contents") != std::string::npos);
+		options.project.clear();
+		CHECK_FALSE(ExportEditedTile(packages, 47, -123, MakeRaise(5.0), scratch.path / "Nameless", options, report, &error));
+		CHECK_FALSE(fs::exists(scratch.path / "Nameless"));
+	}
+	SECTION("Without terrain other than its own there is nothing to edit")
+	{
+		CHECK_FALSE(ExportEditedTile(MakePackages(scratch.path, { "My Mesh" }), 47, -123, MakeRaise(5.0), scratch.path / "Third", options, report, &error));
+		CHECK(error.find("No scenery pack has terrain") != std::string::npos);
+		CHECK_FALSE(fs::exists(scratch.path / "Third"));
+	}
+	SECTION("Cancelled, the old tile stays")
+	{
+		const std::string before = ReadText(pack / TILE);
+		const std::atomic<bool> cancel = true;
+		options.cancel = &cancel;
+		CHECK_FALSE(ExportEditedTile(packages, 47, -123, MakeRaise(25.0), pack, options, report, &error));
+		CHECK(ReadText(pack / TILE) == before);
+	}
+}
+
 // -------------------------------------------------------

@@ -151,6 +151,14 @@ namespace SceneryEditorX
 	 SetMesh(Renderer::GetStandardMesh(type));
 	}
 
+	void Renderable::RefreshMesh()
+	{
+		if (!m_mesh)
+			return;
+		m_bounding_box_dirty = true;	// The entity stays where it is, but what it draws moved
+		SetMesh(m_mesh, m_sub_mesh_index);
+	}
+
 	void Renderable::GetGeometry(std::vector<uint32_t>* indices, std::vector<Vertex_PosTexNorTan>* vertices) const
 	{
 		if (!m_mesh)

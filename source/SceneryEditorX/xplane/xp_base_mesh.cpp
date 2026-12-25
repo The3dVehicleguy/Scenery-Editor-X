@@ -29,9 +29,14 @@
  * -------------------------------------------------------
  */
 #include "xp_base_mesh.h"
+#include "xp_7z.h"
 #include "xp_dsf.h"
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <iterator>
 #include <optional>
 
 // -------------------------------------------------------
@@ -47,6 +52,98 @@ namespace SceneryEditorX::XPlane
 			if (error)
 				*error = std::move(message);
 			return false;
+		}
+
+		// A DSF: its cookie and version, atoms (an id and a size that counts these eight bytes, then the content), an MD5 footer
+		constexpr char DSF_COOKIE[] = { 'X', 'P', 'L', 'N', 'E', 'D', 'S', 'F' };
+		constexpr char COMMANDS_ID[] = { 'S', 'D', 'M', 'C' };		// "CMDS", ids are stored back to front
+		constexpr size_t FIRST_ATOM = 12;
+		constexpr size_t ATOM_HEADER = 8;
+		constexpr size_t DSF_FOOTER = 16;
+
+		uint32_t GetAtomSize(const uint8_t *atom)
+		{
+			return static_cast<uint32_t>(atom[4]) | (static_cast<uint32_t>(atom[5]) << 8) | (static_cast<uint32_t>(atom[6]) << 16) | (static_cast<uint32_t>(atom[7]) << 24);
+		}
+
+		/** @brief Reads bytes from somewhere in a file. */
+		bool ReadPart(std::ifstream &file, const uint64_t offset, uint8_t *out, const size_t count)
+		{
+			file.seekg(static_cast<std::streamoff>(offset));
+			return static_cast<bool>(file.read(reinterpret_cast<char *>(out), static_cast<std::streamsize>(count)));
+		}
+
+		/** @brief Opens a file and tells its size. */
+		bool OpenFile(const fs::path &path, std::ifstream &file, uint64_t &size)
+		{
+			file.open(path, std::ios::binary | std::ios::ate);
+			const std::streamoff end = file ? static_cast<std::streamoff>(file.tellg()) : -1;
+			size = end < 0 ? 0 : static_cast<uint64_t>(end);
+			return end >= 0;
+		}
+
+		/**
+		 * @brief Reads a plain DSF up to the end of its first atom, by jumping from atom to atom until the commands.
+		 * @return False when they aren't found: a tile cut short must not pass for a whole one.
+		 */
+		bool ReadPlainStart(const fs::path &path, std::vector<uint8_t> &start)
+		{
+			std::ifstream file;
+			uint64_t size = 0;
+			if (!OpenFile(path, file, size) || size < FIRST_ATOM + ATOM_HEADER + DSF_FOOTER)
+				return false;
+
+			constexpr int MOST_ATOMS = 32;		// Tiles have five
+			const uint64_t end = size - DSF_FOOTER;
+			uint64_t firstEnd = 0;
+			uint64_t position = FIRST_ATOM;
+			for (int i = 0; i < MOST_ATOMS && end - position >= ATOM_HEADER; ++i)
+			{
+				uint8_t atom[ATOM_HEADER];
+				if (!ReadPart(file, position, atom, sizeof(atom)))
+					return false;
+				const uint32_t atomSize = GetAtomSize(atom);
+				if (atomSize < ATOM_HEADER || atomSize > end - position)
+					return false;
+				position += atomSize;
+				if (firstEnd == 0)
+					firstEnd = position;
+				if (std::memcmp(atom, COMMANDS_ID, sizeof(COMMANDS_ID)) == 0)
+				{
+					start.resize(static_cast<size_t>(firstEnd));
+					return ReadPart(file, 0, start.data(), start.size());
+				}
+			}
+			return false;
+		}
+
+		/** @brief Unpacks a compressed DSF up to the end of its first atom; false when that takes unpacking all of it. */
+		bool ReadPackedStart(const fs::path &path, std::vector<uint8_t> &start)
+		{
+			constexpr size_t START_SIZE = 4096;		// X-Plane's tiles have 163 bytes of properties, custom ones about 270
+			if (!Extract7zFirstFileStart(path, START_SIZE, start) || start.size() < FIRST_ATOM + ATOM_HEADER)
+				return false;
+			const uint32_t atomSize = GetAtomSize(start.data() + FIRST_ATOM);
+			if (atomSize < ATOM_HEADER || atomSize > start.size() - FIRST_ATOM)
+				return false;
+			start.resize(FIRST_ATOM + atomSize);
+			return true;
+		}
+
+		/** @brief A tile's properties from its HEAD atom, which comes first. False when only the whole file tells. */
+		bool ReadPropertiesFromStart(const fs::path &path, DsfFile &tile)
+		{
+			std::vector<uint8_t> dsf;
+			if (!(IsDsfCompressed(path) ? ReadPackedStart(path, dsf) : ReadPlainStart(path, dsf)))
+				return false;
+			if (std::memcmp(dsf.data() + FIRST_ATOM, "DAEH", 4) != 0)
+				return false;
+
+			// With no commands and an empty footer it is a DSF of its own, which the DSF reader takes like any other
+			dsf.insert(dsf.end(), std::begin(COMMANDS_ID), std::end(COMMANDS_ID));
+			dsf.insert(dsf.end(), { ATOM_HEADER, 0, 0, 0 });
+			dsf.resize(dsf.size() + DSF_FOOTER);
+			return ReadDsf(dsf.data(), dsf.size(), tile);
 		}
 	}
 
@@ -76,14 +173,79 @@ namespace SceneryEditorX::XPlane
 		return files;
 	}
 
-	bool ReadIsOverlay(const fs::path &file, bool &overlay, std::string *error)
+	bool ReadTileProperties(const fs::path &file, DsfFile &tile, std::string *error)
 	{
+		tile = DsfFile();
+		if (ReadPropertiesFromStart(VFS::ResolveCase(file), tile))
+			return true;
+
+		// The whole tile, which also gives the reason when there is something wrong with it
 		DsfReadOptions options;
 		options.overlays = false;
-		DsfFile dsf;
-		if (!LoadDsf(file, dsf, options, error))
+		DsfFile whole;
+		if (!LoadDsf(file, whole, options, error))
 			return false;
-		overlay = dsf.IsOverlay();
+		tile = DsfFile();
+		tile.properties = std::move(whole.properties);
+		return true;
+	}
+
+	bool ReadIsOverlay(const fs::path &file, bool &overlay, std::string *error)
+	{
+		DsfFile properties;
+		if (!ReadTileProperties(file, properties, error))
+			return false;
+		overlay = properties.IsOverlay();
+		return true;
+	}
+
+	bool ReadTileIdentity(const fs::path &tileFile, TileIdentity &identity, std::string *error)
+	{
+		const fs::path path = VFS::ResolveCase(tileFile);
+		const std::string name = VFS::ToUtf8(path.filename()) + ": ";
+		std::string reason;
+		if (IsDsfCompressed(path))
+		{
+			std::optional<SevenZipFileInfo> info;
+			if (!Read7zFirstFileInfo(path, info, &reason))
+				return Fail(error, name + "The compressed DSF can't be unpacked: " + reason);
+			if (!info)
+			{
+				std::string bytes;
+				std::vector<uint8_t> dsf;
+				if (!VFS::ReadFile(path, bytes, error))
+					return false;
+				if (!Extract7zFirstFile(reinterpret_cast<const uint8_t *>(bytes.data()), bytes.size(), dsf, &reason))
+					return Fail(error, name + "The compressed DSF can't be unpacked: " + reason);
+				info = SevenZipFileInfo{ dsf.size(), Crc32(dsf.data(), dsf.size()) };
+			}
+			char crc[16];
+			std::snprintf(crc, sizeof(crc), "crc32:%08x", static_cast<unsigned int>(info->crc));
+			identity = { info->size, crc };
+			return true;
+		}
+
+		std::ifstream file;
+		uint64_t size = 0;
+		if (!OpenFile(path, file, size))
+			return Fail(error, "Could not open " + VFS::ToUtf8(path));
+		if (size < FIRST_ATOM + DSF_FOOTER)
+			return Fail(error, name + "Not a DSF file (too small)");
+		uint8_t cookie[sizeof(DSF_COOKIE)];
+		uint8_t footer[DSF_FOOTER];
+		if (!ReadPart(file, 0, cookie, sizeof(cookie)) || !ReadPart(file, size - DSF_FOOTER, footer, sizeof(footer)))
+			return Fail(error, "Could not read " + VFS::ToUtf8(path));
+		if (std::memcmp(cookie, DSF_COOKIE, sizeof(DSF_COOKIE)) != 0)
+			return Fail(error, name + "Not a DSF file (bad signature)");
+
+		std::string checksum = "md5:";
+		for (const uint8_t byte : footer)
+		{
+			char digits[3];
+			std::snprintf(digits, sizeof(digits), "%02x", static_cast<unsigned int>(byte));
+			checksum += digits;
+		}
+		identity = { size, std::move(checksum) };
 		return true;
 	}
 
@@ -103,9 +265,15 @@ namespace SceneryEditorX::XPlane
 
 	bool FindBaseMesh(const std::vector<LibraryPackage> &packages, const int latitude, const int longitude, const fs::path &except, fs::path &file, std::string *error)
 	{
+		return FindBaseMesh(packages, latitude, longitude, std::vector<fs::path>{ except }, file, error);
+	}
+
+	bool FindBaseMesh(const std::vector<LibraryPackage> &packages, const int latitude, const int longitude, const std::vector<fs::path> &except, fs::path &file,
+		std::string *error)
+	{
 		for (const fs::path &found : FindTileFiles(packages, latitude, longitude))
 		{
-			if (!except.empty() && VFS::IsInside(found, except))
+			if (std::ranges::any_of(except, [&found](const fs::path &pack) { return !pack.empty() && VFS::IsInside(found, pack); }))
 				continue;
 			bool overlay = false;
 			std::string reason;

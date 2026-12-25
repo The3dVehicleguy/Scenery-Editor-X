@@ -84,7 +84,13 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   ratio and the bathymetry, `WaterFloorDepth`, tag `[water]`); with an X-Plane 12
   install listed it reads KSEA's 7-zip Global Scenery tile and its scenery within a mile and the test airports' season
   rasters (EIDW spring on 2026-06-15, summer on 2026-09-15; needs `environment/season_model.cpp`), tag `[xplane-install]`, about two
-  seconds), and the terrain's own scenery in `OverlayTests.cpp` (`.bch` beaches parsed and laid along shores with the
+  seconds), the terrain surface's queries (`TerrainSurfaceTests.cpp`: rays through the cell grid against testing every triangle,
+  places with their part and both normals (`Pick`, `Probe`), queries from several threads, `SetHeights` against a fresh `Build`
+  with every refusal, tags `[terrain][surface]`; a margin per ring and the tiles an area needs, `TerrainArea::GetTiles`, tags
+  `[area]` and `[tiles]`; with an X-Plane 12 install listed the same over tile +44-074, about two seconds), terrain height edits
+  (`TerrainEditTests.cpp`, tag `[terrain-edit]`: `xp_terrain_edit.*` layers of height changes on a grid of 3600 posts per degree,
+  filling an outline with a blend, stacks of layers, applied to a DSF's corners and elevation raster with unedited corners bit for
+  bit the same and the shore kept, the tiles edits reach, the project a tile names), and the terrain's own scenery in `OverlayTests.cpp` (`.bch` beaches parsed and laid along shores with the
   water on the left, forests planted only in the area and where the caller allows), and autogen (`AutogenTests.cpp`:
   `xp_autogen.*` .agp / .ags / .agb parsing, points facing their heading, strings lining their sides with corners,
   atomic spellings, stop points and holes, blocks fitting their grid with slop and GROUND_PT_FORMULA, object detail levels,
@@ -133,7 +139,16 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   files, names / folders / hostile archive names checked before writing, several tiles merged with `XPlane::AppendDsf`),
   a tile's terrain as a custom mesh pack (`MeshPackTests.cpp`, tag `[mesh-pack]`: `project/mesh_pack.*` the tile and its
   pack's own art, found by `project/pack_art.*`, nothing on disk ever replaced, a failed export taken back;
-  `xplane/xp_base_mesh.*` the base mesh X-Plane draws for a tile; `RegisterMeshPack`'s place in `scenery_packs.ini`),
+  `xplane/xp_base_mesh.*` the base mesh X-Plane draws for a tile; `RegisterMeshPack`'s place in `scenery_packs.ini`; `ExportEditedTile`, a project's terrain edits in a copy of the tile
+  X-Plane draws without the project's own exports, which alone are replaced), which version of a tile a file holds
+  (`TileIdentityTests.cpp`, tag `[tile-identity]`: `ReadTileIdentity` from a 7-zip archive's end header or a plain DSF's MD5
+  footer, `ReadIsOverlay` and `ReadTileProperties` from the first part of a tile, `FindBaseMesh` below several packs;
+  `xplane/xp_7z.*` the first file's size and CRC-32 without unpacking, damaged headers refused; with an X-Plane 12 install listed
+  two Global Scenery tiles, about a second), terrain edit areas and layers in projects (`TerrainProjectTests.cpp`, tag
+  `[terrain]`: areas, layers and their height blocks through .edX / .sex, a project without them byte for byte as before, one
+  post one changed line, broken blocks left out with a warning, damage to one layer's heights costing only those, autosaves
+  encoding only the layers whose heights changed, snapshots of editors that lack the data refused; its `[performance]` case
+  times 200,000 posts),
   sign kits in projects (`SignKitProjectTests.cpp`: the project's kits, an airport's default kit and a sign's kit and
   padding through .edX / .sex, a kit-less project byte for byte as the editor wrote it before kits, older files and readers,
   apt.dat rows without the kit, `ResolveSignKitId`, WED export as X-Plane's signs with a warning) and in scenery pack
@@ -209,7 +224,10 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   manual-reset), and when the main loop runs a frame and when it waits for an event (`FramePacingTests.cpp`:
   `core/application/frame_pacing.h`, header only, tag `[frame-pacing]`: a frame on every pass while the main window or
   a detached panel's window shows, one a second while minimized without spinning in between, a close or a restore
-  answered at once).
+  answered at once), and the terrain overlay (`TerrainOverlayTests.cpp`: `renderer/terrain_overlay.h`, header only, tag
+  `[terrain-overlay]`: color ramps told apart by every kind of color vision, contours at even heights above sea level whatever
+  the datum, line widths and fading, what hides the overlay, land class colors in a vertex, and `terrain_overlay.slang`
+  repeating the header's constants, ramps and formulas).
   Standard library plus `dependency/json`, fully green.
 
 - **`SettingsTest`** (`source/Tests/settings_tests`) — `ConfigFile` (`settings/config_file.*`), the libconfig
@@ -330,7 +348,8 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/Tests/xplane_tests/ThumbnailTests.cpp source/SceneryEditorX/xplane/xp_thumbnail.cpp \
     source/Tests/xplane_tests/DdsFormatTests.cpp \
     source/Tests/xplane_tests/BlockCompressTests.cpp source/SceneryEditorX/xplane/xp_block_compress.cpp \
-    source/Tests/xplane_tests/TerrainTests.cpp source/Tests/xplane_tests/AutogenTests.cpp source/SceneryEditorX/xplane/xp_7z.cpp \
+    source/Tests/xplane_tests/TerrainTests.cpp source/Tests/xplane_tests/TerrainSurfaceTests.cpp \
+    source/Tests/xplane_tests/TerrainEditTests.cpp source/SceneryEditorX/xplane/xp_terrain_edit.cpp source/Tests/xplane_tests/AutogenTests.cpp source/SceneryEditorX/xplane/xp_7z.cpp \
     source/SceneryEditorX/xplane/xp_terrain.cpp source/SceneryEditorX/xplane/xp_terrain_mesh.cpp \
     source/SceneryEditorX/filesystem/vfs.cpp \
     source/SceneryEditorX/xplane/xp_obj8.cpp source/SceneryEditorX/xplane/xp_library.cpp \
@@ -365,6 +384,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/SceneryEditorX/xplane/xp_obj8.cpp source/SceneryEditorX/xplane/xp_obj8_writer.cpp \
     source/Tests/project_tests/DsfImportTests.cpp source/Tests/project_tests/GatewayCloneTests.cpp \
     source/Tests/project_tests/MeshPackTests.cpp source/SceneryEditorX/project/mesh_pack.cpp \
+    source/Tests/project_tests/TileIdentityTests.cpp source/Tests/project_tests/TerrainProjectTests.cpp source/SceneryEditorX/xplane/xp_terrain_edit.cpp \
     source/SceneryEditorX/project/pack_art.cpp source/SceneryEditorX/xplane/xp_base_mesh.cpp source/SceneryEditorX/xplane/xp_terrain.cpp \
     source/Tests/project_tests/SignKitProjectTests.cpp source/Tests/project_tests/SignKitExportTests.cpp \
     source/SceneryEditorX/project/gateway_clone.cpp \
@@ -379,7 +399,7 @@ ENV=source/SceneryEditorX/environment
 g++ -std=c++20 -O2 -pthread $INCS source/Tests/environment_tests/ParityScenarioTests.cpp \
     source/Tests/environment_tests/EnvironmentTests.cpp source/Tests/environment_tests/PassCacheTests.cpp \
     source/Tests/environment_tests/AttachmentLoadTests.cpp source/Tests/environment_tests/RenderThreadTests.cpp \
-    source/Tests/environment_tests/FramePacingTests.cpp source/SceneryEditorX/core/threading/thread.cpp \
+    source/Tests/environment_tests/FramePacingTests.cpp source/Tests/environment_tests/TerrainOverlayTests.cpp source/SceneryEditorX/core/threading/thread.cpp \
     $ENV/parity_scenario.cpp $ENV/solar_position.cpp \
     $ENV/surface_weather.cpp $ENV/season_model.cpp $ENV/sky_conditions.cpp $ENV/environment_state.cpp \
     $ENV/environment.cpp $ENV/sky_light.cpp $ENV/atmosphere_params.cpp source/SceneryEditorX/renderer/renderer_quality.cpp \

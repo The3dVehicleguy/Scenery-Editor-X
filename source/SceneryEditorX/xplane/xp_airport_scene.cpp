@@ -38,6 +38,7 @@
 #include "xp_sign.h"
 #include "xp_sign_kit.h"
 #include "xp_terrain_scene.h"
+#include "xp_terrain_shift.h"
 #include "xp_texture_loader.h"
 #include <algorithm>
 #include <array>
@@ -45,12 +46,12 @@
 #include <cmath>
 #include <cstdio>
 #include <functional>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
 #include <set>
 #include <unordered_set>
-#include <SceneryEditorX/environment/environment.h>
 #include <SceneryEditorX/filesystem/vfs.h>
 #include <SceneryEditorX/logging/logging.hpp>
 #include <SceneryEditorX/renderer/gpu_scene.h>
@@ -1746,6 +1747,9 @@ namespace SceneryEditorX::XPlane
 			// Where a point row's object stands from the row (UpdatePlacements): metres along its +x; turned around
 			float offset = 0.0f;
 			bool turned = false;
+			// The ground it stands on, which it moves with unless it is at an elevation of its own
+			double groundX = 0.0, groundZ = 0.0;
+			bool msl = false;
 
 			bool IsRowObject() const { return sourceKind != AirportElementKind::Airport; }
 		};
@@ -2004,35 +2008,13 @@ namespace SceneryEditorX::XPlane
 				area.rings.push_back({ Point2{ focus.minX, focus.minZ }, Point2{ focus.maxX, focus.minZ }, Point2{ focus.maxX, focus.maxZ }, Point2{ focus.minX, focus.maxZ } });
 			if (area.rings.empty())
 				return;
+			static const bool FOLLOWS = []
+			{
+				SceneTerrain::AddShiftListener(&SceneAirports::FollowTerrain);
+				return true;
+			}();
+			(void)FOLLOWS;
 			SceneTerrain::Load(projection, area, document.airport.id, document.airport.elevationFt * 0.3048, grounds);
-		}
-
-		/**
-		 * @brief The place's seasons from its base DSF's season rasters at the datum, as X-Plane takes them (instead of the
-		 * fixed dates by latitude), set before any of the airport's art is resolved: its seasonal art and the terrain's are
-		 * picked for them on the first try, and the terrain then reads the tile this unpacked instead of the disk.
-		 */
-		void ApplyPlaceSeasons(const AirportDocument &document, const GeoProjection &projection)
-		{
-			const double latitude = projection.GetDatumLatitude(), longitude = projection.GetDatumLongitude();
-			Environment::World &world = Environment::Get();
-			world.SetAirportLocation(latitude, longitude, static_cast<float>(document.airport.elevationFt * 0.3048));	// The editor does it next frame: too late
-			std::array<float, 8> days{};
-			const auto start = std::chrono::steady_clock::now();
-			const bool read = SceneTerrain::ReadSeasonRasters(latitude, longitude, days);
-			const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-			world.SetSeasonRanges(read ? Environment::MakeDsfSeasonRanges(days) : std::nullopt, latitude, longitude);
-			const Environment::EnvironmentDerived &derived = world.GetDerived();
-			LibraryManager::SetSeason(derived.scenerySeason.bits);
-
-			const char *source = derived.seasonFromDsf ? "the DSF's season rasters" : "the fixed dates by latitude";
-			if (read)
-				SEDX_CORE_INFO_TAG(LOG_TAG, "{}: {} on day {} from {} (spring {:.0f}-{:.0f}, summer {:.0f}-{:.0f}, fall {:.0f}-{:.0f}, winter {:.0f}-{:.0f}; read in {:.0f} ms); scenery art: {}",
-					document.airport.id, Environment::GetSeasonName(derived.season.season), derived.dayOfYear, source, days[0], days[1], days[2], days[3], days[4], days[5], days[6],
-					days[7], milliseconds, Environment::GetSeasonName(derived.scenerySeason.season));
-			else
-				SEDX_CORE_INFO_TAG(LOG_TAG, "{}: {} on day {} from {} (no season rasters); scenery art: {}", document.airport.id, Environment::GetSeasonName(derived.season.season),
-					derived.dayOfYear, source, Environment::GetSeasonName(derived.scenerySeason.season));
 		}
 
 		/**
@@ -2139,6 +2121,9 @@ namespace SceneryEditorX::XPlane
 				ObjectRoot &root = loaded.objectRoots.emplace_back();
 				root.id = id;
 				root.kind = kind;
+				root.groundX = object.graded ? object.groundX : object.x;
+				root.groundZ = object.graded ? object.groundZ : object.z;
+				root.msl = object.msl;
 				if (object.source == OverlayObject::Source::AirportLights)
 				{
 					// The lights' row: a pavement edge, a runway or else a linear feature (OverlayBuilder::BuildAirportSurfaces)
@@ -2212,6 +2197,8 @@ namespace SceneryEditorX::XPlane
 				root.sourceIndex = object.sign;
 				root.offset = object.offset;
 				root.turned = object.turned;
+				root.groundX = at.x;
+				root.groundZ = at.z;
 				++placed;
 				supports += object.asset ? 0 : 1;
 			}
@@ -2364,7 +2351,7 @@ namespace SceneryEditorX::XPlane
 			if (loaded.hasProjection && SceneTerrain::IsEnabled() && loaded.seasonsGeneration != loaded.libraryGeneration)
 			{
 				loaded.seasonsGeneration = loaded.libraryGeneration;
-				ApplyPlaceSeasons(document, loaded.projection);
+				SceneTerrain::ApplyPlaceSeasons(document.airport.id, document.airport.elevationFt * 0.3048, loaded.projection);
 			}
 
 			// The apt.dat rows' art builder lives on for their rebuilds (it caches the library assets it parsed); the
@@ -2808,6 +2795,44 @@ namespace SceneryEditorX::XPlane
 		RebuildAptLayer(*s_Loaded, document, &filter);
 	}
 
+	void SceneAirports::FollowTerrain(const TerrainShift &shift)
+	{
+		if (!IsLoaded())
+			return;
+		entt::registry *registry = GetRegistry();
+		// Markers are drawn around their entity's origin and move as a whole; everything else is drawn where it stands
+		const auto standsOnGround = [registry](const uint64_t id)
+		{
+			const entt::entity handle = FindHandle(*registry, id);
+			const AirportElementComponent *component = handle != entt::null ? registry->try_get<AirportElementComponent>(handle) : nullptr;
+			return component && !IsPlacedKind(component->kind);
+		};
+		std::unordered_set<uint64_t> patched;
+		for (auto &[mesh, entities] : s_Loaded->patchMeshes)
+		{
+			std::vector<uint64_t> ground;
+			std::ranges::copy_if(entities, std::back_inserter(ground), standsOnGround);
+			if (mesh)
+				shift.MoveMesh(*mesh, ground);
+			patched.insert(entities.begin(), entities.end());
+		}
+		std::vector<uint64_t> built;
+		for (const uint64_t id : s_Loaded->entities)
+		{
+			if (!standsOnGround(id))
+				shift.MoveEntity(id);
+			else if (!patched.contains(id))
+				built.push_back(id);
+		}
+		if (s_Loaded->mesh)
+			shift.MoveMesh(*s_Loaded->mesh, built);
+		for (const ObjectRoot &root : s_Loaded->objectRoots)
+		{
+			if (!root.msl)
+				shift.MoveEntity(root.id, root.groundX, root.groundZ);
+		}
+	}
+
 	void SceneAirports::Unload()
 	{
 		SceneTerrain::Unload();
@@ -2913,7 +2938,7 @@ namespace SceneryEditorX::XPlane
 		// headings: a new tunnel heading turns the cabin relative to the tunnel. Each object stands on the ground at
 		// its offset along the row's +x (a kit sign's support; 0 for a jetway or a merged sign), along the row's
 		// heading (the turn SceneObjects::Place gives a heading), turned around when it is a back piece.
-		for (const ObjectRoot &root : s_Loaded->objectRoots)
+		for (ObjectRoot &root : s_Loaded->objectRoots)
 		{
 			if (!root.IsRowObject() || !IsPlacedKind(root.sourceKind))
 				continue;
@@ -2927,6 +2952,8 @@ namespace SceneryEditorX::XPlane
 			TransformComponent &transform = registry->get<TransformComponent>(handle);
 			transform.translation = Vec3(static_cast<float>(at.x), SceneTerrain::GetHeight(at.x, at.z),
 				static_cast<float>(at.z));
+			root.groundX = at.x;
+			root.groundZ = at.z;
 			transform.SetRotationEuler(Vec3(0.0f, -static_cast<float>(turn) * kDegToRad, 0.0f));
 			GpuScene::MarkTransformDirty(handle);
 			if (root.sourceKind == AirportElementKind::Jetway && root.sourceIndex < document.airport.jetways.size())

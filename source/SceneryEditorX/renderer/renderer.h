@@ -37,6 +37,7 @@
 #include "renderer_features.h"
 #include "renderer_quality.h"
 #include "ssr.h"
+#include "terrain_overlay.h"
 #include "weather_surface.h"
 #include "font/font.h"
 #include "vulkan/blend_states.h"
@@ -778,6 +779,15 @@ namespace SceneryEditorX
 		 */
 		static void SetReferenceOverlay(const Ref<ImageResource> &image, ReferenceOverlayMode mode, float split = 0.5f, float differenceGain = 4.0f);
 
+		/**
+		 * @brief What the main view draws over the terrain: contours, wireframe and colors (terrain_overlay.slang). It stays
+		 * until the next call. Main thread.
+		 * @param mesh The ground to draw it on, its vertices as terrain_overlay.h describes, with CreateGpuBuffers() done.
+		 * The renderer keeps it as long as it is shown. Null draws nothing.
+		 * @param settings What to show; with nothing switched on the mesh is let go of.
+		 */
+		static void SetTerrainOverlay(const Ref<Mesh> &mesh, const TerrainOverlaySettings &settings);
+
 	private:
 
 		/**
@@ -1071,6 +1081,8 @@ namespace SceneryEditorX
 		static void Pass_Grid(CommandList *cmdList, ImageResource *out);
 		static void Pass_Text(CommandList *cmdList, ImageResource *out);
 		static void Pass_ReferenceOverlay(CommandList *cmdList, ImageResource *out);
+		/* @brief SetTerrainOverlay()'s mesh over the output, when its settings' inCaptures is the one given. */
+		static void Pass_TerrainOverlay(CommandList *cmdList, ImageResource *out, bool inCaptures);
 		/* @brief Output transform: the pre-exposed HDR frame to display-referred linear values (tonemap.slang). */
 		static void Pass_Tonemap(CommandList *cmdList, ImageResource *in, ImageResource *out, uint32_t bloomMips = 0, bool fusion = false);
 		/* @brief The DEBUG VIEW over the output (debug_view.slang). */

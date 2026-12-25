@@ -1,0 +1,306 @@
+/**
+ * -------------------------------------------------------
+ * Scenery Editor X
+ * -------------------------------------------------------
+ * Copyright (c) 2026 Thomas Ray
+ * Copyright (c) 2026 Coalition of Freeware Developers
+ * -------------------------------------------------------
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ * and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in
+ * all copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+ * THE SOFTWARE.
+ * -------------------------------------------------------
+ * terrain_overlay_view.cpp
+ * -------------------------------------------------------
+ * Created: 24/12/2026
+ * -------------------------------------------------------
+ */
+#include "terrain_overlay_view.h"
+#include "editor_project.h"
+#include "lighting_editor.h"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <map>
+#include <memory>
+#include <SceneryEditorX/logging/logging.hpp>
+#include <SceneryEditorX/project/project_document.h>
+#include <SceneryEditorX/renderer/renderer.h>
+#include <SceneryEditorX/scene/mesh.h>
+#include <SceneryEditorX/xplane/xp_airport_scene.h>
+#include <SceneryEditorX/xplane/xp_terrain_scene.h>
+
+// The overlay's mesh has every triangle of the terrain: keep making it optimized in MSVC debug builds too
+#if defined(_MSC_VER) && !defined(__clang__) && !defined(NDEBUG)
+#pragma optimize("gt", on)
+#endif
+
+// -------------------------------------------------------
+
+namespace SceneryEditorX::TerrainOverlayView
+{
+	using namespace XPlane;
+
+	namespace
+	{
+		constexpr const char *LOG_TAG = "Terrain";
+		constexpr double METERS_PER_FOOT = 0.3048;
+
+		struct State
+		{
+			Ref<Mesh> mesh;
+			std::vector<LandClass> landClasses;
+			float lowFeet = 0.0f;
+			float highFeet = 1000.0f;
+
+			// What the mesh was made of
+			uint64_t generation = ~0ull;
+			std::string layer;				// The one layer the changes are of; empty for all of them
+			uint64_t revision = 0;			// and the project's, which has the layer
+			bool shown = false;
+		};
+
+		State &S()
+		{
+			static State state;
+			return state;
+		}
+
+		/** @brief One layer's part in the height of a place: what it does to the ground the layers below it leave. */
+		struct LayerChange
+		{
+			TerrainHeightStack below;
+			TerrainHeightStack layer;
+			GeoProjection frame;
+		};
+
+		std::unique_ptr<LayerChange> MakeLayerChange(const std::string &layerId)
+		{
+			const ProjectFile::ProjectDocument *document = EditorProjects::GetDocument();
+			if (!document || layerId.empty())
+				return nullptr;
+			auto change = std::make_unique<LayerChange>();
+			change->frame = SceneAirports::IsLoaded() ? SceneAirports::GetProjection() : EditorProjects::GetProjection();
+			for (const ProjectFile::TerrainEditArea &area : document->GetProject().terrainAreas)
+			{
+				for (const ProjectFile::TerrainLayer &entry : area.layers)
+				{
+					if (entry.id == layerId)
+					{
+						change->layer.Add(entry.heights);
+						return change;
+					}
+					if (!entry.hidden)
+						change->below.Add(entry.heights);
+				}
+			}
+			return nullptr;
+		}
+
+		/** @brief How much higher a vertex is than it was. The edits may ask for more than a vertex at the water's edge does. */
+		float GetChange(const TerrainVertex &vertex, const float before, const LayerChange *of)
+		{
+			if (!of || vertex.y == before)
+				return vertex.y - before;
+			double latitude = 0.0, longitude = 0.0;
+			of->frame.ToGeo({ vertex.x, vertex.z }, latitude, longitude);
+			const double sea = SceneTerrain::GetDatumElevation() + GetTerrainCurvatureDrop(vertex.x, vertex.z);
+			const double ground = of->below.At(longitude, latitude).Apply(before + sea);
+			return static_cast<float>(of->layer.At(longitude, latitude).Apply(ground) - ground);
+		}
+
+		void MakeMesh(const std::string &layerId)
+		{
+			State &s = S();
+			const auto start = std::chrono::steady_clock::now();
+			const std::vector<TerrainMeshPart> &parts = SceneTerrain::GetParts();
+			const std::unique_ptr<LayerChange> of = MakeLayerChange(layerId);
+
+			size_t triangles = 0;
+			for (const TerrainMeshPart &part : parts)
+				triangles += part.overlay ? 0 : part.indices.size() / 3;
+			std::vector<Vertex_PosTexNorTan> vertices;
+			std::vector<uint32_t> indices(triangles * 3);
+			vertices.reserve(triangles * 3);
+			for (size_t i = 0; i < indices.size(); ++i)
+				indices[i] = static_cast<uint32_t>(i);
+
+			std::map<std::string, LandClass> classes;
+			double low = 1.0e9, high = -1.0e9;
+			for (size_t p = 0; p < parts.size(); ++p)
+			{
+				const TerrainMeshPart &part = parts[p];
+				if (part.overlay || part.indices.empty())
+					continue;		// Border patches lie on the base's triangles
+				LandClass *landClass = nullptr;
+				float color = -1.0f;
+				if (!part.water)
+				{
+					landClass = &classes[part.definition];
+					if (landClass->definition.empty())
+					{
+						landClass->definition = part.definition;
+						landClass->color = GetLandClassColor(part.definition);
+					}
+					const auto channel = [](const float value) { return static_cast<uint8_t>(std::lround(std::clamp(value, 0.0f, 1.0f) * 255.0f)); };
+					color = PackColor(channel(landClass->color.r), channel(landClass->color.g), channel(landClass->color.b));
+				}
+				const std::vector<float> &unedited = SceneTerrain::GetUneditedHeights(p);
+				for (size_t i = 0; i + 2 < part.indices.size(); i += 3)
+				{
+					const TerrainVertex *corners[3];
+					for (size_t k = 0; k < 3; ++k)
+						corners[k] = &part.vertices[part.indices[i + k]];
+					const Vec3 a(corners[0]->x, corners[0]->y, corners[0]->z), b(corners[1]->x, corners[1]->y, corners[1]->z), c(corners[2]->x, corners[2]->y, corners[2]->z);
+					Vec3 normal = xMath::Cross(b - a, c - a);
+					const float length = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+					if (landClass)
+						landClass->squareMeters += 0.5 * std::abs(normal.y);
+					normal = length > 0.0f ? normal * ((normal.y < 0.0f ? -1.0f : 1.0f) / length) : Vec3(0.0f, 1.0f, 0.0f);
+					for (size_t k = 0; k < 3; ++k)
+					{
+						const TerrainVertex &corner = *corners[k];
+						const float change = unedited.empty() ? 0.0f : GetChange(corner, unedited[part.indices[i + k]], of.get());
+						vertices.emplace_back(Vec3(corner.x, corner.y, corner.z), Vec2(change, part.water ? std::max(corner.t, 0.0f) : -1.0f), normal,
+							Vec3(color, static_cast<float>(k), 0.0f));
+						if (!part.water)
+						{
+							const double elevation = corner.y + GetTerrainCurvatureDrop(corner.x, corner.z);
+							low = std::min(low, elevation);
+							high = std::max(high, elevation);
+						}
+					}
+				}
+			}
+
+			s.landClasses.clear();
+			for (auto &[definition, landClass] : classes)
+				s.landClasses.push_back(std::move(landClass));
+			std::ranges::stable_sort(s.landClasses, std::ranges::greater{}, &LandClass::squareMeters);
+			if (high >= low)
+			{
+				// Round numbers that are easy to read off the legend
+				const double datum = SceneTerrain::GetDatumElevation();
+				low = (low + datum) / METERS_PER_FOOT;
+				high = (high + datum) / METERS_PER_FOOT;
+				const double step = high - low > 2000.0 ? 100.0 : 10.0;
+				s.lowFeet = static_cast<float>(std::floor(low / step) * step);
+				s.highFeet = static_cast<float>(std::max(std::ceil(high / step) * step, s.lowFeet + step));
+			}
+
+			s.mesh.Reset();
+			if (vertices.empty())
+				return;
+			s.mesh = CreateRef<Mesh>();
+			s.mesh->SetFlags(0);
+			s.mesh->SetResourceName("Terrain overlay");
+			uint32_t subMesh = 0;
+			s.mesh->AddGeometry(vertices, indices, false, &subMesh);
+			s.mesh->CreateGpuBuffers();
+			EDITOR_INFO_TAG(LOG_TAG, "Terrain overlay: {} triangles, {} land classes in {:.0f} ms", triangles, s.landClasses.size(),
+				std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+		}
+	}
+
+	void Update(const EditorTerrain::View &view, const ProjectFile::TerrainLayer *layer)
+	{
+		State &s = S();
+		if (!view.overlay.IsAny() || !SceneTerrain::IsLoaded() || LightingEditor::IsActive())
+		{
+			if (s.shown)
+				Renderer::SetTerrainOverlay(nullptr, {});
+			const float low = s.lowFeet, high = s.highFeet;
+			s = State();
+			s.lowFeet = low;
+			s.highFeet = high;
+			return;
+		}
+		const std::string changesOf = view.overlay.changes && view.changesOfLayer && layer && !layer->hidden ? layer->id : std::string();
+		const ProjectFile::ProjectDocument *document = EditorProjects::GetDocument();
+		const uint64_t revision = !changesOf.empty() && document ? document->GetTerrainRevision() : 0;
+		if (s.generation != SceneTerrain::GetGeneration() || s.layer != changesOf || s.revision != revision)
+		{
+			s.generation = SceneTerrain::GetGeneration();
+			s.layer = changesOf;
+			s.revision = revision;
+			MakeMesh(changesOf);
+		}
+		TerrainOverlaySettings settings = view.overlay;
+		settings.datumElevationM = SceneTerrain::GetDatumElevation();
+		if (view.fitElevation)
+		{
+			settings.elevationLowFeet = s.lowFeet;
+			settings.elevationHighFeet = s.highFeet;
+		}
+		Renderer::SetTerrainOverlay(s.mesh, settings);
+		s.shown = true;
+	}
+
+	void Shutdown()
+	{
+		Renderer::SetTerrainOverlay(nullptr, {});
+		S() = State();
+	}
+
+	const std::vector<LandClass> &GetLandClasses()
+	{
+		return S().landClasses;
+	}
+
+	void GetElevationRange(float &lowFeet, float &highFeet)
+	{
+		lowFeet = S().lowFeet;
+		highFeet = S().highFeet;
+	}
+
+	TerrainOverlayColor GetLandClassColor(const std::string &definition)
+	{
+		// The hue from the name, so a class keeps its color from place to place; two rings of brightness tell more of them apart
+		uint32_t hash = 2166136261u;
+		for (const char character : definition)
+			hash = (hash ^ static_cast<uint8_t>(character)) * 16777619u;
+		hash ^= hash >> 15;
+		const float hue = static_cast<float>(hash % 360u) / 60.0f;
+		const float value = (hash / 360u) % 2u ? 0.95f : 0.65f, saturation = (hash / 720u) % 2u ? 0.75f : 0.5f;
+		const float chroma = value * saturation, x = chroma * (1.0f - std::abs(std::fmod(hue, 2.0f) - 1.0f)), rest = value - chroma;
+		constexpr int R = 0, G = 1, B = 2;
+		float rgb[3] = {};
+		static constexpr int ORDER[6][2] = { { R, G }, { G, R }, { G, B }, { B, G }, { B, R }, { R, B } };
+		const int sector = std::clamp(static_cast<int>(hue), 0, 5);
+		rgb[ORDER[sector][0]] = chroma;
+		rgb[ORDER[sector][1]] = x;
+		return { rgb[R] + rest, rgb[G] + rest, rgb[B] + rest };
+	}
+
+	double GetWaterDepth(const TerrainMeshPart &part, const double x, const double z)
+	{
+		for (size_t i = 0; i + 2 < part.indices.size(); i += 3)
+		{
+			const TerrainVertex &a = part.vertices[part.indices[i]], &b = part.vertices[part.indices[i + 1]], &c = part.vertices[part.indices[i + 2]];
+			const double det = (static_cast<double>(b.z) - c.z) * (static_cast<double>(a.x) - c.x) + (static_cast<double>(c.x) - b.x) * (static_cast<double>(a.z) - c.z);
+			if (std::abs(det) < 1e-12)
+				continue;
+			const double u = ((static_cast<double>(b.z) - c.z) * (x - c.x) + (static_cast<double>(c.x) - b.x) * (z - c.z)) / det;
+			const double v = ((static_cast<double>(c.z) - a.z) * (x - c.x) + (static_cast<double>(a.x) - c.x) * (z - c.z)) / det;
+			constexpr double EDGE = -1e-6;
+			if (u >= EDGE && v >= EDGE && u + v <= 1.0 - EDGE)
+				return std::max(0.0, u * a.t + v * b.t + (1.0 - u - v) * c.t);
+		}
+		return 0.0;
+	}
+}
+
+// -------------------------------------------------------

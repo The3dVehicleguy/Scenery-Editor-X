@@ -41,6 +41,13 @@
 
 namespace SceneryEditorX::ProjectFile
 {
+	/**
+	 * @brief What of a project this editor keeps, stamped on its snapshots. Raise it with every addition to the project
+	 * data that an editor without it drops: that editor only has to open a project to leave a snapshot of it that lacks
+	 * the addition, and an editor that reads such a snapshot, and then saves, would remove it from the project file.
+	 */
+	inline constexpr uint32_t SNAPSHOT_DATA_VERSION = 1;	// 1: terrain areas (snapshots before them have no version)
+
 	/* @brief What a project file looked like when the cache recorded it. */
 	struct SourceStamp
 	{
@@ -48,6 +55,7 @@ namespace SceneryEditorX::ProjectFile
 		uint64_t size = 0;
 		int64_t modified = 0;				// Last write time, filesystem clock ticks
 		uint64_t contentHash = 0;			// FNV-1a of the bytes (0 when not computed)
+		uint32_t dataVersion = 0;			// Snapshots: SNAPSHOT_DATA_VERSION of the editor that wrote it, 0 before there was one
 
 		[[nodiscard]] bool SameFile(const SourceStamp &other) const { return path == other.path && size == other.size && modified == other.modified; }
 	};
@@ -90,7 +98,10 @@ namespace SceneryEditorX::ProjectFile
 
 		bool StoreSnapshot(const std::filesystem::path &source, const SceneryProject &project, std::string *error = nullptr, const SexWriteOptions &options = {}) const;
 
-		/* @brief Loads the snapshot when the project file is unchanged since it was taken. False on a miss or a stale entry. */
+		/**
+		 * @brief Loads the snapshot when the project file is unchanged since it was taken, by an editor that keeps the same
+		 * project data (SNAPSHOT_DATA_VERSION). False on a miss or a stale entry.
+		 */
 		bool LoadSnapshot(const std::filesystem::path &source, SceneryProject &out, std::string *error = nullptr) const;
 
 		bool WriteRecovery(const std::filesystem::path &source, const SceneryProject &project, std::string *error = nullptr, const SexWriteOptions &options = {}) const;

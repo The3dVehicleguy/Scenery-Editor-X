@@ -55,6 +55,6 @@ If you want to build the editor from source or help develop it, see [Building fr
 So that nothing in this manual surprises you, here is what the current alpha does **not** do. These are planned, not missing by accident:
 
 - **Drawing new airport surfaces.** A new airport starts with a runway, a windsock and a beacon, and you can edit every element an airport already has, but there are no tools yet to draw new taxiways, pavement areas or runways from scratch. Import them from a WorldEditor project, or start from an existing airport.
-- **Autogen and terrain.** `.ags` / `.agb` autogen isn't drawn, and scenery sits on a flat ground plane rather than on X-Plane's terrain mesh.
+- **Sculpting the terrain.** The ground can be raised, lowered and leveled by area; brushes, shorelines and land classes come later (see [Editing the terrain](terrain-editing.md)).
 - **Importing 3D models** other than X-Plane `.obj`, and the plugin system mentioned in the project's README.
 - **macOS and Linux builds.** The code is cross-platform and its file handling already works on all three systems, but test builds are Windows only for now.

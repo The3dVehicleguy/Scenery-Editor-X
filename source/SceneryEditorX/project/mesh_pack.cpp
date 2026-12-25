@@ -187,6 +187,13 @@ namespace SceneryEditorX::ProjectFile
 			bool m_Kept = false;
 		};
 
+		/** @brief True for a tile the project has exported itself, so it can make it again. */
+		bool IsExportOf(const fs::path &tileFile, const std::string &project)
+		{
+			XPlane::DsfFile properties;
+			return !project.empty() && XPlane::ReadTileProperties(tileFile, properties) && XPlane::GetTerrainProject(properties) == project;
+		}
+
 		struct ArtCopy
 		{
 			fs::path from;
@@ -312,8 +319,8 @@ namespace SceneryEditorX::ProjectFile
 			};
 			const fs::path tileFile = VFS::ResolveCase(XPlane::GetDsfTilePath(packFolder, (tile.south + tile.north) * 0.5, (tile.west + tile.east) * 0.5));
 			std::error_code ec;
-			const bool tileThere = IsTaken(tileFile);
-			if (tileThere && !HasSameContents(tileFile, bytes))
+			const bool tileThere = IsTaken(tileFile) && HasSameContents(tileFile, bytes);
+			if (IsTaken(tileFile) && !tileThere && !IsExportOf(tileFile, options.project))
 				return conflict(tileFile);
 			std::vector<ArtCopy> copies;
 			uint64_t needed = tileThere ? 0 : bytes.size();
@@ -363,21 +370,19 @@ namespace SceneryEditorX::ProjectFile
 			}
 			if (IsCancelled(options))
 				return Fail(error, "Cancelled");
-			if (IsTaken(tileFile))
+			made.replaced = IsTaken(tileFile) && !HasSameContents(tileFile, bytes);
+			if (made.replaced && !IsExportOf(tileFile, options.project))
+				return conflict(tileFile);
+			if (made.replaced || !IsTaken(tileFile))
 			{
-				if (!HasSameContents(tileFile, bytes))
-					return conflict(tileFile);
-			}
-			else
-			{
-				// Last: X-Plane never finds the tile without its art
+				// Last: X-Plane never finds the tile without its art, and nothing after it can fail and need the old one back
 				if (!VFS::WriteFileAtomic(tileFile, std::string_view(reinterpret_cast<const char *>(bytes.data()), bytes.size()), error))
 					return false;
-				rollback.Add(tileFile);
 				made.written.push_back(tileFile);
 			}
 			rollback.Keep();
 
+			made.source = sourceFile;
 			made.tile = tileFile;
 			made.tileBytes = bytes.size();
 			made.patches = tile.terrainPatches.size();
@@ -397,6 +402,45 @@ namespace SceneryEditorX::ProjectFile
 		std::string *error)
 	{
 		return Export(tile, XPlane::DsfMatch::Written, sourceFile, packFolder, options, report, error);
+	}
+
+	bool ExportEditedTile(const std::vector<XPlane::LibraryPackage> &packages, const int latitude, const int longitude, const XPlane::TerrainHeightStack &heights,
+		const fs::path &packFolder, const MeshPackOptions &options, MeshPackReport &report, std::string *error)
+	{
+		report = MeshPackReport();
+		if (options.project.empty())
+			return Fail(error, "The project has no id to name in the tile");
+		std::vector<fs::path> except = { VFS::NormalizeFolder(packFolder) };
+		fs::path source;
+		for (;;)
+		{
+			if (IsCancelled(options))
+				return Fail(error, "Cancelled");
+			if (!XPlane::FindBaseMesh(packages, latitude, longitude, except, source, error))
+				return false;
+			XPlane::DsfFile properties;
+			if (!XPlane::ReadTileProperties(source, properties, error))
+				return false;
+			if (!XPlane::HasTerrainOfProject(properties, options.project))
+				break;
+			except.push_back(XPlane::GetTilePack(source));	// The edits are in it already
+		}
+
+		XPlane::DsfReadOptions whole;
+		whole.terrain = true;
+		whole.rasters = true;
+		const auto tile = std::make_unique<XPlane::DsfFile>();
+		std::string reason;
+		if (!XPlane::LoadDsf(source, *tile, whole, &reason))
+			return Fail(error, VFS::ToUtf8(source) + " can't be read: " + reason);
+		if (IsCancelled(options))
+			return Fail(error, "Cancelled");
+		const XPlane::TerrainHeightsReport changed = XPlane::ApplyTerrainHeights(*tile, heights);
+		XPlane::SetTerrainProject(*tile, options.project);
+		if (!Export(*tile, XPlane::DsfMatch::Written, source, packFolder, options, report, error))
+			return false;
+		report.heights = changed;
+		return true;
 	}
 
 	bool ExportMeshPack(const fs::path &sourceFile, const fs::path &packFolder, const MeshPackOptions &options, MeshPackReport &report, std::string *error)

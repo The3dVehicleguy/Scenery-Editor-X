@@ -60,6 +60,7 @@ namespace SceneryEditorX::ProjectFile
 		constexpr const char *KEY_ENVIRONMENT = "Environment";
 		constexpr const char *KEY_LIBRARY_FILTERS = "LibraryFilters";
 		constexpr const char *KEY_VIEW = "View";
+		constexpr const char *KEY_TERRAIN_AREAS = "TerrainAreas";
 		constexpr const char *KEY_WED = "WED";
 		constexpr const char *KEY_PROPERTIES = "other-properties";
 
@@ -93,6 +94,11 @@ namespace SceneryEditorX::ProjectFile
 		template<> struct EnumTable<ForestFill>
 		{
 			static constexpr std::pair<ForestFill, const char *> values[] = { { ForestFill::Area, "area" }, { ForestFill::Line, "line" }, { ForestFill::Points, "points" } };
+		};
+
+		template<> struct EnumTable<TerrainLayerKind>
+		{
+			static constexpr std::pair<TerrainLayerKind, const char *> values[] = { { TerrainLayerKind::Heights, "heights" } };
 		};
 
 		template<> struct EnumTable<XPlane::AirportType>
@@ -302,6 +308,19 @@ namespace SceneryEditorX::ProjectFile
 			return object;
 		}
 
+		/** @brief A block of terrain heights: its place, then the grids that hold anything, a list per row of posts. */
+		Json HeightBlockToJson(const XPlane::TerrainHeightBlock &block, WriteContext &context)
+		{
+			Json object = Json::object();
+			object["x"] = block.x;
+			object["y"] = block.y;
+			if (Detail::HasPosts(block.add))
+				object["add"] = ToJson(block.add, context);
+			if (Detail::HasPosts(block.cover))
+				object["cover"] = ToJson(block.cover, context);
+			return object;
+		}
+
 		/**
 		 * @class JsonWriter
 		 * @brief Archive (project_archive.h) filling a JSON object. Empty lists and absent optionals are left out.
@@ -401,6 +420,8 @@ namespace SceneryEditorX::ProjectFile
 				m_Object[key] = std::move(out);
 			}
 
+			void Heights(const char *key, const XPlane::TerrainHeights &heights) { Field(key, heights); }
+
 		private:
 			Json &m_Object;
 			WriteContext &m_Context;
@@ -430,6 +451,10 @@ namespace SceneryEditorX::ProjectFile
 				return ToValidUtf8(value, context.repairedText);
 			else if constexpr (std::is_same_v<T, GeoNode> || std::is_same_v<T, XPlane::AptNode>)
 				return NodeToJson(value);
+			else if constexpr (std::is_same_v<T, XPlane::TerrainHeightBlock>)
+				return HeightBlockToJson(value, context);
+			else if constexpr (std::is_same_v<T, XPlane::TerrainRing::value_type>)
+				return Json::array({ value.first, value.second });
 			else if constexpr (Detail::IsVector<T>::value || Detail::IsStdArray<T>::value || std::is_array_v<T>)
 			{
 				Json array = Json::array();
@@ -702,6 +727,129 @@ namespace SceneryEditorX::ProjectFile
 			ReportUnknownKeys(json, used, context, path);
 		}
 
+		/** @brief An outline's points. One that can't be read is left out: standing at 0, 0 it would tear the outline there. */
+		void RingFromJson(const Json &json, XPlane::TerrainRing &ring, ReadContext &context, const std::string &path)
+		{
+			ring.clear();
+			if (!json.is_array())
+			{
+				context.Warn(path, std::string("expected a list of points, found ") + TypeName(json));
+				return;
+			}
+			for (size_t i = 0; i < json.size(); ++i)
+			{
+				XPlane::TerrainRing::value_type point;
+				if (ReadNumberPair(json[i], point.first, point.second))
+					ring.push_back(point);
+				else
+					context.Warn(path + "[" + std::to_string(i) + "]", "a point needs [latitude, longitude]; it was left out");
+			}
+		}
+
+		/**
+		 * @brief Reads a block's grid of posts.
+		 * @param at Receives where in the grid the first thing that can't be read is ("[7][3]").
+		 * @return What is wrong there, or an empty string.
+		 */
+		std::string PostsFromJson(const Json &json, XPlane::TerrainPostGrid &grid, ReadContext &context, const std::string &path, std::string &at)
+		{
+			const auto count = [](const char *what, const size_t expected, const Json &found)
+			{
+				return "expected " + std::to_string(expected) + " " + what + ", found " + (found.is_array() ? std::to_string(found.size()) : std::string(TypeName(found)));
+			};
+			if (!json.is_array() || json.size() != grid.size())
+				return count("rows", grid.size(), json);
+			for (size_t r = 0; r < grid.size(); ++r)
+			{
+				const Json &row = json[r];
+				if (!row.is_array() || row.size() != grid[r].size())
+				{
+					at = "[" + std::to_string(r) + "]";
+					return count("numbers", grid[r].size(), row);
+				}
+				for (size_t c = 0; c < grid[r].size(); ++c)
+				{
+					const Json &post = row[c];
+					const double value = post.is_number() ? post.get<double>() : 0.0;
+					const bool inRange = value >= (std::numeric_limits<int32_t>::min)() && value <= (std::numeric_limits<int32_t>::max)();
+					if (post.is_number_integer() && inRange)
+					{
+						grid[r][c] = post.get<int32_t>();
+						continue;
+					}
+					const std::string place = "[" + std::to_string(r) + "][" + std::to_string(c) + "]";
+					if (!post.is_number() || !inRange)
+					{
+						at = place;
+						return post.is_number() ? std::string("number out of range") : std::string("expected a whole number, found ") + TypeName(post);
+					}
+					FromJson(post, grid[r][c], context, path + place);	// A fraction: rounded, with a warning
+				}
+			}
+			return {};
+		}
+
+		/**
+		 * @brief The blocks of a terrain layer's heights. What a row or a number of a block changes depends on its place in
+		 * the block, so a block with one missing, extra or unreadable (a hand edit, a bad merge) is left out as a whole
+		 * rather than read with its other values shifted. The warning names the place and the block.
+		 */
+		void HeightsFromJson(const Json &json, XPlane::TerrainHeights &heights, ReadContext &context, const std::string &path)
+		{
+			heights.clear();
+			if (!json.is_array())
+			{
+				context.Warn(path, std::string("expected a list of blocks, found ") + TypeName(json));
+				return;
+			}
+			heights.reserve(json.size());
+			for (size_t i = 0; i < json.size(); ++i)
+			{
+				const Json &entry = json[i];
+				const std::string blockPath = path + "[" + std::to_string(i) + "]";
+				if (!entry.is_object())
+				{
+					context.Warn(blockPath, std::string("expected a block of heights, found ") + TypeName(entry) + "; it was left out");
+					continue;
+				}
+
+				XPlane::TerrainHeightBlock &block = heights.emplace_back();
+				std::string name = "the block";
+				std::string at, problem;
+				const auto x = entry.find("x"), y = entry.find("y");
+				const auto isPlace = [&entry](const auto &value)
+				{
+					return value != entry.end() && value->is_number_integer() && value->template get<double>() >= (std::numeric_limits<int32_t>::min)() &&
+						   value->template get<double>() <= (std::numeric_limits<int32_t>::max)();
+				};
+				if (isPlace(x) && isPlace(y))
+				{
+					block.x = x->get<int32_t>();
+					block.y = y->get<int32_t>();
+					name += " at x " + std::to_string(block.x) + ", y " + std::to_string(block.y);
+				}
+				else
+					problem = "expected its place, whole numbers x and y";
+				for (const auto &[key, grid] : { std::pair("add", &block.add), std::pair("cover", &block.cover) })
+				{
+					const auto posts = entry.find(key);
+					if (!problem.empty() || posts == entry.end())
+						continue;
+					const std::string gridPath = std::string(".") + key;
+					problem = PostsFromJson(*posts, *grid, context, blockPath + gridPath, at);
+					if (!problem.empty())
+						at.insert(0, gridPath);
+				}
+				if (!problem.empty())
+				{
+					context.Warn(blockPath + at, problem + "; " + name + " was left out");
+					heights.pop_back();
+					continue;
+				}
+				ReportUnknownKeys(entry, { "x", "y", "add", "cover" }, context, blockPath);
+			}
+		}
+
 		/**
 		 * @class JsonReader
 		 * @brief Archive reading a JSON object: absent keys keep their defaults, mistyped values warn and keep them too.
@@ -828,6 +976,8 @@ namespace SceneryEditorX::ProjectFile
 				for (auto it = json->begin(); it != json->end(); ++it)
 					properties.emplace_back(it.key(), it.value().dump(-1, ' ', false, Json::error_handler_t::replace));
 			}
+
+			void Heights(const char *key, XPlane::TerrainHeights &heights) { Field(key, heights); }
 
 		private:
 			const Json *Take(const char *key)
@@ -988,6 +1138,10 @@ namespace SceneryEditorX::ProjectFile
 			}
 			else if constexpr (std::is_same_v<T, GeoNode> || std::is_same_v<T, XPlane::AptNode>)
 				NodeFromJson(json, value, context, path);
+			else if constexpr (std::is_same_v<T, XPlane::TerrainRing>)
+				RingFromJson(json, value, context, path);
+			else if constexpr (std::is_same_v<T, XPlane::TerrainHeights>)
+				HeightsFromJson(json, value, context, path);
 			else if constexpr (Detail::IsVector<T>::value)
 			{
 				value.clear();
@@ -1141,6 +1295,8 @@ namespace SceneryEditorX::ProjectFile
 			root[KEY_LIBRARY_FILTERS] = ToJson(project.libraryFilters, context);
 		if (!project.view.IsEmpty())
 			root[KEY_VIEW] = ToJson(project.view, context);
+		if (!project.terrainAreas.empty())
+			root[KEY_TERRAIN_AREAS] = ToJson(project.terrainAreas, context);
 		if (!project.wedPreferences.empty())
 		{
 			Json prefs = Json::object();
@@ -1265,6 +1421,14 @@ namespace SceneryEditorX::ProjectFile
 				FromJson(*it, out.view, context, KEY_VIEW);
 			else
 				context.Warn(KEY_VIEW, "expected an object");
+		}
+		if (const auto it = root.find(KEY_TERRAIN_AREAS); it != root.end())
+		{
+			used.insert(KEY_TERRAIN_AREAS);
+			if (it->is_array())
+				FromJson(*it, out.terrainAreas, context, KEY_TERRAIN_AREAS);
+			else
+				context.Warn(KEY_TERRAIN_AREAS, "expected a list of terrain areas");
 		}
 		if (const auto it = root.find(KEY_WED); it != root.end())
 		{

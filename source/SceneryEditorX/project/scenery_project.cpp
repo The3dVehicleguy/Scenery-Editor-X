@@ -281,6 +281,28 @@ namespace SceneryEditorX::ProjectFile
 		return it != libraries.end() ? &*it : nullptr;
 	}
 
+	TerrainEditArea *SceneryProject::FindTerrainArea(const std::string_view id)
+	{
+		const auto it = std::ranges::find(terrainAreas, id, &TerrainEditArea::id);
+		return it != terrainAreas.end() ? &*it : nullptr;
+	}
+
+	const TerrainEditArea *SceneryProject::FindTerrainArea(const std::string_view id) const
+	{
+		return const_cast<SceneryProject *>(this)->FindTerrainArea(id);
+	}
+
+	TerrainLayer *TerrainEditArea::FindLayer(const std::string_view layerId)
+	{
+		const auto it = std::ranges::find(layers, layerId, &TerrainLayer::id);
+		return it != layers.end() ? &*it : nullptr;
+	}
+
+	const TerrainLayer *TerrainEditArea::FindLayer(const std::string_view layerId) const
+	{
+		return const_cast<TerrainEditArea *>(this)->FindLayer(layerId);
+	}
+
 	// -------------------------------------------------------
 
 	std::string MakeItemId()
@@ -487,6 +509,28 @@ namespace SceneryEditorX::ProjectFile
 				library.shortId = MakeLibraryShortId(library.name.empty() ? library.localPath : library.name);
 				changes.push_back("Library '" + library.name + "' got the short id " + library.shortId);
 			}
+		}
+
+		// Terrain areas and layers are found by their ids; a layer's is unique among those of every area
+		std::unordered_set<std::string> areaIds, layerIds;
+		const auto makeUnique = [&changes](std::unordered_set<std::string> &used, std::string &id, const std::string &name, const char *what)
+		{
+			if (id.empty() || used.contains(id))
+			{
+				const std::string old = id;
+				do
+					id = MakeItemId();
+				while (used.contains(id));
+				changes.push_back(old.empty() ? std::string(what) + " '" + name + "' had no id; it is now " + id
+											  : std::string(what) + " id " + old + " was used twice; the second '" + name + "' is now " + id);
+			}
+			used.insert(id);
+		};
+		for (TerrainEditArea &area : project.terrainAreas)
+		{
+			makeUnique(areaIds, area.id, area.name, "Terrain area");
+			for (TerrainLayer &layer : area.layers)
+				makeUnique(layerIds, layer.id, layer.name, "Terrain layer");
 		}
 
 		if (project.info.uuid.empty())
@@ -870,6 +914,22 @@ namespace SceneryEditorX::ProjectFile
 		}
 		CheckSignKitList(project, signKits, kitSigns, problems);
 
+		for (const TerrainEditArea &area : project.terrainAreas)
+		{
+			const std::string label = "terrain area '" + (area.name.empty() ? area.id : area.name) + "'";
+			if (area.ring.size() < 3)
+				problems.push_back(label + " needs at least 3 points");
+			else if (std::ranges::any_of(area.ring, [](const auto &point) { return !ValidLatitude(point.first) || !ValidLongitude(point.second); }))
+				problems.push_back(label + " has a point outside -90..90 / -180..180");
+			else if (XPlane::IsTerrainRingCrossed(area.ring))
+				problems.push_back(label + " has an outline that crosses or touches itself");
+			for (const TerrainLayer &layer : area.layers)
+			{
+				if (const std::string problem = XPlane::CheckTerrainHeights(layer.heights); !problem.empty())
+					problems.push_back(label + ", layer '" + (layer.name.empty() ? layer.id : layer.name) + "': " + problem);
+			}
+		}
+
 		if (project.library)
 		{
 			std::set<std::string> regions;
@@ -932,6 +992,11 @@ namespace SceneryEditorX::ProjectFile
 			}
 			return true;
 		});
+		for (const TerrainEditArea &area : project.terrainAreas)
+		{
+			for (const auto &[latitude, longitude] : area.ring)
+				Extend(south, west, north, east, any, latitude, longitude);
+		}
 		return any;
 	}
 

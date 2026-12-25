@@ -30,6 +30,7 @@
  */
 #include "project_dialogs.h"
 #include "editor_project.h"
+#include "editor_terrain.h"
 #include "editor_theme.h"
 #include "editor_tools.h"
 #include "editor_ui.h"
@@ -42,6 +43,8 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <utility>
+#include <vector>
 #include <portable-file-dialogs.h>
 #include <SceneryEditorX/core/application/application.h>
 #include <SceneryEditorX/core/platform/platform_context.h>
@@ -115,20 +118,19 @@ namespace SceneryEditorX::ProjectDialogs
 			std::string error;
 		};
 
-		/** @brief --export-mesh: the terrain of one tile, written as a scenery pack on a job thread. */
+		/** @brief The terrain of one or more tiles, written as a scenery pack on a job thread: --export-mesh and the TERRAIN panel. */
 		struct MeshExport
 		{
 			struct Result
 			{
-				bool exported = false;
-				MeshPackReport report;
-				fs::path source;
+				std::vector<MeshPackReport> tiles;	// Those written, one after the other
 				XPlane::TileKinds kinds;	// The tiles it shares with other packs, for its place in scenery_packs.ini
-				std::string error;
+				std::string error;			// Why it stopped; the tiles written before that are whole and stay
 			};
 
-			double latitude = 0.0;
-			double longitude = 0.0;
+			std::vector<std::pair<int, int>> tiles;		// Latitude and longitude of their south-west corners
+			std::string project;			// Uuid of the project whose edits go in; empty: the tiles as they are
+			std::shared_ptr<const XPlane::TerrainHeightStack> heights;
 			fs::path folder;
 			fs::path xplaneRoot;			// Empty when the folder isn't in Custom Scenery: the pack isn't listed then
 			std::atomic<bool> cancel = false;
@@ -148,6 +150,7 @@ namespace SceneryEditorX::ProjectDialogs
 			std::string startupExportFolder;
 			int startupExportFrames = 0;
 			std::unique_ptr<MeshExport> mesh;
+			MeshExportStatus meshStatus;
 
 			fs::path mountedXPlane;
 			fs::path mountedProject;
@@ -291,8 +294,10 @@ namespace SceneryEditorX::ProjectDialogs
 				return nullptr;
 			}
 			auto mesh = std::make_unique<MeshExport>();
-			if (!ParseCoordinate(text.substr(0, first), true, mesh->latitude, &error) || !ParseCoordinate(text.substr(first + 1, second - first - 1), false, mesh->longitude, &error))
+			double latitude = 0.0, longitude = 0.0;
+			if (!ParseCoordinate(text.substr(0, first), true, latitude, &error) || !ParseCoordinate(text.substr(first + 1, second - first - 1), false, longitude, &error))
 				return nullptr;
+			mesh->tiles = { { static_cast<int>(std::floor(latitude)), static_cast<int>(std::floor(longitude)) } };
 			mesh->folder = FolderFromCommandLine(text.substr(second + 1));
 			return mesh;
 		}
@@ -301,20 +306,34 @@ namespace SceneryEditorX::ProjectDialogs
 		void FinishMeshExport(const std::unique_ptr<MeshExport> done)
 		{
 			MeshExport::Result result = done->job.get();
-			if (!result.exported)
+			MeshExportStatus &status = S().meshStatus;
+			status = MeshExportStatus();
+			if (!result.error.empty())
 			{
 				if (done->cancel)
 					EDITOR_INFO_TAG(LOG_TAG, "Mesh export to {} stopped as the editor closes: {}", VFS::ToUtf8(done->folder), result.error);
 				else
 					EDITOR_ERROR_TAG(LOG_TAG, "Mesh export to {} failed: {}", VFS::ToUtf8(done->folder), result.error);
-				return;
+				status.failed = true;
+				status.text = result.error;
 			}
-			const MeshPackReport &report = result.report;
-			EDITOR_INFO_TAG(LOG_TAG, "Exported the terrain of {} to {}: {} patches, {} triangles, {} rasters, {} objects, {} polygons, {} roads ({:.1f} MB), {} art files, {} files written",
-				VFS::ToUtf8(result.source), VFS::ToUtf8(report.tile), report.patches, report.triangles, report.rasters, report.objects, report.polygons, report.roads,
-				static_cast<double>(report.tileBytes) / (1024.0 * 1024.0), report.art, report.written.size());
-			for (const std::string &warning : report.warnings)
-				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: {}", warning);
+			for (const MeshPackReport &report : result.tiles)
+			{
+				EDITOR_INFO_TAG(LOG_TAG, "Exported the terrain of {} to {}: {} patches, {} triangles, {} rasters, {} objects, {} polygons, {} roads ({:.1f} MB), {} art files, {} files written{}",
+					VFS::ToUtf8(report.source), VFS::ToUtf8(report.tile), report.patches, report.triangles, report.rasters, report.objects, report.polygons, report.roads,
+					static_cast<double>(report.tileBytes) / (1024.0 * 1024.0), report.art, report.written.size(), report.replaced ? ", in place of the last export" : "");
+				if (!done->project.empty())
+				{
+					EDITOR_INFO_TAG(LOG_TAG, "Mesh export: the project's edits moved {} corners by {:+.1f} to {:+.1f} ft and {} posts of the elevation raster; {} corners at the water's edge kept their height",
+						report.heights.corners, report.heights.lowestChange / METERS_PER_FOOT, report.heights.highestChange / METERS_PER_FOOT, report.heights.posts, report.heights.shoreCorners);
+				}
+				for (const std::string &warning : report.warnings)
+					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: {}", warning);
+			}
+			if (result.tiles.empty())
+				return;
+			if (!status.failed)
+				status.text = TrNF("{} tile written to {}", "{} tiles written to {}", result.tiles.size(), result.tiles.size(), VFS::ToUtf8(done->folder.filename()));
 
 			// X-Plane would put a new pack above the airports, and leave out everything below a tile's terrain
 			if (done->xplaneRoot.empty())
@@ -333,14 +352,29 @@ namespace SceneryEditorX::ProjectDialogs
 			{
 				error = exception.what();	// Out of memory for a tile the job couldn't read either, for one
 			}
+			const auto warn = [&status](const std::string &text)
+			{
+				status.failed = true;
+				status.text += (status.text.empty() ? "" : "\n") + text;
+			};
 			if (!listed)
+			{
 				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: not listed in scenery_packs.ini ({}); X-Plane would put it above the airports and hide them", error);
+				warn(TrF("The pack couldn't be listed in scenery_packs.ini ({}). X-Plane would put it above the airports and hide them.", error));
+			}
 			else if (!listing.enabled)
+			{
 				EDITOR_WARN_TAG(LOG_TAG, "Mesh export: the pack is listed in scenery_packs.ini already, and switched off there");
+				warn(Tr("The pack is switched off in scenery_packs.ini"));
+			}
 			else
 			{
 				if (listing.hides.pack.empty() && listing.hiddenBy.pack.empty())
 					EDITOR_INFO_TAG(LOG_TAG, "Mesh export: {}", listing.added ? "listed in scenery_packs.ini, below the airports" : "the pack is listed in scenery_packs.ini already");
+				if (!listing.hiddenBy.pack.empty())
+					warn(TrF("X-Plane draws the terrain of {} for the tile {}: move the new pack above it in scenery_packs.ini.", listing.hiddenBy.pack, listing.hiddenBy.tile));
+				if (!listing.hides.pack.empty())
+					warn(TrF("The pack is above {} in scenery_packs.ini and hides its scenery in the tile {}: move the pack below the airports.", listing.hides.pack, listing.hides.tile));
 				if (!listing.hiddenBy.pack.empty())
 					EDITOR_WARN_TAG(LOG_TAG, "Mesh export: X-Plane draws the terrain of {} for the tile {}, not the new pack's: move the new pack above it in scenery_packs.ini", listing.hiddenBy.pack, listing.hiddenBy.tile);
 				if (!listing.hides.pack.empty())
@@ -358,14 +392,23 @@ namespace SceneryEditorX::ProjectDialogs
 			{
 				if (XPlane::LibraryManager::GetGeneration() == 0 && XPlane::LibraryManager::GetScanState() != XPlane::ScanState::Failed && !XPlaneRoot().empty())
 					return;
+				// --project: its edits belong in the tile, so it has to be open
+				if (!EditorProjects::GetWaitingProject().empty())
+					return;
+				if (ProjectDocument *document = EditorProjects::GetDocument(); document && mesh->project.empty())
+				{
+					mesh->project = document->GetProject().info.uuid;
+					mesh->heights = EditorTerrain::GetShownHeights();
+				}
 				const std::shared_ptr<const XPlane::LibraryIndex> index = XPlane::LibraryManager::GetIndex();	// One for the packs and their art: a rescan may bring another
 				MeshPackOptions options;
 				options.protectedFolders = GetProtectedFolders();
 				options.isLibraryPath = MakeLibraryTest(index);
 				options.cancel = &mesh->cancel;
+				options.project = mesh->project;
 				if (IsInCustomScenery(mesh->folder))
 					mesh->xplaneRoot = XPlaneRoot();
-				mesh->job = std::async(std::launch::async, [index, options, latitude = mesh->latitude, longitude = mesh->longitude, folder = mesh->folder, root = mesh->xplaneRoot]
+				mesh->job = std::async(std::launch::async, [index, options, tiles = mesh->tiles, heights = mesh->heights, folder = mesh->folder, root = mesh->xplaneRoot]
 				{
 					MeshExport::Result result;
 					if (!index)
@@ -375,19 +418,30 @@ namespace SceneryEditorX::ProjectDialogs
 					}
 					try
 					{
-						const int south = static_cast<int>(std::floor(latitude)), west = static_cast<int>(std::floor(longitude));
-						result.exported = XPlane::FindBaseMesh(index->GetPackages(), south, west, folder, result.source, &result.error) &&
-							ExportMeshPack(result.source, folder, options, result.report, &result.error);
+						for (const auto &[south, west] : tiles)
+						{
+							MeshPackReport report;
+							fs::path source;
+							std::string error;
+							const bool exported = !options.project.empty() && heights ?
+								ExportEditedTile(index->GetPackages(), south, west, *heights, folder, options, report, &error) :
+								XPlane::FindBaseMesh(index->GetPackages(), south, west, folder, source, &error) && ExportMeshPack(source, folder, options, report, &error);
+							if (!exported)
+							{
+								result.error = error.empty() ? "The export failed" : error;
+								break;
+							}
+							result.tiles.push_back(std::move(report));
+						}
 					}
 					catch (const std::exception &exception)
 					{
-						result.exported = false;
 						result.error = exception.what();
 					}
 					try
 					{
 						// Here, not in FinishMeshExport: reading the other packs' tiles would hold up the editor
-						if (result.exported && !root.empty())
+						if (!result.tiles.empty() && !root.empty())
 							result.kinds = XPlane::ReadTileKinds(root, folder);
 					}
 					catch (const std::exception &)
@@ -1133,6 +1187,38 @@ namespace SceneryEditorX::ProjectDialogs
 		std::string error;
 		const fs::path folder = s.startupExportFolder.empty() ? EditorProjects::GetProjectFolder() : FolderFromCommandLine(s.startupExportFolder);
 		RunExport(folder, ExportOptions(), false, report, error);
+	}
+
+	bool ExportTerrain(const fs::path &folder, std::string *error)
+	{
+		const auto fail = [error](std::string why)
+		{
+			if (error)
+				*error = std::move(why);
+			return false;
+		};
+		State &s = S();
+		const ProjectDocument *document = EditorProjects::GetDocument();
+		if (!document)
+			return fail(Tr("No project is open"));
+		if (s.mesh)
+			return fail(Tr("An export is still running"));
+		auto mesh = std::make_unique<MeshExport>();
+		mesh->project = document->GetProject().info.uuid;
+		mesh->heights = EditorTerrain::GetShownHeights();
+		mesh->tiles = mesh->heights->GetTiles();
+		if (mesh->tiles.empty())
+			return fail(Tr("The project's shown layers don't change the terrain"));
+		mesh->folder = VFS::NormalizeFolder(folder);
+		s.mesh = std::move(mesh);
+		s.meshStatus = MeshExportStatus();
+		s.meshStatus.running = true;
+		return true;
+	}
+
+	const MeshExportStatus &GetMeshExportStatus()
+	{
+		return S().meshStatus;
 	}
 
 	void OpenNewProject()

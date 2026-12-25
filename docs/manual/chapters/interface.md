@@ -46,6 +46,7 @@ The strip down the right edge has one button per panel. Click a button to show o
 | **PROJECT** | The open project: its details, airports, items, libraries and problems. | [Projects](projects.md) |
 | **AIRPORTS** | Every airport in your X-Plane install, the Scenery Gateway, and the open airport. | [Airports](airports.md) |
 | **TRAFFIC** | Problems with the open airport's taxi routes, gates, trucks and flows; tests taxi routes. | [Checking airport traffic](airport-traffic.md) |
+| **TERRAIN** | The project's edit areas of X-Plane's terrain, their layers, and what the viewport shows of the ground. | [Editing the terrain](terrain-editing.md) |
 | **X-PLANE LIBRARY** | Library assets with previews; libraries; animation datarefs. | [The X-Plane library](library.md) |
 | **FACADES** | Inspects a facade: floors, walls, rules, spellings and objects. | [Drawing facades](facades.md) |
 | **FACADE EDITOR** | Makes and edits your own facades with a live preview. | [Making your own facades](facade-editor.md) |
@@ -63,7 +64,7 @@ The strip down the right edge has one button per panel. Click a button to show o
 
 Panels are tabs in docking areas. In the default layout:
 
-- **PROPERTIES** is on the left.
+- **PROPERTIES** and **TERRAIN** share the left.
 - **OUTLINER** and **PROJECT** share the upper right.
 - **SCENE SETTINGS**, **CAMERA**, **RENDERER**, **FACADES**, **FACADE EDITOR** and **ENVIRONMENT** share the lower right.
 - **X-PLANE LIBRARY**, **AIRPORTS**, **TRAFFIC**, **ASSETS** and **CONSOLE** share the bottom.

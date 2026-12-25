@@ -33,6 +33,7 @@
 #include "editor_context.h"
 #include "editor_history.h"
 #include "editor_scene.h"
+#include "editor_terrain.h"
 #include "editor_selection.h"
 #include "editor_ui.h"
 #include "lighting_editor.h"
@@ -111,6 +112,7 @@ namespace SceneryEditorX::EditorProjects
 			std::unordered_set<uint64_t> placedRoots;
 			std::vector<std::string> waiting;					// Object items whose library asset needs the library index
 			XPlane::GeoProjection projection;					// Frame the objects were placed in
+			bool hasPlace = false;								// The project has one, and the frame is there
 			double datumElevation = 0.0;						// Meters, for MSL elevations
 			std::string airportId;								// Project airport open in the airport editor
 			std::set<std::string> warned;						// Resources already reported as missing / unsupported
@@ -581,6 +583,7 @@ namespace SceneryEditorX::EditorProjects
 				EditorAirports::CloseAirport(context, true);
 				XPlane::SceneAirports::SetSignKits({});		// The project's kits go with its airport
 			}
+			EditorTerrain::OnProjectUnloaded();
 			state.airportId.clear();
 			state.signKits = ProjectSignKits{};	// Read again from their folders when they are needed again
 			state.signKitList.clear();
@@ -662,6 +665,7 @@ namespace SceneryEditorX::EditorProjects
 			State &state = GetState();
 			UnloadScene(context, true);
 			const SceneryProject &project = state.document.GetProject();
+			EditorTerrain::OnProjectLoading();
 
 			// The first airport goes to the airport editor; its datum becomes the scene's frame
 			if (!project.airports.empty())
@@ -681,6 +685,7 @@ namespace SceneryEditorX::EditorProjects
 				state.projection = XPlane::GeoProjection(latitude, longitude);
 			else
 				state.projection = XPlane::GeoProjection(0.0, 0.0);
+			state.hasPlace = hasCenter;
 			state.datumElevation = project.datum.valid ? project.datum.elevation : !project.airports.empty() ? project.airports.front().airport.elevationFt * 0.3048 : 0.0;
 
 			state.terrainGeneration = XPlane::SceneTerrain::GetGeneration();
@@ -1154,13 +1159,8 @@ namespace SceneryEditorX::EditorProjects
 				}
 			}
 
-			if (now - state.lastSync >= SYNC_SECONDS)
-			{
-				state.lastSync = now;
-				SyncFromScene();
-			}
-
-			// Terrain loaded or gone under the project: objects stand on what is there now, the scenery is draped again
+			// Terrain loaded, edited or gone under the project: objects stand on what is there now, the scenery is draped again.
+			// Before the sync, which takes an object off its ground for one that was lifted
 			const bool terrainChanged = state.terrainGeneration != XPlane::SceneTerrain::GetGeneration();
 			if (terrainChanged)
 			{
@@ -1177,6 +1177,12 @@ namespace SceneryEditorX::EditorProjects
 					// Its draped geometry follows: over the terrain when it is in the project's frame, else flat
 					XPlane::SceneObjects::SetOnTerrain(root, OnTerrain());
 				}
+			}
+
+			if (now - state.lastSync >= SYNC_SECONDS)
+			{
+				state.lastSync = now;
+				SyncFromScene();
 			}
 
 			// The project's kit list, its folder (Save As elsewhere: kit folders are relative to it) or the shown
@@ -1924,6 +1930,22 @@ namespace SceneryEditorX::EditorProjects
 		if (const SceneryItem *added = state.document.FindItem(id))
 			PlaceItems({ *added }, false);
 		return true;
+	}
+
+	void CenterScene(EditorContext *context)
+	{
+		State &state = GetState();
+		double latitude = 0.0, longitude = 0.0;
+		if (!state.document.IsOpen() || state.hasPlace || !GetProjectCenter(state.document.GetProject(), latitude, longitude))
+			return;
+		SyncFromScene();
+		LoadIntoScene(context);
+	}
+
+	bool HasPlace()
+	{
+		const State &state = GetState();
+		return state.document.IsOpen() && state.hasPlace;
 	}
 
 	const XPlane::GeoProjection &GetProjection()

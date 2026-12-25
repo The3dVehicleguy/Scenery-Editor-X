@@ -9,6 +9,21 @@ versions.
 
 ### Added
 
+- **Terrain edit areas, layers and overlays** (0.2.257.758, the second part of #146). The new **TERRAIN** panel changes
+  X-Plane 12's ground: draw an edit area in the viewport (or take a square around a place, or a whole tile), and the
+  editor loads the terrain there, in scenery projects without an airport too. Inside it the ground can be raised,
+  lowered or leveled, with a blend along the outline. The changes are kept in the project as layers on top of the tile
+  X-Plane draws, custom meshes included, which can be hidden, locked, renamed, reordered and removed; everything undoes.
+  Objects, trees, roads, pavement and lights follow the ground at once, and water and its shore keep their level. The
+  project notes the tile the edits were made on: when X-Plane or a scenery pack brings another one, the panel says so
+  and applies the layers to it. The viewport can show contour lines, a wireframe, colors for elevation, slope, water
+  depth, land classes and the layers' changes, and the terrain before the edits; the panel reads out the elevation,
+  slope, land class and tile under the cursor. **MESH PACK** writes the edited tiles as a scenery pack for X-Plane and
+  replaces only tiles the same project wrote before; `--export-mesh` does the same with `--project`. New manual chapter,
+  *Editing the terrain*. The default panel layout has the new tab, so docked panels go back to their default places
+  once. An older editor that saves such a project drops its terrain edits. For developers:
+  `xplane/xp_terrain_edit.*`, `xp_terrain_shift.*`, `renderer/terrain_overlay.h`, `Editor/core/editor_terrain.*`,
+  `terrain_overlay_view.*`, `Editor/panels/terrain_panel.*`, `--terrain-selftest`; edit areas in `.edX` and `.sex`.
 - **A tile's terrain as a custom mesh pack** (0.2.255.757, #146). The first step toward editing X-Plane 12's landscape:
   the editor can now write a base mesh, not only read one. `--export-mesh "<lat>;<lon>;<folder>"` finds the terrain
   X-Plane draws for a 1 x 1 degree tile and writes the whole tile, with its forests, beaches, roads, objects, raster
@@ -39,12 +54,20 @@ versions.
 
 ### Changed
 
+- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.257.758) instead of up to a second: only the
+  start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
+- **`SEDX_VERSION` has 16 bits for each part** (0.2.257.758), since the patch number went past 255. The build fails when
+  it doesn't match `SEDX_MAJOR` / `MINOR` / `PATCH` / `BUILD`.
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
   372 commits after the one of 2026-11-27 used before. SDL opens the editor's windows and reads the mouse, the keyboard
   and the clipboard; this brings its fixes for Windows, X11, Wayland and macOS.
 
 ### Fixed
 
+- **Ground, pavement and lines no longer flash white** (0.2.257.758) for a moment after a load or an edit. Each new
+  material got its place in the renderer's table after the frame's draws had noted it, so its first frame was drawn with
+  another material.
+- **A compressed terrain tile that fails its checksum is reported** (0.2.257.758) instead of being shown damaged.
 - **Scenery pack exports copy all the art their art names** (0.2.255.757). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
   ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500

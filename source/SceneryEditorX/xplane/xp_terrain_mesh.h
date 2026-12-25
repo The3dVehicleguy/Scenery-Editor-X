@@ -32,6 +32,7 @@
 #include "xp_apt_geometry.h"
 #include "xp_dsf.h"
 #include "xp_overlay.h"
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -77,20 +78,49 @@ namespace SceneryEditorX::XPlane
 		std::vector<uint32_t> indices;		// Counter-clockwise seen from above
 	};
 
+	/** @brief The part of a 1 x 1 degree tile an area needs, degrees. */
+	struct TerrainTileBox
+	{
+		int latitude = 0;					// The tile's south-west corner
+		int longitude = 0;
+		double west = 0.0;
+		double south = 0.0;
+		double east = 0.0;
+		double north = 0.0;
+	};
+
 	/**
-	 * @brief Where terrain is kept: within margin meters of some rings (an airport's boundary, say; holes aren't
-	 * needed), in the local frame. No rings: everywhere.
+	 * @brief Where terrain is kept: within a margin of some rings (an airport's boundary, say; holes aren't needed), in
+	 * the local frame. No rings: everywhere.
 	 */
 	struct TerrainArea
 	{
 		std::vector<std::vector<Point2>> rings;
-		double margin = 1609.344;			// One statute mile
+		double margin = 1609.344;			// Meters around the rings margins says nothing about: one statute mile
+		std::vector<double> margins;		// Meters, by ring
+
+		/** @brief The margin around a ring, meters. */
+		[[nodiscard]] double GetMargin(const size_t ring) const { return ring < margins.size() ? margins[ring] : margin; }
 
 		/* @brief True when the triangle reaches into the area. */
 		[[nodiscard]] bool Overlaps(const Point2 &a, const Point2 &b, const Point2 &c) const;
 
+		/**
+		 * @brief Whether everything within a margin of a ring is within the area's margins already, so that adding the ring
+		 * would bring no terrain. When it is close (within some 30 ft, 10 m, or an outline that winds a lot) the answer is no.
+		 */
+		[[nodiscard]] bool Covers(const std::vector<Point2> &ring, double ringMargin) const;
+
 		/* @brief The area's longitude / latitude box (for DsfReadOptions), through a projection. */
 		void GetGeoBox(const GeoProjection &projection, double &west, double &south, double &east, double &north) const;
+
+		/**
+		 * @brief The tiles the area reaches into and the box around what it needs of each, so that areas far apart read
+		 * nothing of what lies between them. A tile that is only touched along its border isn't needed, and an area across
+		 * the 180th meridian gives the tiles on both sides of it.
+		 * @return South to north, then west to east; nothing for an area without rings.
+		 */
+		[[nodiscard]] std::vector<TerrainTileBox> GetTiles(const GeoProjection &projection) const;
 	};
 
 	struct TerrainBuildOptions
@@ -135,10 +165,23 @@ namespace SceneryEditorX::XPlane
 	 */
 	uint32_t CutTerrainAlongGrid(TerrainMeshPart &part, double cell);
 
+	/** @brief A place on the terrain, as TerrainSurface::Pick() and Probe() find it. */
+	struct TerrainHit
+	{
+		double x = 0.0;						// Local meters
+		double y = 0.0;
+		double z = 0.0;
+		double distance = 0.0;				// Along the ray, in the direction's units
+		float normal[3] = { 0.0f, 1.0f, 0.0f };			// Smooth, interpolated between the triangle's corners: what the ground is shaded by
+		float facetNormal[3] = { 0.0f, 1.0f, 0.0f };	// The triangle's own, up: the ground's true slope
+		uint32_t part = 0;					// Of the parts given to TerrainSurface::Build()
+	};
+
 	/**
 	 * @class TerrainSurface
 	 * @brief The physical terrain (base and water patches; not the border overlays) as one triangle soup with a grid
-	 * over it, for height queries, ray casts and draping.
+	 * over it, for height queries, ray casts and draping. Heights, rays and picks may be asked for from several threads at
+	 * a time; draping uses scratch memory of the surface and may not.
 	 */
 	class TerrainSurface
 	{
@@ -146,6 +189,14 @@ namespace SceneryEditorX::XPlane
 		/* @brief Rebuilds from the physical parts (overlays are skipped). */
 		void Build(const std::vector<TerrainMeshPart> &parts);
 		void Clear();
+
+		/**
+		 * @brief Takes the heights and normals of the parts Build() got, after an edit that moved them up or down only: much
+		 * cheaper than building again, as the triangles stay in the cells they are in.
+		 * @return False, surface untouched, when anything else about the physical parts differs (their number, vertices,
+		 * triangles, or where a vertex lies on the ground plane) or the surface is empty: Build() it then.
+		 */
+		bool SetHeights(const std::vector<TerrainMeshPart> &parts);
 
 		[[nodiscard]] bool IsEmpty() const { return m_Triangles.empty(); }
 		[[nodiscard]] uint32_t GetTriangleCount() const { return static_cast<uint32_t>(m_Triangles.size() / 3); }
@@ -161,10 +212,25 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] float HeightOr(double x, double z, float fallback = 0.0f) const;
 
 		/**
-		 * @brief The nearest hit of a ray with the terrain.
-		 * @param direction Need not be normalized; distance comes back in its units.
+		 * @brief The nearest hit of a ray with the terrain, from above or below. Only the triangles in the grid cells under
+		 * the ray are looked at, up to the hit.
+		 * @param direction Need not be normalized; maxDistance and distance are in its units.
+		 * @param distance maxDistance where the ray meets nothing.
 		 */
 		bool Raycast(const double origin[3], const double direction[3], double maxDistance, double &distance) const;
+
+		/**
+		 * @brief Raycast() with everything about the place it hits. Of triangles hit at the same distance (a ray through an
+		 * edge or a corner) it is the first one built.
+		 * @return False, hit untouched, where the ray meets nothing.
+		 */
+		bool Pick(const double origin[3], const double direction[3], double maxDistance, TerrainHit &hit) const;
+
+		/**
+		 * @brief The terrain under a point of the ground plane: HeightAt() with everything about the place, distance 0.
+		 * @return False, hit untouched, outside the terrain.
+		 */
+		bool Probe(double x, double z, TerrainHit &hit) const;
 
 		/**
 		 * @brief Drapes flat geometry: each triangle is cut along the terrain triangles under it and every piece is
@@ -198,15 +264,32 @@ namespace SceneryEditorX::XPlane
 			uint32_t count = 0;
 		};
 
+		/** @brief Where a part given to Build() starts; overlays take no room. */
+		struct PartStart
+		{
+			uint32_t vertex = 0;
+			uint32_t triangle = 0;
+		};
+
 		/* @brief Terrain triangles whose box overlaps a box (each once). */
 		void Gather(double minX, double minZ, double maxX, double maxZ, std::vector<uint32_t> &out) const;
 
 		/* @brief The triangle containing a point (with its barycentrics), or UINT32_MAX. */
 		uint32_t Locate(double x, double z, double bary[3]) const;
 
+		/** @brief The nearest triangle a ray meets (with the hit's barycentrics in it), or UINT32_MAX. */
+		uint32_t Cast(const double origin[3], const double direction[3], double maxDistance, double &distance, double bary[3]) const;
+
+		/** @brief The height and the smooth normal of a triangle at barycentrics. */
+		void Interpolate(uint32_t triangle, const double bary[3], float &y, float normal[3]) const;
+
+		/** @brief A hit's height, normals and part, from its triangle and the barycentrics in it. */
+		void Describe(uint32_t triangle, const double bary[3], TerrainHit &hit) const;
+
 		std::vector<float> m_Positions;		// x, y, z per vertex
 		std::vector<float> m_Normals;		// x, y, z per vertex
 		std::vector<uint32_t> m_Triangles;
+		std::vector<PartStart> m_Parts;		// By part, and one more for where the last one ends
 		std::vector<float> m_TriangleBoxes;	// min x, min z, max x, max z per triangle
 		Bounds2 m_Bounds;
 		double m_CellSize = 50.0;
