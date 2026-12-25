@@ -248,6 +248,26 @@ TEST_CASE("A copy that may not overwrite takes only a name that is free", "[vfs]
 		REQUIRE(VFS::CopyRegularFile(scratch.path / "from.txt", to, false, &error));
 		CHECK(read(to) == "new");
 	}
+	SECTION("A copy has its source's permissions, whether its file is new or was there")
+	{
+		// Windows knows read-only and nothing else
+		for (const fs::perms perms : { fs::perms::owner_read | fs::perms::group_read, fs::perms::owner_all | fs::perms::group_read | fs::perms::group_exec })
+		{
+			const fs::path made = scratch.path / "made.txt", there = scratch.path / "there.txt";
+			Touch(there, "old");
+			fs::permissions(scratch.path / "from.txt", perms);
+			const fs::perms expected = fs::status(scratch.path / "from.txt").permissions();
+			CHECK(VFS::CopyRegularFile(scratch.path / "from.txt", made, false, &error));
+			CHECK(VFS::CopyRegularFile(scratch.path / "from.txt", there, true, &error));
+			CHECK(fs::status(made).permissions() == expected);
+			CHECK(fs::status(there).permissions() == expected);
+			CHECK(read(made) == "new");
+			for (const fs::path &path : { scratch.path / "from.txt", made, there })
+				fs::permissions(path, fs::perms::owner_all);
+			fs::remove(made);
+			fs::remove(there);
+		}
+	}
 	SECTION("A copy that fails leaves nothing")
 	{
 		fs::permissions(scratch.path / "from.txt", fs::perms::none);
