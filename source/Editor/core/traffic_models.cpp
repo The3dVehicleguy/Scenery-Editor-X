@@ -49,7 +49,8 @@ namespace SceneryEditorX::TrafficModels
 	{
 		constexpr const char *LOG_TAG = "Traffic";
 		constexpr float DEGREES = 0.017453292519943295f;
-		constexpr size_t SPARES = 8;	// Models of each kind kept ready for the next aircraft, or as many as are shown
+		constexpr size_t SPARES = 8;			// Models of each kind kept ready for the next aircraft, or a quarter of those shown
+		constexpr size_t LIVERY_SPARES = 2;		// ... of each livery: an airport may have dozens, each with textures of its own
 
 		/** @brief A placed model, and who it shows. */
 		struct Model
@@ -64,7 +65,8 @@ namespace SceneryEditorX::TrafficModels
 		{
 			uint64_t root = 0;
 			std::vector<Model> models;
-			std::map<std::string, std::string> objects;		// Library path by type and operation, "" when the library has none
+			std::map<std::string, std::string> objects;		// Library path by type, operation and airline, "" when the library has none
+			std::set<std::string> liveries;					// Those of them in an airline's colors
 			std::set<std::string> broken;					// Objects that couldn't be loaded
 			uint64_t libraryGeneration = 0;
 			std::vector<AircraftUse> stocked;				// What Show() was told may come when models were last added
@@ -77,17 +79,19 @@ namespace SceneryEditorX::TrafficModels
 		}
 
 		/** @brief The first library object that shows an aircraft, "" for none. */
-		const std::string &FindObject(State &s, const AircraftType &type, const std::string &operation)
+		const std::string &FindObject(State &s, const AircraftType &type, const std::string &operation, const std::string &airline)
 		{
-			const std::string key = std::to_string(static_cast<int>(type.kind)) + "," + std::to_string(type.widthClass) + "," + operation;
+			const std::string key = std::to_string(static_cast<int>(type.kind)) + "," + std::to_string(type.widthClass) + "," + operation + "," + airline;
 			const auto [known, added] = s.objects.try_emplace(key);
 			if (added)
 			{
-				for (const std::string &object : GetAircraftObjects(type, operation))
+				for (const std::string &object : GetAircraftObjects(type, operation, airline))
 				{
 					if (s.broken.contains(object) || LibraryManager::Resolve(object).empty())
 						continue;
 					known->second = object;
+					if (!airline.empty() && object.ends_with("_" + airline + ".obj"))
+						s.liveries.insert(object);
 					break;
 				}
 			}
@@ -135,13 +139,13 @@ namespace SceneryEditorX::TrafficModels
 			std::map<std::string, size_t> objects = wanted;
 			for (const AircraftUse &use : possible)
 			{
-				if (const std::string object = FindObject(s, use.type, use.operation); !object.empty())
+				if (const std::string object = FindObject(s, use.type, use.operation, use.airline); !object.empty())
 					objects.try_emplace(object, 0);
 			}
 			for (const auto &[object, shown] : objects)
 			{
 				size_t models = static_cast<size_t>(std::count_if(s.models.begin(), s.models.end(), [&](const Model &model) { return model.object == object; }));
-				while (models < shown + std::max(SPARES, shown) && Add(s, object))
+				while (models < shown + std::max(s.liveries.contains(object) ? LIVERY_SPARES : SPARES, shown / 4) && Add(s, object))
 					++models;
 			}
 			s.stocked = possible;
@@ -180,13 +184,22 @@ namespace SceneryEditorX::TrafficModels
 			return true;
 		});
 
-		// Who is gone leaves its model to the next one
-		std::set<uint32_t> shown;
+		std::map<uint32_t, std::string> objects;	// What each aircraft is shown as
+		std::map<std::string, size_t> wanted;		// Aircraft to show, by object
 		for (const Aircraft &one : aircraft)
-			shown.insert(one.id);
+		{
+			const std::string &object = FindObject(s, one.type, one.operation, one.airline);
+			objects[one.id] = object;
+			if (!object.empty())
+				++wanted[object];
+		}
+
+		// Who is gone leaves its model to the next one, and so does who is another one now: a new run counts from 1 again
 		for (Model &model : s.models)
 		{
-			if (model.aircraft != 0 && !shown.contains(model.aircraft))
+			if (model.aircraft == 0)
+				continue;
+			if (const auto shown = objects.find(model.aircraft); shown == objects.end() || shown->second != model.object)
 			{
 				model.aircraft = 0;
 				SetVisible(model, false);
@@ -194,12 +207,6 @@ namespace SceneryEditorX::TrafficModels
 		}
 
 		// Enough for everyone, before any is given out
-		std::map<std::string, size_t> wanted;		// Aircraft to show, by object
-		for (const Aircraft &one : aircraft)
-		{
-			if (const std::string object = FindObject(s, one.type, one.operation); !object.empty())
-				++wanted[object];
-		}
 		const bool enough = std::all_of(wanted.begin(), wanted.end(), [&](const auto &object)
 		{
 			return static_cast<size_t>(std::count_if(s.models.begin(), s.models.end(), [&](const Model &model) { return model.object == object.first; })) >= object.second;
@@ -220,7 +227,7 @@ namespace SceneryEditorX::TrafficModels
 				model = &s.models[known->second];
 			else
 			{
-				const std::string object = FindObject(s, one.type, one.operation);
+				const std::string &object = objects[one.id];
 				const auto free = std::find_if(s.models.begin(), s.models.end(), [&](const Model &other) { return other.aircraft == 0 && other.object == object; });
 				if (free == s.models.end())
 					continue;
@@ -251,6 +258,13 @@ namespace SceneryEditorX::TrafficModels
 			return false;
 		const XPlaneObjectComponent *object = GetObject(*model);
 		return object && object->loaded;
+	}
+
+	std::string GetModel(const uint32_t id)
+	{
+		const State &s = S();
+		const auto model = std::find_if(s.models.begin(), s.models.end(), [&](const Model &other) { return other.aircraft == id; });
+		return id == 0 || model == s.models.end() ? std::string() : model->object;
 	}
 
 	bool Contains(const uint64_t entity)

@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <vector>
 #include <SceneryEditorX/i18n/tr.h>
@@ -81,6 +82,30 @@ namespace SceneryEditorX
 		{
 			const std::string &name = airport.startups[static_cast<size_t>(index)].name;
 			return name.empty() ? "#" + std::to_string(index + 1) : name;
+		}
+
+		/** @brief "Jet C". */
+		std::string TypeName(const AircraftType &type)
+		{
+			// TRANSLATORS: A type of aircraft: its kind ("Jet") and its size letter
+			return TrF("{} {}", Tr(GetAircraftKindName(type.kind)), GetWidthClassLetter(type.widthClass));
+		}
+
+		/** @brief "12:30", minutes and seconds. */
+		std::string Minutes(const uint64_t steps)
+		{
+			const uint64_t seconds = steps / TrafficSimulation::STEPS_PER_SECOND;
+			char text[24];
+			std::snprintf(text, sizeof(text), "%u:%02u", static_cast<unsigned int>(seconds / 60), static_cast<unsigned int>(seconds % 60));
+			return text;
+		}
+
+		/** @brief Goes to a time and place of the run. */
+		void GoTo(const uint64_t step, const Point2 &place)
+		{
+			TrafficPlayer::Pause();
+			TrafficPlayer::SeekTo(static_cast<double>(step) / TrafficSimulation::STEPS_PER_SECOND);
+			TrafficPlayer::Frame(place);
 		}
 
 		std::string SizeName(const int widthClass)
@@ -136,12 +161,23 @@ namespace SceneryEditorX
 						DrawSetup();
 						ImGui::EndTabItem();
 					}
-					const bool open = TrafficPlayer::HasRun() && !m_HadRun;
+					const bool airlines = EditorTraffic::TakeStartupAirlines();
+					m_KeepAirlines = m_KeepAirlines || airlines;
+					const bool started = TrafficPlayer::HasRun() && !m_HadRun;
+					const bool open = started && !m_KeepAirlines;
 					m_HadRun = TrafficPlayer::HasRun();
+					if (started)
+						m_KeepAirlines = false;
 					if (ImGui::BeginTabItem(TrL("Simulation"), nullptr, open ? ImGuiTabItemFlags_SetSelected : 0))
 					{
 						EditorUI::UnderlineTab();
 						DrawSimulation();
+						ImGui::EndTabItem();
+					}
+					if (ImGui::BeginTabItem(TrL("Airlines"), nullptr, airlines ? ImGuiTabItemFlags_SetSelected : 0))
+					{
+						EditorUI::UnderlineTab();
+						DrawAirlines();
 						ImGui::EndTabItem();
 					}
 					ImGui::EndTabBar();
@@ -694,7 +730,7 @@ namespace SceneryEditorX
 		ImGui::Checkbox(place(TrL("Models"), 8.0f), &options.models);
 		EditorUI::ItemTooltip("Aircraft from X-Plane's library where it has one of that kind and size, else flat shapes");
 		ImGui::Checkbox(place(TrL("Names"), 8.0f), &options.labels);
-		EditorUI::ItemTooltip("Numbers beside the aircraft that aren't parked");
+		EditorUI::ItemTooltip("Callsigns beside the aircraft that aren't parked");
 
 		const float height = m_Wide ? std::max(100.0f * dpi, ImGui::GetContentRegionAvail().y) : 220.0f * dpi;
 		if (!ImGui::BeginTable("##Aircraft", 5, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable, ImVec2(0.0f, height)))
@@ -725,8 +761,8 @@ namespace SceneryEditorX
 				ImGui::PushID(static_cast<int>(aircraft.id));
 				ImGui::TableNextRow();
 				ImGui::TableNextColumn();
-				ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::ToStyle(TrafficOverlay::GetAircraftColor(aircraft.phase, aircraft.departing)));
-				if (ImGui::Selectable((TrafficPlayer::GetName(aircraft.id, aircraft.type) + "###Row").c_str(), aircraft.id == selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
+				ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::ToStyle(TrafficOverlay::GetAircraftColor(aircraft.phase, aircraft.departing, aircraft.airline)));
+				if (ImGui::Selectable((TrafficPlayer::GetName(aircraft.id, aircraft.airline, aircraft.type) + "###Row").c_str(), aircraft.id == selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
 				{
 					picked = aircraft.id;
 					if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
@@ -742,14 +778,21 @@ namespace SceneryEditorX
 				ImGui::TextUnformatted(aircraft.runway.c_str());
 				ImGui::TableNextColumn();
 				if (aircraft.rampStart >= 0 && aircraft.rampStart < static_cast<int>(airport.startups.size()))
-					ImGui::TextUnformatted(RampName(airport, aircraft.rampStart).c_str());
+				{
+					const std::string name = RampName(airport, aircraft.rampStart);
+					if (aircraft.choice == RampChoice::Own)
+						ImGui::TextUnformatted(name.c_str());
+					else
+					{
+						ImGui::TextColored(EditorTheme::ToStyle(EditorTheme::Palette::Warning), "%s", name.c_str());
+						EditorUI::ItemTooltip(aircraft.choice == RampChoice::Unlisted ? Text("Not one of its airline's: it takes any airline") : Text("Not one of its airline's: it is for other airlines"));
+					}
+				}
 				ImGui::TableNextColumn();
 				if (const std::string wait = TrafficPlayer::GetWaitText(aircraft); !wait.empty())
 				{
-					const uint32_t seconds = aircraft.waitedSteps / TrafficSimulation::STEPS_PER_SECOND;
-					char time[16];
-					std::snprintf(time, sizeof(time), " (%u:%02u)", seconds / 60, seconds % 60);
-					ImGui::TextColored(EditorTheme::ToStyle(seconds >= 300 ? EditorTheme::Palette::Error : EditorTheme::Palette::Warning), "%s%s", wait.c_str(), time);
+					const bool jammed = aircraft.waitedSteps >= 300 * TrafficSimulation::STEPS_PER_SECOND;
+					ImGui::TextColored(EditorTheme::ToStyle(jammed ? EditorTheme::Palette::Error : EditorTheme::Palette::Warning), "%s (%s)", wait.c_str(), Minutes(aircraft.waitedSteps).c_str());
 				}
 				ImGui::PopID();
 			}
@@ -790,6 +833,22 @@ namespace SceneryEditorX
 			EditorUI::ItemTooltip("How many of the aircraft of this size the ramp starts have room for: 0 for none of them");
 			ImGui::PopID();
 		}
+		EditorUI::PropertyLabel("Parked");
+		// TRANSLATORS: How many of the ramp starts have an aircraft on them when the simulation starts. Keep the %d%%
+		ImGui::SliderInt("##Parked", &scenario.parkedShare, 0, 100, Tr("%d%% at the start"), ImGuiSliderFlags_AlwaysClamp);
+		EditorUI::ItemTooltip("The share of the ramp starts with an aircraft on them at the start, each of an airline its ramp start lists");
+		EditorUI::PropertyLabel("Gates full");
+		static constexpr Msg OVERFLOWS[] = { TrNoop("Wait for one of its own"), TrNoop("Take one for any airline"), TrNoop("Take any ramp start") };
+		if (ImGui::BeginCombo("##Overflow", Tr(OVERFLOWS[static_cast<size_t>(scenario.overflow)])))
+		{
+			for (size_t i = 0; i < std::size(OVERFLOWS); ++i)
+			{
+				if (ImGui::Selectable((std::string(Tr(OVERFLOWS[i])) + "###Overflow" + std::to_string(i)).c_str(), i == static_cast<size_t>(scenario.overflow)))
+					scenario.overflow = static_cast<RampOverflow>(i);
+			}
+			ImGui::EndCombo();
+		}
+		EditorUI::ItemTooltip("What an arrival does when none of its airline's ramp starts that fit is free. X-Plane's documentation doesn't say what it does");
 		EditorUI::PropertyLabel("Seed");
 		int seed = static_cast<int>(scenario.seed);
 		if (ImGui::InputInt("##Seed", &seed))
@@ -799,7 +858,8 @@ namespace SceneryEditorX
 		ImGui::TextDisabled("%s", Tr("Changes here start the run over."));
 		ImGui::TextDisabled("%s", Tr("Some of this is estimated"));
 		EditorUI::ItemTooltip("apt.dat's documentation says which runways a flow uses, and which aircraft a taxi line and a ramp start take. It doesn't say which exit "
-			"an aircraft takes, which way it is pushed back, how fast and how close together aircraft move or who goes first: X-Plane may do that differently");
+			"an aircraft takes, which way it is pushed back, how fast and how close together aircraft move, who goes first, how many aircraft are parked "
+			"at the start or where they go when their airline's gates are full: X-Plane may do that differently");
 	}
 
 	void TrafficPanel::DrawJams()
@@ -811,20 +871,283 @@ namespace SceneryEditorX
 		for (size_t i = 0; i < jams.size(); ++i)
 		{
 			const TrafficJam jam = jams[i];
-			const double seconds = static_cast<double>(jam.step) / TrafficSimulation::STEPS_PER_SECOND;
 			ImGui::PushID(static_cast<int>(i));
-			// TRANSLATORS: Two simulated aircraft, by number, that got stuck at a time: "00:41:10  #12 and #15"
-			if (ImGui::Selectable(TrF("{}  #{} and #{}", Clock(seconds), jam.aircraft, jam.other).c_str()))
+			// TRANSLATORS: Two simulated aircraft that got stuck at a time: "00:41:10  UAL184 and #15"
+			if (ImGui::Selectable(TrF("{}  {} and {}", Clock(static_cast<double>(jam.step) / TrafficSimulation::STEPS_PER_SECOND), TrafficPlayer::GetShortName(jam.aircraft, jam.airline),
+				TrafficPlayer::GetShortName(jam.other, jam.otherAirline)).c_str()))
 			{
-				TrafficPlayer::Pause();
-				TrafficPlayer::SeekTo(seconds);
-				TrafficPlayer::Frame(jam.position);
+				GoTo(jam.step, jam.position);
 				ImGui::PopID();
 				break;		// The run is another one from here
 			}
 			EditorUI::ItemTooltip("Click to go to that time and place");
 			ImGui::PopID();
 		}
+	}
+
+	// -------------------------------------------------------
+
+	void TrafficPanel::DrawAirlines()
+	{
+		EditorTraffic::Overlays &overlays = EditorTraffic::GetOverlays();
+		ImGui::Checkbox(TrL("Show in viewport##Airlines"), &overlays.airlines);
+		EditorUI::ItemTooltip("Colors ramp starts and aircraft by airline, and writes the airlines beside the ramp starts");
+		ImGui::SameLine(0.0f, 16.0f * ImGui::GetStyle().FontScaleDpi);
+		ImGui::BeginDisabled(!overlays.airlines || EditorTraffic::GetSelectedAirline().empty());
+		ImGui::Checkbox(TrL("Only the picked one"), &overlays.oneAirline);
+		ImGui::EndDisabled();
+		EditorUI::ItemTooltip("Shows only the ramp starts, the aircraft and their ways of the airline picked in the list");
+		if (EditorTraffic::GetAirlines().empty())
+		{
+			EditorUI::EmptyState("No ramp start of this airport lists an airline: any aircraft that fits parks there");
+			return;
+		}
+		DrawColumns("##AirlineColumns", 1.6f, [this] { DrawAirlineList(); }, [this]
+		{
+			DrawAirline();
+			DrawDiversions();
+		});
+	}
+
+	void TrafficPanel::DrawAirlineList()
+	{
+		const std::vector<AirportAirline> &airlines = EditorTraffic::GetAirlines();
+		const std::vector<TrafficAirline> ran = TrafficPlayer::GetPlayback().GetRun().GetAirlines();
+		const float dpi = ImGui::GetStyle().FontScaleDpi;
+		struct Column
+		{
+			Msg name, tooltip;
+		};
+		static constexpr Column COLUMNS[] = {
+			{ TrNoop("Airline"), TrNoop("Its ICAO code, in its color in the viewport") },
+			{ TrNoop("Ramp starts"), TrNoop("How many list it") },
+			// TRANSLATORS: Column heading: an airline's share of all arrivals
+			{ Ctx("airline-list", "Traffic"), TrNoop("Its share of the arrivals: as many as it has ramp starts, unless you change that") },
+			// TRANSLATORS: Column heading: how many of an airline's ramp starts have an aircraft
+			{ Ctx("airline-list", "Taken"), TrNoop("How many of its ramp starts have an aircraft on them or on its way there") },
+			// TRANSLATORS: Column heading: how many aircraft of an airline have arrived
+			{ Ctx("airline-list", "In"), TrNoop("Arrived and parked") },
+			// TRANSLATORS: Column heading: how many aircraft of an airline have left
+			{ Ctx("airline-list", "Out"), TrNoop("Took off and left") },
+			// TRANSLATORS: Column heading: how long an airline's arrivals waited for a gate
+			{ Ctx("airline-list", "Wait"), TrNoop("How long its arrivals waited for a ramp start, minutes and seconds on average") },
+			// TRANSLATORS: Column heading: how many aircraft of an airline parked where it has no gate
+			{ Ctx("airline-list", "Elsewhere"), TrNoop("How many of its arrivals parked at a ramp start that doesn't list it") },
+		};
+		const std::int64_t open = std::ranges::count_if(EditorTraffic::GetRampMarks(), [](const EditorTraffic::RampMark &ramp) { return ramp.airlines.empty(); });
+		const float footer = ImGui::GetTextLineHeightWithSpacing();
+		const float height = m_Wide ? std::max(100.0f * dpi, ImGui::GetContentRegionAvail().y - footer) : 220.0f * dpi;
+		if (ImGui::BeginTable("##Airlines", static_cast<int>(std::size(COLUMNS)), ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable, ImVec2(0.0f, height)))
+		{
+			ImGui::TableSetupScrollFreeze(0, 1);
+			for (const Column &column : COLUMNS)
+				ImGui::TableSetupColumn(TrL(column.name));
+			ImGui::TableNextRow(ImGuiTableRowFlags_Headers);
+			for (int i = 0; i < static_cast<int>(std::size(COLUMNS)); ++i)
+			{
+				ImGui::TableSetColumnIndex(i);
+				ImGui::TableHeader(ImGui::TableGetColumnName(i));
+				EditorUI::ItemTooltip(Text(COLUMNS[i].tooltip));
+			}
+			const auto count = [](const uint32_t number, const bool warn = false)
+			{
+				ImGui::TableNextColumn();
+				if (warn && number > 0)
+					ImGui::TextColored(EditorTheme::ToStyle(EditorTheme::Palette::Warning), "%u", number);
+				else
+					ImGui::Text("%u", number);
+			};
+			std::string picked;
+			for (const AirportAirline &airline : airlines)
+			{
+				ImGui::PushID(airline.code.c_str());
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::ToStyle(TrafficOverlay::GetAirlineColor(airline.code)));
+				const bool selected = airline.code == EditorTraffic::GetSelectedAirline();
+				if (ImGui::Selectable((CapitalizeAirline(airline.code) + "###Airline").c_str(), selected, ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowDoubleClick))
+				{
+					picked = airline.code;
+					if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+					{
+						EditorTraffic::SelectAirline(airline.code);
+						EditorTraffic::FrameAirline();
+					}
+				}
+				ImGui::PopStyleColor();
+				EditorUI::ItemTooltip("Click to pick it, double-click to see all of its ramp starts");
+				count(static_cast<uint32_t>(airline.rampStarts.size()));
+				const auto did = std::ranges::find(ran, airline.code, &TrafficAirline::code);
+				if (did != ran.end())
+				{
+					ImGui::TableNextColumn();
+					ImGui::Text("%.0f%%", did->share);
+					count(did->occupied);
+					count(did->arrived);
+					count(did->departed);
+					ImGui::TableNextColumn();
+					ImGui::TextUnformatted(did->looked > 0 ? Minutes(did->waitedSteps / did->looked).c_str() : "-");
+					count(did->elsewhere, true);
+				}
+				ImGui::PopID();
+			}
+			ImGui::EndTable();
+			if (!picked.empty())
+				EditorTraffic::SelectAirline(picked);
+		}
+		if (open > 0)
+			ImGui::TextDisabled("%s", TrNF("{} ramp start lists none and takes any airline", "{} ramp starts list none and take any airline", open, open).c_str());
+	}
+
+	void TrafficPanel::DrawAirline()
+	{
+		if (!EditorUI::SectionHeader("AIRLINE"))
+			return;
+		const std::vector<AirportAirline> &airlines = EditorTraffic::GetAirlines();
+		const auto airline = std::ranges::find(airlines, EditorTraffic::GetSelectedAirline(), &AirportAirline::code);
+		if (airline == airlines.end())
+		{
+			EditorUI::EmptyState("Pick an airline in the list to change what it flies");
+			return;
+		}
+		if (!EditorUI::BeginPropertyGrid("##Airline", LABEL_WIDTH))
+			return;
+		EditorUI::PropertyLabel("Airline");
+		ImGui::TextColored(EditorTheme::ToStyle(TrafficOverlay::GetAirlineColor(airline->code)), "%s", CapitalizeAirline(airline->code).c_str());
+		const auto list = [](std::string &text, const std::string &name, const int number)
+		{
+			text += (text.empty() ? "" : ", ") + name + " " + std::to_string(number);
+		};
+		std::string sizes, operations;
+		for (int size = 0; size < WIDTH_CLASS_COUNT; ++size)
+		{
+			if (airline->sizes[static_cast<size_t>(size)] > 0)
+				list(sizes, std::string(1, GetWidthClassLetter(size)), airline->sizes[static_cast<size_t>(size)]);
+		}
+		for (const auto &[operation, number] : airline->operations)
+			list(operations, operation, number);
+		EditorUI::PropertyLabel("Ramp starts");
+		ImGui::TextWrapped("%s", sizes.empty() ? "-" : sizes.c_str());
+		EditorUI::ItemTooltip("How many of them take aircraft up to each size");
+		EditorUI::PropertyLabel("Operation");
+		ImGui::TextWrapped("%s", operations.empty() ? "-" : operations.c_str());
+		EditorUI::ItemTooltip("How many of them have each operation type");
+
+		AirlineTraffic traffic = EditorTraffic::GetAirlineTraffic(airline->code);
+		const AirlineTraffic before = traffic;
+		EditorUI::PropertyLabel("Traffic");
+		ImGui::SliderInt("##Share", &traffic.share, 0, 400, "%d%%", ImGuiSliderFlags_AlwaysClamp);
+		EditorUI::ItemTooltip("100% is what its number of ramp starts gives it, 200% twice as much, 0% none");
+		EditorUI::PropertyLabel("Fleet");
+		bool usual = traffic.fleet.empty();
+		const std::vector<AircraftType> &types = GetTrafficAircraftTypes();
+		if (ImGui::Checkbox(TrL("What its ramp starts take"), &usual))
+		{
+			traffic.fleet.clear();
+			if (!usual)
+			{
+				// From what it was: as many of each type as ramp starts take it
+				const std::vector<AptStartup> &startups = EditorAirports::GetDocument()->airport.startups;
+				for (const AircraftType &type : types)
+				{
+					traffic.fleet.push_back(static_cast<int>(std::ranges::count_if(airline->rampStarts, [&](const uint32_t ramp) { return ramp < startups.size() && TakesAircraft(startups[ramp], type); })));
+				}
+			}
+		}
+		EditorUI::ItemTooltip("Off: set how many of each type it flies, compared with the others");
+		if (!traffic.fleet.empty())
+		{
+			traffic.fleet.resize(types.size(), 0);
+			for (size_t i = 0; i < types.size(); ++i)
+			{
+				EditorUI::PropertyLabel("");
+				ImGui::PushID(static_cast<int>(i));
+				ImGui::DragInt("##Fleet", &traffic.fleet[i], 0.2f, 0, 999, (TypeName(types[i]) + ": %d").c_str(), ImGuiSliderFlags_AlwaysClamp);
+				ImGui::PopID();
+			}
+		}
+		if (!(traffic == before))
+			EditorTraffic::SetAirlineTraffic(traffic);
+
+		const std::vector<TrafficAirline> ran = TrafficPlayer::GetPlayback().GetRun().GetAirlines();
+		if (const auto did = std::ranges::find(ran, airline->code, &TrafficAirline::code); did != ran.end() && did->ranOut > 0)
+		{
+			const std::int64_t number = did->ranOut;
+			EditorUI::PropertyLabel("Gates full");
+			ImGui::PushStyleColor(ImGuiCol_Text, EditorTheme::ToStyle(EditorTheme::Palette::Warning));
+			ImGui::TextWrapped("%s", TrNF("{} arrival found all of its ramp starts that fit taken", "{} arrivals found all of its ramp starts that fit taken", number, number).c_str());
+			ImGui::PopStyleColor();
+		}
+		EditorUI::EndPropertyGrid();
+		if (ImGui::Button(TrL("Show its ramp starts")))
+			EditorTraffic::FrameAirline();
+		ImGui::TextDisabled("%s", Tr("Changes here start the run over."));
+	}
+
+	void TrafficPanel::DrawDiversions()
+	{
+		if (!EditorUI::SectionHeader("PARKED ELSEWHERE"))
+			return;
+		const std::vector<TrafficDiversion> &diversions = TrafficPlayer::GetPlayback().GetRun().GetDiversions();
+		if (!TrafficPlayer::HasRun())
+		{
+			EditorUI::EmptyState("Press Play in the Simulation tab to see which aircraft don't get a ramp start of their airline");
+			return;
+		}
+		if (diversions.empty())
+		{
+			EditorUI::EmptyState("Every arrival parked at a ramp start for its airline so far");
+			return;
+		}
+		const float height = m_Wide ? std::max(80.0f * ImGui::GetStyle().FontScaleDpi, ImGui::GetContentRegionAvail().y) : 160.0f * ImGui::GetStyle().FontScaleDpi;
+		if (!ImGui::BeginTable("##Diversions", 4, ImGuiTableFlags_ScrollY | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_Resizable, ImVec2(0.0f, height)))
+			return;
+		ImGui::TableSetupScrollFreeze(0, 1);
+		ImGui::TableSetupColumn(TrL("Time"), ImGuiTableColumnFlags_WidthStretch, 0.7f);
+		ImGui::TableSetupColumn(TrL("Aircraft"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+		ImGui::TableSetupColumn(TrL("Ramp start"), ImGuiTableColumnFlags_WidthStretch, 0.9f);
+		ImGui::TableSetupColumn(TrL("Why"), ImGuiTableColumnFlags_WidthStretch, 1.8f);
+		ImGui::TableHeadersRow();
+		ImGuiListClipper clipper;
+		clipper.Begin(static_cast<int>(diversions.size()));
+		std::optional<TrafficDiversion> picked;
+		while (clipper.Step())
+		{
+			for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i)
+			{
+				const TrafficDiversion &diversion = diversions[static_cast<size_t>(i)];
+				ImGui::PushID(i);
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				if (ImGui::Selectable((Clock(static_cast<double>(diversion.step) / TrafficSimulation::STEPS_PER_SECOND) + "###Row").c_str(), false, ImGuiSelectableFlags_SpanAllColumns))
+					picked = diversion;
+				EditorUI::ItemTooltip("Click to go to that time and place");
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(TrafficPlayer::GetName(diversion.aircraft, diversion.airline, diversion.type).c_str());
+				ImGui::TableNextColumn();
+				ImGui::TextUnformatted(diversion.rampStart.c_str());
+				ImGui::TableNextColumn();
+				std::string why;
+				if (diversion.airline.empty())
+					why = Tr("No ramp start for any airline was free");
+				else if (diversion.noneFits)
+					why = TrF("No ramp start for {} takes a {}", CapitalizeAirline(diversion.airline), TypeName(diversion.type));
+				else
+					why = TrF("All ramp starts for {} that fit were taken", CapitalizeAirline(diversion.airline));
+				if (diversion.choice == RampChoice::Other)
+				{
+					// TRANSLATORS: {} is a sentence such as "All ramp starts for UAL that fit were taken"; "This one" is the ramp start the aircraft took instead
+					why = TrF("{}. This one is for other airlines", why);
+				}
+				ImGui::TextUnformatted(why.c_str());
+				if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && ImGui::CalcTextSize(why.c_str()).x > ImGui::GetColumnWidth())
+					ImGui::SetTooltip("%s", why.c_str());
+				ImGui::PopID();
+			}
+		}
+		ImGui::EndTable();
+		if (picked)
+			GoTo(picked->step, picked->position);
 	}
 }
 

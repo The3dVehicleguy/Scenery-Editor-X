@@ -44,6 +44,7 @@ namespace SceneryEditorX
 	 * SETUP: what the traffic checks found, by kind (a click shows it in the viewport), a taxi route between a ramp start
 	 * and a runway end, the traffic flow some weather picks, and what the viewport's traffic overlay draws. SIMULATION:
 	 * aircraft landing, taxiing, parking and leaving on a timeline (TrafficPlayer), and what each of them waits for.
+	 * AIRLINES: whose ramp starts there are, how much and what each airline flies, and how its gates did in the run.
 	 */
 	class TrafficPanel : public UI::EditorPanel
 	{
@@ -67,12 +68,17 @@ namespace SceneryEditorX
 		void DrawAircraft();
 		void DrawScenario();
 		void DrawJams();
+		void DrawAirlines();
+		void DrawAirlineList();
+		void DrawAirline();
+		void DrawDiversions();
 
 		EditorContext *m_Context = nullptr;
 		bool m_Warnings = true;				// List warnings too
 		bool m_Wide = false;				// Drawn in two columns
 		bool m_Parked = false;				// List parked aircraft too
 		bool m_HadRun = false;				// Last frame: a run started from the command line shows its tab
+		bool m_KeepAirlines = false;		// ... unless the command line asked for the Airlines tab
 		int m_ShownAircraft = 0;			// The picked aircraft the list last scrolled to
 		std::array<float, 5> m_OptionWidths{};	// The overlay switches' widths, last frame's
 		int m_ShownProblem = -1;			// The picked problem the list last scrolled to

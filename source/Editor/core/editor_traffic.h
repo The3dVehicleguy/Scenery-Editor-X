@@ -34,6 +34,7 @@
 #include <string>
 #include <vector>
 #include <SceneryEditorX/scene/view_framing.h>
+#include <SceneryEditorX/xplane/xp_airlines.h>
 #include <SceneryEditorX/xplane/xp_taxi_graph.h>
 #include <SceneryEditorX/xplane/xp_traffic_checks.h>
 #include <SceneryEditorX/xplane/xp_traffic_flow.h>
@@ -49,24 +50,35 @@ namespace SceneryEditorX::EditorTraffic
 {
 	/**
 	 * The open airport's traffic setup (issue #145), shared by the TRAFFIC panel and the viewport's traffic overlay: its
-	 * taxi and truck networks, what the traffic checks found, a taxi route to try out and the traffic flow some weather
-	 * picks. Follows edits to the airport. Main thread only.
+	 * taxi and truck networks, its airlines, what the traffic checks found, a taxi route to try out and the traffic flow
+	 * some weather picks. Follows edits to the airport. Main thread only.
 	 */
 
 	/** @brief What the overlay draws over the viewport. */
 	struct Overlays
 	{
-		bool show = false;			// The whole overlay
+		bool show = false;			// The whole overlay but the airlines
 		bool taxiLines = true;		// Taxi lines colored by the aircraft size they take, one-way arrows
 		bool zones = true;			// Active zones
 		bool trucks = true;			// Truck routes
 		bool problems = true;		// Markers of what the checks found
+		bool airlines = false;		// Ramp starts and aircraft colored by airline
+		bool oneAirline = false;	// ... and only the picked one's
 	};
 
 	/** @brief A network's edge on the ground, for drawing: from its from node to its to node. */
 	struct GroundLine
 	{
 		std::vector<Point3> points;
+	};
+
+	/** @brief A ramp start for airplanes, for drawing. */
+	struct RampMark
+	{
+		uint32_t startup = 0;				// AptAirport::startups
+		Point3 position;
+		std::vector<std::string> airlines;	// Lowercase codes
+		std::string label;					// "UAL ASA +3", "" without airlines
 	};
 
 	/** @brief A taxi route to try out. */
@@ -80,7 +92,8 @@ namespace SceneryEditorX::EditorTraffic
 
 	/**
 	 * @brief Reads the command line (capture aids): --traffic-overlay <0|1> shows the overlay; once the airport is open,
-	 * --traffic-problem <n> picks a problem and --traffic-route <ramp start>,<runway end>[,in] tries a route.
+	 * --traffic-problem <n> picks a problem, --traffic-route <ramp start>,<runway end>[,in] tries a route and
+	 * --traffic-airline <airline|all> colors by airline and shows that one alone.
 	 */
 	void Init();
 
@@ -112,6 +125,32 @@ namespace SceneryEditorX::EditorTraffic
 
 	/** @brief The picked problem's place, for Frame Selection (F), until something else is selected in the scene. */
 	bool GetFrameBox(ViewFraming::Box &box);
+
+	/** @brief The airlines of the open airport's ramp starts, the one with the most of them first. */
+	const std::vector<XPlane::AirportAirline> &GetAirlines();
+
+	/** @brief A small number of its own for an airline, which it keeps while the airport is open: its color. */
+	size_t GetAirlineNumber(const std::string &code);
+
+	const std::vector<RampMark> &GetRampMarks();
+
+	/** @brief The airline picked in the list, "" for none. */
+	const std::string &GetSelectedAirline();
+	void SelectAirline(const std::string &code);
+
+	/** @brief The one airline the viewport shows, "" for all. */
+	const std::string &GetShownAirline();
+
+	/** @brief True once after the command line turned the airline view on: the panel shows its Airlines tab. */
+	bool TakeStartupAirlines();
+
+	/** @brief Moves the camera to the picked airline's ramp starts. */
+	void FrameAirline();
+
+	/** @brief The airlines whose traffic was changed from what their ramp starts give them, for the run and the checks. */
+	const std::vector<XPlane::AirlineTraffic> &GetAirlineTraffic();
+	XPlane::AirlineTraffic GetAirlineTraffic(const std::string &code);
+	void SetAirlineTraffic(const XPlane::AirlineTraffic &traffic);
 
 	const RouteTest &GetRouteTest();
 	void SetRouteTest(const RouteTest &test);

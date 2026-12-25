@@ -697,6 +697,16 @@ namespace SceneryEditorX
 					case AirportElementKind::Startup:
 					{
 						if (index >= airport.startups.size()) { stale("startup location"); break; }
+						// As it was when no field was active: text fields write to it as you type
+						static std::string s_Airport;
+						static uint32_t s_Index = 0;
+						static AirportEdit::Snapshot s_Before;
+						if (s_Airport != airport.id || s_Index != index)
+						{
+							s_Airport = airport.id;
+							s_Index = index;
+							s_Before = AirportEdit::Capture(airport, kind, index);
+						}
 						AptStartup &startup = airport.startups[index];
 						geometry |= PropertyText("Name", startup.name);
 						moved |= PropertyPosition(startup.latitude, startup.longitude);
@@ -712,6 +722,17 @@ namespace SceneryEditorX
 							geometry |= PropertyText("Airlines", startup.airlines);
 							EditorUI::ItemTooltip("Space separated ICAO airline codes (asa dlh ...)");
 						}
+						// What was typed may be what it was
+						if (const AptStartup *before = std::get_if<AptStartup>(&s_Before); before && *before == startup)
+							geometry = moved = false;
+						if (geometry || moved)
+						{
+							EditChanges::ChangeSet changes = EditChanges::Begin();
+							changes.rows.push_back({ kind, index, s_Before, AirportEdit::Capture(airport, kind, index), geometry });
+							EditChanges::Record("Edit ramp start", std::move(changes));
+						}
+						if (geometry || moved || !ImGui::IsAnyItemActive())
+							s_Before = AirportEdit::Capture(airport, kind, index);
 						break;
 					}
 					case AirportElementKind::LegacyStartup:
@@ -813,28 +834,7 @@ namespace SceneryEditorX
 				ImGui::SameLine();
 				if (ImGui::Button(EditorUI::IconLabel(SEDX_ICON_TRASH, "Delete").c_str()))
 				{
-					const auto erase = [index](auto &list) { if (index < list.size()) list.erase(list.begin() + index); };
-					switch (kind)
-					{
-						case AirportElementKind::Runway:			erase(airport.runways); break;
-						case AirportElementKind::WaterRunway:		erase(airport.waterRunways); break;
-						case AirportElementKind::Helipad:			erase(airport.helipads); break;
-						case AirportElementKind::Pavement:			erase(airport.pavements); break;
-						case AirportElementKind::LinearFeature:		erase(airport.linearFeatures); break;
-						case AirportElementKind::Boundary:			erase(airport.boundaries); break;
-						case AirportElementKind::Viewpoint:			airport.viewpoint.reset(); break;
-						case AirportElementKind::Beacon:			airport.beacon.reset(); break;
-						case AirportElementKind::Windsock:			erase(airport.windsocks); break;
-						case AirportElementKind::Sign:				erase(airport.signs); break;
-						case AirportElementKind::LightFixture:		erase(airport.lightFixtures); break;
-						case AirportElementKind::Startup:			erase(airport.startups); break;
-						case AirportElementKind::LegacyStartup:		erase(airport.legacyStartups); break;
-						case AirportElementKind::TruckParking:		erase(airport.truckParkings); break;
-						case AirportElementKind::TruckDestination:	erase(airport.truckDestinations); break;
-						case AirportElementKind::Jetway:			erase(airport.jetways); break;
-						default: break;
-					}
-					EditorAirports::MarkEdited(true);
+					EditorTools::DeleteRow(context, kind, index);
 					if (context)
 						context->selectedEntity = rootId;
 					return;

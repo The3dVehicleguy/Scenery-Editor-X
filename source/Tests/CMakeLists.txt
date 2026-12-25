@@ -360,6 +360,7 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/SignKitTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TaxiGraphTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TrafficCheckTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/AirlineTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TrafficPathTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TrafficSimTests.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/environment/brdf_lut.cpp
@@ -392,6 +393,7 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain_mesh.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_taxi_graph.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_airlines.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_flow.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_path.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_sim.cpp

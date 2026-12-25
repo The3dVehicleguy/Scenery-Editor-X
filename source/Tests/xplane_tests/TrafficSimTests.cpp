@@ -65,6 +65,7 @@ namespace
 		scenario.weather.windSpeedKnots = 10;
 		scenario.arrivalsPerHour = arrivals;
 		scenario.departuresPerHour = departures;
+		scenario.parkedShare = 0;				// Nobody but those these tests ask for
 		return scenario;
 	}
 
@@ -146,6 +147,12 @@ TEST_CASE("Aircraft are shown by the library objects of their size and operation
 	// Without an operation, the small ones are private
 	CHECK(GetAircraftObjects({ AircraftKind::Turboprop, 1 }, "none").front() == "lib/airport/aircraft/general_aviation/turboprop_b.obj");
 	CHECK(GetAircraftObjects({ AircraftKind::Jet, 2 }, "none").front() == "lib/airport/aircraft/airliners/jet_c.obj");
+	// An airline's livery first, whatever it flies there, then any of the size
+	const std::vector<std::string> united = GetAircraftObjects({ AircraftKind::Jet, 2 }, "cargo", "ual");
+	REQUIRE(united.size() > 3);
+	CHECK(united[0] == "lib/airport/aircraft/cargo/jet_c_ual.obj");
+	CHECK(std::ranges::find(united, "lib/airport/aircraft/airliners/jet_c_ual.obj") < std::ranges::find(united, "lib/airport/aircraft/cargo/jet_c.obj"));
+	CHECK(std::ranges::find(united, "lib/airport/aircraft/airliners/jet_c.obj") != united.end());
 	// Any operation's will do before none
 	const std::vector<std::string> props = GetAircraftObjects({ AircraftKind::Prop, 0 }, "airline");
 	CHECK(std::ranges::find(props, "lib/airport/aircraft/general_aviation/prop_a.obj") != props.end());

@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #pragma once
+#include "xp_airlines.h"
 #include "xp_taxi_graph.h"
 #include "xp_traffic_flow.h"
 #include "xp_traffic_path.h"
@@ -81,6 +82,7 @@ namespace SceneryEditorX::XPlane
 	{
 		AircraftType type;
 		std::string operation;
+		std::string airline;			// Its livery, "" for any
 
 		bool operator==(const AircraftUse &) const = default;
 	};
@@ -98,16 +100,28 @@ namespace SceneryEditorX::XPlane
 	const std::vector<AircraftType> &GetTrafficAircraftTypes();
 	AircraftShape GetAircraftShape(const AircraftType &type);
 
+	/** @brief True when a ramp start takes an aircraft: its size and its kind. */
+	bool TakesAircraft(const AptStartup &startup, const AircraftType &type);
+
 	/**
 	 * @brief The X-Plane library objects that show an aircraft, the best one first ("lib/airport/aircraft/airliners/jet_c.obj").
 	 * @param operation The ramp start's operation type ("airline", "general_aviation", ...).
+	 * @param airline Its livery comes before any other: "ual" for "lib/airport/aircraft/airliners/jet_c_ual.obj". Few have one of every size.
 	 */
-	std::vector<std::string> GetAircraftObjects(const AircraftType &type, std::string_view operation);
+	std::vector<std::string> GetAircraftObjects(const AircraftType &type, std::string_view operation, std::string_view airline = {});
 
 	// -------------------------------------------------------
 
 	/** @brief The flow in the weather's rules, rather than one asked for. */
 	inline constexpr int AUTOMATIC_FLOW = -2;
+
+	/** @brief Where an arrival parks when none of the ramp starts that list its airline is free. X-Plane doesn't document what it does. */
+	enum class RampOverflow : uint8_t
+	{
+		Wait,				// It waits for one
+		Unlisted,			// A ramp start without airlines, else it waits
+		Any					// One without airlines, else another airline's, else it waits
+	};
 
 	/** @brief What a run is made from, next to the airport. */
 	struct TrafficScenario
@@ -118,6 +132,9 @@ namespace SceneryEditorX::XPlane
 		int departuresPerHour = 20;
 		std::array<int, WIDTH_CLASS_COUNT> sizeShares = { 100, 100, 100, 100, 100, 100 };	// Percent of the share the ramp starts give each size
 		uint32_t seed = 42;
+		int parkedShare = 50;				// Percent of the ramp starts with an aircraft on them at the start
+		RampOverflow overflow = RampOverflow::Unlisted;
+		std::vector<AirlineTraffic> airlines;	// Those that don't fly as often or what the ramp starts make of them
 
 		bool operator==(const TrafficScenario &) const = default;
 	};
@@ -157,6 +174,14 @@ namespace SceneryEditorX::XPlane
 		Route				// No taxi route gets it there
 	};
 
+	/** @brief Whose ramp start an aircraft has. */
+	enum class RampChoice : uint8_t
+	{
+		Own,				// It lists the aircraft's airline, or neither has one
+		Unlisted,			// It is for no airline
+		Other				// It is for other airlines
+	};
+
 	struct TrafficPlan;		// Where an aircraft goes: xp_traffic_sim.cpp
 
 	/** @brief A runway an aircraft may be on, until its tail is past a place on its path. */
@@ -173,6 +198,7 @@ namespace SceneryEditorX::XPlane
 		uint32_t id = 0;					// From 1, never used twice in a run
 		AircraftType type;
 		std::string operation;				// Its ramp start's operation type
+		std::string airline;				// Lowercase ICAO code, "" for none
 		bool departing = false;				// Leaving, or getting ready to; an arrival that parked may leave again
 		TrafficPhase phase = TrafficPhase::Parked;
 		int rampStart = -1;					// AptAirport::startups: where it is parked, came from or goes, -1 for none yet
@@ -192,6 +218,10 @@ namespace SceneryEditorX::XPlane
 		int64_t speed = 0;					// Millimeters per second
 		uint64_t nextStep = 0;				// Parked: when it leaves; standing still for a time: when it goes on
 		bool holdsRampStart = false;
+		bool fromStart = false;				// It has been parked there since the run began, with or without a way out
+		RampChoice choice = RampChoice::Own;
+		bool noneFits = false;				// None of its airline's ramp starts takes it, free or not
+		bool ranOut = false;				// All of its airline's that do were taken when it came
 
 		// What it has of the taxi routes, as counts of the plan's steps
 		uint32_t claimed = 0;				// Lines no one else may come along the other way
@@ -219,6 +249,38 @@ namespace SceneryEditorX::XPlane
 		uint32_t goArounds = 0;
 	};
 
+	/** @brief An airline in a run. */
+	struct TrafficAirline
+	{
+		std::string code;
+		double share = 0.0;					// Of all arrivals, percent
+		uint32_t rampStarts = 0;			// That list it
+		uint32_t occupied = 0;				// ... with an aircraft on them or on its way there, anyone's
+		uint32_t arrived = 0;
+		uint32_t departed = 0;
+		uint32_t elsewhere = 0;				// Of the arrived, those at a ramp start that doesn't list it
+		uint32_t ranOut = 0;				// Arrivals that found all its ramp starts that take them occupied
+		uint32_t looked = 0;				// Arrivals that looked for a ramp start
+		uint64_t waitedSteps = 0;			// ... and waited for one, all together
+	};
+
+	/** @brief An arrival that parked at a ramp start that isn't for its airline, or for airlines when it has none. */
+	struct TrafficDiversion
+	{
+		uint64_t step = 0;
+		uint32_t aircraft = 0;
+		std::string airline;
+		AircraftType type;
+		std::string rampStart;				// Its name
+		Point2 position;					// Local meters
+		RampChoice choice = RampChoice::Unlisted;
+		bool noneFits = false;				// Its airline has no ramp start for it; else they were all taken
+	};
+
+	/** @brief Its airline's code in capitals and a number: "UAL184", "" without an airline. No two aircraft of a run have the same. */
+	std::string GetCallsign(std::string_view airline, uint32_t id);
+	inline std::string GetCallsign(const TrafficAircraft &aircraft) { return GetCallsign(aircraft.airline, aircraft.id); }
+
 	/** @brief Aircraft that blocked each other until one was let by, which it couldn't be at the real place. */
 	struct TrafficJam
 	{
@@ -226,6 +288,8 @@ namespace SceneryEditorX::XPlane
 		Point2 position;					// Local meters
 		uint32_t aircraft = 0;				// The one let by
 		uint32_t other = 0;
+		std::string airline;				// Of the one let by
+		std::string otherAirline;
 	};
 
 	/**
@@ -262,6 +326,12 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] const TrafficAircraft *Find(uint32_t id) const;
 
 		[[nodiscard]] const TrafficCounts &GetCounts() const { return m_Counts; }
+
+		/** @brief The airport's airlines and what they did, the one with the most ramp starts first. */
+		[[nodiscard]] std::vector<TrafficAirline> GetAirlines() const;
+
+		/** @brief Arrivals that parked at another ramp start than their airline's so far, in order. */
+		[[nodiscard]] const std::vector<TrafficDiversion> &GetDiversions() const { return m_Diversions; }
 
 		/** @brief Where aircraft got stuck so far, in order. */
 		[[nodiscard]] const std::vector<TrafficJam> &GetJams() const { return m_Jams; }
@@ -304,6 +374,8 @@ namespace SceneryEditorX::XPlane
 		std::vector<uint64_t> m_RunwayFree;		// Per runway, the step from which the next arrival may land
 		std::vector<uint64_t> m_LastApproach;	// Per runway, the step the last one began in
 		TrafficCounts m_Counts;
+		std::vector<TrafficAirline> m_Airlines;	// What those that did something so far did, by code
+		std::vector<TrafficDiversion> m_Diversions;
 		std::vector<TrafficJam> m_Jams;
 	};
 }

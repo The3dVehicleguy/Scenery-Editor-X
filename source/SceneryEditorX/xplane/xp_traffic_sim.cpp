@@ -82,6 +82,7 @@ namespace SceneryEditorX::XPlane
 		constexpr uint64_t LINED_UP = 3 * STEPS;
 		constexpr uint64_t ENGINE_START = 40 * STEPS;
 		constexpr uint64_t TURNAROUND = 20 * 60 * STEPS;
+		constexpr uint64_t NEVER = std::numeric_limits<uint64_t>::max();
 		constexpr uint32_t PATIENCE = 60 * STEPS;				// Waiting longer, an aircraft looks for another way
 		constexpr uint32_t JAMMED = 180 * STEPS;				// Aircraft waiting for each other this long won't ever stop
 		constexpr double ON_LINE = 15.0;						// Meters: an aircraft this near a taxi line is on it
@@ -152,6 +153,24 @@ namespace SceneryEditorX::XPlane
 			return LengthOf({ p.x - v.x * part, p.z - v.z * part });
 		}
 
+		/**
+		 * @brief True when two lines cross, rather than touch or go on from each other as the wings of aircraft in a row do.
+		 * Both of the ends of each are clearly off the other: rounding, which differs between compilers, never decides.
+		 */
+		bool AreCrossing(const std::pair<Point2, Point2> &a, const std::pair<Point2, Point2> &b)
+		{
+			constexpr double CLEARLY = 0.1;		// Meters
+			const auto isBetween = [](const std::pair<Point2, Point2> &ends, const std::pair<Point2, Point2> &line)
+			{
+				const Point2 along{ line.second.x - line.first.x, line.second.z - line.first.z };
+				const double length = std::max(1e-6, LengthOf(along));
+				const auto side = [&](const Point2 &point) { return (along.x * (point.z - line.first.z) - along.z * (point.x - line.first.x)) / length; };
+				const double first = side(ends.first), second = side(ends.second);
+				return std::min(first, second) < -CLEARLY && std::max(first, second) > CLEARLY;
+			};
+			return isBetween(b, a) && isBetween(a, b);
+		}
+
 		std::optional<Point2> DirectionOf(const Point2 &from, const Point2 &to)
 		{
 			const Point2 v{ to.x - from.x, to.z - from.z };
@@ -179,6 +198,14 @@ namespace SceneryEditorX::XPlane
 				start = end + 1;
 			}
 			return false;
+		}
+
+		/** @brief The largest aircraft a ramp start takes; without a size, as large as its largest kind usually is. */
+		int GetWidthClassOf(const AptStartup &startup)
+		{
+			if (const int size = startup.hasMetadata ? GetWidthClass(startup.widthCode) : -1; size >= 0)
+				return size;
+			return HasWord(startup.aircraftTypes, "heavy") ? 4 : HasWord(startup.aircraftTypes, "jets") ? 2 : HasWord(startup.aircraftTypes, "turboprops") ? 1 : 0;
 		}
 	}
 
@@ -248,6 +275,17 @@ namespace SceneryEditorX::XPlane
 			std::string operation;
 			bool gate = false;
 			std::vector<AircraftType> types;	// What comes here: the largest that fit
+			std::vector<int> airlines;		// It lists; none: it is for any
+			std::vector<int> neighbors;			// Ramp starts an aircraft could be in the way of one here from
+		};
+
+		struct Airline
+		{
+			std::string code;
+			int share = 100;				// Percent of what its number of ramp starts gives it
+			bool hasFleet = false;			// It flies what the scenario says, else what comes to its ramp starts
+			std::vector<int> fleet;			// How many of each of TYPES
+			std::vector<int> rampStarts;
 		};
 
 		struct RunwayEnd
@@ -261,6 +299,8 @@ namespace SceneryEditorX::XPlane
 
 		TaxiGraph graph;
 		std::vector<RampStart> rampStarts;	// As AptAirport::startups
+		std::vector<Airline> airlines;		// The one with the most ramp starts first
+		std::array<int, WIDTH_CLASS_COUNT> sizeShares{};
 		std::vector<RunwayEnd> ends;
 		std::vector<std::vector<uint32_t>> conflicts;	// Per runway, itself and the ones it crosses
 		std::vector<std::vector<uint32_t>> guarded;		// Per line, the runways it needs a clearance for
@@ -271,10 +311,132 @@ namespace SceneryEditorX::XPlane
 
 		[[nodiscard]] const RunwayEnd *FindEnd(std::string_view name) const;
 
-		/** @brief True when a ramp start takes an aircraft. */
+		[[nodiscard]] static bool Takes(const RampStart &ramp, const AircraftType &type)
+		{
+			return ramp.widthClass >= type.widthClass && HasWord(ramp.kinds, TYPE_WORDS[static_cast<int>(type.kind)]);
+		}
+
+		/** @brief True when a ramp start takes an aircraft, whatever its airline. */
 		[[nodiscard]] static bool Takes(const RampStart &ramp, const TrafficAircraft &aircraft)
 		{
-			return ramp.widthClass >= aircraft.type.widthClass && ramp.operation == aircraft.operation && HasWord(ramp.kinds, TYPE_WORDS[static_cast<int>(aircraft.type.kind)]);
+			return ramp.operation == aircraft.operation && Takes(ramp, aircraft.type);
+		}
+
+		/** @brief Whose a ramp start is to an airline's aircraft, "" for one without. */
+		[[nodiscard]] RampChoice GetChoice(const RampStart &ramp, const std::string_view airline) const
+		{
+			if (ramp.airlines.empty())
+				return airline.empty() ? RampChoice::Own : RampChoice::Unlisted;
+			const bool listed = std::any_of(ramp.airlines.begin(), ramp.airlines.end(), [&](const int index) { return airlines[static_cast<size_t>(index)].code == airline; });
+			return listed ? RampChoice::Own : RampChoice::Other;
+		}
+
+		/**
+		 * @brief How often an airline's aircraft (-1: ones without an airline) come to a ramp start next to others, percent.
+		 * @param here Only what the ramp start takes counts, else all the airline flies.
+		 */
+		[[nodiscard]] int GetWeight(const RampStart &ramp, const int airline, const bool here) const
+		{
+			if (airline < 0 || !airlines[static_cast<size_t>(airline)].hasFleet)
+				return ramp.types.empty() ? 0 : sizeShares[ramp.types.front().widthClass];
+			const std::vector<int> &fleet = airlines[static_cast<size_t>(airline)].fleet;
+			int weight = 0;
+			for (size_t i = 0; i < fleet.size(); ++i)
+			{
+				if (fleet[i] > 0 && (!here || Takes(ramp, TYPES[i].type)))
+					weight = std::max(weight, sizeShares[TYPES[i].type.widthClass]);
+			}
+			return weight;
+		}
+
+		/** @brief The airlines a ramp start brings, -1 for aircraft without one; here as GetWeight(). */
+		[[nodiscard]] std::vector<int> GetComing(const RampStart &ramp, const bool here) const
+		{
+			std::vector<int> coming = ramp.airlines.empty() ? std::vector<int>{ -1 } : ramp.airlines;
+			std::erase_if(coming, [&](const int airline) { return (airline >= 0 && airlines[static_cast<size_t>(airline)].share <= 0) || GetWeight(ramp, airline, here) <= 0; });
+			return coming;
+		}
+
+		/** @brief Where traffic comes from, by how often: ramp starts and airlines, as numbers with a weight. */
+		struct Origins
+		{
+			std::vector<std::pair<int, uint64_t>> weights;				// A ramp start for aircraft without an airline, else -1 - airline
+			std::vector<std::vector<std::pair<int, uint64_t>>> own;		// Per airline, its ramp starts
+		};
+
+		/**
+		 * @brief How often traffic comes from where. Ramp starts without airlines count as often as the scenario asks for
+		 * their size. The others do together, and share that between their airlines by the number of ramp starts of each
+		 * and what the scenario makes of it.
+		 * @param usable The ramp starts that count, null for all.
+		 * @param here Only what fits a ramp start comes from it, else all its airlines fly.
+		 */
+		[[nodiscard]] Origins GetOrigins(const std::vector<bool> *usable, const bool here) const
+		{
+			Origins origins;
+			origins.own.resize(airlines.size());
+			std::vector<uint64_t> owned(airlines.size(), 0);
+			uint64_t listing = 0, listed = 0;		// Ramp starts with airlines, and the airlines on them, by their share
+			for (size_t i = 0; i < rampStarts.size(); ++i)
+			{
+				if (usable && !(*usable)[i])
+					continue;
+				const RampStart &ramp = rampStarts[i];
+				uint64_t share = static_cast<uint64_t>(std::max(0, GetWeight(ramp, -1, true)));
+				for (const int airline : ramp.airlines)		// One may fly smaller aircraft than those it is made for
+					share = std::max(share, static_cast<uint64_t>(std::max(0, GetWeight(ramp, airline, here))));
+				if (ramp.airlines.empty())
+				{
+					if (share > 0)
+						origins.weights.emplace_back(static_cast<int>(i), share);
+					continue;
+				}
+				listing += share;
+				for (const int airline : ramp.airlines)
+				{
+					const uint64_t weight = static_cast<uint64_t>(std::max(0, GetWeight(ramp, airline, here)));
+					listed += share;
+					owned[static_cast<size_t>(airline)] += weight;
+					origins.own[static_cast<size_t>(airline)].emplace_back(static_cast<int>(i), weight);
+				}
+			}
+			if (listed > 0)
+			{
+				for (auto &[index, weight] : origins.weights)
+					weight *= listed * 100;
+				for (size_t i = 0; i < airlines.size(); ++i)
+				{
+					if (const uint64_t weight = owned[i] * static_cast<uint64_t>(airlines[i].share) * listing; weight > 0)
+						origins.weights.emplace_back(-1 - static_cast<int>(i), weight);
+				}
+			}
+			return origins;
+		}
+
+		/**
+		 * @brief True when aircraft at two ramp starts would touch: the lines of one's body or wings cross the other's, or
+		 * one's nose or tail ends at the other's body, as back to back on one line.
+		 */
+		[[nodiscard]] static bool AreTouching(const RampStart &a, const AircraftType &typeA, const RampStart &b, const AircraftType &typeB)
+		{
+			const auto getLines = [](const RampStart &ramp, const AircraftType &type)
+			{
+				const AircraftShape &shape = DataOf(type).shape;
+				const Point2 ahead = HeadingVector(ramp.heading), right{ -ahead.z, ahead.x };
+				const Point2 wings = Along(ramp.position, ahead, shape.nose - shape.length / 2.0);
+				return std::pair(std::pair(Along(ramp.position, ahead, shape.nose), Along(ramp.position, ahead, shape.nose - shape.length)),
+					std::pair(Along(wings, right, shape.wingspan / 2.0), Along(wings, right, -shape.wingspan / 2.0)));
+			};
+			const auto [bodyA, wingsA] = getLines(a, typeA);
+			const auto [bodyB, wingsB] = getLines(b, typeB);
+			constexpr double AT_BODY = 2.0;		// Meters, about half a body's width
+			const auto endsAt = [](const std::pair<Point2, Point2> &body, const std::pair<Point2, Point2> &other)
+			{
+				return std::min(GetDistance(body.first, other.first, other.second), GetDistance(body.second, other.first, other.second)) < AT_BODY;
+			};
+			if (endsAt(bodyA, bodyB) || endsAt(bodyB, bodyA))
+				return true;
+			return AreCrossing(bodyA, bodyB) || AreCrossing(bodyA, wingsB) || AreCrossing(wingsA, bodyB) || AreCrossing(wingsA, wingsB);
 		}
 	};
 
@@ -296,7 +458,7 @@ namespace SceneryEditorX::XPlane
 	};
 
 	TrafficSimulation::Field::Field(const AptAirport &airport, const GeoProjection &projection, const TrafficScenario &scenario) :
-		graph(airport, projection, TrafficNetwork::Aircraft)
+		graph(airport, projection, TrafficNetwork::Aircraft), sizeShares(scenario.sizeShares)
 	{
 		for (const AptStartup &startup : airport.startups)
 		{
@@ -307,9 +469,7 @@ namespace SceneryEditorX::XPlane
 			ramp.kinds = startup.aircraftTypes;
 			ramp.operation = startup.hasMetadata ? startup.operationType : "none";
 			ramp.gate = startup.type == "gate";
-			ramp.widthClass = startup.hasMetadata ? GetWidthClass(startup.widthCode) : -1;
-			if (ramp.widthClass < 0)		// Without a size, as large as its largest kind usually is
-				ramp.widthClass = HasWord(ramp.kinds, "heavy") ? 4 : HasWord(ramp.kinds, "jets") ? 2 : HasWord(ramp.kinds, "turboprops") ? 1 : 0;
+			ramp.widthClass = GetWidthClassOf(startup);
 			for (const TypeData &data : TYPES)
 			{
 				const bool fits = data.type.widthClass <= ramp.widthClass && HasWord(ramp.kinds, TYPE_WORDS[static_cast<int>(data.type.kind)]);
@@ -317,6 +477,31 @@ namespace SceneryEditorX::XPlane
 				if (fits && (!military || ramp.operation == "military") && (ramp.types.empty() || ramp.types.front().widthClass == data.type.widthClass))
 					ramp.types.push_back(data.type);
 			}
+		}
+		constexpr double FARTHEST_TOUCH = 142.0;	// Meters between the ramp starts of the largest aircraft tail to tail: twice the 69.3 behind the nose wheel, and some room
+		for (size_t i = 0; i < rampStarts.size(); ++i)
+		{
+			for (size_t j = 0; j < rampStarts.size(); ++j)
+			{
+				const Point2 &a = rampStarts[i].position, &b = rampStarts[j].position;
+				if (i != j && LengthOf({ a.x - b.x, a.z - b.z }) < FARTHEST_TOUCH)
+					rampStarts[i].neighbors.push_back(static_cast<int>(j));
+			}
+		}
+		for (const AirportAirline &listed : XPlane::GetAirlines(airport))
+		{
+			Airline &airline = airlines.emplace_back();
+			airline.code = listed.code;
+			airline.rampStarts.assign(listed.rampStarts.begin(), listed.rampStarts.end());
+			for (const int ramp : airline.rampStarts)
+				rampStarts[static_cast<size_t>(ramp)].airlines.push_back(static_cast<int>(airlines.size()) - 1);
+			const auto changed = std::find_if(scenario.airlines.begin(), scenario.airlines.end(), [&](const AirlineTraffic &other) { return other.code == listed.code; });
+			if (changed == scenario.airlines.end())
+				continue;
+			airline.share = std::clamp(changed->share, 0, 1000);
+			airline.hasFleet = !changed->fleet.empty();
+			airline.fleet = changed->fleet;
+			airline.fleet.resize(std::size(TYPES), 0);
 		}
 
 		const std::vector<TaxiGraphRunway> &runways = graph.GetRunways();
@@ -1412,7 +1597,7 @@ namespace SceneryEditorX::XPlane
 			if (!next || next->id != aircraft.id)
 				return;
 			aircraft.passing = aircraft.waitsFor;
-			run.m_Jams.push_back({ run.m_Step, run.GetPose(aircraft).position, aircraft.id, aircraft.passing });
+			run.m_Jams.push_back({ run.m_Step, run.GetPose(aircraft).position, aircraft.id, aircraft.passing, aircraft.airline, run.Find(aircraft.passing)->airline });
 		}
 
 		/** @brief How far an aircraft may go on for now: the lines, nodes, runways and aircraft ahead. */
@@ -1507,38 +1692,106 @@ namespace SceneryEditorX::XPlane
 
 		// ---- Coming and going ----
 
-		[[nodiscard]] bool IsFree(const int rampStart) const
+		/** @brief Who has each ramp start, as an index into the run's aircraft, -1 for a free one. */
+		[[nodiscard]] std::vector<int> GetHolders() const
 		{
-			return std::none_of(run.m_Aircraft.begin(), run.m_Aircraft.end(), [&](const TrafficAircraft &aircraft) { return aircraft.holdsRampStart && aircraft.rampStart == rampStart; });
-		}
-
-		/** @brief A ramp start picked by chance, as often as the scenario asks for its size; -1 without one. */
-		int PickRampStart(const bool onlyFree)
-		{
-			std::vector<std::pair<int, uint64_t>> shares;
-			uint64_t sum = 0;
-			for (size_t i = 0; i < field.rampStarts.size(); ++i)
+			std::vector<int> holders(field.rampStarts.size(), -1);
+			for (size_t i = 0; i < run.m_Aircraft.size(); ++i)
 			{
-				const Field::RampStart &ramp = field.rampStarts[i];
-				const int share = ramp.types.empty() ? 0 : run.m_Scenario.sizeShares[ramp.types.front().widthClass];
-				if (share <= 0 || (onlyFree && !IsFree(static_cast<int>(i))))
-					continue;
-				sum += static_cast<uint64_t>(share);
-				shares.emplace_back(static_cast<int>(i), sum);
+				if (run.m_Aircraft[i].holdsRampStart && run.m_Aircraft[i].rampStart >= 0)
+					holders[static_cast<size_t>(run.m_Aircraft[i].rampStart)] = static_cast<int>(i);
 			}
-			if (sum == 0)
-				return -1;
-			const uint64_t pick = Random(sum);
-			return std::find_if(shares.begin(), shares.end(), [&](const auto &share) { return pick < share.second; })->first;
+			return holders;
 		}
 
-		TrafficAircraft &AddAircraft(const int rampStart)
+		/** @brief True when nobody has a ramp start, or one so near that an aircraft of a type has no room there. */
+		[[nodiscard]] bool IsFree(const int rampStart, const AircraftType &type, const std::vector<int> &holders) const
 		{
 			const Field::RampStart &ramp = field.rampStarts[static_cast<size_t>(rampStart)];
+			return holders[static_cast<size_t>(rampStart)] < 0 && std::none_of(ramp.neighbors.begin(), ramp.neighbors.end(), [&](const int other)
+			{
+				const int holder = holders[static_cast<size_t>(other)];
+				return holder >= 0 && Field::AreTouching(ramp, type, field.rampStarts[static_cast<size_t>(other)], run.m_Aircraft[static_cast<size_t>(holder)].type);
+			});
+		}
+
+		/** @brief Picks one of some numbers by chance, as often as its weight asks for; -1 when they are all 0. */
+		int PickByWeight(const std::vector<std::pair<int, uint64_t>> &weights)
+		{
+			uint64_t sum = 0;
+			for (const auto &[number, weight] : weights)
+				sum += weight;
+			if (sum == 0)
+				return -1;
+			uint64_t pick = Random(sum);
+			for (const auto &[number, weight] : weights)
+			{
+				if (pick < weight)
+					return number;
+				pick -= weight;
+			}
+			return -1;
+		}
+
+		/** @brief The ramp start an aircraft comes from, or would like to go to, and its airline (-1 for none). */
+		struct Origin
+		{
+			int rampStart = -1;				// -1: there is no traffic
+			int airline = -1;
+		};
+
+		/** @brief Picks where an aircraft comes from by chance, from a free ramp start or any. */
+		Origin PickOrigin(const bool onlyFree)
+		{
+			std::vector<bool> usable(field.rampStarts.size(), true);
+			if (onlyFree)
+			{
+				const std::vector<int> holders = GetHolders();
+				for (size_t i = 0; i < usable.size(); ++i)
+					usable[i] = !field.rampStarts[i].types.empty() && IsFree(static_cast<int>(i), field.rampStarts[i].types.front(), holders);
+			}
+			const Field::Origins origins = field.GetOrigins(&usable, onlyFree);
+			if (origins.weights.empty())
+				return {};
+			const int picked = PickByWeight(origins.weights);
+			return picked >= 0 ? Origin{ picked, -1 } : Origin{ PickByWeight(origins.own[static_cast<size_t>(-1 - picked)]), -1 - picked };
+		}
+
+		/** @brief One of the types an airline flies by chance, here only one that a ramp start takes. */
+		AircraftType PickType(const Field::RampStart &ramp, const int airline, const bool here)
+		{
+			if (airline < 0 || !field.airlines[static_cast<size_t>(airline)].hasFleet)
+				return ramp.types[Random(ramp.types.size())];
+			const std::vector<int> &fleet = field.airlines[static_cast<size_t>(airline)].fleet;
+			std::vector<std::pair<int, uint64_t>> weights;
+			for (size_t i = 0; i < std::size(TYPES); ++i)
+			{
+				const int64_t weight = static_cast<int64_t>(fleet[i]) * field.sizeShares[TYPES[i].type.widthClass];
+				if (weight > 0 && (!here || Field::Takes(ramp, TYPES[i].type)))
+					weights.emplace_back(static_cast<int>(i), static_cast<uint64_t>(weight));
+			}
+			return TYPES[std::max(0, PickByWeight(weights))].type;
+		}
+
+		/** @param here It starts at the ramp start, else it will look for one. */
+		TrafficAircraft &AddAircraft(const Origin &origin, const bool here)
+		{
+			const Field::RampStart *ramp = &field.rampStarts[static_cast<size_t>(origin.rampStart)];
 			TrafficAircraft &aircraft = run.m_Aircraft.emplace_back();
 			aircraft.id = ++run.m_LastId;
-			aircraft.type = ramp.types[Random(ramp.types.size())];
-			aircraft.operation = ramp.operation;
+			aircraft.type = PickType(*ramp, origin.airline, here);
+			if (origin.airline >= 0)
+			{
+				const Field::Airline &airline = field.airlines[static_cast<size_t>(origin.airline)];
+				aircraft.airline = airline.code;
+				// Passengers and cargo of one airline go to different ramp starts
+				for (size_t i = 0; i < airline.rampStarts.size() && !Field::Takes(*ramp, aircraft.type); ++i)
+				{
+					if (const Field::RampStart &other = field.rampStarts[static_cast<size_t>(airline.rampStarts[i])]; Field::Takes(other, aircraft.type))
+						ramp = &other;
+				}
+			}
+			aircraft.operation = ramp->operation;
 			aircraft.onCourse = static_cast<int>(Random(360));
 			bodies.emplace_back();
 			return aircraft;
@@ -1567,15 +1820,68 @@ namespace SceneryEditorX::XPlane
 			aircraft.clearances.clear();
 		}
 
+		/** @brief What an airline did so far. */
+		[[nodiscard]] TrafficAirline &CountsOf(const std::string &code) const
+		{
+			const auto found = std::lower_bound(run.m_Airlines.begin(), run.m_Airlines.end(), code, [](const TrafficAirline &airline, const std::string &other) { return airline.code < other; });
+			if (found != run.m_Airlines.end() && found->code == code)
+				return *found;
+			TrafficAirline airline;
+			airline.code = code;
+			return *run.m_Airlines.insert(found, std::move(airline));
+		}
+
+		/** @brief Puts aircraft on the share of the ramp starts the scenario asks for, where there is room for them. */
+		void Populate()
+		{
+			std::vector<int> rampStarts;
+			for (size_t i = 0; i < field.rampStarts.size(); ++i)
+			{
+				if (!field.GetComing(field.rampStarts[i], true).empty())
+					rampStarts.push_back(static_cast<int>(i));
+			}
+			size_t left = (rampStarts.size() * static_cast<size_t>(std::clamp(run.m_Scenario.parkedShare, 0, 100)) + 50) / 100;
+			std::vector<int> holders = GetHolders();
+			for (size_t i = 0; i < rampStarts.size() && left > 0; ++i)
+			{
+				std::swap(rampStarts[i], rampStarts[i + Random(rampStarts.size() - i)]);
+				const Field::RampStart &ramp = field.rampStarts[static_cast<size_t>(rampStarts[i])];
+				std::vector<std::pair<int, uint64_t>> airlines;
+				for (const int airline : field.GetComing(ramp, true))
+					airlines.emplace_back(airline, airline < 0 ? 1 : static_cast<uint64_t>(field.airlines[static_cast<size_t>(airline)].share));
+				TrafficAircraft &aircraft = AddAircraft({ rampStarts[i], PickByWeight(airlines) }, true);
+				if (!IsFree(rampStarts[i], aircraft.type, holders))
+				{
+					RemoveLast();
+					continue;
+				}
+				aircraft.phase = TrafficPhase::Parked;
+				aircraft.rampStart = rampStarts[i];
+				aircraft.holdsRampStart = aircraft.fromStart = true;
+				aircraft.nextStep = Random(TURNAROUND);
+				holders[static_cast<size_t>(rampStarts[i])] = static_cast<int>(run.m_Aircraft.size()) - 1;
+				--left;
+			}
+		}
+
+		/** @brief Takes the aircraft added last back. */
+		void RemoveLast()
+		{
+			run.m_Aircraft.pop_back();
+			bodies.pop_back();
+			--run.m_LastId;
+		}
+
 		void SpawnDeparture()
 		{
-			// One that is ready to leave again, else a new one, else the one that is ready next
-			const auto pickParked = [&](const bool ready)
+			// One that is ready to leave, else the next one of those there from the start, else a new one, else the one that is ready next
+			const auto pickParked = [&](const bool ready, const bool fromStart = false)
 			{
 				TrafficAircraft *picked = nullptr;
 				for (TrafficAircraft &aircraft : run.m_Aircraft)
 				{
-					if (aircraft.phase == TrafficPhase::Parked && !aircraft.departing && (!ready || aircraft.nextStep <= run.m_Step) && (!picked || aircraft.nextStep < picked->nextStep))
+					if (aircraft.phase == TrafficPhase::Parked && !aircraft.departing && aircraft.nextStep != NEVER && (!ready || aircraft.nextStep <= run.m_Step) &&
+						(!fromStart || aircraft.fromStart) && (!picked || aircraft.nextStep < picked->nextStep))
 						picked = &aircraft;
 				}
 				return picked;
@@ -1583,27 +1889,30 @@ namespace SceneryEditorX::XPlane
 			const auto leave = [&](TrafficAircraft &aircraft)
 			{
 				aircraft.departing = true;
+				aircraft.fromStart = false;
 				aircraft.onCourse = static_cast<int>(Random(360));
 				aircraft.nextStep = run.m_Step + (15 + Random(30)) * STEPS;
 			};
-			if (TrafficAircraft *ready = pickParked(true))
-				return leave(*ready);
+			while (TrafficAircraft *parked = pickParked(true) ? pickParked(true) : pickParked(false, true))
+			{
+				if (!parked->fromStart || FindPlan(*parked, true))
+					return leave(*parked);
+				parked->nextStep = NEVER;		// It was put where it has no way out from: the checks say why
+			}
 			for (int attempt = 0; attempt < 6; ++attempt)
 			{
-				const int rampStart = PickRampStart(true);
-				if (rampStart < 0)
+				const Origin origin = PickOrigin(true);
+				if (origin.rampStart < 0)
 					break;
-				TrafficAircraft &aircraft = AddAircraft(rampStart);
+				TrafficAircraft &aircraft = AddAircraft(origin, true);
 				aircraft.phase = TrafficPhase::Parked;
-				aircraft.rampStart = rampStart;
-				if (FindPlan(aircraft, true))
+				aircraft.rampStart = origin.rampStart;
+				if (IsFree(origin.rampStart, aircraft.type, GetHolders()) && FindPlan(aircraft, true))		// The ramp start was free for its largest aircraft
 				{
 					aircraft.holdsRampStart = true;
 					return leave(aircraft);
 				}
-				run.m_Aircraft.pop_back();		// The checks say why it has no way out
-				bodies.pop_back();
-				--run.m_LastId;
+				RemoveLast();		// The checks say why one has no way out
 			}
 			if (TrafficAircraft *next = pickParked(false))
 				return leave(*next);
@@ -1612,34 +1921,69 @@ namespace SceneryEditorX::XPlane
 
 		void SpawnArrival()
 		{
-			const int like = PickRampStart(false);
-			if (like < 0)
+			const Origin like = PickOrigin(false);
+			if (like.rampStart < 0)
 				return;
-			TrafficAircraft &aircraft = AddAircraft(like);
+			TrafficAircraft &aircraft = AddAircraft(like, false);
 			aircraft.phase = TrafficPhase::Holding;
+			if (!aircraft.airline.empty())
+				++CountsOf(aircraft.airline).looked;
 		}
 
-		/** @brief Gives an arrival a free ramp start that takes it, the tightest fit. */
+		/** @brief Gives an arrival a free ramp start that takes it: its airline's, else one the scenario lets it have, and of those the tightest fit. */
 		bool FindRampStart(TrafficAircraft &aircraft)
 		{
+			const std::vector<int> holders = GetHolders();
 			std::vector<int> fitting;
-			int least = WIDTH_CLASS_COUNT;
+			std::pair best(RampChoice::Other, WIDTH_CLASS_COUNT);
+			bool ownTakes = false, ownFree = false;
 			for (size_t i = 0; i < field.rampStarts.size(); ++i)
 			{
 				const Field::RampStart &ramp = field.rampStarts[i];
-				const int room = ramp.widthClass - aircraft.type.widthClass;
-				if (room > least || !Field::Takes(ramp, aircraft) || !IsFree(static_cast<int>(i)))
+				if (!Field::Takes(ramp, aircraft))
 					continue;
-				if (room < least)
+				const std::pair fit(field.GetChoice(ramp, aircraft.airline), ramp.widthClass - aircraft.type.widthClass);
+				ownTakes = ownTakes || fit.first == RampChoice::Own;
+				const RampOverflow overflow = run.m_Scenario.overflow;
+				const bool allowed = fit.first == RampChoice::Own || overflow == RampOverflow::Any || (fit.first == RampChoice::Unlisted && overflow == RampOverflow::Unlisted);
+				if (!allowed || fit > best || !IsFree(static_cast<int>(i), aircraft.type, holders))
+					continue;
+				ownFree = ownFree || fit.first == RampChoice::Own;
+				if (fit < best)
 					fitting.clear();
-				least = room;
+				best = fit;
 				fitting.push_back(static_cast<int>(i));
+			}
+			if (ownTakes && !ownFree && !aircraft.ranOut && !aircraft.airline.empty())
+			{
+				aircraft.ranOut = true;
+				++CountsOf(aircraft.airline).ranOut;
 			}
 			if (fitting.empty())
 				return false;
 			aircraft.rampStart = fitting[Random(fitting.size())];
 			aircraft.holdsRampStart = true;
+			aircraft.choice = best.first;
+			aircraft.noneFits = !ownTakes;
 			return true;
+		}
+
+		/** @brief Counts an arrival that parked. */
+		void CountArrival(const TrafficAircraft &aircraft)
+		{
+			++run.m_Counts.arrived;
+			const bool elsewhere = aircraft.choice != RampChoice::Own;
+			if (!aircraft.airline.empty())
+			{
+				TrafficAirline &airline = CountsOf(aircraft.airline);
+				++airline.arrived;
+				airline.elsewhere += elsewhere ? 1 : 0;
+			}
+			if (!elsewhere)
+				return;
+			const Field::RampStart &ramp = field.rampStarts[static_cast<size_t>(aircraft.rampStart)];
+			run.m_Diversions.push_back({ run.m_Step, aircraft.id, aircraft.airline, aircraft.type, ramp.name.empty() ? "#" + std::to_string(aircraft.rampStart + 1) : ramp.name,
+				ramp.position, aircraft.choice, aircraft.noneFits });
 		}
 
 		/** @brief Brings a waiting arrival onto its final approach when there is a ramp start, a way there and room for it. */
@@ -1649,7 +1993,11 @@ namespace SceneryEditorX::XPlane
 			if ((run.m_Step + aircraft.id) % STEPS != 0 || run.m_Step < aircraft.nextStep)
 				return;
 			if (!aircraft.holdsRampStart && !FindRampStart(aircraft))
+			{
+				if (!aircraft.airline.empty())
+					CountsOf(aircraft.airline).waitedSteps += STEPS;
 				return Wait(aircraft, TrafficWait::RampStart);
+			}
 			if (!aircraft.plan || aircraft.waitedSteps % PATIENCE < STEPS)
 			{
 				if (!FindPlan(aircraft, false))
@@ -2183,6 +2531,8 @@ namespace SceneryEditorX::XPlane
 				if (aircraft.phase == TrafficPhase::Parked || aircraft.phase == TrafficPhase::Holding)
 				{
 					SetPlan(aircraft, nullptr);		// It finds one when it goes
+					if (aircraft.phase == TrafficPhase::Parked && aircraft.nextStep == NEVER)
+						aircraft.nextStep = run.m_Step;		// There may be a way out now
 					continue;
 				}
 				if (aircraft.phase == TrafficPhase::Takeoff || aircraft.phase == TrafficPhase::Climb || aircraft.phase == TrafficPhase::GoAround)
@@ -2247,7 +2597,14 @@ namespace SceneryEditorX::XPlane
 			for (size_t i = 0; i < run.m_Aircraft.size(); ++i)
 			{
 				TrafficAircraft &aircraft = run.m_Aircraft[i];
-				const bool stays = found[i] >= 0 && (aircraft.departing || Field::Takes(field.rampStarts[static_cast<size_t>(found[i])], aircraft));
+				bool stays = found[i] >= 0;
+				if (stays && !aircraft.departing)
+				{
+					const Field::RampStart &ramp = field.rampStarts[static_cast<size_t>(found[i])];
+					const RampChoice choice = field.GetChoice(ramp, aircraft.airline);
+					stays = Field::Takes(ramp, aircraft) && choice <= aircraft.choice;
+					aircraft.choice = std::min(aircraft.choice, choice);
+				}
 				aircraft.rampStart = stays ? found[i] : -1;
 				aircraft.holdsRampStart = aircraft.holdsRampStart && stays;
 			}
@@ -2310,7 +2667,7 @@ namespace SceneryEditorX::XPlane
 						aircraft.clearances.clear();
 						aircraft.nextStep = run.m_Step + TURNAROUND;
 						Wait(aircraft, TrafficWait::None);
-						++run.m_Counts.arrived;
+						CountArrival(aircraft);
 					}
 					break;
 				}
@@ -2362,6 +2719,8 @@ namespace SceneryEditorX::XPlane
 						break;
 					}
 					++run.m_Counts.departed;
+					if (!aircraft.airline.empty())
+						++CountsOf(aircraft.airline).departed;
 					return false;
 				}
 			}
@@ -2453,18 +2812,29 @@ namespace SceneryEditorX::XPlane
 		return DataOf(type).shape;
 	}
 
-	std::vector<std::string> GetAircraftObjects(const AircraftType &type, const std::string_view operation)
+	bool TakesAircraft(const AptStartup &startup, const AircraftType &type)
+	{
+		return GetWidthClassOf(startup) >= type.widthClass && HasWord(startup.aircraftTypes, TYPE_WORDS[static_cast<int>(type.kind)]);
+	}
+
+	std::vector<std::string> GetAircraftObjects(const AircraftType &type, const std::string_view operation, const std::string_view airline)
 	{
 		static constexpr const char *KINDS[AIRCRAFT_KIND_COUNT] = { "heavy", "jet", "turboprop", "prop", "fighter" };
-		const std::string file = std::string("/") + KINDS[static_cast<int>(type.kind)] + "_" + static_cast<char>(GetWidthClassLetter(type.widthClass) - 'A' + 'a') + ".obj";
+		const std::string file = std::string("/") + KINDS[static_cast<int>(type.kind)] + "_" + static_cast<char>(GetWidthClassLetter(type.widthClass) - 'A' + 'a');
 		const std::string_view own = operation == "airline" ? "airliners" : operation == "cargo" || operation == "general_aviation" || operation == "military" ? operation :
 			type.kind == AircraftKind::Fighter ? "military" : type.widthClass <= 1 ? "general_aviation" : "airliners";
 		std::vector<std::string> objects;
-		for (const std::string_view folder : { own, std::string_view("airliners"), std::string_view("general_aviation"), std::string_view("cargo"), std::string_view("military") })
+		const auto add = [&](const std::string &name)
 		{
-			if (std::string object = "lib/airport/aircraft/" + std::string(folder) + file; std::find(objects.begin(), objects.end(), object) == objects.end())
-				objects.push_back(std::move(object));
-		}
+			for (const std::string_view folder : { own, std::string_view("airliners"), std::string_view("general_aviation"), std::string_view("cargo"), std::string_view("military") })
+			{
+				if (std::string object = "lib/airport/aircraft/" + std::string(folder) + name + ".obj"; std::find(objects.begin(), objects.end(), object) == objects.end())
+					objects.push_back(std::move(object));
+			}
+		};
+		if (!airline.empty())
+			add(file + "_" + std::string(airline));
+		add(file);
 		return objects;
 	}
 
@@ -2476,6 +2846,7 @@ namespace SceneryEditorX::XPlane
 		m_LastTakeoff.assign(m_Field->graph.GetRunways().size(), 0);
 		m_RunwayFree = m_LastApproach = m_LastTakeoff;
 		Mover mover(*this);
+		mover.Populate();
 		// Something to see soon: the first ones come within a third of the usual time
 		if (scenario.arrivalsPerHour > 0)
 			m_NextArrival = mover.Random(3600 * STEPS / static_cast<uint64_t>(scenario.arrivalsPerHour) / 3);
@@ -2493,7 +2864,7 @@ namespace SceneryEditorX::XPlane
 	bool TrafficSimulation::CanRun() const
 	{
 		return m_Field && !m_Field->ends.empty() && (m_Scenario.arrivalsPerHour > 0 || m_Scenario.departuresPerHour > 0) &&
-			std::any_of(m_Field->rampStarts.begin(), m_Field->rampStarts.end(), [&](const Field::RampStart &ramp) { return !ramp.types.empty() && m_Scenario.sizeShares[ramp.types.front().widthClass] > 0; });
+			std::any_of(m_Field->rampStarts.begin(), m_Field->rampStarts.end(), [&](const Field::RampStart &ramp) { return !m_Field->GetComing(ramp, m_Scenario.arrivalsPerHour <= 0).empty(); });
 	}
 
 	std::vector<AircraftUse> TrafficSimulation::GetPossibleAircraft() const
@@ -2503,14 +2874,64 @@ namespace SceneryEditorX::XPlane
 			return uses;
 		for (const Field::RampStart &ramp : m_Field->rampStarts)
 		{
-			for (const AircraftType &type : ramp.types)
+			for (const int index : m_Field->GetComing(ramp, false))
 			{
-				AircraftUse use{ type, ramp.operation };
-				if (m_Scenario.sizeShares[type.widthClass] > 0 && std::find(uses.begin(), uses.end(), use) == uses.end())
-					uses.push_back(std::move(use));
+				const Field::Airline *airline = index >= 0 ? &m_Field->airlines[static_cast<size_t>(index)] : nullptr;
+				for (size_t i = 0; i < std::size(TYPES); ++i)
+				{
+					const AircraftType &type = TYPES[i].type;
+					const bool flown = airline && airline->hasFleet ? airline->fleet[i] > 0 : std::find(ramp.types.begin(), ramp.types.end(), type) != ramp.types.end();
+					AircraftUse use{ type, ramp.operation, airline ? airline->code : std::string() };
+					if (flown && m_Scenario.sizeShares[type.widthClass] > 0 && std::find(uses.begin(), uses.end(), use) == uses.end())
+						uses.push_back(std::move(use));
+				}
 			}
 		}
 		return uses;
+	}
+
+	std::string GetCallsign(const std::string_view airline, const uint32_t id)
+	{
+		if (airline.empty())
+			return {};
+		return CapitalizeAirline(airline) + std::to_string(100 + id * 7ull % 8900);		// Each of the first 8,900 aircraft has another number
+	}
+
+	std::vector<TrafficAirline> TrafficSimulation::GetAirlines() const
+	{
+		std::vector<TrafficAirline> airlines, before = m_Airlines;
+		if (!m_Field)
+			return airlines;
+		std::vector<bool> held(m_Field->rampStarts.size(), false);
+		for (const TrafficAircraft &aircraft : m_Aircraft)
+		{
+			if (aircraft.holdsRampStart && aircraft.rampStart >= 0)
+				held[static_cast<size_t>(aircraft.rampStart)] = true;
+		}
+		const Field::Origins origins = m_Field->GetOrigins(nullptr, false);
+		double all = 0.0;
+		std::vector<double> shares(m_Field->airlines.size(), 0.0);
+		for (const auto &[origin, weight] : origins.weights)
+		{
+			all += static_cast<double>(weight);
+			if (origin < 0)
+				shares[static_cast<size_t>(-1 - origin)] = static_cast<double>(weight);
+		}
+		for (const Field::Airline &listed : m_Field->airlines)
+		{
+			TrafficAirline &airline = airlines.emplace_back();
+			if (const auto did = std::find_if(before.begin(), before.end(), [&](const TrafficAirline &other) { return other.code == listed.code; }); did != before.end())
+			{
+				airline = *did;
+				before.erase(did);
+			}
+			airline.code = listed.code;
+			airline.share = all > 0.0 ? shares[airlines.size() - 1] / all * 100.0 : 0.0;
+			airline.rampStarts = static_cast<uint32_t>(listed.rampStarts.size());
+			airline.occupied = static_cast<uint32_t>(std::count_if(listed.rampStarts.begin(), listed.rampStarts.end(), [&](const int ramp) { return held[static_cast<size_t>(ramp)]; }));
+		}
+		airlines.insert(airlines.end(), before.begin(), before.end());		// An edit took their last ramp start
+		return airlines;
 	}
 
 	int TrafficSimulation::GetFlow() const
@@ -2639,6 +3060,10 @@ namespace SceneryEditorX::XPlane
 			add(static_cast<uint64_t>(aircraft.rampStart));
 			add(static_cast<uint64_t>(aircraft.along));
 			add(static_cast<uint64_t>(aircraft.speed));
+			for (const char c : aircraft.airline)
+				add(static_cast<uint64_t>(c));
+			if (aircraft.choice != RampChoice::Own)
+				add(static_cast<uint64_t>(aircraft.choice));
 		}
 		return hash;
 	}

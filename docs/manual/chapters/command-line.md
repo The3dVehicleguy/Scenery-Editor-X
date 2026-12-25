@@ -35,6 +35,9 @@ SceneryEditorX.exe --project "D:\Scenery\KSEA Seattle\KSEA Seattle.edX" --env-ti
 | `--traffic-scenario <arrivals>,<departures>,<seed>` | The traffic an hour (0 to 120 each) and the seed of the run, for example `--traffic-scenario 30,30,7`. |
 | `--traffic-wind <degrees>,<knots>` | The magnetic wind the TRAFFIC panel picks a flow for. |
 | `--traffic-aircraft <n>` | Picks an aircraft of the run by number, and follows it with the camera. |
+| `--traffic-parked <percent>` | How many of the ramp starts have an aircraft on them when the run starts (0 to 100; 50 without it). |
+| `--traffic-overflow <wait\|unlisted\|any>` | Where an arrival parks when its [airline's](airport-traffic.md#airlines) ramp starts are full: it waits, takes one for any airline (as without the option), or takes any that fits. |
+| `--traffic-airline <code\|all>` | Colors ramp starts and aircraft by airline from the start, and selects the TRAFFIC panel's Airlines tab (add `--focus-panel Traffic` to bring the panel to the front). With a code such as `ual` only that airline's show. |
 | `--focus-panel <id>` | Brings a panel's tab to the front: `Properties`, `Outliner`, `Project`, `Airports`, `Traffic`, `XPlaneLibrary`, `FacadeInspector`, `FacadeEditor`, `SignEditor`, `Environment`, `Assets`, `Console`, `SceneSettings`, `CameraSettings`, `RendererStats`. |
 | `--library-search <text>` | Starts the X-PLANE LIBRARY with this search. |
 | `--library-grid` | Starts the X-PLANE LIBRARY in thumbnail grid view. |
@@ -124,7 +127,7 @@ Without these options the editor starts at 10:00 local time on July 15, in clear
 | `--renderdoc` | Loads RenderDoc's capture library at startup (developers; RenderDoc must be installed). |
 | `--tools-selftest` | Runs the editor's automated viewport tool tests on the open airport or project and logs PASS / FAIL. For developers: it edits the scene (and undoes its edits). |
 | `--sign-selftest` | Runs the SIGN EDITOR's automated tests on the open airport: placing a sign, **Update selected sign** and undo, then signs drawn with a sign kit (the airport's default kit, else a made-up one) and their **Sign kit** and **Padding** edits, with the edits undone afterwards. With a saved project open (`--project`), it also imports a made-up sign kit into the project (linked, then copied into its folder) the way **SIGN KITS** does, and undoes that. Logs PASS / FAIL and a summary. For developers. |
-| `--traffic-selftest` | Runs the [traffic simulation](airport-traffic.md#watching-traffic-move)'s automated tests on the open airport: a run is played, an aircraft clicked and followed, a ramp start moved while aircraft move, and the run taken back in time, with the edit undone afterwards. Logs PASS / FAIL and a summary. Part of `--tools-selftest` too. For developers. |
+| `--traffic-selftest` | Runs the [traffic simulation](airport-traffic.md#watching-traffic-move)'s automated tests on the open airport: a run is played, an aircraft clicked and followed, a ramp start moved while aircraft move, and the run taken back in time, with the edit undone afterwards; then one airline shown alone, the airlines of one of its ramp starts changed and the ramp start deleted, with both undone, and its traffic turned off. Logs PASS / FAIL and a summary. Part of `--tools-selftest` too. For developers. |
 | `--lighting-selftest` | Runs the Lighting Editor's automated tests on an object it writes to a temporary folder, and logs PASS / FAIL and a summary. With `--project`, it also checks that the project comes through untouched. For developers. |
 
 ### Vulkan check exit codes

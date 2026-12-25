@@ -53,6 +53,7 @@ namespace SceneryEditorX::TrafficModels
 		uint32_t id = 0;				// XPlane::TrafficAircraft::id
 		XPlane::AircraftType type;
 		std::string operation;			// Its ramp start's operation type
+		std::string airline;			// Lowercase code: its livery, where the library has one of it
 		Point3 position;				// The nose wheel's
 		double heading = 0.0;			// Degrees, true
 		double pitch = 0.0;				// Degrees, nose up
@@ -67,6 +68,9 @@ namespace SceneryEditorX::TrafficModels
 
 	/** @brief True when an aircraft's model is in the scene and loaded. */
 	bool IsDrawn(uint32_t id);
+
+	/** @brief The library object an aircraft is shown as, "" while it has no model. */
+	std::string GetModel(uint32_t id);
 
 	/** @brief The aircraft an entity belongs to, 0 for none. */
 	uint32_t FindAircraft(uint64_t entity);

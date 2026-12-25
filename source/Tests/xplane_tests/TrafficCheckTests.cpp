@@ -31,6 +31,7 @@
 #include "TrafficTestAirport.h"
 #include <SceneryEditorX/xplane/xp_traffic_checks.h>
 #include <SceneryEditorX/xplane/xp_traffic_flow.h>
+#include <SceneryEditorX/xplane/xp_traffic_sim.h>
 #include <algorithm>
 #include <catch2/catch_all.hpp>
 #include <set>
@@ -506,6 +507,140 @@ TEST_CASE("Checks find ramp starts aircraft can't use", "[xplane][traffic]")
 		const TrafficProblem problem = Only(field.Check(), TrafficCheck::NoPushback);
 		CHECK_THAT(problem.message, ContainsSubstring("Gate 2") && ContainsSubstring("Stand 9"));
 		CHECK(problem.elements.size() == 2);
+	}
+}
+
+TEST_CASE("Checks find airline codes X-Plane won't take for the airline that was meant", "[xplane][traffic][airlines]")
+{
+	CompleteField field;
+	for (AptStartup &startup : field.airport.startups)
+		startup.airlines = "ual dal";
+	REQUIRE(field.Check().empty());
+	const auto check = [&](const std::string &airlines, const TrafficCheck expected)
+	{
+		field.airport.startups[1].airlines = airlines;
+		TrafficProblem problem = Only(field.Check(), expected);
+		CHECK(problem.elements == std::vector<TrafficElement>{ { Kind::RampStart, 1 } });
+		CHECK(problem.points.size() == 1);
+		return problem;
+	};
+
+	SECTION("two letters")
+	{
+		const TrafficProblem problem = check("ua dal", TrafficCheck::AirlineCode);
+		CHECK(problem.severity == TrafficSeverity::Error);
+		CHECK_THAT(problem.message, ContainsSubstring("\"ua\"") && ContainsSubstring("\"ual\""));
+	}
+	SECTION("not letters")
+	{
+		CHECK_THAT(check("ual,dal", TrafficCheck::AirlineCode).message, ContainsSubstring("\"ual,dal\""));
+		CHECK(check("u4l", TrafficCheck::AirlineCode).severity == TrafficSeverity::Error);
+	}
+	SECTION("capitals")
+	{
+		const TrafficProblem problem = check("UAL dal", TrafficCheck::AirlineCode);
+		CHECK(problem.severity == TrafficSeverity::Warning);
+		CHECK_THAT(problem.message, ContainsSubstring("\"UAL\"") && ContainsSubstring("\"ual\""));
+	}
+	SECTION("a misspelled one")
+	{
+		const TrafficProblem problem = check("uai dal", TrafficCheck::AirlineUnknown);
+		CHECK(problem.severity == TrafficSeverity::Warning);
+		CHECK_THAT(problem.message, ContainsSubstring("\"uai\"") && ContainsSubstring("\"ual\""));
+	}
+	SECTION("one nobody knows")
+	{
+		const TrafficProblem problem = check("xyz dal", TrafficCheck::AirlineUnknown);
+		CHECK_THAT(problem.message, ContainsSubstring("\"xyz\"") && !ContainsSubstring("mean"));
+	}
+	SECTION("the same one twice")
+	{
+		CHECK_THAT(check("ual dal ual", TrafficCheck::AirlineTwice).message, ContainsSubstring("ual"));
+		CHECK_THAT(check("ual dal ual ual", TrafficCheck::AirlineTwice).message, ContainsSubstring("ual"));
+	}
+	SECTION("one row for all of its ramp starts")
+	{
+		field.airport.startups[0].airlines = field.airport.startups[1].airlines = "uai";
+		const TrafficProblem problem = Only(field.Check(), TrafficCheck::AirlineUnknown);
+		CHECK(problem.elements.size() == 2);
+		CHECK(problem.points.size() == 2);
+		CHECK_THAT(problem.message, ContainsSubstring("2 ramp starts"));
+	}
+	SECTION("without taxi routes too")
+	{
+		field.airport.taxiNetwork.reset();
+		field.airport.startups[1].airlines = "ua";
+		CHECK(Found(field.Check()).contains(TrafficCheck::AirlineCode));
+	}
+}
+
+TEST_CASE("Checks find airlines whose aircraft have nowhere to park", "[xplane][traffic][airlines]")
+{
+	CompleteField field;
+	field.airport.startups[0].airlines = "ual";
+	field.airport.startups[1].airlines = "dal";
+	REQUIRE(field.Check().empty());
+
+	SECTION("a ramp start that isn't for airlines")
+	{
+		field.airport.startups[1].operationType = "none";
+		const TrafficProblem problem = Only(field.Check(), TrafficCheck::AirlineOperation);
+		CHECK(problem.severity == TrafficSeverity::Warning);
+		CHECK(problem.elements == std::vector<TrafficElement>{ { Kind::RampStart, 1 } });
+		CHECK_THAT(problem.message, ContainsSubstring("Gate 2"));
+		field.airport.startups[1].operationType = "cargo";
+		CHECK(field.Check().empty());
+	}
+	SECTION("no taxi route to any of its ramp starts")
+	{
+		field.Ramp("Far", 6000, 6000, 0.0f).airlines = "swa ual baw";
+		std::vector<TrafficProblem> problems = field.Check();
+		std::erase_if(problems, [](const TrafficProblem &problem) { return problem.check == TrafficCheck::RampFar; });
+		const TrafficProblem problem = Only(problems, TrafficCheck::AirlineUnreachable);
+		CHECK(problem.severity == TrafficSeverity::Warning);		// As RampFar: how far is too far is this editor's guess
+		CHECK(problem.elements == std::vector<TrafficElement>{ { Kind::RampStart, 2 } });
+		CHECK_THAT(problem.message, ContainsSubstring("baw, swa") && !ContainsSubstring("ual"));	// One row for the same ramp start
+	}
+	SECTION("ramp starts at a taxi line that leads nowhere")
+	{
+		field.Edge(field.Node(4000, 350), field.Node(4300, 350), "C");
+		field.Ramp("Cut", 4100, 450, 0.0f).airlines = "swa";
+		std::vector<TrafficProblem> problems = field.Check();
+		CHECK(Found(problems) == std::set<TrafficCheck>{ TrafficCheck::CutOff, TrafficCheck::RampUnreachable, TrafficCheck::AirlineUnreachable });
+		std::erase_if(problems, [](const TrafficProblem &problem) { return problem.check != TrafficCheck::AirlineUnreachable; });
+		const TrafficProblem problem = Only(problems, TrafficCheck::AirlineUnreachable);
+		CHECK(problem.severity == TrafficSeverity::Error);
+		CHECK(problem.elements == std::vector<TrafficElement>{ { Kind::RampStart, 2 } });
+		CHECK_THAT(problem.message, ContainsSubstring("swa"));
+
+		field.Ramp("Far", 6000, 6000, 0.0f).airlines = "swa";		// An error still: one of them is at a taxi line
+		problems = field.Check();
+		std::erase_if(problems, [](const TrafficProblem &other) { return other.check != TrafficCheck::AirlineUnreachable; });
+		CHECK(Only(problems, TrafficCheck::AirlineUnreachable).severity == TrafficSeverity::Error);
+	}
+	SECTION("aircraft none of its ramp starts take")
+	{
+		const std::vector<AircraftType> &types = GetTrafficAircraftTypes();
+		const auto fleet = [&](const std::string &code, const std::vector<AircraftType> &flown)
+		{
+			AirlineTraffic airline{ code, 100, std::vector<int>(types.size(), 0) };
+			for (const AircraftType &type : flown)
+				airline.fleet[static_cast<size_t>(std::find(types.begin(), types.end(), type) - types.begin())] = 50;
+			return CheckTraffic(field.airport, field.projection, {}, { airline });
+		};
+		CHECK(fleet("ual", { { AircraftKind::Jet, 2 } }).empty());
+		const TrafficProblem problem = Only(fleet("ual", { { AircraftKind::Heavy, 4 }, { AircraftKind::Jet, 2 } }), TrafficCheck::AirlineFleet);
+		CHECK(problem.severity == TrafficSeverity::Warning);
+		CHECK(problem.elements == std::vector<TrafficElement>{ { Kind::RampStart, 0 } });
+		CHECK_THAT(problem.message, ContainsSubstring("ual") && ContainsSubstring("Heavy E") && !ContainsSubstring("Jet C"));
+		CHECK(fleet("baw", { { AircraftKind::Heavy, 4 } }).empty());		// Not here
+		CHECK(fleet("ual", {}).empty());
+
+		field.airport.startups[0].widthCode = "E";
+		field.airport.startups[0].aircraftTypes = "jets";
+		CHECK(Found(fleet("ual", { { AircraftKind::Heavy, 4 } })) == std::set<TrafficCheck>{ TrafficCheck::AirlineFleet });	// It doesn't take heavies
+		field.airport.startups[0].aircraftTypes = "heavy|jets";
+		CHECK_FALSE(Found(fleet("ual", { { AircraftKind::Heavy, 4 } })).contains(TrafficCheck::AirlineFleet));
 	}
 }
 

@@ -110,7 +110,10 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   aircraft and ground truck networks of an apt.dat as a graph, routes by aircraft size and one-way lines with the runways
   they hold short of, routes between a ramp start and a runway end; `TrafficCheckTests.cpp`: `xp_traffic_flow.*` the flow
   X-Plane picks for a wind, ceiling, visibility and time, `xp_traffic_checks.*` every check of an airport's setup, each
-  tried on `TrafficTestAirport.h`'s small airport with one thing broken; `TrafficPathTests.cpp`: `xp_traffic_path.*` rounded
+  tried on `TrafficTestAirport.h`'s small airport with one thing broken; `AirlineTests.cpp`, tag `[airlines]`:
+  `xp_airlines.*` the airline codes of ramp starts, known ones and what a misspelled one was meant to be, and runs whose
+  aircraft fly for the ramp starts' airlines, by share and fleet, park at their gates or elsewhere when those are full,
+  and stand there from the start; `TrafficPathTests.cpp`: `xp_traffic_path.*` rounded
   paths in whole millimeters, turns onto a ramp start; `TrafficSimTests.cpp`: `xp_traffic_sim.*` aircraft landing, taxiing,
   parking, pushed back and taking off without touching or leaving the network, runs that go on while the airport is edited
   at random, one run's fingerprint pinned so every platform runs the same traffic (a change of behavior changes it: check
@@ -339,6 +342,7 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/SceneryEditorX/xplane/xp_facade_writer.cpp source/SceneryEditorX/xplane/xp_facade_authoring.cpp \
     source/SceneryEditorX/xplane/xp_overlay.cpp source/SceneryEditorX/xplane/xp_install_finder.cpp \
     source/Tests/xplane_tests/TaxiGraphTests.cpp source/Tests/xplane_tests/TrafficCheckTests.cpp \
+    source/Tests/xplane_tests/AirlineTests.cpp source/SceneryEditorX/xplane/xp_airlines.cpp \
     source/SceneryEditorX/xplane/xp_taxi_graph.cpp source/SceneryEditorX/xplane/xp_traffic_flow.cpp \
     source/SceneryEditorX/xplane/xp_traffic_checks.cpp source/Tests/xplane_tests/TrafficPathTests.cpp \
     source/Tests/xplane_tests/TrafficSimTests.cpp source/SceneryEditorX/xplane/xp_traffic_path.cpp \

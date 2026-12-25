@@ -438,6 +438,32 @@ namespace SceneryEditorX::EditorTools
 				ok &= EditorProjects::InsertItem(it->item, it->parentId, it->index);
 			return ok;
 		}
+
+		/** @brief Nothing to delete yet, from the open airport and project. */
+		std::shared_ptr<Deletion> BeginDeletion()
+		{
+			auto deletion = std::make_shared<Deletion>();
+			deletion->airport = EditorAirports::GetDocument();
+			deletion->airportId = deletion->airport ? deletion->airport->airport.id : std::string();
+			deletion->project = EditorProjects::GetDocument();
+			return deletion;
+		}
+
+		/** @brief Makes a deletion that is done a step that can be undone. */
+		void RecordDeletion(const std::shared_ptr<Deletion> &deletion, EditorContext *context)
+		{
+			if (deletion->rows.empty() && deletion->items.empty())
+				return;
+			EditorHistory::Command command;
+			const size_t count = deletion->rows.size() + deletion->items.size();
+			command.label = "Delete " + std::to_string(count) + " item" + (count == 1 ? "" : "s");
+			for (const RowCopy &row : deletion->rows)
+				command.bytes += AirportEdit::SizeOf(row.row);
+			command.bytes += deletion->items.size() * sizeof(ItemCopy);
+			command.undo = [deletion]() { return RestoreRows(*deletion) && RestoreItems(*deletion); };
+			command.redo = [deletion, context]() { return EraseRows(*deletion) && RemoveItems(*deletion, context); };
+			EditorHistory::Push(std::move(command));
+		}
 	}
 
 	// -------------------------------------------------------
@@ -819,11 +845,7 @@ namespace SceneryEditorX::EditorTools
 		if (targets.empty())
 			return false;
 
-		auto deletion = std::make_shared<Deletion>();
-		deletion->airport = EditorAirports::GetDocument();
-		deletion->airportId = deletion->airport ? deletion->airport->airport.id : std::string();
-		deletion->project = EditorProjects::GetDocument();
-
+		const std::shared_ptr<Deletion> deletion = BeginDeletion();
 		std::vector<uint64_t> entities;
 		for (const Target &target : targets)
 		{
@@ -887,19 +909,23 @@ namespace SceneryEditorX::EditorTools
 		if (destroyed > 0)
 			EDITOR_WARN_TAG(LOG_TAG, "Deleted {} scene entit{} (not undoable: only airport rows and project items are)", destroyed, destroyed == 1 ? "y" : "ies");
 
-		if (!deletion->rows.empty() || !deletion->items.empty())
-		{
-			EditorHistory::Command command;
-			const size_t count = deletion->rows.size() + deletion->items.size();
-			command.label = "Delete " + std::to_string(count) + " item" + (count == 1 ? "" : "s");
-			for (const RowCopy &row : deletion->rows)
-				command.bytes += AirportEdit::SizeOf(row.row);
-			command.bytes += deletion->items.size() * sizeof(ItemCopy);
-			command.undo = [deletion]() { return RestoreRows(*deletion) && RestoreItems(*deletion); };
-			command.redo = [deletion, context]() { return EraseRows(*deletion) && RemoveItems(*deletion, context); };
-			EditorHistory::Push(std::move(command));
-		}
+		RecordDeletion(deletion, context);
 		return rowsErased || itemsRemoved || destroyed > 0;
+	}
+
+	bool DeleteRow(EditorContext *context, const XPlane::AirportElementKind kind, const uint32_t index)
+	{
+		const std::shared_ptr<Deletion> deletion = BeginDeletion();
+		if (!deletion->airport)
+			return false;
+		AirportEdit::Snapshot row = AirportEdit::Capture(deletion->airport->airport, kind, index);
+		if (std::holds_alternative<std::monostate>(row))
+			return false;
+		deletion->rows.push_back({ kind, index, std::move(row) });
+		EditorSelection::Clear(context);
+		const bool erased = EraseRows(*deletion);
+		RecordDeletion(deletion, context);
+		return erased;
 	}
 
 	void Escape(EditorContext *context)

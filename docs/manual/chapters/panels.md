@@ -63,7 +63,7 @@ Toolbar: **New Airport…**, **Open apt.dat…**, **Rescan**. See [Airports](air
 
 ## TRAFFIC
 
-Checks the open airport's setup for X-Plane 12's AI aircraft and ground trucks, and plays aircraft using it. The **Setup** tab has the overlay switches (**Show in viewport**, **Taxi lines**, **Active zones**, **Truck routes**, **Problems**), and the sections **PROBLEMS**, **TAXI ROUTE TEST** and **TRAFFIC FLOW**. The **Simulation** tab has **Play**, **Step**, **Reset**, **Speed** and the timeline, and the sections **AIRCRAFT**, **TRAFFIC**, **TRAFFIC FLOW** and **STUCK AIRCRAFT**. See [Checking airport traffic](airport-traffic.md).
+Checks the open airport's setup for X-Plane 12's AI aircraft and ground trucks, and plays aircraft using it. The **Setup** tab has the overlay switches (**Show in viewport**, **Taxi lines**, **Active zones**, **Truck routes**, **Problems**), and the sections **PROBLEMS**, **TAXI ROUTE TEST** and **TRAFFIC FLOW**. The **Simulation** tab has **Play**, **Step**, **Reset**, **Speed** and the timeline, and the sections **AIRCRAFT**, **TRAFFIC**, **TRAFFIC FLOW** and **STUCK AIRCRAFT**. The **Airlines** tab has **Show in viewport**, **Only the picked one** and the list of airlines, and the sections **AIRLINE** and **PARKED ELSEWHERE**. See [Checking airport traffic](airport-traffic.md).
 
 ## X-PLANE LIBRARY
 

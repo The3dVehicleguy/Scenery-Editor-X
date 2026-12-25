@@ -84,10 +84,11 @@ namespace SceneryEditorX::TrafficPlayer
 			uint64_t terrain = 0;
 			uint64_t library = 0;
 			bool models = true;
+			std::string airline;					// EditorTraffic::GetShownAirline()
 
 			uint32_t selected = 0;
 			uint64_t selectionRevision = 0;			// EditorSelection's when it was picked
-			std::vector<Point3> wayAhead;
+			std::vector<Way> ways;
 			bool following = false;
 			bool centered = false;					// The camera is at the aircraft it follows
 			Point3 followed;						// Where that was last frame
@@ -118,6 +119,7 @@ namespace SceneryEditorX::TrafficPlayer
 			shown.id = aircraft.id;
 			shown.type = aircraft.type;
 			shown.operation = aircraft.operation;
+			shown.airline = aircraft.airline;
 			shown.phase = aircraft.phase;
 			shown.departing = aircraft.departing;
 			shown.waiting = aircraft.wait != TrafficWait::None;
@@ -145,7 +147,7 @@ namespace SceneryEditorX::TrafficPlayer
 			s.shown.clear();
 			for (const TrafficAircraft &aircraft : run.GetAircraft())
 			{
-				if (TrafficSimulation::IsVisible(aircraft))
+				if (TrafficSimulation::IsVisible(aircraft) && (s.airline.empty() || aircraft.airline == s.airline))
 					s.shown.push_back(Place(run, aircraft, part));
 			}
 			std::vector<TrafficModels::Aircraft> models;
@@ -153,16 +155,22 @@ namespace SceneryEditorX::TrafficPlayer
 			{
 				models.reserve(s.shown.size());
 				for (const Shown &shown : s.shown)
-					models.push_back({ shown.id, shown.type, shown.operation, shown.position, shown.heading, shown.pitch });
+					models.push_back({ shown.id, shown.type, shown.operation, shown.airline, shown.position, shown.heading, shown.pitch });
 			}
 			TrafficModels::Show(models, s.options.models ? s.possible : std::vector<AircraftUse>());
 		}
 
-		void FindWayAhead(State &s)
+		void FindWaysAhead(State &s)
 		{
-			s.wayAhead.clear();
-			if (const TrafficAircraft *aircraft = s.playback.GetRun().Find(s.selected))
-				s.wayAhead = EditorTraffic::GetGroundLine(s.playback.GetRun().GetWayAhead(*aircraft));
+			s.ways.clear();
+			const TrafficSimulation &run = s.playback.GetRun();
+			for (const TrafficAircraft &aircraft : run.GetAircraft())
+			{
+				if (s.airline.empty() ? aircraft.id != s.selected : aircraft.airline != s.airline)
+					continue;
+				if (Way way{ aircraft.id, EditorTraffic::GetGroundLine(run.GetWayAhead(aircraft)) }; !way.points.empty())
+					s.ways.push_back(std::move(way));
+			}
 		}
 
 		const Shown *FindShown(const State &s, const uint32_t id)
@@ -210,6 +218,7 @@ namespace SceneryEditorX::TrafficPlayer
 		{
 			TrafficScenario wanted = s.scenario;
 			wanted.weather = EditorTraffic::GetWeather();
+			wanted.airlines = EditorTraffic::GetAirlineTraffic();
 			return wanted;
 		}
 
@@ -233,7 +242,7 @@ namespace SceneryEditorX::TrafficPlayer
 			s.revision = EditorTraffic::GetAirportRevision();
 			s.selected = 0;
 			s.following = false;
-			s.wayAhead.clear();
+			s.ways.clear();
 			const TrafficSimulation &run = s.playback.GetRun();
 			EDITOR_INFO_TAG(LOG_TAG, "{}: traffic run with {} arrivals and {} departures an hour, seed {}, {} aircraft at the start ({:.0f} ms){}", s.airportId,
 				s.scenario.arrivalsPerHour, s.scenario.departuresPerHour, s.scenario.seed, run.GetAircraft().size(),
@@ -300,6 +309,20 @@ namespace SceneryEditorX::TrafficPlayer
 				s.startupSpeed = std::clamp(static_cast<double>(std::atoi(args[++i].c_str())), 0.0, 60.0);
 			else if (args[i] == "--traffic-aircraft")
 				s.startupAircraft = static_cast<uint32_t>(std::max(0, std::atoi(args[++i].c_str())));
+			else if (args[i] == "--traffic-parked")
+				s.scenario.parkedShare = std::clamp(std::atoi(args[++i].c_str()), 0, 100);
+			else if (args[i] == "--traffic-overflow")
+			{
+				const std::string &overflow = args[++i];
+				if (overflow == "wait")
+					s.scenario.overflow = RampOverflow::Wait;
+				else if (overflow == "unlisted")
+					s.scenario.overflow = RampOverflow::Unlisted;
+				else if (overflow == "any")
+					s.scenario.overflow = RampOverflow::Any;
+				else
+					EDITOR_WARN_TAG(LOG_TAG, "--traffic-overflow takes wait, unlisted or any, not {}", overflow);
+			}
 		}
 	}
 
@@ -344,14 +367,16 @@ namespace SceneryEditorX::TrafficPlayer
 		{
 			return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() < WORK_MILLISECONDS;
 		});
-		if (changed || s.terrain != SceneTerrain::GetGeneration() || s.library != LibraryManager::GetGeneration() || s.models != s.options.models)
+		const bool otherAirline = s.airline != EditorTraffic::GetShownAirline();
+		if (changed || otherAirline || s.terrain != SceneTerrain::GetGeneration() || s.library != LibraryManager::GetGeneration() || s.models != s.options.models)
 		{
+			s.airline = EditorTraffic::GetShownAirline();
 			s.terrain = SceneTerrain::GetGeneration();
 			s.library = LibraryManager::GetGeneration();
 			s.models = s.options.models;
 			PlaceAircraft(s);
-			if (s.selected != 0 && (step != s.playback.GetRun().GetSteps() || !s.playback.IsPlaying()))
-				FindWayAhead(s);
+			if ((s.selected != 0 || otherAirline || !s.airline.empty()) && (otherAirline || step != s.playback.GetRun().GetSteps() || !s.playback.IsPlaying()))
+				FindWaysAhead(s);
 		}
 		MoveCamera(s);
 		Perf::SetCounter("traffic aircraft", static_cast<double>(s.shown.size()));
@@ -435,7 +460,7 @@ namespace SceneryEditorX::TrafficPlayer
 		s.selected = 0;
 		s.following = false;
 		s.centered = false;
-		s.wayAhead.clear();
+		s.ways.clear();
 		TrafficModels::Clear();
 	}
 
@@ -456,7 +481,7 @@ namespace SceneryEditorX::TrafficPlayer
 		s.selected = id;
 		s.following = s.following && id != 0;
 		s.selectionRevision = EditorSelection::GetRevision();
-		FindWayAhead(s);
+		FindWaysAhead(s);
 	}
 
 	void Follow(const bool follow)
@@ -490,10 +515,15 @@ namespace SceneryEditorX::TrafficPlayer
 		return true;
 	}
 
-	std::string GetName(const uint32_t id, const AircraftType &type)
+	std::string GetShortName(const uint32_t id, const std::string &airline)
 	{
-		// TRANSLATORS: A simulated aircraft: its number, its kind ("Jet") and its size letter
-		return TrF("#{} {} {}", id, Tr(GetAircraftKindName(type.kind)), GetWidthClassLetter(type.widthClass));
+		return airline.empty() ? "#" + std::to_string(id) : GetCallsign(airline, id);
+	}
+
+	std::string GetName(const uint32_t id, const std::string &airline, const AircraftType &type)
+	{
+		// TRANSLATORS: A simulated aircraft: its callsign ("UAL184", "#12"), its kind ("Jet") and its size letter
+		return TrF("{} {} {}", GetShortName(id, airline), Tr(GetAircraftKindName(type.kind)), GetWidthClassLetter(type.widthClass));
 	}
 
 	std::string GetWaitText(const TrafficAircraft &aircraft)
@@ -502,25 +532,27 @@ namespace SceneryEditorX::TrafficPlayer
 			return {};		// It only slows down
 		const std::vector<TaxiGraphRunway> &runways = EditorTraffic::GetGraph(TrafficNetwork::Aircraft).GetRunways();
 		const std::string runway = aircraft.waitRunway < runways.size() ? runways[aircraft.waitRunway].ends[0] + "/" + runways[aircraft.waitRunway].ends[1] : aircraft.runway;
-		const uint32_t other = aircraft.waitsFor;
+		const TrafficAircraft *cause = S().playback.GetRun().Find(aircraft.waitsFor);
+		const std::string other = cause ? GetShortName(cause->id, cause->airline) : std::string();
 		switch (aircraft.wait)
 		{
 			case TrafficWait::None:			break;
-			// TRANSLATORS: What a simulated aircraft waits for: #{} is another aircraft's number
-			case TrafficWait::Aircraft:		return TrF("#{} ahead", other);
-			case TrafficWait::Oncoming:		return TrF("#{} coming the other way", other);
-			case TrafficWait::Runway:		return other != 0 ? TrF("#{} on runway {}", other, runway) : TrF("Runway {} in use", runway);
-			case TrafficWait::Arrival:		return other != 0 ? TrF("#{} landing on runway {}", other, runway) : TrF("An arrival on runway {}", runway);
-			case TrafficWait::Spacing:		return other != 0 ? TrF("Distance to #{} on runway {}", other, runway) : TrF("Distance to the one before on runway {}", runway);
-			case TrafficWait::RampStart:	return Tr("A free ramp start that fits");
+			// TRANSLATORS: What a simulated aircraft waits for: the first {} is another aircraft's callsign ("UAL184", "#12")
+			case TrafficWait::Aircraft:		return other.empty() ? Tr("Another aircraft") : TrF("{} ahead", other);
+			case TrafficWait::Oncoming:		return other.empty() ? Tr("Another aircraft") : TrF("{} coming the other way", other);
+			case TrafficWait::Runway:		return !other.empty() ? TrF("{} on runway {}", other, runway) : TrF("Runway {} in use", runway);
+			case TrafficWait::Arrival:		return !other.empty() ? TrF("{} landing on runway {}", other, runway) : TrF("An arrival on runway {}", runway);
+			case TrafficWait::Spacing:		return !other.empty() ? TrF("Distance to {} on runway {}", other, runway) : TrF("Distance to the one before on runway {}", runway);
+			// TRANSLATORS: What a simulated aircraft waits for: {} is its airline's code ("UAL")
+			case TrafficWait::RampStart:	return aircraft.airline.empty() ? Tr("A free ramp start that fits") : TrF("A free ramp start for {} that fits", CapitalizeAirline(aircraft.airline));
 			case TrafficWait::Route:		return Tr("No taxi route gets it there");
 		}
 		return {};
 	}
 
-	const std::vector<Point3> &GetWayAhead()
+	const std::vector<Way> &GetWaysAhead()
 	{
-		return S().wayAhead;
+		return S().ways;
 	}
 }
 
