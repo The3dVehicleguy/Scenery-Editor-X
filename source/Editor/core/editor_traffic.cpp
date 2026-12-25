@@ -264,8 +264,7 @@ namespace SceneryEditorX::EditorTraffic
 				s.test = {};
 				s.selectedProblem = -1;
 			}
-			// Edits renumber the list: the problem picked is the one that still says the same
-			const std::string selected = s.selectedProblem >= 0 ? s.problems[static_cast<size_t>(s.selectedProblem)].message : std::string();
+			const std::optional<TrafficProblem> selected = s.selectedProblem >= 0 ? std::optional(s.problems[static_cast<size_t>(s.selectedProblem)]) : std::nullopt;
 			const GeoProjection &projection = SceneAirports::GetProjection();
 			s.document = document;
 			s.airportId = document->airport.id;
@@ -273,8 +272,7 @@ namespace SceneryEditorX::EditorTraffic
 			s.graphs[static_cast<int>(TrafficNetwork::Aircraft)] = TaxiGraph(document->airport, projection, TrafficNetwork::Aircraft);
 			s.graphs[static_cast<int>(TrafficNetwork::GroundTrucks)] = TaxiGraph(document->airport, projection, TrafficNetwork::GroundTrucks);
 			s.problems = CheckTraffic(document->airport, projection);
-			const auto same = std::find_if(s.problems.begin(), s.problems.end(), [&](const TrafficProblem &problem) { return problem.message == selected; });
-			s.selectedProblem = selected.empty() || same == s.problems.end() ? -1 : static_cast<int>(same - s.problems.begin());
+			s.selectedProblem = selected ? FindSameProblem(s.problems, *selected) : -1;
 			if (opened)
 			{
 				const auto errors = std::count_if(s.problems.begin(), s.problems.end(), [](const TrafficProblem &problem) { return problem.severity == TrafficSeverity::Error; });

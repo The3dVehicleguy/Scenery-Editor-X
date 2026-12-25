@@ -128,6 +128,15 @@ namespace SceneryEditorX::XPlane
 
 	/** @brief Every problem of an airport, by check, then in file order. */
 	std::vector<TrafficProblem> CheckTraffic(const AptAirport &airport, const GeoProjection &projection, const TrafficLimits &limits = {});
+
+	/**
+	 * @brief Finds a problem again after an edit, which renumbers rows and problems: the one that says the same, of
+	 * several (two gates with one name) the one nearest to where it was.
+	 * @param problems The edited airport's.
+	 * @param before The problem as it was before the edit.
+	 * @return Its index in problems, -1 when nothing says the same.
+	 */
+	[[nodiscard]] int FindSameProblem(const std::vector<TrafficProblem> &problems, const TrafficProblem &before);
 }
 
 // -------------------------------------------------------

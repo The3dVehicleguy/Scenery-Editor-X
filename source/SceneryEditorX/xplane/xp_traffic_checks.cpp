@@ -1084,6 +1084,26 @@ namespace SceneryEditorX::XPlane
 		checker.Run();
 		return std::move(checker.problems);
 	}
+
+	int FindSameProblem(const std::vector<TrafficProblem> &problems, const TrafficProblem &before)
+	{
+		int same = -1;
+		double nearest = 0.0;
+		for (size_t i = 0; i < problems.size(); ++i)
+		{
+			const TrafficProblem &problem = problems[i];
+			if (problem.message != before.message)
+				continue;
+			const bool placed = !problem.points.empty() && !before.points.empty();
+			const double distance = placed ? std::hypot(problem.points.front().x - before.points.front().x, problem.points.front().z - before.points.front().z) : 0.0;
+			if (same < 0 || distance < nearest)
+			{
+				same = static_cast<int>(i);
+				nearest = distance;
+			}
+		}
+		return same;
+	}
 }
 
 // -------------------------------------------------------
