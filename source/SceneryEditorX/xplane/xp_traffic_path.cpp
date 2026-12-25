@@ -69,7 +69,7 @@ namespace SceneryEditorX::XPlane
 		{
 			// A quadratic curve weighted by the cosine of half the turn is exactly the circle's arc
 			const double weight = std::sqrt((1.0 + cosine) / 2.0);
-			const int pieces = cosine > 0.9 ? 4 : cosine > 0.0 ? 8 : 12;
+			const int pieces = cosine > 0.9 ? 4 : cosine > 0.01 ? 8 : 12;		// Clear of right angles, where the last bit would decide
 			for (int i = 0; i <= pieces; ++i)
 			{
 				const double t = static_cast<double>(i) / pieces;
@@ -280,7 +280,7 @@ namespace SceneryEditorX::XPlane
 			const double offset = (across.x * heading.z - across.z * heading.x) / cross;
 			const Point2 corner = Along(line, direction, offset);
 			const double straight = Dot({ rampStart.x - corner.x, rampStart.z - corner.z }, heading);
-			if (straight > 0.0 && std::abs(offset) <= 1.5 * distance + 5.0)
+			if (straight > SAME_PLACE && std::abs(offset) <= 1.5 * distance + 5.0)
 			{
 				const double cosine = Dot(direction, heading);
 				const double cut = std::min(radius * HalfTangent(cosine), straight);

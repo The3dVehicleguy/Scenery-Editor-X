@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <catch2/catch_all.hpp>
 #include <cmath>
+#include <set>
 #include <vector>
 
 // -------------------------------------------------------
@@ -59,6 +60,13 @@ namespace
 			sharpest = std::max(sharpest, std::abs(std::atan2(ax * bz - az * bx, ax * bx + az * bz)) * 57.29577951308232);
 		}
 		return sharpest;
+	}
+
+	/** @brief Unit vector of a heading in degrees. */
+	Point2 Heading(const int degrees)
+	{
+		const double radians = degrees / 57.29577951308232;
+		return { std::sin(radians), -std::cos(radians) };
 	}
 
 	double DistanceTo(const TrafficPoint &point, const Point2 &place)
@@ -179,6 +187,18 @@ TEST_CASE("Corners of a path are rounded", "[xplane][traffic]")
 	}
 }
 
+TEST_CASE("A right angle is rounded the same way whichever way it lies", "[xplane][traffic]")
+{
+	// The cosine of the turn is 0 but for the last bit, which isn't the same on every platform
+	std::set<size_t> counts;
+	for (int degrees = 0; degrees < 360; ++degrees)
+	{
+		const Point2 corner = At(123.4, 246.8), in = Heading(degrees), out = Heading(degrees + 90);
+		counts.insert(RoundCorners({ { { corner.x - in.x * 100.0, corner.z - in.z * 100.0 } }, { corner, 0.0, 25.0 }, { { corner.x + out.x * 100.0, corner.z + out.z * 100.0 } } }).path.GetPoints().size());
+	}
+	CHECK(counts.size() == 1);
+}
+
 TEST_CASE("Turning back the way it came takes a half circle", "[xplane][traffic]")
 {
 	// To the end of a runway and back along it
@@ -239,6 +259,16 @@ TEST_CASE("An aircraft turns off a taxi line onto a ramp start", "[xplane][traff
 		CHECK(last.x == Approx(100.0));
 		CHECK(last.z == Approx(-30.0));
 		CHECK(std::atan2(last.x - before.x, before.z - last.z) * 57.29577951308232 == Approx(90.0).margin(12.0));
+	}
+	SECTION("A ramp start on the line, but not along it, is reached the same way whichever way the line lies")
+	{
+		std::set<size_t> counts;
+		for (int degrees = 0; degrees < 360; ++degrees)
+		{
+			const Point2 line = Heading(degrees);
+			counts.insert(GetParkingTurn({}, line, { line.x * 40.0, line.z * 40.0 }, Heading(degrees + 60), 20.0).points.size());
+		}
+		CHECK(counts.size() == 1);
 	}
 	SECTION("On the line itself there is nothing to turn")
 	{
