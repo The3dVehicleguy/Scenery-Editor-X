@@ -33,6 +33,7 @@
 #include <catch2/catch_all.hpp>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 // -------------------------------------------------------
@@ -599,6 +600,38 @@ TEST_CASE("Routes between a ramp start and a runway", "[xplane][traffic]")
 		request.runway = "09";
 		request.reach = 50.0;
 		CHECK_FALSE(find().found);
+	}
+}
+
+TEST_CASE("Of two runway entries as far down it, the first row is taken whichever way the runway lies", "[xplane][traffic]")
+{
+	// Entries across from each other, each with a taxiway of the same length from the ramp start's line behind the runway's end
+	for (int degrees = 0; degrees < 360; ++degrees)
+	{
+		const double angle = degrees * 3.14159265358979323846 / 180.0;
+		Field field;
+		const auto at = [&](const double along, const double side) { return std::pair(along * std::sin(angle) + side * std::cos(angle), along * std::cos(angle) - side * std::sin(angle)); };
+		const auto node = [&](const double along, const double side) { const auto [east, north] = at(along, side); return field.Node(east, north); };
+		const auto [startEast, startNorth] = at(0, 0);
+		const auto [endEast, endNorth] = at(2000, 0);
+		field.Runway("09", "27", startEast, startNorth, endEast, endNorth);
+		const int left = node(137, -11), right = node(137, 11), middle = node(1000, 0);
+		const int behind = node(-300, 0), outLeft = node(-100, -200), outRight = node(-100, 200), ramp = node(-400, 0);
+		field.Edge(left, middle, "09/27", "runway");
+		field.Edge(right, middle, "09/27", "runway");
+		field.HotEdge(outLeft, left, "09,27", "L");
+		field.HotEdge(outRight, right, "09,27", "R");
+		field.Edge(behind, outLeft, "L");
+		field.Edge(behind, outRight, "R");
+		field.Edge(ramp, behind, "A");
+		const TaxiGraph graph(field.airport, field.projection, TrafficNetwork::Aircraft);
+		RampRouteRequest request;
+		request.ramp = graph.GetNodes()[static_cast<size_t>(ramp)].position;
+		request.runway = "09";
+		const TaxiRoute route = graph.FindRampRoute(request);
+		INFO("Runway at " << degrees << " degrees");
+		REQUIRE(route.found);
+		CHECK(route.names == std::vector<std::string>{ "A", "L" });
 	}
 }
 

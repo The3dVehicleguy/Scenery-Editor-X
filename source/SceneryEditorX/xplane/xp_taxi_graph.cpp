@@ -501,28 +501,29 @@ namespace SceneryEditorX::XPlane
 		if (index == TAXI_NONE)
 			return {};
 
-		// The runway's nodes by their distance from the end asked for
+		// The runway's nodes by their distance from the end asked for, in whole millimeters: the last bit, which differs between
+		// platforms, doesn't decide which of two across from each other comes first
 		const TaxiGraphRunway &runway = m_Runways[index];
 		const bool second = RunwayKey(runway.ends[1]) == RunwayKey(request.runway);
-		std::vector<std::pair<double, uint32_t>> nodes;
+		std::vector<std::pair<int64_t, uint32_t>> nodes;
 		for (const uint32_t node : GetRunwayNodes(index))
 		{
 			const Point2 &at = m_Nodes[node].position;
 			const double along = (at.x - runway.axis.ends[0].x) * runway.axis.direction.x + (at.z - runway.axis.ends[0].z) * runway.axis.direction.z;
-			nodes.emplace_back(second ? runway.axis.length - along : along, node);
+			nodes.emplace_back(ToMillimeters(second ? runway.axis.length - along : along), node);
 		}
 		if (nodes.empty())
 			return {};
 		std::sort(nodes.begin(), nodes.end());
 
-		const double turnOff = request.rollout > 0.0 ? std::min(request.rollout, nodes.back().first) : 0.5 * runway.axis.length;
+		const int64_t turnOff = request.rollout > 0.0 ? std::min(ToMillimeters(request.rollout), nodes.back().first) : ToMillimeters(0.5 * runway.axis.length);
 		std::vector<uint32_t> entries;
-		std::vector<std::pair<double, uint32_t>> exits;
+		std::vector<std::pair<int64_t, uint32_t>> exits;
 		for (const auto &[along, node] : nodes)
 		{
-			if (along <= ENTRY_SHARE * runway.axis.length)
+			if (along <= ToMillimeters(ENTRY_SHARE * runway.axis.length))
 				entries.push_back(node);
-			if (along >= turnOff - AT_NODE)
+			if (along >= turnOff - ToMillimeters(AT_NODE))
 				exits.emplace_back(along, node);
 		}
 		const std::vector<TaxiLocation> lines = request.place.IsValid() ? std::vector{ request.place } : FindWithin(request.ramp, request.reach, request.widthClass);
@@ -548,7 +549,7 @@ namespace SceneryEditorX::XPlane
 				TaxiRoute route = find(line, node, cleared);
 				if (!route.found)
 					continue;
-				int64_t cost = ToMillimeters(route.length + (request.rollout > 0.0 ? along : 0.0));
+				int64_t cost = ToMillimeters(route.length) + (request.rollout > 0.0 ? along : 0);
 				for (const TaxiRouteStep &step : route.steps)
 				{
 					if (std::any_of(request.avoid.begin(), request.avoid.end(), [&](const TaxiRouteStep &other) { return other.edge == step.edge && other.forward == step.forward; }))
