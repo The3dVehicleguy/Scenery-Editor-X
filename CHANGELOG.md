@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Terrain edit areas, layers and overlays** (0.2.277.778, the second part of #146). The new **TERRAIN** panel changes
+- **Terrain edit areas, layers and overlays** (0.2.278.779, the second part of #146). The new **TERRAIN** panel changes
   X-Plane 12's ground: draw an edit area in the viewport (or take a square around a place, or a whole tile), and the
   editor loads the terrain there, in scenery projects without an airport too. Inside it the ground can be raised,
   lowered or leveled, with a blend along the outline. The changes are kept in the project as layers on top of the tile
@@ -56,12 +56,14 @@ versions.
 
 ### Changed
 
-- **A damaged project file can't end the editor** (0.2.277.778): a number no type holds, or more data than there is
+- **A damaged project file can't end the editor** (0.2.278.779): a number no type holds, or more data than there is
   memory for, is reported like any other error.
-- **Running out of memory while scenery loads can't end the editor** (0.2.277.778, #198): a texture or terrain tile
-  there is no memory for is left out and named in the log, and an airport whose terrain can't be shown stands on flat
-  ground. Undoing the edit that was too much for it, or **Reload** in the **TERRAIN** panel, loads the terrain again.
-- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.277.778) instead of up to a second: only the
+- **Running out of memory while scenery loads can't end the editor** (0.2.278.779, #198): a texture or terrain tile
+  that doesn't fit is left out, with a line in the log. When the ground itself doesn't fit while it is loaded or edited,
+  it is taken out whole and loaded once more; if that fails too, the airport stands on flat ground until another edit,
+  **Reload** in the **TERRAIN** panel or less of the tile's scenery (the RENDERER panel's switches) loads it again. Nothing half-loaded stays behind in the scene, in the project
+  or in graphics memory.
+- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.278.779) instead of up to a second: only the
   start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
 - **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
   formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
@@ -71,10 +73,20 @@ versions.
 
 ### Fixed
 
-- **Ground, pavement and lines no longer flash white** (0.2.277.778) for a moment after a load or an edit. Each new
+- **Ground, pavement and lines no longer flash white** (0.2.278.779) for a moment after a load or an edit. Each new
   material got its place in the renderer's table after the frame's draws had noted it, so its first frame was drawn with
   another material.
-- **A compressed terrain tile that fails its checksum is reported** (0.2.277.778) instead of being shown damaged.
+- **Switching Base terrain off in the RENDERER panel removes the terrain** (0.2.278.779, #200). It stayed in the scene,
+  and the airport was built on it again.
+- **Undoing a move leaves an object's altitude right on other ground** (0.2.278.779, #199). With the terrain switched
+  off, or shown without its edits, since the move, undo put the object back at its old height in the scene, which
+  the project then took for another altitude. An object moved sideways also stands exactly at its altitude over the new
+  place, not up to 0.04 in (1 mm) off.
+- **An object lifted off the ground stays there** (0.2.278.779, #201). The project kept it on the ground, so the lift was
+  gone after saving and opening it again.
+- **A dropped object joins the project with the right altitude** (0.2.278.779, #202). It was given its height in the
+  scene, the ground's included, until the next check two seconds later, and was saved with that.
+- **A compressed terrain tile that fails its checksum is reported** (0.2.278.779) instead of being shown damaged.
 - **Scenery pack exports copy all the art their art names** (0.2.276.777). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
   ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500

@@ -29,19 +29,23 @@
  * -------------------------------------------------------
  */
 
-// The frame hand-off between the main thread and the render thread (core/threading/render_handoff.h) and the Thread /
-// ThreadSignal helpers (core/threading/thread.cpp), on whichever platform the suite runs. Worker threads never call
+// The frame hand-off between the main thread and the render thread (core/threading/render_handoff.h), the Thread /
+// ThreadSignal helpers (core/threading/thread.cpp) and the loop over a few threads (core/threading/worker_loop.h), on whichever platform the suite runs. Worker threads never call
 // Catch2's assertions (they are not thread-safe in this build): they count what they saw, and the main thread checks
 // the counts after join().
 
 #include <catch2/catch_all.hpp>
 #include <SceneryEditorX/core/threading/render_handoff.h>
 #include <SceneryEditorX/core/threading/thread.h>
+#include <SceneryEditorX/core/threading/worker_loop.h>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <functional>
+#include <new>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -58,6 +62,7 @@
 #endif
 
 using SceneryEditorX::RenderHandoff;
+using SceneryEditorX::RunOnWorkers;
 using SceneryEditorX::Thread;
 using SceneryEditorX::ThreadSignal;
 using State = RenderHandoff::State;
@@ -462,4 +467,75 @@ TEST_CASE("ThreadSignal: a manual-reset signal stays set until Reset", "[environ
 	for (std::thread &waiter : waiters)
 		waiter.join();
 	CHECK(passed.load() == 4);
+}
+
+namespace
+{
+	/** @brief A thread that can only be started so many times: the next one throws, as std::thread does out of resources. */
+	class ScarceThread
+	{
+	public:
+		template <typename Function>
+		explicit ScarceThread(const Function &function)
+		{
+			if (s_Left-- <= 0)
+				throw std::system_error(std::make_error_code(std::errc::resource_unavailable_try_again));
+			++s_Started;
+			m_Thread = std::thread(function);
+		}
+
+		void join() { m_Thread.join(); }
+
+		static inline int s_Left = 0;
+		static inline int s_Started = 0;
+
+	private:
+		std::thread m_Thread;
+	};
+}
+
+TEST_CASE("Worker loop: every index is worked on once", "[environment][render-thread][worker-loop]")
+{
+	for (const size_t count : { 0u, 1u, 3u, 8u, 1000u })
+	{
+		std::vector<std::atomic<int>> calls(count);
+		RunOnWorkers(count, [&calls](const size_t i) { ++calls[i]; });
+		size_t once = 0;
+		for (const std::atomic<int> &call : calls)
+			once += call == 1 ? 1 : 0;
+		CHECK(once == count);
+	}
+}
+
+TEST_CASE("Worker loop: threads that can't be started are done without", "[environment][render-thread][worker-loop]")
+{
+	for (const int left : { 0, 1, 2 })
+	{
+		ScarceThread::s_Left = left;
+		ScarceThread::s_Started = 0;
+		std::vector<std::atomic<int>> calls(500);
+		CHECK_NOTHROW(RunOnWorkers<ScarceThread>(calls.size(), [&calls](const size_t i) { ++calls[i]; }));
+		size_t once = 0;
+		for (const std::atomic<int> &call : calls)
+			once += call == 1 ? 1 : 0;
+		CHECK(once == calls.size());
+		CHECK(ScarceThread::s_Started <= left);
+	}
+}
+
+TEST_CASE("Worker loop: an exception ends the loop and comes back to the caller", "[environment][render-thread][worker-loop]")
+{
+	std::atomic<size_t> calls = 0;
+	const auto work = [&calls](const size_t i)
+	{
+		++calls;
+		if (i == 10)
+			throw std::bad_alloc();
+		std::this_thread::sleep_for(std::chrono::microseconds(100));
+	};
+	CHECK_THROWS_AS(RunOnWorkers(100000, work), std::bad_alloc);
+	CHECK(calls.load() < 100000);
+
+	// Every thread fails: one exception is passed on
+	CHECK_THROWS_AS(RunOnWorkers(100, [](size_t) { throw std::runtime_error("no"); }), std::runtime_error);
 }

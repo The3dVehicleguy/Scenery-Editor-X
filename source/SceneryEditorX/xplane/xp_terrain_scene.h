@@ -195,7 +195,7 @@ namespace SceneryEditorX::XPlane
 
 		/**
 		 * @brief Changes when the terrain was loaded again from other files, or from ones that may have changed, when it now ends
-		 * elsewhere under something that stands on it, or when it couldn't be loaded again. What is draped on it was cut along the
+		 * elsewhere under something that stands on it, or when it couldn't be changed or loaded again. What is draped on it was cut along the
 		 * triangles it had: it has to be built again rather than moved (AddShiftListener).
 		 */
 		[[nodiscard]] static uint64_t GetSourceGeneration();
@@ -218,16 +218,22 @@ namespace SceneryEditorX::XPlane
 		/* @brief Whether that scenery includes the tile's autogen (--no-autogen / the RENDERER panel). */
 		[[nodiscard]] static bool IsAutogenEnabled();
 
-		/* @brief Shows or removes the tile's scenery when its switch changed since the last call (no re-read). Per frame. */
+		/**
+		 * @brief Shows or removes the tile's scenery when its switch changed since the last call (no re-read). Terrain that
+		 * couldn't be shown for an error gets another try when one did: GetSourceGeneration() changes. Per frame.
+		 */
 		static void Update();
 
 		/* @brief Releases GPU resources. Call before the renderer shuts down. */
 		static void Shutdown();
 
 	private:
-		/** @brief Load() without the cleaning up: what it built stays when it returns false or throws. */
+		/**
+		 * @brief Load() without the cleaning up: what it built stays when it returns false or throws.
+		 * @param broke Set when a tile's reading ended in an error, rather than that there is none.
+		 */
 		static bool LoadTiles(const GeoProjection &projection, const TerrainArea &area, const std::string &name, double fallbackElevation,
-							  const std::vector<std::vector<Point2>> &grounds);
+							  const std::vector<std::vector<Point2>> &grounds, bool &broke);
 	};
 }
 

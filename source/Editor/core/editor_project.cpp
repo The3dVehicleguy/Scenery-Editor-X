@@ -109,7 +109,7 @@ namespace SceneryEditorX::EditorProjects
 
 			// The project in the scene
 			std::unordered_map<std::string, uint64_t> placed;	// Object item id -> root entity UUID
-			std::unordered_set<uint64_t> placedRoots;
+			std::unordered_map<uint64_t, std::string> placedRoots;	// The other way round
 			std::vector<std::string> waiting;					// Object items whose library asset needs the library index
 			XPlane::GeoProjection projection;					// Frame the objects were placed in
 			bool hasPlace = false;								// The project has one, and the frame is there
@@ -293,6 +293,9 @@ namespace SceneryEditorX::EditorProjects
 
 		// Scene ----------------------------------------------------------
 
+		constexpr double SCENE_ROUNDING = 0.00005;	// Meters (0.002 in): heights in the scene closer than this are the same
+		constexpr double HEIGHT_EDIT = 0.005;		// Meters (0.2 in): an object this far from its height was lifted or lowered
+
 		/* @brief True when the project is drawn in the frame of the loaded terrain (its airport's), so it stands on it. */
 		bool OnTerrain()
 		{
@@ -313,13 +316,29 @@ namespace SceneryEditorX::EditorProjects
 			return ground;
 		}
 
-		/* @brief The item's altitude (AGL or MSL by its mode) for a y at a point of the frame: HeightOf() undone. */
+		/* @brief The item's altitude (MSL by its mode, else above the ground) for a y at a point of the frame: HeightOf() undone. */
 		double AltitudeOf(const SceneryItem &item, const double y, const double x, const double z)
 		{
 			const bool onTerrain = OnTerrain();
-			if (item.elevationMode == ElevationMode::Agl)
+			if (item.elevationMode != ElevationMode::Msl)
 				return y - (onTerrain ? XPlane::SceneTerrain::GetHeight(x, z) : 0.0f);
 			return onTerrain ? y + XPlane::SceneTerrain::GetDatumElevation() + XPlane::GetTerrainCurvatureDrop(x, z) : y + GetState().datumElevation;
+		}
+
+		/**
+		 * @brief Gives an object item an altitude (AltitudeOf). One that stands on the ground becomes an AGL one when it is lifted
+		 * off it, and the other way round.
+		 * @return True when that changed the item.
+		 */
+		bool SetAltitude(SceneryItem &item, const double altitude)
+		{
+			const double before = item.elevationMode == ElevationMode::Ground ? 0.0 : item.altitude;
+			if (std::abs(altitude - before) <= SCENE_ROUNDING)
+				return false;
+			if (item.elevationMode != ElevationMode::Msl)
+				item.elevationMode = std::abs(altitude) > SCENE_ROUNDING ? ElevationMode::Agl : ElevationMode::Ground;
+			item.altitude = item.elevationMode == ElevationMode::Ground ? 0.0 : altitude;
+			return true;
 		}
 
 		/* @brief Heading (clockwise from north) of a rotation, in the convention SceneObjects::Place turns objects with. */
@@ -378,7 +397,7 @@ namespace SceneryEditorX::EditorProjects
 				return false;
 			}
 			state.placed[item.id] = root;
-			state.placedRoots.insert(root);
+			state.placedRoots[root] = item.id;
 			return true;
 		}
 
@@ -767,8 +786,10 @@ namespace SceneryEditorX::EditorProjects
 					const XPlane::Point2 was = state.projection.ToLocal(item->latitude, item->longitude);
 					const bool positionChanged = std::abs(latitude - item->latitude) > 1e-8 || std::abs(longitude - item->longitude) > 1e-8;
 					const bool headingChanged = std::abs(std::remainder(static_cast<double>(heading) - item->heading, 360.0)) > 0.01;
-					// A height edit is a y other than where the item stood before it moved (moving across sloped terrain isn't one)
-					const bool heightChanged = item->elevationMode != ElevationMode::Ground && std::abs(height - HeightOf(*item, was.x, was.z)) > 0.005;
+					// A height edit is a y other than where the item stood before it moved (moving across sloped terrain isn't one). One
+					// that stands on the ground and was kept on it while it moved still does
+					const bool heightChanged = std::abs(height - HeightOf(*item, was.x, was.z)) > HEIGHT_EDIT &&
+						(item->elevationMode != ElevationMode::Ground || std::abs(AltitudeOf(*item, height, x, z)) > HEIGHT_EDIT);
 					if (positionChanged || headingChanged || heightChanged)
 					{
 						if (positionChanged)
@@ -779,12 +800,12 @@ namespace SceneryEditorX::EditorProjects
 						if (headingChanged)
 							item->heading = heading;
 						if (heightChanged)
-							item->altitude = AltitudeOf(*item, height, x, z);
+							SetAltitude(*item, AltitudeOf(*item, height, x, z));
 						moved = true;
 					}
 					// Moved over the terrain: stand where it now is (its altitude kept)
 					const float seated = HeightOf(*item, x, z);
-					if (positionChanged && !heightChanged && std::abs(seated - transform->translation.y) > 0.001f)
+					if (positionChanged && !heightChanged && std::abs(seated - transform->translation.y) > SCENE_ROUNDING)
 					{
 						transform->translation.y = seated;
 						GpuScene::MarkTransformDirty(handle);
@@ -815,7 +836,7 @@ namespace SceneryEditorX::EditorProjects
 					continue;	// Not an object root, or part of something else (an airport's scenery)
 
 				const entt::entity handle = static_cast<entt::entity>(*entity);
-				const TransformComponent *transform = EditorScene::TryGet<TransformComponent>(handle);
+				TransformComponent *transform = EditorScene::TryGet<TransformComponent>(handle);
 				SceneryItem item;
 				item.kind = ItemKind::Object;
 				item.name = EditorScene::GetName(handle);
@@ -829,10 +850,14 @@ namespace SceneryEditorX::EditorProjects
 				{
 					state.projection.ToGeo({ transform->translation.x, transform->translation.z }, item.latitude, item.longitude);
 					item.heading = HeadingOf(transform->GetRotation());
-					if (std::abs(transform->translation.y) > 0.005f)
+					// Its height over the ground there, which is only level with the datum by chance
+					const double x = transform->translation.x, z = transform->translation.z;
+					if (const double altitude = AltitudeOf(item, transform->translation.y, x, z); std::abs(altitude) > HEIGHT_EDIT)
+						SetAltitude(item, altitude);
+					else if (std::abs(altitude) > SCENE_ROUNDING)
 					{
-						item.elevationMode = ElevationMode::Agl;
-						item.altitude = transform->translation.y;
+						transform->translation.y = HeightOf(item, x, z);
+						GpuScene::MarkTransformDirty(handle);
 					}
 				}
 				if (FromUtf8(item.resource).is_absolute())
@@ -846,7 +871,7 @@ namespace SceneryEditorX::EditorProjects
 				if (id.empty())
 					continue;
 				state.placed[id] = root;
-				state.placedRoots.insert(root);
+				state.placedRoots[root] = id;
 				EDITOR_INFO_TAG(LOG_TAG, "Added {} to the project", name);
 			}
 		}
@@ -1598,6 +1623,53 @@ namespace SceneryEditorX::EditorProjects
 		const State &state = GetState();
 		const auto it = state.placed.find(itemId);
 		return it != state.placed.end() ? it->second : state.scenery.FindEntity(itemId);
+	}
+
+	std::optional<double> GetObjectAltitude(const uint64_t entityId)
+	{
+		State &state = GetState();
+		const auto placed = state.placedRoots.find(entityId);
+		const SceneryItem *item = placed != state.placedRoots.end() ? state.document.FindItem(placed->second) : nullptr;
+		if (!item)
+			return std::nullopt;
+		return item->elevationMode == ElevationMode::Ground ? 0.0 : item->altitude;
+	}
+
+	std::optional<double> GetObjectAltitude(const uint64_t entityId, const TransformComponent &transform)
+	{
+		State &state = GetState();
+		const auto placed = state.placedRoots.find(entityId);
+		const SceneryItem *item = placed != state.placedRoots.end() ? state.document.FindItem(placed->second) : nullptr;
+		if (!item || state.terrainGeneration != XPlane::SceneTerrain::GetGeneration())
+			return std::nullopt;
+		const double altitude = AltitudeOf(*item, transform.translation.y, transform.translation.x, transform.translation.z);
+		return item->elevationMode == ElevationMode::Ground && std::abs(altitude) <= HEIGHT_EDIT ? 0.0 : altitude;
+	}
+
+	void SetObjectAltitude(const uint64_t entityId, const double altitude)
+	{
+		State &state = GetState();
+		const auto placed = state.placedRoots.find(entityId);
+		SceneryItem *item = placed != state.placedRoots.end() ? state.document.FindItem(placed->second) : nullptr;
+		const entt::entity handle = EditorScene::FindHandle(entityId);
+		TransformComponent *transform = item && handle != entt::null ? EditorScene::TryGet<TransformComponent>(handle) : nullptr;
+		if (!transform)
+			return;
+		// The place with it: the next sync compares the height with the ground where the item was
+		bool changed = false;
+		double latitude = 0.0, longitude = 0.0;
+		state.projection.ToGeo({ transform->translation.x, transform->translation.z }, latitude, longitude);
+		if (std::abs(latitude - item->latitude) > 1e-8 || std::abs(longitude - item->longitude) > 1e-8)
+		{
+			item->latitude = latitude;
+			item->longitude = longitude;
+			changed = true;
+		}
+		changed |= SetAltitude(*item, altitude);
+		transform->translation.y = HeightOf(*item, transform->translation.x, transform->translation.z);
+		GpuScene::MarkTransformDirty(handle);
+		if (changed)
+			state.document.Mark(Section::Items);
 	}
 
 	std::string FindItemForEntity(const uint64_t entityId)

@@ -36,12 +36,11 @@
 #include "xp_terrain_shift.h"
 #include "xp_texture_loader.h"
 #include <algorithm>
-#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <map>
-#include <thread>
 #include <unordered_map>
+#include <SceneryEditorX/core/threading/worker_loop.h>
 #include <SceneryEditorX/logging/logging.hpp>
 #include <SceneryEditorX/renderer/vulkan/enums.h>
 #include <SceneryEditorX/scene/components/component_sets.h>
@@ -498,6 +497,7 @@ namespace SceneryEditorX::XPlane
 				options.name = object->name;
 				options.frameCamera = false;
 				options.onTerrain = onTerrain;	// Off the terrain the draped geometry lies flat like everything else
+				options.parent = GetId(registry, handle);
 				std::string error;
 				const uint64_t objectId = SceneObjects::Place(object->file, options, &error);
 				const entt::entity objectHandle = FindHandle(registry, objectId);
@@ -507,7 +507,6 @@ namespace SceneryEditorX::XPlane
 						firstError = error;
 					continue;
 				}
-				Attach(registry, objectHandle, handle);
 				keys[objectId] = group.key;
 				state.objects.push_back({ objectId, object->graded ? object->groundX : object->x, object->graded ? object->groundZ : object->z, object->msl });
 			}
@@ -552,22 +551,11 @@ namespace SceneryEditorX::XPlane
 			}
 			if (requests.empty())
 				return;
-			std::atomic<size_t> next{ 0 };
-			const size_t workers = std::min(requests.size(), std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8));
-			std::vector<std::thread> threads;
-			for (size_t w = 0; w < workers; ++w)
+			RunOnWorkers(requests.size(), [&requests](const size_t i)
 			{
-				threads.emplace_back([&next, &requests]()
-				{
-					for (size_t i = next++; i < requests.size(); i = next++)
-					{
-						if (!requests[i].file.empty())
-							requests[i].decoded = TextureLoader::Decode(requests[i].file, requests[i].usage);
-					}
-				});
-			}
-			for (std::thread &thread : threads)
-				thread.join();
+				if (!requests[i].file.empty())
+					requests[i].decoded = TextureLoader::Decode(requests[i].file, requests[i].usage);
+			});
 			for (Request &request : requests)
 			{
 				TextureEntry entry;

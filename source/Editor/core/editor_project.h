@@ -30,9 +30,11 @@
  */
 #pragma once
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <SceneryEditorX/project/project_document.h>
 #include <SceneryEditorX/project/scenery_pack.h>
+#include <SceneryEditorX/scene/components/component_sets.h>
 #include <SceneryEditorX/settings/user_settings.h>
 #include <SceneryEditorX/xplane/xp_apt_geometry.h>
 #include <SceneryEditorX/xplane/xp_assets.h>
@@ -165,6 +167,28 @@ namespace SceneryEditorX::EditorProjects
 
 	/* @brief The project item an entity is part of (empty when none). */
 	std::string FindItemForEntity(uint64_t entityId);
+
+	/**
+	 * @brief The altitude of an object of the project, in meters: above the ground or above sea level, as its item counts it, and
+	 * 0 for one that stands on the ground. Unlike the height in the scene it stays true when the ground changes.
+	 * @param entityId The object's root entity.
+	 * @return Nothing for other entities.
+	 */
+	std::optional<double> GetObjectAltitude(uint64_t entityId);
+
+	/**
+	 * @brief The altitude another transform gives an object of the project, on the ground there is now.
+	 * @param entityId The object's root entity.
+	 * @param transform Its transform before an edit, say.
+	 * @return Nothing for other entities, and while the objects still have to be put on ground that has just changed.
+	 */
+	std::optional<double> GetObjectAltitude(uint64_t entityId, const TransformComponent &transform);
+
+	/**
+	 * @brief Stands an object of the project at an altitude (GetObjectAltitude) at the place its transform has, on the ground there
+	 * is now, in the scene and in its item.
+	 */
+	void SetObjectAltitude(uint64_t entityId, double altitude);
 
 	/* @brief Removes an item (and its scene entities) from the project. */
 	bool RemoveItem(const std::string &itemId, EditorContext *context);

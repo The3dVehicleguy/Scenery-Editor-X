@@ -29,11 +29,14 @@
  * -------------------------------------------------------
  */
 #include "terrain_selftest.h"
+#include "edit_changes.h"
 #include "editor_history.h"
 #include "editor_project.h"
+#include "editor_scene.h"
 #include "editor_selection.h"
 #include "editor_terrain.h"
 #include "editor_tools.h"
+#include "editor_xplane.h"
 #include "project_dialogs.h"
 #include "terrain_overlay_view.h"
 #include "viewport_view.h"
@@ -48,6 +51,8 @@
 #include <vector>
 #include <SceneryEditorX/logging/logging.hpp>
 #include <SceneryEditorX/project/project_document.h>
+#include <SceneryEditorX/renderer/gpu_scene.h>
+#include <SceneryEditorX/renderer/renderer.h>
 #include <SceneryEditorX/renderer/ui/ui_impl.h>
 #include <SceneryEditorX/scene/components/component_sets.h>
 #include <SceneryEditorX/scene/entity.h>
@@ -69,6 +74,7 @@ namespace SceneryEditorX::TerrainSelfTest
 	namespace
 	{
 		constexpr const char *LOG_TAG = "SelfTest";
+		constexpr const char *OBJECT = "lib/airport/Common_Elements/vehicles/Small_Fuel_Truck.obj";
 		constexpr double METERS_PER_FOOT = 0.3048;
 		constexpr double AREA_FEET = 3000.0;
 		constexpr double WIDE_FEET = 6.0 * 5280.0;	// Past an airport and the mile around it
@@ -99,6 +105,9 @@ namespace SceneryEditorX::TerrainSelfTest
 			double latitude = 0.0;					// The project's place
 			double longitude = 0.0;
 			std::string area, layer, second;
+			std::string object;						// The project object that stands on the ground
+			Vec3 objectPlace = Vec3(0.0f);			// ... and where in the scene
+			uint64_t dropped = 0;					// The one placed in the scene, as from the library
 			std::vector<TerrainEditArea> areasBefore;	// Of the project, and before the step tested
 			std::vector<TerrainEditArea> areasThen;
 			Ground original, raised, leveled;
@@ -280,6 +289,53 @@ namespace SceneryEditorX::TerrainSelfTest
 				Check(GetGround() == redone(), what + ": ... and as after it again");
 				return true;
 			});
+		}
+
+		/** @brief Whether the test's object stands so many feet over the ground there is now, in the scene as in the project. */
+		bool IsObjectUp(const double feet, std::string &found)
+		{
+			const SceneryItem *item = EditorProjects::GetDocument()->FindItem(S().object);
+			const TransformComponent *transform = EditorScene::TryGet<TransformComponent>(EditorScene::FindHandle(EditorProjects::GetPlacedEntity(S().object)));
+			if (!item || !transform)
+			{
+				found = "it isn't there";
+				return false;
+			}
+			const double over = (transform->translation.y - ViewportView::GroundHeight(transform->translation.x, transform->translation.z)) / METERS_PER_FOOT;
+			found = std::format("{:.3f} ft over the ground, {:.3f} ft in the project", over, item->altitude / METERS_PER_FOOT);
+			return std::abs(over - feet) < 0.003 && std::abs(item->altitude / METERS_PER_FOOT - feet) < 0.003;
+		}
+
+		void CheckObject(const std::string &when, const double feet = 10.0)
+		{
+			std::string found;
+			const bool up = IsObjectUp(feet, found);
+			Check(up, when + ": " + found);
+		}
+
+		/** @brief Moves an object of the scene as the viewport tools do, with an undo step. */
+		void MoveObject(const uint64_t id, const Vec3 &feet)
+		{
+			const entt::entity handle = EditorScene::FindHandle(id);
+			TransformComponent *transform = EditorScene::TryGet<TransformComponent>(handle);
+			if (!transform)
+				return;
+			EditChanges::ChangeSet changes = EditChanges::Begin();
+			const TransformComponent before = *transform;
+			transform->translation += feet * static_cast<float>(METERS_PER_FOOT);
+			GpuScene::MarkTransformDirty(handle);
+			changes.entities.push_back({ id, before, *transform });
+			changes.syncProject = true;
+			EditChanges::Publish(changes);
+			EditChanges::Record("Move the self-test's object", std::move(changes));
+		}
+
+		/** @brief The Base terrain switch of the RENDERER panel. */
+		void SwitchTerrain(const bool on)
+		{
+			RendererFeatures features = Renderer::GetFeatures();
+			features.terrain = on;
+			Renderer::SetFeatures(features);
 		}
 
 		const Ground &Original() { return S().original; }
@@ -840,6 +896,150 @@ namespace SceneryEditorX::TerrainSelfTest
 				State &state = S();
 				Check(GetGround() == state.raised, "a tile read with its edits has the same ground as one edited while it was shown");
 				Check(EditorHistory::Undo() && EditorHistory::Undo() && Areas() == state.areasBefore, "undone again");
+				return true;
+			});
+			Wait(60);
+			// An object on ground that changes under its undo steps -------------
+			Add("raised once more", [](const ViewportView &)
+			{
+				Check(EditorHistory::Redo() && EditorHistory::Redo(), "the raised area is back for an object to stand on");
+				return true;
+			});
+			Add("its terrain loads", [](const ViewportView &)
+			{
+				const TerrainEditArea *area = EditorTerrain::GetSelectedArea();
+				return !area || (EditorTerrain::IsShown(*area) && S().frames > 10);
+			}, LOAD_FRAMES);
+			Wait(30);
+			Add("an object", [](const ViewportView &)
+			{
+				State &state = S();
+				SceneryItem item;
+				item.kind = ItemKind::Object;
+				item.name = "Self-test";
+				item.resource = OBJECT;
+				item.elevationMode = ElevationMode::Agl;
+				item.altitude = 10.0 * METERS_PER_FOOT;
+				item.latitude = state.latitude;
+				item.longitude = state.longitude;
+				state.object = EditorProjects::AddItem(std::move(item), nullptr, "Add the self-test's object");
+				Check(!state.object.empty(), "an object is added to the project, 10 ft over the ground");
+				return true;
+			});
+			Wait(5);
+			Add("move it", [](const ViewportView &)
+			{
+				CheckObject("placed on the raised ground");
+				MoveObject(EditorProjects::GetPlacedEntity(S().object), Vec3(300.0f, 0.0f, 0.0f));
+				CheckObject("moved 300 ft");
+				EditorTerrain::GetView().original = true;
+				return true;
+			});
+			Wait(5);
+			Add("undo the move over other ground", [](const ViewportView &)
+			{
+				CheckObject("with the terrain before the edits");
+				Check(EditorHistory::Undo(), "the move undoes there");
+				return true;
+			});
+			Wait(5);
+			Add("the edits again", [](const ViewportView &)
+			{
+				CheckObject("undone, the altitude is the one it had");
+				EditorTerrain::GetView().original = false;
+				return true;
+			});
+			Wait(5);
+			Add("redo the move", [](const ViewportView &)
+			{
+				CheckObject("back on the raised ground");
+				Check(EditorHistory::Redo(), "the move is done again");
+				return true;
+			});
+			Wait(5);
+			Add("the terrain switch", [](const ViewportView &)
+			{
+				CheckObject("... and the altitude stays");
+				SwitchTerrain(false);
+				return true;
+			});
+			Wait(60);
+			Add("switched off", [](const ViewportView &)
+			{
+				Check(!SceneTerrain::IsLoaded() && SceneTerrain::GetSurface().IsEmpty(), "switched off in the RENDERER panel, the terrain is gone");
+				CheckObject("on the flat ground plane");
+				Check(EditorHistory::Undo(), "the move undoes there");
+				CheckObject("... which leaves the altitude");
+				SwitchTerrain(true);
+				return true;
+			});
+			Add("switched on", [](const ViewportView &) { return SceneTerrain::IsLoaded() && S().frames > 60; }, LOAD_FRAMES);
+			Wait(5);
+			Add("the terrain again", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(GetGround() == state.raised, "switched on, the raised ground is back");
+				CheckObject("... with the object on it");
+				Check(EditorHistory::Undo() && !EditorProjects::GetDocument()->FindItem(state.object), "the object goes with an undo");
+				SceneryItem item;
+				item.kind = ItemKind::Object;
+				item.name = "Self-test";
+				item.resource = OBJECT;
+				item.latitude = state.latitude;
+				item.longitude = state.longitude;
+				state.object = EditorProjects::AddItem(std::move(item), nullptr, "Add the self-test's object");
+				return true;
+			});
+			Wait(5);
+			Add("lift an object off the ground", [](const ViewportView &)
+			{
+				State &state = S();
+				CheckObject("an object on the ground", 0.0);
+				const uint64_t id = EditorProjects::GetPlacedEntity(state.object);
+				MoveObject(id, Vec3(0.0f, 10.0f, 0.0f));
+				CheckObject("lifted off it");
+				if (const TransformComponent *transform = EditorScene::TryGet<TransformComponent>(EditorScene::FindHandle(id)))
+					state.objectPlace = transform->translation;
+				return true;
+			});
+			Wait(5);
+			Add("undo and redo the lift", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(EditorHistory::Undo(), "the lift undoes");
+				CheckObject("on the ground again", 0.0);
+				Check(EditorHistory::Redo(), "... and is done again");
+				CheckObject("lifted again");
+				Check(EditorHistory::Undo() && EditorHistory::Undo() && !EditorProjects::GetDocument()->FindItem(state.object), "it goes with two undos");
+				return true;
+			});
+			Wait(5);
+			Add("drop an object and lift it at once", [](const ViewportView &)
+			{
+				// Before the project has it: moving it brings it in
+				State &state = S();
+				const Vec3 &place = state.objectPlace;
+				const float position[3] = { place.x, static_cast<float>(ViewportView::GroundHeight(place.x, place.z)), place.z };
+				state.dropped = EditorXPlane::PlaceLibraryAsset(OBJECT, nullptr, position);
+				MoveObject(state.dropped, Vec3(0.0f, 10.0f, 0.0f));
+				state.object = EditorProjects::FindItemForEntity(state.dropped);
+				CheckObject("an object dropped on the ground and lifted");
+				Check(EditorHistory::Undo(), "the lift undoes");
+				CheckObject("where it was dropped", 0.0);
+				Check(EditorHistory::Redo(), "... and is done again");
+				CheckObject("lifted again");
+				return true;
+			});
+			Wait(5);
+			Add("remove the dropped object", [](const ViewportView &)
+			{
+				State &state = S();
+				Check(EditorHistory::Undo(), "the lift undoes later, too");
+				CheckObject("where it was dropped", 0.0);
+				EditorScene::Destroy(state.dropped);
+				EditorProjects::NotifySceneEdited();
+				Check(!EditorProjects::GetDocument()->FindItem(state.object), "deleted in the scene, it leaves the project");
+				Check(EditorHistory::Undo() && EditorHistory::Undo() && Areas() == state.areasBefore, "the area goes with two undos");
 				return true;
 			});
 			Wait(60);

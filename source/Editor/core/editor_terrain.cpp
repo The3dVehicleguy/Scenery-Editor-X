@@ -106,8 +106,9 @@ namespace SceneryEditorX::EditorTerrain
 			uint64_t givenRevision = 0;
 			bool givenOriginal = false;
 			XPlane::GeoProjection givenFrame;
-			uint64_t failedRevision = 0;		// No terrain could be loaded for a project without an airport, with ...
-			uint64_t failedLibrary = 0;			// ... this library
+			uint64_t failedLibrary = 0;			// No terrain could be loaded for a project without an airport, with this library ...
+			uint64_t failedSource = 0;			// ... SceneTerrain::GetSourceGeneration() ...
+			XPlane::GeoProjection failedFrame;	// ... and place
 			uint64_t loadedLibrary = 0;
 
 			// The tiles under the areas
@@ -372,7 +373,19 @@ namespace SceneryEditorX::EditorTerrain
 		{
 			State &s = S();
 			using XPlane::LibraryManager;
-			if (XPlane::SceneAirports::IsLoaded() || !SceneTerrain::IsEnabled() || SceneTerrain::GetEdits().areas.empty())
+			if (XPlane::SceneAirports::IsLoaded())
+			{
+				s.failedLibrary = 0;		// Once the airport closes, its terrain has gone with it: tried again then
+				return;
+			}
+			if (!SceneTerrain::IsEnabled())
+			{
+				if (SceneTerrain::IsLoaded() || SceneTerrain::HasFailed())
+					SceneTerrain::Unload();
+				s.failedLibrary = 0;
+				return;
+			}
+			if (SceneTerrain::GetEdits().areas.empty())
 				return;
 			const uint64_t library = LibraryManager::GetGeneration();
 			if (library == 0 || LibraryManager::GetScanState() == XPlane::ScanState::Scanning)
@@ -382,18 +395,22 @@ namespace SceneryEditorX::EditorTerrain
 				SceneTerrain::Update();
 				return;
 			}
-			if (s.failedLibrary == library && s.failedRevision == document.GetTerrainRevision())
+			const XPlane::GeoProjection frame = GetFrame();
+			// SceneTerrain knows which edits and settings are worth another try, and changes its source generation then
+			if (SceneTerrain::HasFailed())
+				SceneTerrain::Update();
+			if (s.failedLibrary == library && s.failedSource == SceneTerrain::GetSourceGeneration() && IsSameFrame(s.failedFrame, frame))
 				return;
 			const SceneryProject &project = document.GetProject();
 			const double elevation = project.datum.valid ? project.datum.elevation : 0.0;
-			const XPlane::GeoProjection frame = GetFrame();
 			SceneTerrain::ApplyPlaceSeasons(project.info.name, elevation, frame);
 			if (SceneTerrain::Load(frame, {}, project.info.name, elevation))
 				s.loadedLibrary = library;
 			else
 			{
 				s.failedLibrary = library;
-				s.failedRevision = document.GetTerrainRevision();
+				s.failedSource = SceneTerrain::GetSourceGeneration();
+				s.failedFrame = frame;
 			}
 		}
 

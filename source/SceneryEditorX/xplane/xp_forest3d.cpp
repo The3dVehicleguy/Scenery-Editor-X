@@ -252,14 +252,10 @@ namespace SceneryEditorX::XPlane
 			return s_Meshes.emplace(key, std::move(entry)).first->second.get();
 		}
 
-		/* @brief The forest's 3D art, loaded on first use. */
-		ForestEntry &GetForest(const fs::path &forestFile)
+		/** @brief Loads a forest's 3D art. */
+		ForestEntry LoadForest(const fs::path &forestFile)
 		{
-			const std::string key = forestFile.generic_string();
-			if (const auto it = s_Forests.find(key); it != s_Forests.end())
-				return it->second;
-
-			ForestEntry &entry = s_Forests[key];
+			ForestEntry entry;
 			ForestAsset asset;
 			std::string error;
 			if (!LoadForestAsset(forestFile, asset, &error))
@@ -292,6 +288,15 @@ namespace SceneryEditorX::XPlane
 			entry.everyTree = every && entry.material;
 			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: {} tree kinds, {}", forestFile.string(), asset.trees.size(), entry.everyTree ? "3D near the camera" : "billboards only (not every tree has a 3D mesh)");
 			return entry;
+		}
+
+		/** @brief The forest's 3D art, loaded on first use. Kept once it is complete: a load that throws is tried again next time. */
+		ForestEntry &GetForest(const fs::path &forestFile)
+		{
+			const std::string key = forestFile.generic_string();
+			if (const auto it = s_Forests.find(key); it != s_Forests.end())
+				return it->second;
+			return s_Forests.emplace(key, LoadForest(forestFile)).first->second;
 		}
 
 		/* @brief A tree as an instance: offset from its entity, turned about y, scaled from its mesh's height to its own. */

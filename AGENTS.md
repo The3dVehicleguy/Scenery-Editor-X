@@ -221,8 +221,9 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   waiter woken, a stop that comes between frames still taking its last kick, as `RenderThread::Terminate()` needs;
   `core/threading/thread.*`, `Thread::Dispatch` passing its arguments and naming the thread on each
   platform (Linux keeps 15 bytes and macOS 63, cut where a UTF-8 character starts), `ThreadSignal` in auto- and
-  manual-reset), and when the main loop runs a frame and when it waits for an event (`FramePacingTests.cpp`:
-  `core/application/frame_pacing.h`, header only, tag `[frame-pacing]`: a frame on every pass while the main window or
+  manual-reset; `core/threading/worker_loop.h`, header only, tag `[worker-loop]`: a loop over a few threads that does without
+  those that can't be started and passes an exception on), and when the main loop runs a frame and when it waits for an
+  event (`FramePacingTests.cpp`: `core/application/frame_pacing.h`, header only, tag `[frame-pacing]`: a frame on every pass while the main window or
   a detached panel's window shows, one a second while minimized without spinning in between, a close or a restore
   answered at once), and the terrain overlay (`TerrainOverlayTests.cpp`: `renderer/terrain_overlay.h`, header only, tag
   `[terrain-overlay]`: color ramps told apart by every kind of color vision, contours at even heights above sea level whatever

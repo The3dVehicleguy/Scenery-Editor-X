@@ -1986,7 +1986,10 @@ namespace SceneryEditorX::XPlane
 		void LoadTerrain(const AirportDocument &document, const Build &build, const GeoProjection &projection)
 		{
 			if (!SceneTerrain::IsEnabled())
+			{
+				SceneTerrain::Unload();		// Switched off while it was shown: the airport is built on the flat ground plane now
 				return;
+			}
 			TerrainArea area;
 			area.margin = TERRAIN_MARGIN;
 			const Bounds2 &focus = build.focus.valid ? build.focus : build.bounds;

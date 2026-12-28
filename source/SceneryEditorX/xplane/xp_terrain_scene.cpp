@@ -39,16 +39,17 @@
 #include "xp_terrain_shift.h"
 #include "xp_texture_loader.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <atomic>
 #include <cctype>
 #include <future>
 #include <memory>
-#include <thread>
 #include <map>
 #include <set>
 #include <utility>
+#include <SceneryEditorX/core/threading/worker_loop.h>
 #include <SceneryEditorX/environment/environment.h>
 #include <SceneryEditorX/environment/season_model.h>
 #include <SceneryEditorX/filesystem/vfs.h>
@@ -229,6 +230,8 @@ namespace SceneryEditorX::XPlane
 			GeoProjection projection;
 			std::string areaKey;
 			std::string failedKey;							// The key of the last load when it came to nothing
+			bool failedBroke = false;						// ... because of an error, not because there is nothing to load
+			std::array<bool, 3> failedArt = {};				// ... with this of the tile's scenery wanted: GetWantedArt()
 			double datumElevation = 0.0;
 			double fallbackElevation = 0.0;					// Load()'s, for loading again in another season
 			uint8_t season = 0;								// The library season the art was resolved for
@@ -473,19 +476,7 @@ namespace SceneryEditorX::XPlane
 		/* @brief Decodes the requests on a few workers (the GPU upload stays on the main thread). */
 		void DecodeAll(std::vector<TextureRequest *> &requests)
 		{
-			std::atomic<size_t> next{ 0 };
-			const size_t workers = std::clamp<size_t>(std::thread::hardware_concurrency(), 1, 8);
-			std::vector<std::thread> threads;
-			for (size_t w = 0; w < std::min(workers, requests.size()); ++w)
-			{
-				threads.emplace_back([&next, &requests]()
-				{
-					for (size_t i = next++; i < requests.size(); i = next++)
-						requests[i]->decoded = TextureLoader::Decode(requests[i]->file, requests[i]->usage);
-				});
-			}
-			for (std::thread &thread : threads)
-				thread.join();
+			RunOnWorkers(requests.size(), [&requests](const size_t i) { requests[i]->decoded = TextureLoader::Decode(requests[i]->file, requests[i]->usage); });
 		}
 
 		std::string TextureKey(const fs::path &file, const TextureUsage usage)
@@ -1261,10 +1252,27 @@ namespace SceneryEditorX::XPlane
 
 	namespace
 	{
+		/** @brief What the RENDERER panel has the tile's scenery show: any of it, autogen, 3D trees. */
+		std::array<bool, 3> GetWantedArt()
+		{
+			return { SceneTerrain::IsSceneryEnabled(), SceneTerrain::IsAutogenEnabled(), Renderer::GetFeatures().trees3d };
+		}
+
 		/** @brief The key the terrain would have, loaded again with the current edits. */
 		std::string MakeStateKey(const State &state)
 		{
 			return MakeAreaKey(state.projection, AddEditAreas(state.area, state.edits.areas, state.projection), state.edits.project);
+		}
+
+		/**
+		 * @brief Keeps what the terrain couldn't be shown with, which decides what is worth another try.
+		 * @param broke It ended in an error; otherwise there is nothing to show.
+		 */
+		void SetFailed(State &state, const bool broke)
+		{
+			state.failedKey = MakeStateKey(state);
+			state.failedBroke = broke;
+			state.failedArt = GetWantedArt();
 		}
 
 		/**
@@ -1310,31 +1318,55 @@ namespace SceneryEditorX::XPlane
 			if (shift.HasOtherCover())
 				++state.sourceGeneration;
 		}
+
+		/**
+		 * @brief Changes the loaded terrain. An error on the way (out of memory, most likely) would end the editor if it were
+		 * passed on, and leaves the ground changed in parts: the terrain goes then, and GetSourceGeneration() has whoever has
+		 * something standing on it build that again, which loads the terrain from the start.
+		 */
+		template <typename Change>
+		void TryToChange(State &state, const Change &change)
+		{
+			try
+			{
+				change();
+				return;
+			}
+			catch (const std::exception &e)
+			{
+				SEDX_CORE_ERROR_TAG(LOG_TAG, "{}: the terrain can't be changed, loading it from the start: {}", state.name, e.what());
+			}
+			SceneTerrain::Unload();
+			SetFailed(state, true);
+			++state.sourceGeneration;
+		}
 	}
 
 	bool SceneTerrain::Load(const GeoProjection &projection, const TerrainArea &area, const std::string &name, const double fallbackElevation,
 							const std::vector<std::vector<Point2>> &grounds)
 	{
 		State &state = GetState();
+		bool broke = false;
 		try
 		{
-			if (LoadTiles(projection, area, name, fallbackElevation, grounds))
+			if (LoadTiles(projection, area, name, fallbackElevation, grounds, broke))
 				return true;
 		}
 		catch (const std::exception &e)
 		{
+			broke = true;
 			// Out of memory, most likely. Passed on, it would end the editor: the scene goes without terrain instead
 			SEDX_CORE_ERROR_TAG(LOG_TAG, "{}: the terrain can't be shown: {}", name, e.what());
 		}
 		const bool wanted = !state.areaKey.empty();		// Not switched off, and there was somewhere to show it
 		Unload();										// Nothing may stand on what was built of it
 		if (wanted)
-			state.failedKey = MakeStateKey(state);
+			SetFailed(state, broke);
 		return false;
 	}
 
 	bool SceneTerrain::LoadTiles(const GeoProjection &projection, const TerrainArea &area, const std::string &name, const double fallbackElevation,
-								 const std::vector<std::vector<Point2>> &grounds)
+								 const std::vector<std::vector<Point2>> &grounds, bool &broke)
 	{
 		State &state = GetState();
 		const ReadAhead readAhead = std::exchange(state.readAhead, {});	// Dropped once this load is done
@@ -1385,6 +1417,7 @@ namespace SceneryEditorX::XPlane
 			fs::path file;
 			std::vector<DsfExclusion> exclusions;
 		};
+		std::atomic<bool> readBroke{ false };
 		std::vector<std::future<std::unique_ptr<Tile>>> reads;
 		for (const TerrainTileBox &box : wanted.GetTiles(projection))
 		{
@@ -1393,7 +1426,7 @@ namespace SceneryEditorX::XPlane
 			options.areaEast = box.east;
 			options.areaNorth = box.north;
 			// What the reads share stays as it is until the last of them is done, which is waited for below
-			reads.push_back(std::async(std::launch::async, [lat = box.latitude, lon = box.longitude, options, &readAhead, &project = state.edits.project]() -> std::unique_ptr<Tile>
+			reads.push_back(std::async(std::launch::async, [lat = box.latitude, lon = box.longitude, options, &readAhead, &project = state.edits.project, &readBroke]() -> std::unique_ptr<Tile>
 			{
 				try
 				{
@@ -1406,6 +1439,7 @@ namespace SceneryEditorX::XPlane
 				{
 					// Out of memory, most likely. Passed on, it would end the editor: the area goes without this tile instead
 					SEDX_CORE_ERROR_TAG(LOG_TAG, "Tile {} can't be read: {}", GetDsfTileName(lat, lon), e.what());
+					readBroke = true;
 					return nullptr;
 				}
 			}));
@@ -1416,9 +1450,11 @@ namespace SceneryEditorX::XPlane
 			if (std::unique_ptr<Tile> tile = read.get())
 				tiles.push_back(std::move(tile));
 		}
+		broke = readBroke;
 		if (tiles.empty())
 		{
-			SEDX_CORE_WARN_TAG(LOG_TAG, "{}: no base mesh found for the tiles around it (Global Scenery not installed?)", name);
+			if (!broke)
+				SEDX_CORE_WARN_TAG(LOG_TAG, "{}: no base mesh found for the tiles around it (Global Scenery not installed?)", name);
 			return false;
 		}
 		const double readMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -1813,7 +1849,17 @@ namespace SceneryEditorX::XPlane
 		world.SetAirportLocation(latitude, longitude, static_cast<float>(elevationMeters));	// The editor does it next frame: too late
 		std::array<float, 8> days{};
 		const auto start = std::chrono::steady_clock::now();
-		const bool read = ReadSeasonRasters(latitude, longitude, days);
+		bool read = false;
+		try
+		{
+			read = ReadSeasonRasters(latitude, longitude, days);
+		}
+		catch (const std::exception &e)
+		{
+			// Out of memory, most likely: the seasons come from the dates then, and Load() sees whether the terrain fits
+			SEDX_CORE_ERROR_TAG(LOG_TAG, "{}: the season rasters can't be read: {}", name, e.what());
+			GetState().readAhead.clear();
+		}
 		const double milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 		world.SetSeasonRanges(read ? Environment::MakeDsfSeasonRanges(days) : std::nullopt, latitude, longitude);
 		const Environment::EnvironmentDerived &derived = world.GetDerived();
@@ -1837,19 +1883,23 @@ namespace SceneryEditorX::XPlane
 		state.edits = std::move(edits);
 		if (!IsLoaded())
 		{
-			// With other edits the terrain that couldn't be loaded may fit: whoever has something standing here tries
-			if (HasFailed() && (!sameHeights || state.failedKey != MakeStateKey(state)))
+			// Whoever has something standing here tries again: for other areas there may be terrain, and what ended in an error
+			// may fit into memory with other heights. Where there is no terrain, other heights don't bring any
+			if (IsEnabled() && HasFailed() && (state.failedKey != MakeStateKey(state) || (state.failedBroke && !sameHeights)))
 				++state.sourceGeneration;
 			return;
 		}
-		if (state.areaKey != MakeStateKey(state))
-			LoadAgain(state);
-		else if (!sameHeights && !ApplyHeights(state))
+		TryToChange(state, [&state, sameHeights]
 		{
-			SEDX_CORE_WARN_TAG(LOG_TAG, "{}: the terrain has other triangles with the height edits, loading it again", state.name);
-			state.areaKey.clear();
-			LoadAgain(state);
-		}
+			if (state.areaKey != MakeStateKey(state))
+				LoadAgain(state);
+			else if (!sameHeights && !ApplyHeights(state))
+			{
+				SEDX_CORE_WARN_TAG(LOG_TAG, "{}: the terrain has other triangles with the height edits, loading it again", state.name);
+				state.areaKey.clear();
+				LoadAgain(state);
+			}
+		});
 	}
 
 	void SceneTerrain::Reload()
@@ -1859,8 +1909,11 @@ namespace SceneryEditorX::XPlane
 			return;
 		if (IsLoaded())
 		{
-			state.areaKey.clear();
-			LoadAgain(state);
+			TryToChange(state, [&state]
+			{
+				state.areaKey.clear();
+				LoadAgain(state);
+			});
 		}
 		++state.sourceGeneration;			// The files may have changed: other triangles, not only other heights
 	}
@@ -1927,6 +1980,7 @@ namespace SceneryEditorX::XPlane
 		state.sceneryLimited = false;
 		state.areaKey.clear();
 		state.failedKey.clear();
+		state.failedBroke = false;
 		state.stats = {};
 	}
 
@@ -2036,11 +2090,17 @@ namespace SceneryEditorX::XPlane
 	void SceneTerrain::Update()
 	{
 		State &state = GetState();
+		// What ended in an error may fit into memory with less scenery, so whoever has something standing here tries again
+		if (state.failedBroke && IsEnabled() && state.failedArt != GetWantedArt())
+		{
+			state.failedArt = GetWantedArt();
+			++state.sourceGeneration;
+		}
 		// Another season: its terrain and scenery art (EXPORT_SEASON) in place of this one's, as X-Plane reloads them
 		if (state.root != 0 && state.season != LibraryManager::GetSeason())
 		{
 			SEDX_CORE_INFO_TAG(LOG_TAG, "{}: the season changed, loading the terrain again", state.name);
-			LoadAgain(state);
+			TryToChange(state, [&state] { LoadAgain(state); });
 		}
 		if (Renderer::GetFeatures().water != state.waterShown)
 			ShowWater(state, Renderer::GetFeatures().water);
@@ -2049,7 +2109,7 @@ namespace SceneryEditorX::XPlane
 		if (wanted == state.sceneryShown && (!wanted || (state.sceneryAutogen == IsAutogenEnabled() && state.sceneryTrees3d == Renderer::GetFeatures().trees3d)))
 			return;
 		if (wanted)
-			BuildScenery(state);
+			TryToChange(state, [&state] { BuildScenery(state); });
 		else
 			ClearScenery(state);
 	}
