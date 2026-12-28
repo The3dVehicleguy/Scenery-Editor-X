@@ -139,10 +139,12 @@ namespace SceneryEditorX::ProjectFile
 					return;
 				std::error_code ec, reason;
 				const fs::path *first = nullptr;
-				size_t left = 0;
+				size_t remaining = 0;	// Files that couldn't be removed; the message names the first and counts the others
 				for (const fs::path &path : m_Made)
 				{
-					if (RemoveMade(path, ec) || left++ > 0)
+					if (RemoveMade(path, ec))
+						continue;
+					if (++remaining > 1)
 						continue;
 					first = &path;
 					reason = ec;
@@ -151,7 +153,7 @@ namespace SceneryEditorX::ProjectFile
 				{
 					try
 					{
-						*m_Error += "; " + VFS::ToUtf8(*first) + (left > 1 ? " and " + std::to_string(left - 1) + " more" : "") + " couldn't be removed again: " + reason.message();
+						*m_Error += "; " + VFS::ToUtf8(*first) + (remaining > 1 ? " and " + std::to_string(remaining - 1) + " more" : "") + " couldn't be removed again: " + reason.message();
 					}
 					catch (const std::exception &)
 					{
