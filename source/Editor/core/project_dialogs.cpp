@@ -303,6 +303,12 @@ namespace SceneryEditorX::ProjectDialogs
 			double latitude = 0.0, longitude = 0.0;
 			if (!ParseCoordinate(text.substr(0, first), true, latitude, &error) || !ParseCoordinate(text.substr(first + 1, second - first - 1), false, longitude, &error))
 				return nullptr;
+			// A tile is named after its south-west corner: none starts at the pole, or where longitude goes on at -180
+			if (latitude >= 90.0 || longitude >= 180.0)
+			{
+				error = "no tile starts at latitude 90 or longitude 180; name a place inside of the tile (longitude 180 is -180 as well)";
+				return nullptr;
+			}
 			mesh->tiles = { { static_cast<int>(std::floor(latitude)), static_cast<int>(std::floor(longitude)) } };
 			mesh->folder = FolderFromCommandLine(text.substr(second + 1));
 			return mesh;
