@@ -162,7 +162,8 @@ namespace SceneryEditorX::ProjectFile
 				std::string path = next.path;
 				std::ranges::replace(path, '\\', '/');
 				path = VFS::ToGenericUtf8(VFS::FromUtf8(path).lexically_normal());
-				// Once however it is spelled, on every disk: these files aren't copied, the user is only told about them
+				// Once however it is spelled, on every disk: these files aren't copied, the user is only told about them.
+				// They start with "../", which neither a path in the pack nor a found file's full path (below) ever does
 				if (outside && !next.twin && seen.insert(ToLowerAscii(path)).second)
 					outside->push_back(path);
 				continue;

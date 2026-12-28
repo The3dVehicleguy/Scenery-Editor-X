@@ -293,6 +293,12 @@ namespace SceneryEditorX::ProjectDialogs
 			auto mesh = std::make_unique<MeshExport>();
 			if (!ParseCoordinate(text.substr(0, first), true, mesh->latitude, &error) || !ParseCoordinate(text.substr(first + 1, second - first - 1), false, mesh->longitude, &error))
 				return nullptr;
+			// A tile is named after its south-west corner: none starts at the pole, or where longitude goes on at -180
+			if (mesh->latitude >= 90.0 || mesh->longitude >= 180.0)
+			{
+				error = "no tile starts at latitude 90 or longitude 180; name a place inside of the tile (longitude 180 is -180 as well)";
+				return nullptr;
+			}
 			mesh->folder = FolderFromCommandLine(text.substr(second + 1));
 			return mesh;
 		}
