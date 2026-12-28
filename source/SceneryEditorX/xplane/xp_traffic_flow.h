@@ -48,10 +48,18 @@ namespace SceneryEditorX::XPlane
 		int ceilingFt = 99999;
 		float visibilitySm = 99.0f;
 		int timeUtc = 1200;				// hhmm
+
+		bool operator==(const TrafficWeather &) const = default;
 	};
 
 	/** @brief A value on a circle of that size, negative ones included: degrees on 360, hhmm times on 2400. */
 	[[nodiscard]] constexpr int WrapAround(const int value, const int size) { return (value % size + size) % size; }
+
+	/** @brief True when a value lies in from..to on a circle (from > to: through its zero). */
+	[[nodiscard]] constexpr bool IsWithin(const int value, const int from, const int to)
+	{
+		return from <= to ? value >= from && value <= to : value >= from || value <= to;
+	}
 
 	/** @brief No flow. */
 	inline constexpr int NO_TRAFFIC_FLOW = -1;

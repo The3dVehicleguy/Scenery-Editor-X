@@ -120,7 +120,14 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   aircraft and ground truck networks of an apt.dat as a graph, routes by aircraft size and one-way lines with the runways
   they hold short of, routes between a ramp start and a runway end; `TrafficCheckTests.cpp`: `xp_traffic_flow.*` the flow
   X-Plane picks for a wind, ceiling, visibility and time, `xp_traffic_checks.*` every check of an airport's setup, each
-  tried on `TrafficTestAirport.h`'s small airport with one thing broken)
+  tried on `TrafficTestAirport.h`'s small airport with one thing broken; `AirlineTests.cpp`, tag `[airlines]`:
+  `xp_airlines.*` the airline codes of ramp starts, known ones and what a misspelled one was meant to be, and runs whose
+  aircraft fly for the ramp starts' airlines, by share and fleet, park at their gates or elsewhere when those are full,
+  and stand there from the start; `TrafficPathTests.cpp`: `xp_traffic_path.*` rounded
+  paths in whole millimeters, turns onto a ramp start; `TrafficSimTests.cpp`: `xp_traffic_sim.*` aircraft landing, taxiing,
+  parking, pushed back and taking off without touching or leaving the network, runs that go on while the airport is edited
+  at random, one run's fingerprint pinned so every platform runs the same traffic (a change of behavior changes it: check
+  the run, then pin the new one), `xp_traffic_timeline.*` moving and playing through a run)
   (`SceneryEditorX/xplane/xp_obj8.*`, `xp_library.*`, `xp_lights.*`, `xp_apt.*`, `xp_apt_geometry.*`,
   `xp_airport_index.*`, `xp_gateway_types.*`, `xp_dsf.*`, `xp_7z.*`, `xp_assets.*`, `xp_overlay.*`, `xp_terrain.*`,
   `xp_terrain_mesh.*`, `xp_sign.*`, `xp_sign_library.*`, plus `filesystem/vfs.*`,
@@ -172,7 +179,10 @@ The dependency-light, cross-platform Catch2 unit suites that only need `source/`
   `scene/view_framing.*` boxes that leave bad bounds out, every corner in view at the fitted distance and none at a nearer
   one, perspective / orthographic / wide / narrow lenses, the nearest corner kept in front of the eye, spheres), the X-PLANE
   LIBRARY panel's list / details layout (`LibraryLayoutTests.cpp`: `Editor/panels/library_layout.h`, header only, side by side or
-  stacked by width, aspect and UI scale, the splitter's range leaving the details pane its minimum, tag `[library-layout]`), the cross-platform VFS (`VfsTests.cpp`: `filesystem/vfs.*` mounts, virtual
+  stacked by width, aspect and UI scale, the splitter's range leaving the details pane its minimum, tag `[library-layout]`), what a ramp start was before
+  an edit in PROPERTIES (`RampStartEditTests.cpp`: `Editor/core/ramp_start_edit.h`, header only: typing as one undo step, ramp
+  starts changed elsewhere, tag `[ramp-start-edit]`), the numbers after a command line option
+  (`OptionValuesTests.cpp`: `Editor/core/option_values.h`, header only, all of them or none, tag `[option-values]`), the cross-platform VFS (`VfsTests.cpp`: `filesystem/vfs.*` mounts, virtual
   paths, portable names, case-insensitive lookups, atomic writes, platform folders; the twin-spelling case only
   runs on a case-sensitive disk) and scenery packs (`SceneryPackTests.cpp`: `project/scenery_pack.*` new airport
   projects, coordinate parsing, export to apt.dat + DSF tiles + copied art) (`SceneryEditorX/project/*` plus
@@ -368,8 +378,11 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/xplane_tests/XPlaneFormatTests.cp
     source/SceneryEditorX/xplane/xp_facade_writer.cpp source/SceneryEditorX/xplane/xp_facade_authoring.cpp \
     source/SceneryEditorX/xplane/xp_overlay.cpp source/SceneryEditorX/xplane/xp_install_finder.cpp \
     source/Tests/xplane_tests/TaxiGraphTests.cpp source/Tests/xplane_tests/TrafficCheckTests.cpp \
+    source/Tests/xplane_tests/AirlineTests.cpp source/SceneryEditorX/xplane/xp_airlines.cpp \
     source/SceneryEditorX/xplane/xp_taxi_graph.cpp source/SceneryEditorX/xplane/xp_traffic_flow.cpp \
-    source/SceneryEditorX/xplane/xp_traffic_checks.cpp $LIBS \
+    source/SceneryEditorX/xplane/xp_traffic_checks.cpp source/Tests/xplane_tests/TrafficPathTests.cpp \
+    source/Tests/xplane_tests/TrafficSimTests.cpp source/SceneryEditorX/xplane/xp_traffic_path.cpp \
+    source/SceneryEditorX/xplane/xp_traffic_sim.cpp source/SceneryEditorX/xplane/xp_traffic_timeline.cpp $LIBS \
     -o build_linux_tests/XPlaneFormatTests
 ./build_linux_tests/XPlaneFormatTests
 
@@ -378,7 +391,8 @@ g++ -std=c++20 -O2 -pthread $INCS source/Tests/project_tests/ProjectFormatTests.
     source/Tests/project_tests/SplineEditTests.cpp source/SceneryEditorX/project/spline_edit.cpp \
     source/Tests/project_tests/FacadeEditTests.cpp source/SceneryEditorX/project/facade_edit.cpp \
     source/Tests/project_tests/ViewFramingTests.cpp source/SceneryEditorX/scene/view_framing.cpp \
-    source/Tests/project_tests/LibraryLayoutTests.cpp \
+    source/Tests/project_tests/LibraryLayoutTests.cpp source/Tests/project_tests/RampStartEditTests.cpp \
+    source/Tests/project_tests/OptionValuesTests.cpp \
     source/Tests/project_tests/VfsTests.cpp source/Tests/project_tests/SceneryPackTests.cpp \
     source/SceneryEditorX/filesystem/vfs.cpp source/SceneryEditorX/project/scenery_pack.cpp \
     source/SceneryEditorX/xplane/xp_airport_document.cpp source/SceneryEditorX/xplane/xp_airport_index.cpp \

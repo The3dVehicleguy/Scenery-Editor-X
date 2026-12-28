@@ -30,6 +30,7 @@
  */
 #pragma once
 #include <Editor/core/editor_context.h>
+#include <Editor/core/ramp_start_edit.h>
 #include <SceneryEditorX/renderer/ui/editor_panel.h>
 
 // -------------------------------------------------------
@@ -50,6 +51,7 @@ namespace SceneryEditorX
 
 	private:
 		EditorContext *m_Context = nullptr;
+		RampStartEdit m_RampStartEdit;
 	};
 
 }

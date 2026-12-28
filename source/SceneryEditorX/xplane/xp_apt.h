@@ -456,6 +456,8 @@ namespace SceneryEditorX::XPlane
 		std::string widthCode = "C";		// ICAO A..F
 		std::string operationType = "none";	// none, general_aviation, airline, cargo, military
 		std::string airlines;				// Space separated ICAO codes
+
+		bool operator==(const AptStartup &other) const = default;
 	};
 
 	/* @brief Row 1302. */

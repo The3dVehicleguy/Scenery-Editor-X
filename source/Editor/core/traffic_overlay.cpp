@@ -29,8 +29,11 @@
  * -------------------------------------------------------
  */
 #include "traffic_overlay.h"
+#include "editor_airports.h"
 #include "editor_theme.h"
 #include "editor_traffic.h"
+#include "traffic_models.h"
+#include "traffic_player.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -55,6 +58,9 @@ namespace SceneryEditorX::TrafficOverlay
 
 		constexpr ImVec4 CASING = { 0.05f, 0.05f, 0.05f, 0.75f };	// Behind lines: they stay readable on snow, grass and concrete
 		constexpr ImVec4 ROUTE = { 1.0f, 0.85f, 0.10f, 1.0f };
+		constexpr float SMALLEST_AIRCRAFT = 14.0f;	// Pixels an aircraft is long at least
+
+		uint32_t s_HoveredAircraft = 0;
 
 		double Depth(const ViewportView &view, const Point3 &p)
 		{
@@ -355,6 +361,238 @@ namespace SceneryEditorX::TrafficOverlay
 				ImGui::EndTooltip();
 			}
 		}
+
+		/** @brief Fills a convex shape; its outline is under all of them. */
+		void FillShape(ImDrawList *draw, std::vector<ImVec2> points, const ImU32 color)
+		{
+			float area = 0.0f;
+			for (size_t i = 0; i < points.size(); ++i)
+			{
+				const ImVec2 &a = points[i], &b = points[(i + 1) % points.size()];
+				area += a.x * b.y - b.x * a.y;
+			}
+			if (area < 0.0f)
+				std::reverse(points.begin(), points.end());		// Seen from below: ImGui smooths the edges of clockwise ones
+			draw->AddConvexPolyFilled(points.data(), static_cast<int>(points.size()), color);
+		}
+
+		/** @brief True when a place is in a convex shape, however it is wound. */
+		bool IsInside(const std::vector<ImVec2> &points, const ImVec2 &place)
+		{
+			bool left = false, right = false;
+			for (size_t i = 0; i < points.size(); ++i)
+			{
+				const ImVec2 &a = points[i], &b = points[(i + 1) % points.size()];
+				const float side = (b.x - a.x) * (place.y - a.y) - (b.y - a.y) * (place.x - a.x);
+				left = left || side < 0.0f;
+				right = right || side > 0.0f;
+			}
+			return !(left && right);
+		}
+
+		/** @brief An aircraft from above on screen, as convex shapes: body, wings, tail. Empty when some of it is behind the camera. */
+		std::vector<std::vector<ImVec2>> GetSilhouette(const ViewportView &view, const TrafficPlayer::Shown &aircraft, const double scale, const double raised = 0.0)
+		{
+			const AircraftShape shape = GetAircraftShape(aircraft.type);
+			const double length = shape.length, body = length * 0.05, span = shape.wingspan * 0.5;
+			// Meters to the right and back from the nose
+			const std::vector<std::vector<Point2>> parts = {
+				{ { 0.0, 0.0 }, { body, body * 2.5 }, { body, length * 0.80 }, { 0.0, length }, { -body, length * 0.80 }, { -body, body * 2.5 } },
+				{ { 0.0, length * 0.34 }, { span, length * 0.58 }, { span, length * 0.64 }, { 0.0, length * 0.60 }, { -span, length * 0.64 }, { -span, length * 0.58 } },
+				{ { 0.0, length * 0.84 }, { span * 0.36, length * 0.95 }, { span * 0.36, length }, { 0.0, length * 0.96 }, { -span * 0.36, length }, { -span * 0.36, length * 0.95 } },
+			};
+			const double heading = aircraft.heading * 0.017453292519943295, sine = std::sin(heading), cosine = std::cos(heading);
+			std::vector<std::vector<ImVec2>> screen;
+			for (const std::vector<Point2> &part : parts)
+			{
+				std::vector<ImVec2> &points = screen.emplace_back();
+				for (const Point2 &point : part)
+				{
+					const double right = point.x * scale, ahead = (shape.nose - point.z) * scale;
+					ImVec2 at;
+					if (!view.WorldToScreen({ aircraft.position.x + sine * ahead + cosine * right, aircraft.position.y + raised, aircraft.position.z - cosine * ahead + sine * right }, at))
+						return {};
+					points.push_back(at);
+				}
+			}
+			return screen;
+		}
+
+		/** @brief Ramp starts for airplanes in their airlines' colors, with their codes where there is room. */
+		void DrawRampStarts(ImDrawList *draw, const ViewportView &view, const bool hovered, const float dpi)
+		{
+			constexpr float SMALLEST = 3.5f, LARGEST = 9.0f;	// Pixels
+			constexpr double LABELED = 0.8;						// Pixels a meter at least
+			const std::string &only = EditorTraffic::GetShownAirline();
+			const ImU32 casing = EditorTheme::ToU32(CASING);
+			const ImVec2 mouse = ImGui::GetIO().MousePos;
+			const AirportDocument *document = EditorAirports::GetDocument();
+			const EditorTraffic::RampMark *under = nullptr;
+			std::vector<ImVec4> taken;		// Labels
+			for (const EditorTraffic::RampMark &ramp : EditorTraffic::GetRampMarks())
+			{
+				ImVec2 at;
+				if ((!only.empty() && std::ranges::find(ramp.airlines, only) == ramp.airlines.end()) || !view.WorldToScreen(ramp.position, at) || !view.Contains(at))
+					continue;
+				const double scale = view.PixelsPerMeter(ramp.position);
+				const float radius = std::clamp(static_cast<float>(scale * 4.0), SMALLEST * dpi, LARGEST * dpi);
+				draw->AddCircleFilled(at, radius + 1.5f * dpi, casing);
+				// A slice for each airline
+				const size_t slices = only.empty() ? ramp.airlines.size() : 1;
+				if (slices <= 1)
+					draw->AddCircleFilled(at, radius, EditorTheme::ToU32(GetAirlineColor(ramp.airlines.empty() ? std::string() : only.empty() ? ramp.airlines.front() : only)));
+				for (size_t i = 0; i < slices && slices > 1; ++i)
+				{
+					const float turn = 6.2831853f / static_cast<float>(slices), start = turn * static_cast<float>(i) - 1.5707963f;
+					draw->PathLineTo(at);
+					draw->PathArcTo(at, radius, start, start + turn);
+					draw->PathFillConvex(EditorTheme::ToU32(GetAirlineColor(ramp.airlines[i])));
+				}
+				if (hovered && std::hypot(mouse.x - at.x, mouse.y - at.y) <= radius + 2.0f * dpi)
+					under = &ramp;
+				if (ramp.label.empty() || scale < LABELED * dpi)
+					continue;
+				const ImVec2 size = ImGui::CalcTextSize(ramp.label.c_str());
+				const ImVec2 place(at.x + radius + 4.0f * dpi, at.y);
+				const ImVec4 box(place.x, place.y - size.y * 0.5f - 3.0f * dpi, place.x + size.x + 9.0f * dpi, place.y + size.y * 0.5f + 3.0f * dpi);
+				if (std::ranges::any_of(taken, [&](const ImVec4 &other) { return box.x < other.z && other.x < box.z && box.y < other.w && other.y < box.w; }))
+					continue;
+				taken.push_back(box);
+				DrawLabel(draw, place, ramp.label, IM_COL32_WHITE);
+			}
+			if (!under || !document || under->startup >= document->airport.startups.size())
+				return;
+			const AptStartup &startup = document->airport.startups[under->startup];
+			if (!ImGui::BeginTooltip())
+				return;
+			ImGui::PushTextWrapPos(420.0f * dpi);
+			ImGui::TextUnformatted((startup.name.empty() ? "#" + std::to_string(under->startup + 1) : startup.name).c_str());		// As the panel's lists
+			std::string airlines;
+			for (const std::string &airline : under->airlines)
+				airlines += (airlines.empty() ? "" : " ") + CapitalizeAirline(airline);
+			ImGui::TextUnformatted(airlines.empty() ? Tr("Takes any airline") : airlines.c_str());
+			if (startup.hasMetadata)
+				ImGui::TextDisabled("%s, %s", startup.widthCode.c_str(), startup.operationType.c_str());		// As apt.dat has them
+			ImGui::PopTextWrapPos();
+			ImGui::EndTooltip();
+		}
+
+		/** @brief The aircraft of the traffic run. */
+		void DrawAircraft(ImDrawList *draw, const ViewportView &view, const bool hovered, const float dpi)
+		{
+			const ImU32 casing = EditorTheme::ToU32(CASING);
+			const uint32_t selected = TrafficPlayer::GetSelected();
+			const ImVec2 mouse = ImGui::GetIO().MousePos;
+
+			for (const TrafficPlayer::Way &way : TrafficPlayer::GetWaysAhead())
+			{
+				// The others are the shown airline's
+				const bool picked = way.aircraft == selected;
+				const ImU32 color = EditorTheme::ToU32(picked ? ROUTE : GetAirlineColor(EditorTraffic::GetShownAirline()));
+				const float width = picked ? 1.0f : 0.6f;
+				const std::vector<Piece> pieces = ProjectLine(view, way.points);
+				DrawPieces(draw, pieces, casing, 6.0f * width * dpi);
+				DrawPieces(draw, pieces, color, 3.0f * width * dpi);
+				DrawArrows(draw, pieces, color, casing, 5.0f * width * dpi, ARROW_SPACING * dpi);
+				if (ImVec2 end; view.WorldToScreen(way.points.back(), end))
+				{
+					draw->AddCircleFilled(end, 7.0f * width * dpi, casing);
+					draw->AddCircle(end, 5.0f * width * dpi, color, 0, 2.5f * width * dpi);
+				}
+			}
+
+			struct Label
+			{
+				ImVec2 at;
+				const TrafficPlayer::Shown *aircraft;
+			};
+			std::vector<Label> labels;
+			for (const TrafficPlayer::Shown &aircraft : TrafficPlayer::GetAircraft())
+			{
+				ImVec2 at;
+				double depth = 0.0;
+				if (!view.WorldToScreen(aircraft.position, at, &depth))
+					continue;
+				const AircraftShape shape = GetAircraftShape(aircraft.type);
+				const double pixels = shape.length * view.PixelsPerMeter(aircraft.position);
+				if (at.x < view.imageMin.x - pixels || at.y < view.imageMin.y - pixels || at.x > view.imageMin.x + view.imageSize.x + pixels || at.y > view.imageMin.y + view.imageSize.y + pixels)
+					continue;
+				const double scale = std::max(1.0, SMALLEST_AIRCRAFT * dpi / std::max(pixels, 1e-6));
+				const std::vector<std::vector<ImVec2>> silhouette = GetSilhouette(view, aircraft, scale);
+				if (silhouette.empty())
+					continue;
+				if (hovered && std::ranges::any_of(silhouette, [&](const std::vector<ImVec2> &part) { return IsInside(part, mouse); }))
+					s_HoveredAircraft = aircraft.id;
+
+				const ImU32 color = EditorTheme::ToU32(GetAircraftColor(aircraft.phase, aircraft.departing, aircraft.airline));
+				const double high = aircraft.position.y - aircraft.ground;
+				if (ImVec2 below; high > 5.0 && view.WorldToScreen({ aircraft.position.x, aircraft.ground, aircraft.position.z }, below))
+				{
+					// What it is over
+					draw->AddLine(at, below, casing, 1.5f * dpi);
+					draw->AddCircleFilled(below, 2.5f * dpi, casing);
+				}
+				const bool picked = aircraft.id == selected;
+				if (scale > 1.0 || !TrafficModels::IsDrawn(aircraft.id))
+				{
+					for (const std::vector<ImVec2> &part : silhouette)
+						draw->AddPolyline(part.data(), static_cast<int>(part.size()), casing, ImDrawFlags_Closed, 3.0f * dpi);
+					for (const std::vector<ImVec2> &part : silhouette)
+						FillShape(draw, part, color);
+				}
+				else if (EditorTraffic::GetOverlays().airlines)
+				{
+					// Over its model, at the height of its body; seen from close up its livery, its label and its ramp start show whose it is
+					const double strength = std::clamp((260.0 * dpi - pixels) / (170.0 * dpi), 0.0, 1.0);
+					const ImU32 tint = (color & ~IM_COL32_A_MASK) | (static_cast<ImU32>(144.0 * strength) << IM_COL32_A_SHIFT);
+					if (strength > 0.0)
+					{
+						for (const std::vector<ImVec2> &part : GetSilhouette(view, aircraft, scale, shape.length * 0.09))
+							FillShape(draw, part, tint);
+					}
+				}
+				if (picked)
+				{
+					const ImVec2 middle((silhouette[0][0].x + silhouette[0][3].x) * 0.5f, (silhouette[0][0].y + silhouette[0][3].y) * 0.5f);
+					const float radius = static_cast<float>(std::max(pixels * scale, shape.wingspan / shape.length * pixels * scale) * 0.6);
+					draw->AddCircle(middle, radius, casing, 0, 4.0f * dpi);
+					draw->AddCircle(middle, radius, IM_COL32_WHITE, 0, 2.0f * dpi);
+				}
+				if (view.Contains(at) && (picked || aircraft.id == s_HoveredAircraft || (TrafficPlayer::GetOptions().labels && aircraft.phase != TrafficPhase::Parked)))
+					labels.push_back({ ImVec2(at.x + 10.0f * dpi, at.y - 10.0f * dpi), &aircraft });
+			}
+
+			const TrafficSimulation &run = TrafficPlayer::GetPlayback().GetRun();
+			for (const Label &label : labels)
+			{
+				const TrafficPlayer::Shown &aircraft = *label.aircraft;
+				const ImU32 color = EditorTheme::ToU32(GetAircraftColor(aircraft.phase, aircraft.departing, aircraft.airline));
+				const bool whole = aircraft.id == selected || aircraft.id == s_HoveredAircraft;
+				DrawLabel(draw, label.at, whole ? TrafficPlayer::GetName(aircraft.id, aircraft.airline, aircraft.type) : TrafficPlayer::GetShortName(aircraft.id, aircraft.airline), color);
+				const TrafficAircraft *found = whole ? run.Find(aircraft.id) : nullptr;
+				if (!found)
+					continue;
+				const float line = ImGui::GetTextLineHeight() + 5.0f * dpi;
+				const std::string doing = Tr(GetTrafficPhaseName(found->phase)) + (found->runway.empty() || found->phase == TrafficPhase::Parked ? std::string() : ", " + found->runway);
+				DrawLabel(draw, ImVec2(label.at.x, label.at.y + line), doing, IM_COL32_WHITE);
+				if (const std::string wait = TrafficPlayer::GetWaitText(*found); !wait.empty())
+					DrawLabel(draw, ImVec2(label.at.x, label.at.y + line * 2.0f), wait, EditorTheme::ToU32(EditorTheme::Palette::Warning));
+			}
+
+			// Where aircraft got stuck
+			for (const TrafficJam &jam : run.GetJams())
+			{
+				ImVec2 at;
+				if (!view.WorldToScreen({ jam.position.x, ViewportView::GroundHeight(jam.position.x, jam.position.z), jam.position.z }, at) || !view.Contains(at))
+					continue;
+				const float size = 6.0f * dpi;
+				for (const auto &[width, stroke] : { std::pair(6.0f * dpi, casing), std::pair(3.0f * dpi, EditorTheme::ToU32(EditorTheme::Palette::Error)) })
+				{
+					draw->AddLine(ImVec2(at.x - size, at.y - size), ImVec2(at.x + size, at.y + size), stroke, width);
+					draw->AddLine(ImVec2(at.x - size, at.y + size), ImVec2(at.x + size, at.y - size), stroke, width);
+				}
+			}
+		}
 	}
 
 	ImVec4 GetWidthColor(const int widthClass)
@@ -381,22 +619,66 @@ namespace SceneryEditorX::TrafficOverlay
 		return { 0.80f, 0.62f, 0.42f, 1.0f };
 	}
 
+	ImVec4 GetAirlineColor(const std::string &airline)
+	{
+		static constexpr ImVec4 COLORS[] = { { 0.30f, 0.56f, 1.00f, 1.0f }, { 1.00f, 0.62f, 0.15f, 1.0f }, { 0.28f, 0.80f, 0.36f, 1.0f }, { 0.96f, 0.32f, 0.32f, 1.0f },
+			{ 0.70f, 0.50f, 1.00f, 1.0f }, { 0.20f, 0.86f, 0.92f, 1.0f }, { 0.98f, 0.90f, 0.28f, 1.0f }, { 1.00f, 0.56f, 0.82f, 1.0f }, { 0.74f, 0.96f, 0.36f, 1.0f },
+			{ 0.78f, 0.55f, 0.34f, 1.0f }, { 0.12f, 0.64f, 0.58f, 1.0f }, { 0.86f, 0.86f, 1.00f, 1.0f },
+			// Large airports have more than those: each as far from all before it as it gets
+			{ 1.00f, 0.00f, 1.00f, 1.0f }, { 0.00f, 1.00f, 0.00f, 1.0f }, { 1.00f, 1.00f, 0.75f, 1.0f }, { 1.00f, 0.00f, 0.67f, 1.0f }, { 0.00f, 0.52f, 0.70f, 1.0f },
+			{ 0.53f, 0.60f, 0.18f, 1.0f }, { 0.15f, 1.00f, 0.79f, 1.0f }, { 1.00f, 0.00f, 0.00f, 1.0f }, { 0.70f, 0.42f, 0.47f, 1.0f }, { 0.53f, 0.30f, 1.00f, 1.0f },
+			{ 0.54f, 0.42f, 0.70f, 1.0f }, { 0.60f, 0.70f, 0.52f, 1.0f }, { 0.80f, 0.24f, 0.80f, 1.0f }, { 0.80f, 0.24f, 0.47f, 1.0f }, { 0.80f, 0.33f, 0.00f, 1.0f },
+			{ 0.75f, 1.00f, 0.92f, 1.0f }, { 1.00f, 0.00f, 0.42f, 1.0f }, { 0.00f, 0.60f, 0.35f, 1.0f }, { 0.00f, 1.00f, 0.42f, 1.0f }, { 1.00f, 0.75f, 0.75f, 1.0f } };
+		if (airline.empty())
+			return { 0.72f, 0.74f, 0.78f, 1.0f };
+		const size_t number = EditorTraffic::GetAirlineNumber(airline);
+		if (number < std::size(COLORS))
+			return COLORS[number];
+		// The largest have more still: hues as far apart as they get, paler and brighter by turns
+		const float hue = std::fmod(static_cast<float>(number) * 0.61803399f, 1.0f);
+		ImVec4 color(0.0f, 0.0f, 0.0f, 1.0f);
+		ImGui::ColorConvertHSVtoRGB(hue, number % 2 == 0 ? 0.45f : 0.75f, number % 3 == 0 ? 0.75f : 0.95f, color.x, color.y, color.z);
+		return color;
+	}
+
+	ImVec4 GetAircraftColor(const TrafficPhase phase, const bool departing, const std::string &airline)
+	{
+		if (EditorTraffic::GetOverlays().airlines)
+			return GetAirlineColor(airline);
+		if (phase == TrafficPhase::Parked)
+			return { 0.72f, 0.74f, 0.78f, 1.0f };
+		return departing ? ImVec4(0.55f, 0.95f, 0.45f, 1.0f) : ImVec4(0.45f, 0.82f, 1.0f, 1.0f);
+	}
+
+	uint32_t GetHoveredAircraft()
+	{
+		return s_HoveredAircraft;
+	}
+
 	void Draw(const ViewportView &view, const bool hovered)
 	{
+		s_HoveredAircraft = 0;
 		const EditorTraffic::Overlays &overlays = EditorTraffic::GetOverlays();
-		if (!overlays.show || !view.valid)
+		if ((!overlays.show && !overlays.airlines && !TrafficPlayer::HasRun()) || !view.valid)
 			return;
 		SEDX_PERF_SCOPE("Main: traffic overlay");
 		EditorTraffic::Update();
 		const float dpi = ImGui::GetStyle().FontScaleDpi;
 		ImDrawList *draw = ImGui::GetWindowDrawList();
 		draw->PushClipRect(view.imageMin, ImVec2(view.imageMin.x + view.imageSize.x, view.imageMin.y + view.imageSize.y), true);
-		if (overlays.problems)
-			DrawPickedLines(draw, view, dpi);
-		DrawNetwork(draw, view, overlays, dpi);
-		DrawRoute(draw, view, dpi);
-		if (overlays.problems)
-			DrawProblems(draw, view, hovered, dpi);
+		if (overlays.show)
+		{
+			if (overlays.problems)
+				DrawPickedLines(draw, view, dpi);
+			DrawNetwork(draw, view, overlays, dpi);
+			DrawRoute(draw, view, dpi);
+		}
+		if (overlays.airlines)
+			DrawRampStarts(draw, view, hovered, dpi);
+		if (TrafficPlayer::HasRun())
+			DrawAircraft(draw, view, hovered, dpi);
+		if (overlays.show && overlays.problems)
+			DrawProblems(draw, view, hovered && s_HoveredAircraft == 0, dpi);
 		draw->PopClipRect();
 	}
 }

@@ -33,6 +33,7 @@
 #include <cstdint>
 #include <string>
 #include <SceneryEditorX/scene/view_framing.h>
+#include <SceneryEditorX/xplane/xp_airport_scene.h>
 
 // -------------------------------------------------------
 
@@ -100,6 +101,9 @@ namespace SceneryEditorX::EditorTools
 	/* @brief True while a tool drags (gizmo, nodes, a marquee): the camera stays put. */
 	bool IsBusy();
 
+	/** @brief True while clicks in the viewport put something there (a sign, the corners of a terrain edit area) instead of picking. */
+	bool IsPlacing();
+
 	/* @brief Tool keys while the viewport is hovered or focused; Del and Esc anywhere text isn't being typed. */
 	void HandleShortcuts(EditorContext *context);
 
@@ -120,6 +124,12 @@ namespace SceneryEditorX::EditorTools
 
 	/* @brief Deletes the selected nodes (node tool) or the selection: apt.dat rows and project items undoably. */
 	bool DeleteSelection(EditorContext *context);
+
+	/**
+	 * @brief Deletes one apt.dat row undoably, whichever tool is in use and whatever is selected. Clears the selection.
+	 * @return False when there is no such row.
+	 */
+	bool DeleteRow(EditorContext *context, XPlane::AirportElementKind kind, uint32_t index);
 
 	/* @brief Esc: cancels a drag, else clears the node selection, else the selection. */
 	void Escape(EditorContext *context);

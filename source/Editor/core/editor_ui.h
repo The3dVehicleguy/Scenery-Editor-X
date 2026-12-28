@@ -57,6 +57,9 @@ namespace SceneryEditorX::EditorUI
 	/* @brief Ends a panel started with BeginPanel(). */
 	void EndPanel();
 
+	/** @brief Underlines a tab inside a panel in the accent color: call it right after its ImGui::BeginTabItem() returned true. */
+	void UnderlineTab();
+
 	/**
 	 * @brief Collapsible uppercase section header ("GENERAL PROPERTIES", "TRANSFORM", ...).
 	 * @return True when the section is expanded.

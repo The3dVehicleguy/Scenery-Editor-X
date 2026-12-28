@@ -126,6 +126,23 @@ namespace SceneryEditorX::XPlane
 		[[nodiscard]] bool IsValid() const { return edge != TAXI_NONE; }
 	};
 
+	/** @brief One edge of a route. */
+	struct TaxiRouteStep
+	{
+		uint32_t edge = 0;
+		bool forward = true;				// Along the edge's from -> to
+
+		bool operator==(const TaxiRouteStep &) const = default;
+	};
+
+	/** @brief Which way a route may leave the place it starts from, along the edge that place is on. */
+	enum class TaxiLeave : uint8_t
+	{
+		EitherWay,
+		Forward,							// Toward the edge's to node
+		Backward
+	};
+
 	/** @brief What FindRoute() is asked. */
 	struct TaxiRouteRequest
 	{
@@ -134,13 +151,9 @@ namespace SceneryEditorX::XPlane
 		int widthClass = 0;					// The aircraft's
 		std::vector<std::string> clearedRunways;	// Runway ends ("28R", either end) whose edges may be taxied along
 		bool allRunwaysCleared = false;
-	};
-
-	/** @brief One edge of a route. */
-	struct TaxiRouteStep
-	{
-		uint32_t edge = 0;
-		bool forward = true;				// Along the edge's from -> to
+		TaxiLeave leave = TaxiLeave::EitherWay;
+		std::vector<TaxiRouteStep> avoid;	// Edges not to take that way when there is another one
+		double avoidCost = 0.0;				// How much longer that way may be for each of them, meters
 	};
 
 	/** @brief Where a route holds short: the node before the first edge in a runway's active zone, or on the runway. */
@@ -169,6 +182,11 @@ namespace SceneryEditorX::XPlane
 		bool departure = true;
 		int widthClass = 0;					// The aircraft's
 		double reach = 200.0;				// Taxi lines this near the ramp start can serve it, meters
+		double rollout = 0.0;				// Arrivals: meters from the runway end before which it is too fast to turn off, 0 for the runway's middle
+		std::vector<TaxiRouteStep> avoid;	// As TaxiRouteRequest's
+		double avoidCost = 0.0;
+		TaxiLocation place;					// On its way already: where it goes on from, instead of the ramp start or the runway
+		TaxiLeave leave = TaxiLeave::EitherWay;		// From that place
 	};
 
 	/**
@@ -232,7 +250,9 @@ namespace SceneryEditorX::XPlane
 		/**
 		 * @brief The route between a ramp start and a runway, over the nearest line to the ramp start that has one. Out:
 		 * to the entry nearest the runway end, along the runway itself only when no taxiway gets near it. In: from the exit past the middle of
-		 * the runway with the shortest way, or from its far end, back along the runway, when there is none.
+		 * the runway with the shortest way, or from its far end, back along the runway, when there is none. With a rollout,
+		 * in from the exit past it with the shortest way, the runway to it included, or back along the runway from the
+		 * first place past it that has one.
 		 */
 		[[nodiscard]] TaxiRoute FindRampRoute(const RampRouteRequest &request) const;
 
