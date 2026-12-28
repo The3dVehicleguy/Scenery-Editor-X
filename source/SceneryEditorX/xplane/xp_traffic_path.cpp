@@ -148,6 +148,15 @@ namespace SceneryEditorX::XPlane
 		return { a.x + (b.x - a.x) * part / whole, a.z + (b.z - a.z) * part / whole, a.height + (b.height - a.height) * part / whole };
 	}
 
+	TrafficPoint TrafficPath::GetPointBehind(const int64_t along) const
+	{
+		if (along >= 0 || m_Points.size() < 2)
+			return At(along);
+		const TrafficPoint &first = m_Points[0], &second = m_Points[1];
+		const int64_t piece = m_Alongs[1];		// Never 0: a path has no two points in one place
+		return { first.x + (second.x - first.x) * along / piece, first.z + (second.z - first.z) * along / piece, first.height };
+	}
+
 	double TrafficPath::GetHeading(const int64_t along, const int64_t wheelbase) const
 	{
 		if (m_Points.size() < 2)

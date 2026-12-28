@@ -843,6 +843,32 @@ TEST_CASE("Aircraft in the air are as high as over the runway they come from or 
 	CHECK(left > 0);
 }
 
+TEST_CASE("A runway end is found by its name, with or without a number", "[xplane][traffic]")
+{
+	const auto runwayOf = [](const std::string &first, const std::string &second, const std::string &used)
+	{
+		CompleteField field;
+		field.airport.runways[0].ends[0].designator = first;
+		field.airport.runways[0].ends[1].designator = second;
+		for (AptTaxiEdge &edge : field.airport.taxiNetwork->edges)
+		{
+			for (auto &zone : edge.activeZones)
+				zone.runways = first + "," + second;
+			if (edge.restriction == "runway")
+				edge.name = first + "/" + second;
+		}
+		field.airport.flows.clear();
+		field.Wind("Any", 0, 359, used);
+		TrafficSimulation simulation(field.airport, field.projection, Only(0, 60));
+		const std::map<uint32_t, Trip> trips = Run(simulation, 240);
+		return trips.empty() ? std::string("none") : trips.begin()->second.states.front().runway;
+	};
+	CHECK(runwayOf("09", "27", "27") == "27");
+	CHECK(runwayOf("09", "27", "9") == "09");		// As the taxi graph takes them
+	CHECK(runwayOf("E", "W", "E") == "E");
+	CHECK(runwayOf("E", "W", "W") == "W");
+}
+
 TEST_CASE("An aircraft exactly beside its taxi line is always pushed back", "[xplane][traffic]")
 {
 	// Not at gates, where all are: whether the line is ahead or behind mustn't come down to the last bit

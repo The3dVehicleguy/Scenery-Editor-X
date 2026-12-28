@@ -114,11 +114,27 @@ TEST_CASE("A traffic path is measured along the ground", "[xplane][traffic]")
 		CHECK(path.GetNextPoint(50000) == 2);
 		CHECK(path.GetNextPoint(900000) == 2);
 	}
+	SECTION("An aircraft's tail is behind the start on the line of the first piece")
+	{
+		CHECK(path.GetPointBehind(-5000) == ToMillimeters(At(-3.0, -4.0)));
+		CHECK(path.GetPointBehind(0) == path.At(0));
+		CHECK(path.GetPointBehind(25000) == path.At(25000));
+		CHECK(path.GetPointBehind(150001) == path.At(150001));
+	}
 	SECTION("Empty paths have no length")
 	{
 		CHECK(TrafficPath().IsEmpty());
 		CHECK(TrafficPath().GetLength() == 0);
 		CHECK(TrafficPath().At(10) == TrafficPoint{});
+		CHECK(TrafficPath().GetPointBehind(-10) == TrafficPoint{});
+	}
+	SECTION("One place, however often it is given, has nothing behind it")
+	{
+		const TrafficPoint place = ToMillimeters(At(30.0, 40.0));
+		const TrafficPath still({ place, place });
+		CHECK(still.GetPoints().size() == 1);
+		CHECK(still.GetPointBehind(-10) == place);
+		CHECK(still.GetPointBehind(10) == place);
 	}
 }
 

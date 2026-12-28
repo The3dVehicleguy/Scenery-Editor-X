@@ -457,6 +457,16 @@ TEST_CASE("scenery_packs.ini keeps priority order and resolves paths", "[xplane]
 	CHECK(entries[2].isGlobalAirports);
 	CHECK(entries[2].path.filename() == "Global Airports");
 	CHECK(entries[3].rawPath == "C:\\Libraries\\Shared Lib/");
+
+	// Where the lines are, whatever is between them and however they end
+	const std::string mixed = "I\r\n1000 Version\r\nSCENERY\r\n\r\n  SCENERY_PACK A/\r\n# SCENERY_PACK B/\nSCENERY_PACKS C/\nSCENERY_PACK\n"
+							  "SCENERY_PACK_DISABLED D/\rSCENERY_PACK E/";
+	REQUIRE(ParseSceneryPacks(mixed, "X:/XP12", entries));
+	REQUIRE(entries.size() == 3);
+	const auto lineOf = [&mixed](const SceneryPackEntry &entry) { return mixed.substr(entry.lineStart, entry.lineEnd - entry.lineStart); };
+	CHECK(lineOf(entries[0]) == "  SCENERY_PACK A/\r\n");
+	CHECK(lineOf(entries[1]) == "SCENERY_PACK_DISABLED D/\r");
+	CHECK(lineOf(entries[2]) == "SCENERY_PACK E/");
 }
 
 TEST_CASE("Library index applies package priority and backup exports", "[xplane][library]")

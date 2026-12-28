@@ -572,10 +572,14 @@ namespace SceneryEditorX::XPlane
 	const TrafficSimulation::Field::RunwayEnd *TrafficSimulation::Field::FindEnd(const std::string_view name) const
 	{
 		const uint32_t runway = graph.FindRunway(name);
-		for (const RunwayEnd &end : ends)
+		// "9" is "09" too, but only the whole name tells ends without a number apart
+		for (const bool exactly : { true, false })
 		{
-			if (end.runway == runway && (end.name == name || std::atoi(end.name.c_str()) == std::atoi(std::string(name).c_str())))
-				return &end;
+			for (const RunwayEnd &end : ends)
+			{
+				if (end.runway == runway && (exactly ? end.name == name : std::atoi(end.name.c_str()) == std::atoi(std::string(name).c_str())))
+					return &end;
+			}
 		}
 		return nullptr;
 	}
@@ -637,20 +641,10 @@ namespace SceneryEditorX::XPlane
 		static std::pair<Point2, Point2> GetLine(const TrafficAircraft &aircraft, const TrafficPath &path, const int64_t along)
 		{
 			const int64_t wheelbase = Millimeters(DataOf(aircraft.type).shape.wheelbase);
-			const TrafficPoint front = path.At(along), back = GetPointBehind(path, along - wheelbase);
+			const TrafficPoint front = path.At(along), back = path.GetPointBehind(along - wheelbase);
 			const Point2 wheel{ static_cast<double>(front.x), static_cast<double>(front.z) };
 			const Point2 direction = DirectionOf({ static_cast<double>(back.x), static_cast<double>(back.z) }, wheel).value_or(Point2{ 0.0, -1.0 });
 			return { Along(wheel, direction, -static_cast<double>(TailOf(aircraft))), Along(wheel, direction, static_cast<double>(NoseOf(aircraft))) };
-		}
-
-		/** @brief A place on a path, straight back from its start for one before that. */
-		static TrafficPoint GetPointBehind(const TrafficPath &path, const int64_t along)
-		{
-			if (along >= 0)
-				return path.At(along);
-			const TrafficPoint &first = path.GetPoints()[0], &second = path.GetPoints()[1];
-			const int64_t piece = path.GetAlongs()[1];
-			return { first.x + (second.x - first.x) * along / piece, first.z + (second.z - first.z) * along / piece, 0 };
 		}
 
 		static Body GetBody(const TrafficAircraft &aircraft)
@@ -2075,7 +2069,7 @@ namespace SceneryEditorX::XPlane
 			for (int64_t along = 0; along <= end; along += SAMPLE)
 				places.push_back(path.At(along));
 			for (int64_t behind = SAMPLE; back && behind <= TailOf(aircraft); behind += SAMPLE)
-				places.push_back(GetPointBehind(path, -behind));		// Its tail ends up behind where the way out starts
+				places.push_back(path.GetPointBehind(-behind));		// Its tail ends up behind where the way out starts
 			const int64_t wing = WingOf(aircraft) + WING_GAP;
 			for (size_t i = 0; i < bodies.size(); ++i)
 			{
@@ -2161,7 +2155,7 @@ namespace SceneryEditorX::XPlane
 			const Point2 ahead = DirectionOf(start, down).value_or(Point2{ 0.0, -1.0 });
 			TrafficPlan plan;
 			// The point behind keeps its heading
-			TrafficPoint behind = GetPointBehind(path, aircraft.along - 50 * METER);
+			TrafficPoint behind = path.GetPointBehind(aircraft.along - 50 * METER);
 			behind.height = std::max(behind.height, here.height);
 			plan.path = TrafficPath({ behind, here, ToMillimeters(Along(down, ahead, GO_AROUND_LENGTH), static_cast<double>(here.height) / 1000.0 + 250.0) });
 			SetPlan(aircraft, std::make_shared<TrafficPlan>(std::move(plan)));
@@ -2239,7 +2233,7 @@ namespace SceneryEditorX::XPlane
 			OnTheWay way;
 			const auto [path, along] = PlaceOf(aircraft, aircraft.along);
 			const int64_t back = along - Millimeters(DataOf(aircraft.type).shape.wheelbase) - 3 * METER;
-			way.behind.push_back({ ToMeters(GetPointBehind(*path, back)) });
+			way.behind.push_back({ ToMeters(path->GetPointBehind(back)) });
 			for (size_t i = 0; i < path->GetPoints().size() && path->GetAlongs()[i] < along; ++i)
 			{
 				if (path->GetAlongs()[i] > back)
