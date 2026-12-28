@@ -326,10 +326,12 @@ namespace SceneryEditorX::XPlane
 		{
 			std::vector<fs::path> tiles;
 			std::error_code ec;
-			const fs::path navData = packageFolder / "Earth nav data";
+			const fs::path navData = VFS::FindCaseInsensitive(packageFolder / "Earth nav data").value_or(fs::path());
+			if (navData.empty())
+				return tiles;
 			for (fs::recursive_directory_iterator it(navData, ec), end; !ec && it != end; it.increment(ec))
 			{
-				if (it->path().extension() == ".dsf")
+				if (ToLower(VFS::ToUtf8(it->path().extension())) == ".dsf")		// Any spelling, as FindTileFiles finds them
 					tiles.push_back(it->path().lexically_relative(navData));
 			}
 			std::ranges::sort(tiles);
