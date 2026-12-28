@@ -46,6 +46,7 @@ namespace SceneryEditorX::ProjectFile
 		a.Field("size", v.size);
 		a.Field("modified", v.modified);
 		a.Field("hash", v.contentHash);
+		a.Field("data-version", v.dataVersion);
 	}
 
 	namespace
@@ -176,6 +177,7 @@ namespace SceneryEditorX::ProjectFile
 				*error = "No project file to take a snapshot of";
 			return false;
 		}
+		stamp.dataVersion = SNAPSHOT_DATA_VERSION;
 
 		SexWriteOptions write = options;
 		write.extraChunks.push_back({ TAG_STAMP, Encode(stamp) });
@@ -195,6 +197,10 @@ namespace SceneryEditorX::ProjectFile
 		SourceStamp cached, current;
 		if (!ReadStamp(file, cached) || !GetSourceStamp(source, current) || !cached.SameFile(current))
 			return false;	// Stale: the project file changed (edited by hand, a git checkout, ...)
+		// Another editor version's: an older one's may lack data the file has, a newer one's holds data that only parsing the
+		// file warns about
+		if (cached.dataVersion != SNAPSHOT_DATA_VERSION)
+			return false;
 
 		std::vector<std::string> ignored;
 		if (!ParseSex(file.data(), file.size(), out, &ignored, error))

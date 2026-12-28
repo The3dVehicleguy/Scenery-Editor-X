@@ -286,9 +286,11 @@ namespace SceneryEditorX
 	uint32_t GeometryBuffer::AppendVertices(const Vertex_PosTexNorTan *data, uint32_t count)
 	{
 		std::scoped_lock lock(m_Mutex);
+		if (count > 0)
+			m_VertexUploads.push_back({ 0, std::vector<Vertex_PosTexNorTan>(data, data + count) });		// May run out of memory: before room is taken for it
 		const uint32_t offset = Place(m_VertexCount, m_FreeVertexRanges, count);
 		if (count > 0)
-			m_VertexUploads.push_back({ offset, std::vector<Vertex_PosTexNorTan>(data, data + count) });
+			m_VertexUploads.back().offset = offset;
 		m_Dirty.SetDirty();
 		return offset;
 	}
@@ -296,9 +298,11 @@ namespace SceneryEditorX
 	uint32_t GeometryBuffer::AppendIndices(const uint32_t *data, uint32_t count)
 	{
 		std::scoped_lock lock(m_Mutex);
+		if (count > 0)
+			m_IndexUploads.push_back({ 0, std::vector<uint32_t>(data, data + count) });
 		const uint32_t offset = Place(m_IndexCount, m_FreeIndexRanges, count);
 		if (count > 0)
-			m_IndexUploads.push_back({ offset, std::vector<uint32_t>(data, data + count) });
+			m_IndexUploads.back().offset = offset;
 		m_Dirty.SetDirty();
 		return offset;
 	}

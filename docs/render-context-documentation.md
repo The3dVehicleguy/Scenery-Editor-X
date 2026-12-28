@@ -75,7 +75,7 @@ The RenderContext initialization follows a specific sequence:
 VkApplicationInfo appInfo{};
 appInfo.sType = VK_STRUCTURE_TYPE_APPLICATION_INFO;
 appInfo.pApplicationName = appData.appName.c_str();
-appInfo.applicationVersion = AppData::version;
+appInfo.applicationVersion = VK_MAKE_API_VERSION(0, SEDX_MAJOR, SEDX_MINOR, SEDX_PATCH);
 appInfo.pEngineName = AppData::renderName.c_str();
 appInfo.engineVersion = VK_MAKE_API_VERSION(1, 0, 0, 0);
 appInfo.apiVersion = apiVersion;

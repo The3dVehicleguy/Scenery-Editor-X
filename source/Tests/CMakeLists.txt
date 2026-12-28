@@ -354,6 +354,8 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/ThumbnailTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/DdsFormatTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TerrainTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TerrainEditTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/TerrainSurfaceTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/AutogenTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/BlockCompressTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/xplane_tests/LightEditTests.cpp
@@ -389,6 +391,7 @@ ADD_EXECUTABLE(XPlaneFormatTests
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_thumbnail.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_block_compress.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain_edit.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain_mesh.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_taxi_graph.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_traffic_flow.cpp
@@ -435,6 +438,8 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/DsfImportTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/GatewayCloneTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/MeshPackTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/TerrainProjectTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/TileIdentityTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitProjectTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/SignKitExportTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/project_tests/LibraryLayoutTests.cpp
@@ -457,6 +462,7 @@ ADD_EXECUTABLE(ProjectFormatTests
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_airport_document.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_base_mesh.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain.cpp
+    ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_terrain_edit.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_airport_index.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_apt.cpp
     ${CMAKE_SOURCE_DIR}/source/SceneryEditorX/xplane/xp_sign.cpp
@@ -503,6 +509,7 @@ MESSAGE(STATUS "Generating Environment Unit Tests")
 ADD_EXECUTABLE(EnvironmentTests
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/ParityScenarioTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/EnvironmentTests.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/TerrainOverlayTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/PassCacheTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/AttachmentLoadTests.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/environment_tests/RenderThreadTests.cpp

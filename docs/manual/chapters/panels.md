@@ -65,6 +65,10 @@ Toolbar: **New Airport…**, **Open apt.dat…**, **Rescan**. See [Airports](air
 
 Checks the open airport's setup for X-Plane 12's AI aircraft and ground trucks: the overlay switches (**Show in viewport**, **Taxi lines**, **Active zones**, **Truck routes**, **Problems**), and the sections **PROBLEMS**, **TAXI ROUTE TEST** and **TRAFFIC FLOW**. See [Checking airport traffic](airport-traffic.md).
 
+## TERRAIN
+
+Changes X-Plane's terrain in the project's edit areas: **EDIT AREA**, **LAYERS**, **GROUND** (raise, lower, level), **MESH PACK** (export for X-Plane), **VIEW** (contours, wireframe, elevation, slope, water depth, changes, land classes, before / after) and **UNDER THE CURSOR**. See [Editing the terrain](terrain-editing.md).
+
 ## X-PLANE LIBRARY
 
 | Tab | Contents |

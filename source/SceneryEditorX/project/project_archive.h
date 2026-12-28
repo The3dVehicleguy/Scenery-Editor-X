@@ -57,9 +57,12 @@ namespace SceneryEditorX::ProjectFile
 	 *  Inline(key, struct)			JSON merges the struct's keys into the current object, binary nests it
 	 *  Chain(key, rings)			a single node chain: JSON writes rings[0] as one array
 	 *  Exclusions / Seasons / Metadata / Properties	values with a friendlier JSON spelling
+	 *  Heights(key, heights)		a terrain layer's heights: JSON writes them in place; binary leaves them out, since a
+	 *								.sex has a chunk for each layer's, encoded again only when they change (project_sex.cpp)
 	 *
 	 * Binary compatibility rule: append new fields at the END of a Visit(). Every struct is stored with its size,
 	 * so older readers skip the fields they don't know and newer readers keep defaults for fields an older file lacks.
+	 * A field older editors drop from a project also raises SNAPSHOT_DATA_VERSION (project_cache.h).
 	 */
 
 	// -------------------------------------------------------
@@ -607,6 +610,45 @@ namespace SceneryEditorX::ProjectFile
 		a.Field("folder", v.folder);
 	}
 
+	// Terrain edits
+
+	template<typename A> void Visit(A &a, TerrainTileRecord &v)
+	{
+		a.Field("latitude", v.latitude);
+		a.Field("longitude", v.longitude);
+		a.Field("pack", v.pack);
+		a.Field("size", v.size);
+		a.Field("checksum", v.checksum);
+	}
+
+	template<typename A> void Visit(A &a, TerrainLayer &v)
+	{
+		a.Field("id", v.id);
+		a.Field("name", v.name);
+		a.Field("kind", v.kind);
+		a.FieldIf("hidden", v.hidden, false);
+		a.FieldIf("locked", v.locked, false);
+		a.Heights("heights", v.heights);
+	}
+
+	template<typename A> void Visit(A &a, TerrainEditArea &v)
+	{
+		a.Field("id", v.id);
+		a.Field("name", v.name);
+		a.Field("ring", v.ring);
+		a.Field("tiles", v.tiles);
+		a.Field("layers", v.layers);
+	}
+
+	/** @brief Binary archives only: .edX spells blocks itself, as it does nodes (HeightBlockToJson in project_edx.cpp). */
+	template<typename A> void Visit(A &a, XPlane::TerrainHeightBlock &v)
+	{
+		a.Field("x", v.x);
+		a.Field("y", v.y);
+		a.Posts("add", v.add);
+		a.Posts("cover", v.cover);
+	}
+
 	// library.txt (XPlane::LibraryFile)
 
 	template<typename A> void Visit(A &a, XPlane::LibraryRegion::Condition &v)
@@ -663,6 +705,18 @@ namespace SceneryEditorX::ProjectFile
 		template<typename T> struct IsStdArray : std::false_type {};
 		template<typename T, size_t N> struct IsStdArray<std::array<T, N>> : std::true_type {};
 
+		/** @brief Whether a grid of posts holds anything but zeros. */
+		inline bool HasPosts(const XPlane::TerrainPostGrid &grid)
+		{
+			return std::ranges::any_of(grid, [](const auto &row) { return std::ranges::any_of(row, [](const int32_t post) { return post != 0; }); });
+		}
+
+		/** @brief Whether a block changes anything. One that doesn't isn't written, so none takes far more memory than it takes in a file. */
+		inline bool HasPosts(const XPlane::TerrainHeightBlock &block)
+		{
+			return HasPosts(block.add) || HasPosts(block.cover);
+		}
+
 		/* @brief Fewest bytes one element of T takes in the binary format (bounds vector counts read from a file). */
 		template<typename T>
 		constexpr size_t MinimumSize()
@@ -679,6 +733,8 @@ namespace SceneryEditorX::ProjectFile
 				return MinimumSize<typename T::first_type>() + MinimumSize<typename T::second_type>();
 			else if constexpr (IsStdArray<T>::value)
 				return std::tuple_size_v<T> * MinimumSize<typename T::value_type>();
+			else if constexpr (std::is_same_v<T, XPlane::TerrainHeightBlock>)
+				return 14 + sizeof(XPlane::TerrainPostGrid);	// Its size, its place, and the one grid of two it has at the least
 			else
 				return 4;	// Strings, vectors and structs start with a 32-bit size
 		}
@@ -702,6 +758,16 @@ namespace SceneryEditorX::ProjectFile
 		void Seasons(const char *, const uint8_t &seasons) { Write(seasons); }
 		void Metadata(const char *, const std::vector<XPlane::AptMetadata> &metadata) { Write(metadata); }
 		void Properties(const char *, const PropertyList &properties) { Write(properties); }
+		void Heights(const char *, const XPlane::TerrainHeights &) {}
+
+		/** @brief A block's grid of posts: a byte that says whether it holds anything, then its values if it does. */
+		void Posts(const char *, const XPlane::TerrainPostGrid &grid)
+		{
+			const bool any = Detail::HasPosts(grid);
+			Write(any);
+			if (any)
+				Write(grid);
+		}
 
 		template<typename T>
 		void Write(const T &value)
@@ -716,6 +782,15 @@ namespace SceneryEditorX::ProjectFile
 			{
 				WriteScalar(static_cast<uint32_t>(value.size()));
 				m_Out.append(value);
+			}
+			else if constexpr (std::is_same_v<T, XPlane::TerrainHeights>)
+			{
+				WriteScalar(static_cast<uint32_t>(std::ranges::count_if(value, [](const XPlane::TerrainHeightBlock &block) { return Detail::HasPosts(block); })));
+				for (const XPlane::TerrainHeightBlock &block : value)
+				{
+					if (Detail::HasPosts(block))
+						Write(block);
+				}
 			}
 			else if constexpr (Detail::IsVector<T>::value)
 			{
@@ -797,6 +872,15 @@ namespace SceneryEditorX::ProjectFile
 		void Seasons(const char *key, uint8_t &seasons) { Field(key, seasons); }
 		void Metadata(const char *key, std::vector<XPlane::AptMetadata> &metadata) { Field(key, metadata); }
 		void Properties(const char *key, PropertyList &properties) { Field(key, properties); }
+		void Heights(const char *, XPlane::TerrainHeights &) {}
+
+		void Posts(const char *key, XPlane::TerrainPostGrid &grid)
+		{
+			bool any = false;
+			Field(key, any);
+			if (any)
+				Read(grid);
+		}
 
 		template<typename T>
 		void Read(T &value)

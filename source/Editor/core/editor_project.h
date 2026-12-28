@@ -30,9 +30,11 @@
  */
 #pragma once
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <SceneryEditorX/project/project_document.h>
 #include <SceneryEditorX/project/scenery_pack.h>
+#include <SceneryEditorX/scene/components/component_sets.h>
 #include <SceneryEditorX/settings/user_settings.h>
 #include <SceneryEditorX/xplane/xp_apt_geometry.h>
 #include <SceneryEditorX/xplane/xp_assets.h>
@@ -166,6 +168,28 @@ namespace SceneryEditorX::EditorProjects
 	/* @brief The project item an entity is part of (empty when none). */
 	std::string FindItemForEntity(uint64_t entityId);
 
+	/**
+	 * @brief The altitude of an object of the project, in meters: above the ground or above sea level, as its item counts it, and
+	 * 0 for one that stands on the ground. Unlike the height in the scene it stays true when the ground changes.
+	 * @param entityId The object's root entity.
+	 * @return Nothing for other entities.
+	 */
+	std::optional<double> GetObjectAltitude(uint64_t entityId);
+
+	/**
+	 * @brief The altitude another transform gives an object of the project, on the ground there is now.
+	 * @param entityId The object's root entity.
+	 * @param transform Its transform before an edit, say.
+	 * @return Nothing for other entities, and while the objects still have to be put on ground that has just changed.
+	 */
+	std::optional<double> GetObjectAltitude(uint64_t entityId, const TransformComponent &transform);
+
+	/**
+	 * @brief Stands an object of the project at an altitude (GetObjectAltitude) at the place its transform has, on the ground there
+	 * is now, in the scene and in its item.
+	 */
+	void SetObjectAltitude(uint64_t entityId, double altitude);
+
 	/* @brief Removes an item (and its scene entities) from the project. */
 	bool RemoveItem(const std::string &itemId, EditorContext *context);
 
@@ -248,6 +272,15 @@ namespace SceneryEditorX::EditorProjects
 	/* @brief The local frame the project is drawn in (+X east, -Z north, meters): where item coordinates land in the scene. */
 	const XPlane::GeoProjection &GetProjection();
 
+	/**
+	 * @brief Centers the scene on the project when it was put there before the project had any place (nothing in it, no
+	 * datum) and it has one now. Does nothing otherwise.
+	 */
+	void CenterScene(EditorContext *context);
+
+	/** @brief Whether the project has a place in the world yet, which the scene is centered on. */
+	bool HasPlace();
+
 	/* @brief A road network (.net) a road item names, parsed once (null when it can't be found or read). */
 	const XPlane::RoadNetworkAsset *GetRoadNetwork(const std::string &resource);
 
@@ -267,7 +300,10 @@ namespace SceneryEditorX::EditorProjects
 	/* @brief Reads the art the project's scenery is drawn with again (after a .fac, .pol... changed on disk) and redraws it. */
 	void ReloadArt();
 
-	/* @brief Brings scene edits (objects moved, turned or deleted) into the project now instead of at the next periodic sync. */
+	/**
+	 * @brief Brings scene edits (objects moved, turned or deleted) into the project now instead of at the next periodic sync.
+	 * When the ground under them has just changed, the objects are put on it first (next tick).
+	 */
 	void NotifySceneEdited();
 
 	/* @brief Problems ValidateProject finds, recomputed after edits. */

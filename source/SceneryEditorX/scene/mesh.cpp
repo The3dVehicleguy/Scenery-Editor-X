@@ -447,9 +447,10 @@ namespace SceneryEditorX
 		// relative to this mesh and the global offsets locate the mesh inside the shared buffers
 		if (!m_vertices.empty() && !m_indices.empty())
 		{
+			// each count right after its append: should the indices run out of memory, the vertices' room is still given back
 			m_global_vertex_offset = GeometryBuffer::AppendVertices(m_vertices.data(), static_cast<uint32_t>(m_vertices.size()));
-			m_global_index_offset  = GeometryBuffer::AppendIndices(m_indices.data(), static_cast<uint32_t>(m_indices.size()));
 			m_global_vertex_count  = static_cast<uint32_t>(m_vertices.size());
+			m_global_index_offset  = GeometryBuffer::AppendIndices(m_indices.data(), static_cast<uint32_t>(m_indices.size()));
 			m_global_index_count   = static_cast<uint32_t>(m_indices.size());
 		}
 	}

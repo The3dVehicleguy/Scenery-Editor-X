@@ -61,8 +61,7 @@ namespace SceneryEditorX::EditorTraffic
 			const AirportDocument *document = nullptr;
 			std::string airportId;
 			uint64_t revision = ~0ull;
-			bool terrain = false;
-			float groundCheck = 0.0f;				// The ground's height at the first node: moves when terrain loads
+			uint64_t linesTerrain = ~0ull;			// SceneTerrain's generation the lines were put on the ground of
 
 			TaxiGraph graphs[2];					// TrafficNetwork
 			std::vector<GroundLine> lines[2];
@@ -286,15 +285,13 @@ namespace SceneryEditorX::EditorTraffic
 				s.test.rampStart = moved == startups.end() ? -1 : static_cast<int>(moved - startups.begin());
 			}
 			FindRoute(s);
-			s.terrain = !SceneTerrain::IsLoaded();	// Below
+			s.linesTerrain = ~0ull;		// Below
 		}
 
-		const std::vector<TaxiGraphNode> &nodes = s.graphs[0].GetNodes();
-		const float ground = nodes.empty() ? 0.0f : SceneTerrain::GetHeight(nodes.front().position.x, nodes.front().position.z);
-		if (s.terrain != SceneTerrain::IsLoaded() || s.groundCheck != ground)
+		// On the ground as it is now: terrain loaded or gone since, or edited
+		if (s.linesTerrain != SceneTerrain::GetGeneration())
 		{
-			s.terrain = SceneTerrain::IsLoaded();
-			s.groundCheck = ground;
+			s.linesTerrain = SceneTerrain::GetGeneration();
 			BuildLines(s);
 		}
 	}

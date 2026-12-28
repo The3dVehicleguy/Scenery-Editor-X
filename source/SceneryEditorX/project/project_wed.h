@@ -52,6 +52,7 @@ namespace SceneryEditorX::ProjectFile
 	 *  - apt.dat jetways (1500), unknown rows and legacy row-15 startups have no WED class: jetways and unknown rows
 	 *    are left out of the earth.wed.xml (they stay in the project), row-15 startups become ramp starts
 	 *  - curved taxi routes become straight (apt.dat 1203 shape points aren't modeled yet)
+	 *  - sign kits (signs drawn with one are written as X-Plane's own) and terrain areas stay in the project
 	 */
 
 	struct WedImportOptions
