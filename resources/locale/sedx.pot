@@ -5264,11 +5264,6 @@ msgid "New area"
 msgstr ""
 
 #: source/Editor/panels/terrain_panel.cpp
-#, python-brace-format
-msgid "No scenery pack has tile {}, which these edits were made on ({})."
-msgstr ""
-
-#: source/Editor/panels/terrain_panel.cpp
 msgid "No terrain is loaded. X-Plane's Global Scenery may not be installed there"
 msgstr ""
 
@@ -5383,6 +5378,11 @@ msgstr ""
 #: source/Editor/panels/terrain_panel.cpp
 #, python-brace-format
 msgid "Tile {} of {} has changed since these edits were made. They are applied to the new one: check them."
+msgstr ""
+
+#: source/Editor/panels/terrain_panel.cpp
+#, python-brace-format
+msgid "Tile {}, which these edits were made on ({}), is in no scenery pack or can't be read."
 msgstr ""
 
 #. A section header in a panel, shown in capitals: write it in capitals too if your script has them.
