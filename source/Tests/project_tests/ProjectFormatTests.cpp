@@ -1592,6 +1592,13 @@ TEST_CASE("Formats are detected by name and by content", "[project][io]")
 	std::string error;
 	CHECK_FALSE(SaveProjectFile(temp.path / "project.txt", project, ProjectFormat::Unknown, nullptr, &error));
 	CHECK_FALSE(LoadProjectFile(temp.path / "missing.edX", project, nullptr, nullptr, &error));
+
+	// A number no type can hold is an error like any other, not the end of the program
+	const fs::path huge = temp.path / "huge.edX";
+	std::ofstream(huge, std::ios::binary) << "{\"SceneryProject\": {\"name\": \"Huge\", \"latitude\": 1e999}}";
+	error.clear();
+	CHECK_FALSE(LoadProjectFile(huge, project, nullptr, nullptr, &error));
+	CHECK(error.starts_with("huge.edX: "));
 }
 
 TEST_CASE("Project document: create, save, edit, reopen, close", "[project][document]")

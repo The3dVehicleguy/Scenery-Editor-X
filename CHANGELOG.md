@@ -35,6 +35,23 @@ versions.
   `--traffic-wind` and `--traffic-aircraft`. For developers: `xplane/xp_traffic_path.*`, `xp_traffic_sim.*` and
   `xp_traffic_timeline.*` (std-only, tag `[traffic]`), `Editor/core/traffic_player.*` and `traffic_models.*`; perf scope
   `Main: traffic run`; `--traffic-selftest` plays a run, clicks an aircraft and edits the airport under it.
+- **Terrain edit areas, layers and overlays** (0.2.278.779, the second part of #146). The new **TERRAIN** panel changes
+  X-Plane 12's ground: draw an edit area in the viewport (or take a square around a place, or a whole tile), and the
+  editor loads the terrain there, in scenery projects without an airport too. Inside it the ground can be raised,
+  lowered or leveled, with a blend along the outline. The changes are kept in the project as layers on top of the tile
+  X-Plane draws, custom meshes included, which can be hidden, locked, renamed, reordered and removed; everything undoes.
+  Objects, trees, roads, pavement and lights follow the ground at once, and water and its shore keep their level. The
+  project notes the tile the edits were made on: when X-Plane or a scenery pack brings another one, the panel says so
+  and applies the layers to it. The viewport can show contour lines, a wireframe, colors for elevation, slope, water
+  depth, land classes and the layers' changes, and the terrain before the edits; the panel reads out the elevation,
+  slope, land class and tile under the cursor. **MESH PACK** writes the edited tiles as a scenery pack for X-Plane and
+  replaces only tiles the same project wrote before and nothing has changed since; a tile the edits are gone from gets
+  its own ground back. Neighboring tiles still meet where one of them has the shore. `--export-mesh` does the same for
+  one tile with `--project`. New manual chapter,
+  *Editing the terrain*. The default panel layout has the new tab, so docked panels go back to their default places
+  once. An older editor that saves such a project drops its terrain edits. For developers:
+  `xplane/xp_terrain_edit.*`, `xp_terrain_shift.*`, `renderer/terrain_overlay.h`, `Editor/core/editor_terrain.*`,
+  `terrain_overlay_view.*`, `Editor/panels/terrain_panel.*`, `--terrain-selftest`; edit areas in `.edX` and `.sex`.
 - **A tile's terrain as a custom mesh pack** (0.2.276.777, #146). The first step toward editing X-Plane 12's landscape:
   the editor can now write a base mesh, not only read one. `--export-mesh "<lat>;<lon>;<folder>"` finds the terrain
   X-Plane draws for a 1 x 1 degree tile and writes the whole tile, with its forests, beaches, roads, objects, raster
@@ -67,6 +84,15 @@ versions.
 
 - **Edits to a ramp start in PROPERTIES can be undone** (0.2.280.781): its name, place, type, aircraft, size, operation
   type and airlines, one step for each field. So can **Delete** there, for a ramp start and every other airport row.
+- **A damaged project file can't end the editor** (0.2.278.779): a number no type holds, or more data than there is
+  memory for, is reported like any other error.
+- **Running out of memory while scenery loads can't end the editor** (0.2.278.779, #198): a texture or terrain tile
+  that doesn't fit is left out, with a line in the log. When the ground itself doesn't fit while it is loaded or edited,
+  it is taken out whole and loaded once more; if that fails too, the airport stands on flat ground until another edit,
+  **Reload** in the **TERRAIN** panel or less of the tile's scenery (the RENDERER panel's switches) loads it again. Nothing half-loaded stays behind in the scene, in the project
+  or in graphics memory.
+- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.278.779) instead of up to a second: only the
+  start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
 - **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
   formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
 - **SDL is updated to its latest development version** (0.2.253.754), commit 2bde2bbe of 2026-12-24 (3.5.2 preview),
@@ -78,6 +104,20 @@ versions.
 - **Clicking a position or heading in PROPERTIES no longer rounds it** (0.2.280.781). Leaving the field of an airport row
   without typing set the value to the digits it shows. It now keeps the value it had, and text that isn't a number is
   turned down.
+- **Ground, pavement and lines no longer flash white** (0.2.278.779) for a moment after a load or an edit. Each new
+  material got its place in the renderer's table after the frame's draws had noted it, so its first frame was drawn with
+  another material.
+- **Switching Base terrain off in the RENDERER panel removes the terrain** (0.2.278.779, #200). It stayed in the scene,
+  and the airport was built on it again.
+- **Undoing a move leaves an object's altitude right on other ground** (0.2.278.779, #199). With the terrain switched
+  off, or shown without its edits, since the move, undo put the object back at its old height in the scene, which
+  the project then took for another altitude. An object moved sideways also stands exactly at its altitude over the new
+  place, not up to 0.04 in (1 mm) off.
+- **An object lifted off the ground stays there** (0.2.278.779, #201). The project kept it on the ground, so the lift was
+  gone after saving and opening it again.
+- **A dropped object joins the project with the right altitude** (0.2.278.779, #202). It was given its height in the
+  scene, the ground's included, until the next check two seconds later, and was saved with that.
+- **A compressed terrain tile that fails its checksum is reported** (0.2.278.779) instead of being shown damaged.
 - **Scenery pack exports copy all the art their art names** (0.2.276.777). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
   ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500

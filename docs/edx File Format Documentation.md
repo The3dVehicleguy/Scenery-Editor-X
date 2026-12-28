@@ -29,7 +29,7 @@ The formats are built for version control:
   a one-line diff and merges of independent edits rarely conflict.
 * **Stable ids.** Every item has an id (`"3f9a0c41d2b7"`) it keeps for life; random 48-bit ids mean two branches
   adding items never pick the same one. If a merge does produce a duplicate, the editor gives the second item a new id
-  when the file is opened (and says so in the console).
+  when the file is opened (and says so in the console). Terrain areas and their layers have such ids too.
 * **`editdate` moves only when content changes.** A save without edits doesn't touch it. If two branches both edited
   the project, the `editdate` line will conflict: take either side.
 * **Relative paths.** Resources are library virtual paths (`lib/airport/...`) or paths relative to the project folder.
@@ -89,6 +89,7 @@ corrupts it (the editor detects that and says so).
 | `Airports` | Airports, as apt.dat 12.00 data (below). |
 | `Assets` | The scene hierarchy: groups, airports, placements. The top level is WorldEditor's "world". |
 | `Library` | For asset libraries: the `library.txt` being authored (below). |
+| `TerrainAreas` | Outlines in which the project edits X-Plane's terrain, with their layers of edits (below). Left out when there are none. |
 | `WED` | `{"prefs": {...}}`: WorldEditor's document preferences, kept so a WED round trip doesn't lose them. |
 | `other-properties` | Free-form data. Any JSON value; the editor keeps it as written. |
 
@@ -206,6 +207,55 @@ An export has `virtual` and `file` (relative to the project folder); `kind` (`ex
 appear when they differ from the defaults. *File > Export > Library* writes the `library.txt` (A / 800 / LIBRARY,
 region definitions, then the exports with their PUBLIC / PRIVATE / DEPRECATED / REGION switches); *Import* reads one.
 
+### `TerrainAreas`
+
+```json
+"TerrainAreas": [
+	{
+		"id": "3f9a0c41d2b7",
+		"name": "Quarry",
+		"ring": [[41.5, -72.25], [41.5, -72.2], [41.55, -72.2]],
+		"tiles": [{"latitude": 41, "longitude": -73, "pack": "Global Scenery/X-Plane 12 Global Scenery", "size": 84213760, "checksum": "crc32:1f0a5b7c"}],
+		"layers": [
+			{
+				"id": "b27c51e8f094",
+				"name": "Fill",
+				"kind": "heights",
+				"heights": [
+					{
+						"x": -8130,
+						"y": 4668,
+						"add": [
+							[0, 0, 305, 610, ...],
+							...
+						]
+					}
+				]
+			}
+		]
+	}
+]
+```
+
+| Key | Meaning |
+|---|---|
+| `id`, `name` | The area's id, unique among the areas, and its name. |
+| `ring` | Its outline: `[latitude, longitude]` points, the first one not repeated at the end. |
+| `tiles` | The terrain tiles the edits were made on, to tell when X-Plane draws another one there: the south-west corner in whole degrees, the scenery pack (relative to the X-Plane folder, `/` separated), the `size` of its DSF (bytes, unpacked) and its `checksum` as the file has it (`crc32:` and 8 digits for a 7-zip compressed tile, `md5:` and 32 digits for a plain one). |
+| `layers` | The layers of edits, the bottom one first. |
+
+A layer has an `id` (unique among the layers of every area), a `name`, a `kind` (`heights`), `hidden` and `locked` when
+they are true, and its `heights`. Heights lie on a grid of 3,600 posts per degree both ways, whatever tile is below, in
+blocks of 32 × 32 posts:
+
+* `x`, `y`: the block's place. Its south-west post is at longitude `x` × 32 / 3600 and latitude `y` × 32 / 3600 degrees.
+* `add`: 32 rows from south to north, each with 32 numbers from west to east, in millimeters (305 is about 1 ft).
+* `cover`: rows like `add`'s, in millionths: how much of the height below the layer is replaced, 0 to 1000000.
+
+A post at height *h* comes to *h* × (1 − cover) + add, so `add` alone raises or lowers the ground, and a full cover makes
+`add` the height itself. A grid that is all zeros is left out, and so are blocks that change nothing. A row is one line of
+text: editing one post changes one line.
+
 ### Reading rules
 
 Reading is lenient so hand edits and merges stay openable:
@@ -214,6 +264,10 @@ Reading is lenient so hand edits and merges stay openable:
 * Missing keys take their defaults. A value of the wrong type (`"latitude": "abc"`) or an unknown key is a warning
   in the console, not a failure; the key is left out when the project is saved again.
 * Text that isn't UTF-8 (old Latin-1 apt.dat names) is converted.
+* A block of terrain heights that doesn't have 32 rows of 32 whole numbers (a hand edit, a bad merge) is left out as a
+  whole, and the warning names the row and the block: `TerrainAreas[0].layers[0].heights[3].add[12]: expected 32 numbers,
+  found 31; the block at x -8130, y 4668 was left out`. Reading its other numbers would move them to other posts.
+  A number with a fraction is rounded, with a warning. A point of a `ring` that isn't `[latitude, longitude]` is left out.
 * Only broken JSON, or a file without a `Project` object, fails to open.
 
 ---
@@ -235,19 +289,22 @@ Little-endian throughout.
 
 Chunks: `INFO` (project header, datum, WED preferences, properties), `LIBS` (library references), `SKIT` (sign kits,
 only when the project lists some), `APRT` (one per airport, in order), `ITEM` (the hierarchy), `LIBR` (asset
-libraries' library.txt). Other tags are skipped, so newer editors can add chunks; the editor's cache adds `STMP`
-(source file stamp) and `RCVR` (recovery record).
+libraries' library.txt), `TERR` (the terrain areas and their layers without heights, only when there are some), `THGT`
+(the heights of one terrain layer with the layer's id, one for each layer that has any). Other tags are skipped, so newer
+editors can add chunks; the editor's cache adds `STMP` (source file stamp) and `RCVR` (recovery record).
 
 Every chunk is checked against its CRC before it is decoded; a damaged or truncated file is refused with the reason
 ("Chunk APRT 0 is damaged: checksum mismatch") instead of loading garbage. (The cache's recovery files load what
-survived.)
+survived: damage to one `THGT` costs that layer's heights, and the layer itself stays.)
 
 Inside a chunk, values are encoded field by field from the same field lists the .edX uses
 (`project_archive.h`), so the two formats always carry the same data: integers at their size, floats / doubles as
 IEEE bits, enums as int32, booleans as one byte, strings and lists as a u32 count then the items, optionals as a
 presence byte, and every struct as a u32 byte size followed by its fields. That size makes the format evolvable: a
 reader skips fields a newer writer appended, and keeps defaults for fields an older file lacks (new fields go at the
-end of a struct). Counts are checked against the bytes left, so a corrupt count can't trigger a huge allocation.
+end of a struct). Counts are checked against the bytes left, so a corrupt count can't trigger a huge allocation. A block
+of terrain heights stores a presence byte for `add` and for `cover`, then the 1024 numbers (int32) of those that aren't
+all zeros.
 
 ---
 
@@ -277,6 +334,7 @@ What doesn't cross, with the console warning it produces:
 * Items' `other-properties` have no place in earth.wed.xml.
 * WED has no sign kits: a sign drawn with one is written as X-Plane's own sign with the same text and size (the
   project keeps its kit). Importing gives signs no kit, so they follow their airport's default.
+* WED has no terrain edits: `TerrainAreas` stay in the project, with one warning naming them.
 
 ---
 
@@ -287,10 +345,13 @@ the project folder, so a git working tree stays clean):
 
 * **snapshot.sex**: the project as last opened or saved. While the project file's size and time are unchanged,
   opening it reads the snapshot instead of parsing the .edX or earth.wed.xml again. A changed file (a hand edit, a git
-  checkout) is parsed again.
+  checkout) is parsed again, and so is one whose snapshot an editor with another set of project data wrote (the stamp's
+  data version, `SNAPSHOT_DATA_VERSION` in `project_cache.h`): an older editor's snapshot lacks what that editor doesn't
+  know, such as the terrain areas.
 * **recovery.sex**: autosave (every minute while there are unsaved changes, and when the editor quits) writes
   unsaved work here, never into the project file. Opening the project again offers to restore it. A save or a
-  discard removes it. Autosaves only encode the parts of the project that changed since the last one.
+  discard removes it. Autosaves only encode the parts of the project that changed since the last one (of the terrain, only
+  the layers whose heights did).
 * **backups/**: the previous version of the project file before each save (the newest five).
 
 ---

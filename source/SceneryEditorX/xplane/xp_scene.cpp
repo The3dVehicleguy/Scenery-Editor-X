@@ -1225,42 +1225,54 @@ namespace SceneryEditorX::XPlane
 		}
 
 		const entt::entity rootHandle = static_cast<entt::entity>(root);
-		{
-			TransformComponent &transform = registry->get<TransformComponent>(rootHandle);
-			transform.translation = Vec3(options.position[0], options.position[1], options.position[2]);
-			// DSF headings turn clockwise seen from above: a negative turn about +Y.
-			transform.SetRotationEuler(Vec3(0.0f, -options.headingDegrees * kDegToRad, 0.0f));
-		}
-
-		XPlaneObjectComponent component;
-		component.asset = asset;
-		component.virtualPath = options.virtualPath;
-		component.logPlacement = options.frameCamera; // a user placement, not one of an airport's thousands
-		component.placedOnTerrain = options.onTerrain;
-		component.instanceDatarefs = options.datarefs;
-		registry->emplace_or_replace<XPlaneObjectComponent>(rootHandle, std::move(component));
 		const uint64_t rootId = GetId(*registry, rootHandle);
-
-		if (asset->IsReady())
+		try
 		{
-			// This placement only: a full Tick() here walked every placed object for each new one (quadratic when an
-			// airport places thousands of already-loaded objects). Its lights follow with the next Tick().
-			BuildObject(*registry, rootHandle);
-			Vec3 cameraPosition(0.0f, 0.0f, 0.0f);
-			const bool hasCamera = GetCameraPosition(*registry, cameraPosition);
-			ParentWorldCache parentCache;
-			if (XPlaneObjectComponent *object = registry->try_get<XPlaneObjectComponent>(rootHandle); object && object->loaded)
 			{
-				RefreshInputs(*object, Datarefs::GetReader());
-				UpdateObject(*registry, rootHandle, *object, hasCamera, cameraPosition, true, parentCache);
-				object->evaluatedStamp = 0; // again next Tick(): the caller may still attach the root under a group
+				TransformComponent &transform = registry->get<TransformComponent>(rootHandle);
+				transform.translation = Vec3(options.position[0], options.position[1], options.position[2]);
+				// DSF headings turn clockwise seen from above: a negative turn about +Y.
+				transform.SetRotationEuler(Vec3(0.0f, -options.headingDegrees * kDegToRad, 0.0f));
+			}
+
+			if (const entt::entity parent = options.parent ? FindHandle(*registry, options.parent) : entt::null; parent != entt::null)
+				Attach(*registry, rootHandle, parent);
+
+			XPlaneObjectComponent component;
+			component.asset = asset;
+			component.virtualPath = options.virtualPath;
+			component.logPlacement = options.frameCamera; // a user placement, not one of an airport's thousands
+			component.placedOnTerrain = options.onTerrain;
+			component.instanceDatarefs = options.datarefs;
+			registry->emplace_or_replace<XPlaneObjectComponent>(rootHandle, std::move(component));
+
+			if (asset->IsReady())
+			{
+				// This placement only: a full Tick() here walked every placed object for each new one (quadratic when an
+				// airport places thousands of already-loaded objects). Its lights follow with the next Tick().
+				BuildObject(*registry, rootHandle);
+				Vec3 cameraPosition(0.0f, 0.0f, 0.0f);
+				const bool hasCamera = GetCameraPosition(*registry, cameraPosition);
+				ParentWorldCache parentCache;
+				if (XPlaneObjectComponent *object = registry->try_get<XPlaneObjectComponent>(rootHandle); object && object->loaded)
+				{
+					RefreshInputs(*object, Datarefs::GetReader());
+					UpdateObject(*registry, rootHandle, *object, hasCamera, cameraPosition, true, parentCache);
+					object->evaluatedStamp = 0; // again next Tick(): the caller may still attach the root under a group
+				}
+			}
+			else
+			{
+				s_PendingRoots.push_back(rootId);
+				if (options.frameCamera)
+					SEDX_CORE_INFO_TAG(LOG_TAG, "Placing '{}'{} while it loads", rootName, options.virtualPath.empty() ? std::string() : " (" + options.virtualPath + ")");
 			}
 		}
-		else
+		catch (...)
 		{
-			s_PendingRoots.push_back(rootId);
-			if (options.frameCamera)
-				SEDX_CORE_INFO_TAG(LOG_TAG, "Placing '{}'{} while it loads", rootName, options.virtualPath.empty() ? std::string() : " (" + options.virtualPath + ")");
+			// Half an object at the top level of the scene would be taken for one of the user's, and the project would keep it
+			Scene::DestroyEntity(root);
+			throw;
 		}
 
 		if (options.frameCamera)
