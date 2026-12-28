@@ -133,7 +133,7 @@ The **AIRCRAFT** list shows every aircraft that moves, what it is doing, its run
 
 An aircraft that flies for an airline has a callsign with its code, such as UAL184. The others have a number, such as #12. A ramp start in amber isn't one of the airline's own.
 
-Click an aircraft in the list or in the viewport to pick it. The viewport draws the way it still has to go in yellow, and <kbd>F</kbd> frames it. **Follow**, or a double-click in the list, moves the camera along with it; you can still turn and zoom.
+Click an aircraft in the list or in the viewport to pick it. The viewport draws the way it still has to go in yellow, and <kbd>F</kbd> frames it. **Follow**, or a double-click in the list, moves the camera along with it; you can still turn and zoom. Framing anything else (<kbd>F</kbd> on a selection, <kbd>Home</kbd>, a problem or a route) stops following.
 
 Aircraft are drawn as X-Plane library models of their kind and size, in their airline's livery where the library has one. Where the library has none, or with **Models** off, they are flat shapes of the right size: blue when they come in, green when they leave, gray when parked. Zoomed out, every aircraft shows as a small shape so you can still find it. **Names** shows their callsigns. The models are only for looking at. They aren't part of your scenery, so they aren't in the OUTLINER, can't be edited and are never saved or exported.
 

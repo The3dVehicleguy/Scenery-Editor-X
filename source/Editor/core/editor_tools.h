@@ -101,6 +101,9 @@ namespace SceneryEditorX::EditorTools
 	/* @brief True while a tool drags (gizmo, nodes, a marquee): the camera stays put. */
 	bool IsBusy();
 
+	/** @brief True while clicks in the viewport put something there (a sign, the corners of a terrain edit area) instead of picking. */
+	bool IsPlacing();
+
 	/* @brief Tool keys while the viewport is hovered or focused; Del and Esc anywhere text isn't being typed. */
 	void HandleShortcuts(EditorContext *context);
 

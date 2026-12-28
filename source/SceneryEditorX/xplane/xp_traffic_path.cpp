@@ -230,8 +230,8 @@ namespace SceneryEditorX::XPlane
 				pointOf[i] = points.size();
 				for (size_t step = 0; step < std::size(HALF_CIRCLE_SIN); ++step)
 					points.push_back(ToMillimeters(Along(Along(corner.position, right, radius * (1.0 - HALF_CIRCLE_COS[step])), in, radius * HALF_CIRCLE_SIN[step]), corner.height));
-				// Back onto the line without a kink, where there is room
-				if (const double merge = std::min(MERGE * radius, outLength / 2.0); merge > 2.0 * radius)
+				// Back onto the line without a kink, where there is room (in whole millimeters, the same on every platform)
+				if (const double merge = std::min(MERGE * radius, outLength / 2.0); std::llround(merge * 1000.0) > std::llround(2.0 * radius * 1000.0))
 				{
 					constexpr int PIECES = 12;
 					for (int piece = 1; piece <= PIECES; ++piece)

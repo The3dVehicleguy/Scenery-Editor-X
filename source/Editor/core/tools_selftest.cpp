@@ -39,6 +39,7 @@
 #include "editor_project.h"
 #include "editor_scene.h"
 #include "editor_selection.h"
+#include "editor_terrain.h"
 #include "editor_tools.h"
 #include "editor_traffic.h"
 #include "editor_ui.h"
@@ -49,6 +50,7 @@
 #include "selection_bounds.h"
 #include "sign_placement.h"
 #include "traffic_models.h"
+#include "traffic_overlay.h"
 #include "traffic_player.h"
 #include "transform_tool.h"
 #include "viewport_gizmo.h"
@@ -399,6 +401,7 @@ namespace SceneryEditorX::ToolsSelfTest
 
 			// Airport traffic (issue 145): --traffic-selftest
 			bool trafficOnly = false;
+			std::optional<ViewportCamera::Rig> trafficView;	// Above the aircraft that is clicked
 			int trafficPhase = 0;
 			int trafficFrames = 0;
 			std::optional<ViewportCamera::Rig> trafficRig;	// The view before (put back after)
@@ -5379,7 +5382,94 @@ namespace SceneryEditorX::ToolsSelfTest
 					{
 						Check(TrafficPlayer::GetSelected() == s.trafficAircraft, std::format("traffic: a click on #{} picks it (picked #{})", s.trafficAircraft, TrafficPlayer::GetSelected()));
 						Check(EditorSelection::IsEmpty(), "traffic: ... and selects nothing of the scenery");
+						s.trafficPhase = 40;
+						break;
+					}
+
+					case 40:
+					{
+						// The camera that follows it: framing anything else lets go, or it would drag the view away from that
+						ViewportCamera::Rig rig;
+						if (EditorCamera::GetRig(rig))
+							s.trafficView = rig;
+						TrafficPlayer::Follow(true);
+						Check(EditorTools::FrameSelection() && TrafficPlayer::IsFollowing(), "traffic: F on the aircraft the camera follows goes on following it");
+						Check(EditorCamera::FrameAll() && !TrafficPlayer::IsFollowing(), "traffic: ... framing the whole airport lets go of it");
+						TrafficPlayer::Follow(true);
+						EditorSelection::Select(context, Target::ForElement(AirportElementKind::Startup, 0));
+						Check(EditorTools::FrameSelection() && !TrafficPlayer::IsFollowing(), "traffic: ... and so does F on a ramp start");
+						EditorSelection::Clear(context);
+						TrafficPlayer::Follow(false);
+						s.trafficFrames = 0;
+						s.trafficPhase = 41;
+						break;
+					}
+
+					case 41:
+					{
+						// Back above the aircraft, picked again, and a terrain edit area drawn there
+						if (EditorCamera::IsAnimating() && ++s.trafficFrames < 300)
+							break;
+						if (s.trafficView)
+							EditorCamera::SetRig(*s.trafficView);
+						TrafficPlayer::Select(s.trafficAircraft);
 						s.trafficPhase = 6;
+						s.wait = 30;
+						if (EditorTerrain::CanDraw())
+						{
+							EditorTerrain::StartDrawing();
+							s.trafficPhase = 42;
+						}
+						else
+							EDITOR_INFO_TAG(LOG_TAG, "Traffic: no project is open, so drawing a terrain edit area over aircraft isn't checked here");
+						break;
+					}
+
+					case 42:
+					case 43:
+					{
+						ImVec2 at;
+						if (!s.trafficView || !view.WorldToScreen(s.trafficView->pivot, at))
+						{
+							Check(false, "traffic: the aircraft is in view to draw an edit area over it");
+							EditorTerrain::Cancel();
+							s.trafficPhase = 6;
+							break;
+						}
+						if (s.trafficPhase == 43)
+						{
+							Check(EditorTerrain::GetMode() == EditorTerrain::Mode::Draw && TrafficOverlay::GetHoveredAircraft() == 0,
+								"traffic: an aircraft under the cursor doesn't answer it while an edit area is drawn");
+							at.y -= view.imageSize.y * 0.25f;		// The second corner, away from the aircraft
+						}
+						++s.trafficPhase;
+						StartSignClick(s, Pixel(at), Step::Traffic);
+						break;
+					}
+
+					case 44:
+					{
+						ViewFraming::Box outline, framed;
+						const bool both = EditorTerrain::GetFrameBox(outline) && EditorTools::GetFrameBox(framed);
+						const ViewFraming::Point a = outline.GetCenter(), b = framed.GetCenter();
+						Check(both && a.x == b.x && a.z == b.z, "traffic: F frames the outline being drawn, not the picked aircraft");
+						TrafficPlayer::Follow(true);
+						Check(EditorTools::FrameSelection() && !TrafficPlayer::IsFollowing(), "traffic: ... and lets go of the aircraft");
+						TrafficPlayer::Follow(false);
+						EditorTerrain::Cancel();
+						s.trafficFrames = 0;
+						s.trafficPhase = 45;
+						break;
+					}
+
+					case 45:
+					{
+						if (EditorCamera::IsAnimating() && ++s.trafficFrames < 300)
+							break;
+						if (s.trafficView)
+							EditorCamera::SetRig(*s.trafficView);
+						s.trafficPhase = 6;
+						s.wait = 5;
 						break;
 					}
 
