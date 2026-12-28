@@ -228,7 +228,7 @@ namespace SceneryEditorX::XPlane
 			TerrainSurface surface;
 			GeoProjection projection;
 			std::string areaKey;
-			std::string failedKey;							// The key of a load that came to nothing, until the next one
+			std::string failedKey;							// The key of the last load when it came to nothing
 			double datumElevation = 0.0;
 			double fallbackElevation = 0.0;					// Load()'s, for loading again in another season
 			uint8_t season = 0;								// The library season the art was resolved for
@@ -1316,7 +1316,6 @@ namespace SceneryEditorX::XPlane
 							const std::vector<std::vector<Point2>> &grounds)
 	{
 		State &state = GetState();
-		state.failedKey.clear();
 		try
 		{
 			if (LoadTiles(projection, area, name, fallbackElevation, grounds))
@@ -1927,6 +1926,7 @@ namespace SceneryEditorX::XPlane
 		state.sceneryArea = {};
 		state.sceneryLimited = false;
 		state.areaKey.clear();
+		state.failedKey.clear();
 		state.stats = {};
 	}
 
