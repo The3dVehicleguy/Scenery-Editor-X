@@ -727,6 +727,9 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	CHECK(clash(listing.hiddenBy) == "");
 	CHECK(registered(head + airports) == head + airports + mine);
 	CHECK(registered(head) == head + mine);
+	const std::string mark = "\xEF\xBB\xBF";		// A byte order mark, as Notepad can write it
+	CHECK(registered(mark + head + airports + ortho) == mark + head + airports + mine + ortho);
+	CHECK(registered(mark + head) == mark + head + mine);
 	CHECK(registered(head + airports.substr(0, airports.size() - 1)) == head + airports + mine);
 	const std::string unknown = "SCENERY_PACKS Custom Scenery/zOrtho/\n# SCENERY_PACK Custom Scenery/zOrtho/\n\n";		// No pack's line: it stays as it is
 	CHECK(registered(head + unknown + airports + unknown + ortho) == head + unknown + airports + unknown + mine + ortho);
@@ -760,7 +763,14 @@ TEST_CASE("A mesh pack is listed below the airports and above the terrain it rep
 	WriteTile(custom / "New Mesh" / OTHER, MakeMesh());
 	CHECK(registered(head + airports + mine + ortho) == head + airports + mine + ortho);
 	CHECK(clash(listing.hiddenBy) == "Other Tile+51+000");
-	fs::remove(custom / "New Mesh" / OTHER);
+
+	// The same with that tile and its folder spelled another way
+	fs::rename(custom / "New Mesh" / OTHER, (custom / "New Mesh" / OTHER).replace_extension(".DSF"));
+	fs::rename(custom / "New Mesh/Earth nav data", custom / "New Mesh/earth NAV data");
+	CHECK(registered(head + airports + mine + ortho) == head + airports + mine + ortho);
+	CHECK(clash(listing.hiddenBy) == "Other Tile+51+000");
+	fs::rename(custom / "New Mesh/earth NAV data", custom / "New Mesh/Earth nav data");
+	fs::remove((custom / "New Mesh" / OTHER).replace_extension(".DSF"));
 
 	std::string windows = head + airports + ortho, expected = head + airports + mine + ortho;
 	for (std::string *text : { &windows, &expected })
