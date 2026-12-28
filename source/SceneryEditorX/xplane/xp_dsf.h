@@ -171,7 +171,7 @@ namespace SceneryEditorX::XPlane
 		uint8_t version = 0;
 		uint8_t bytesPerPixel = 0;
 		uint16_t flags = 0;				// Bits 0-1: 0 float, 1 signed, 2 unsigned; bit 2: post-centric
-		uint32_t width = 0;
+		uint32_t width = 0;				// 0 x 0: a layer the tile names but has nothing in (soundscape where nobody lives)
 		uint32_t height = 0;
 		float scale = 1.0f;				// value = stored * scale + offset
 		float offset = 0.0f;
@@ -210,6 +210,31 @@ namespace SceneryEditorX::XPlane
 	/* @brief Parses a sim/exclude_* property; false when the key or value isn't one. */
 	bool ParseDsfExclusion(std::string_view key, std::string_view value, DsfExclusion &out);
 
+	/* @brief How a point pool stores one plane: value = raw * scale / the largest raw value + offset, or raw itself where the scale is 0. */
+	struct DsfPlaneScale
+	{
+		float scale = 0.0f;
+		float offset = 0.0f;
+	};
+
+	/**
+	 * @brief The scales of a DSF's point pools: the grid their points lie on. X-Plane's own tiles keep terrain in cells of
+	 * 1/8 degree, a grid of 0.7 ft (0.2 m) north to south, and triangles only meet where their corners have the very same
+	 * numbers, so a tile written again must use the same grid.
+	 */
+	struct DsfPoolScale
+	{
+		enum class Content : uint8_t
+		{
+			Overlay,	// Objects and polygons, 16-bit
+			Terrain,	// Corners of terrain patches, 16-bit
+			Road		// Road chains, 32-bit
+		};
+
+		Content content = Content::Overlay;
+		std::vector<DsfPlaneScale> planes;		// One per plane of the pool
+	};
+
 	struct DsfFile
 	{
 		std::vector<std::pair<std::string, std::string>> properties;	// PROP atom
@@ -226,6 +251,14 @@ namespace SceneryEditorX::XPlane
 		std::vector<DsfRaster> rasters;					// DsfReadOptions::rasters only
 		uint32_t terrainPatchCount = 0;
 		uint32_t terrainTriangleCount = 0;
+
+		std::vector<DsfPoolScale> poolScales;	// Each different scale of the pools read, once: WriteDsf puts untouched points back on them
+		/**
+		 * What the file holds that this read didn't keep ("terrain patches (16427)", "everything outside the area read"): parts
+		 * the options leave out, damage, and things the editor doesn't know. Empty after a whole read. WriteDsf refuses a DSF
+		 * that has any, since writing it would lose them for good; clear it to write the rest on purpose.
+		 */
+		std::vector<std::string> leftOut;
 
 		double west = 0.0;				// sim/west ... sim/north
 		double south = 0.0;
@@ -264,26 +297,52 @@ namespace SceneryEditorX::XPlane
 	bool IsDsfCompressed(const std::filesystem::path &path);
 
 	/**
-	 * @brief Encodes a DSF tile the way X-Plane reads it: the properties as given (sim/west ... sim/north must be among
-	 * them), the object, polygon and network definitions, 16-bit point pools (32-bit for road segments), the command
-	 * stream and the MD5 footer. Overlay content only: objects, polygons and roads are written; terrain and rasters aren't.
+	 * @brief Encodes a DSF tile the way X-Plane reads it, an overlay or a base mesh: the properties as given (sim/west ...
+	 * sim/north must be among them), every definition list, 16-bit point pools (32-bit for road segments), the command
+	 * stream, the raster layers and the MD5 footer.
 	 *
-	 * Points are quantized per pool. Pools are kept to DSF_POOL_SPAN degrees where the content allows, so positions
-	 * land within a few centimeters (a polygon larger than that gets a pool of its own size); planes that hold only
-	 * whole numbers from 0 to 65535 (wall types, whole headings, whole elevations) round trip exactly. Objects with an
-	 * elevation are written MSL or AGL (the AGL comment), the rest draped.
-	 * @return False (with the reason) when a polygon has more than 65535 points or 255 windings.
+	 * Points that lie on one of DsfFile::poolScales (a tile read, untouched) go back on it and decode to the very same
+	 * numbers: reading a whole tile, writing it and reading it again gives the same content (FindDsfDifference).
+	 *
+	 * Other overlay points are quantized per pool. Pools are kept to DSF_POOL_SPAN degrees where the content allows, so
+	 * positions land within a few centimeters (a polygon larger than that gets a pool of its own size); planes that hold
+	 * only whole numbers from 0 to 65535 (wall types, whole headings, whole elevations) round trip exactly. Objects with
+	 * an elevation are written MSL or AGL (the AGL comment), the rest draped.
+	 *
+	 * Other terrain points keep what still lies on the tile's scales (a corner that only changed its height keeps its place)
+	 * and are rounded in the rest: places to 1 inch (26 mm) north to south, in cells of DSF_TERRAIN_CELL degrees, heights to
+	 * 0.5 inch (1/85 m). How a number is stored depends on nothing but the corner's place and the number itself, so corners
+	 * given the same place and height in different patches still meet.
+	 * @return False (with the reason) for a DSF that was read in part (DsfFile::leftOut), a polygon with more than 65535
+	 * points or 255 windings, terrain outside the tile, or raster values their cells can't hold.
 	 */
 	bool WriteDsf(const DsfFile &dsf, std::vector<uint8_t> &out, std::string *error = nullptr);
 
+	/** @brief How closely FindDsfDifference compares numbers. */
+	enum class DsfMatch : uint8_t
+	{
+		Same,			// Equal but for their last digits
+		Written			// The second DSF is the first one written and read back: new points may be off by the rounding of WriteDsf
+	};
+
+	/**
+	 * @brief The first thing two DSFs differ in, in words, or an empty string when X-Plane would build the same scenery
+	 * from both: properties, definitions, placements, roads, terrain patches (triangle by triangle, however their points
+	 * are numbered) and rasters, in order.
+	 */
+	std::string FindDsfDifference(const DsfFile &a, const DsfFile &b, DsfMatch match = DsfMatch::Same);
+
 	/* @brief Degrees a point pool spans at most (unless one polygon is larger): 0.02 degrees keeps points within ~3 cm. */
 	inline constexpr double DSF_POOL_SPAN = 0.02;
+
+	/* @brief Degrees a pool of new or moved terrain points covers: 1/8 of the cells X-Plane's own tiles use, whose grid it contains. */
+	inline constexpr double DSF_TERRAIN_CELL = 1.0 / 64.0;
 
 	/**
 	 * @brief Splits a DSF covering several 1x1 degree tiles into one DSF per tile, sorted south-west first: objects go
 	 * to the tile under them, polygons to the tile of their first point (a warning names any reaching into another
 	 * tile), exclusions (sim/exclude_*) to every tile they overlap. Definitions are renumbered per tile, the bounds
-	 * properties set per tile; every other property is copied.
+	 * properties set per tile; every other property is copied. Overlay content only: a base mesh is one tile already.
 	 */
 	std::vector<DsfFile> SplitDsfByTile(const DsfFile &dsf, std::vector<std::string> *warnings = nullptr);
 

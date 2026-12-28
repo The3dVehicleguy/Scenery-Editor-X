@@ -54,7 +54,8 @@ namespace SceneryEditorX::ProjectDialogs
 	 *
 	 * Command line (verification runs): --new-airport-project "ICAO;Name;Country;lat;lon;elevation ft[;folder]" creates
 	 * and opens a project; --export-scenery [folder] exports the project once it's open and logs the report;
-	 * --show-dialog new|export opens a dialog at startup (for screenshots).
+	 * --show-dialog new|export opens a dialog at startup (for screenshots); --export-mesh "lat;lon;folder" writes the
+	 * terrain X-Plane draws for a 1 x 1 degree tile as a custom mesh pack (project/mesh_pack.h), without a project.
 	 * Main thread only.
 	 */
 
@@ -63,6 +64,9 @@ namespace SceneryEditorX::ProjectDialogs
 
 	/* @brief Once per frame: keeps the mounts current and runs a pending command-line export. */
 	void Tick(EditorContext *context);
+
+	/** @brief Stops a mesh export still being written. */
+	void Shutdown();
 
 	/* @brief Opens the New Project form: scenery, airport or library (unsaved changes were dealt with already). */
 	void OpenNewProject();
