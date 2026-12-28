@@ -496,7 +496,6 @@ namespace SceneryEditorX::TrafficPlayer
 
 	void Frame(const Point2 &place)
 	{
-		Follow(false);
 		EditorCamera::Frame({ place.x, ViewportView::GroundHeight(place.x, place.z), place.z }, 120.0);
 	}
 

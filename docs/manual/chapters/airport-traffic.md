@@ -118,7 +118,7 @@ The clock is the simulation's own: it doesn't change the time of day in [ENVIRON
 
 The **AIRCRAFT** list shows every aircraft that moves, what it is doing, its runway and ramp start, and what it **waits for** now, with how long it has waited in all: another aircraft, a runway in use, an arrival, or a free ramp start. A wait of five minutes or more turns red. **Parked** adds the ones standing at a ramp start.
 
-Click an aircraft in the list or in the viewport to pick it. The viewport draws the way it still has to go in yellow, and <kbd>F</kbd> frames it. **Follow**, or a double-click in the list, moves the camera along with it; you can still turn and zoom.
+Click an aircraft in the list or in the viewport to pick it. The viewport draws the way it still has to go in yellow, and <kbd>F</kbd> frames it. **Follow**, or a double-click in the list, moves the camera along with it; you can still turn and zoom. Framing anything else (<kbd>F</kbd> on a selection, <kbd>Home</kbd>, a problem or a route) stops following.
 
 Aircraft are drawn as X-Plane library models of their kind and size. Where the library has none, or with **Models** off, they are flat shapes of the right size: blue when they come in, green when they leave, gray when parked. Zoomed out, every aircraft shows as a small shape so you can still find it. **Names** shows their numbers. The models are only for looking at. They aren't part of your scenery, so they aren't in the OUTLINER, can't be edited and are never saved or exported.
 

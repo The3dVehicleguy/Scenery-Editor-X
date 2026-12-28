@@ -39,6 +39,7 @@
 #include <Editor/core/editor_scene.h>
 #include <Editor/core/editor_tools.h>
 #include <Editor/core/selection_bounds.h>
+#include <Editor/core/traffic_player.h>
 #include <Editor/core/viewport_menus.h>
 #include <SceneryEditorX/core/application/application.h>
 #include <SceneryEditorX/scene/scene.h>
@@ -324,15 +325,18 @@ namespace SceneryEditorX::EditorCamera
 		Rig rig;
 		if (!GetRig(rig))
 			return;
+		TrafficPlayer::Follow(false);
 		S().controller.Frame(rig, center, radius, S().aspect);
 		SetRig(rig);
 	}
 
-	void Frame(const ViewFraming::Box &box)
+	void Frame(const ViewFraming::Box &box, const bool keepFollowing)
 	{
 		Rig rig;
 		if (!box.IsValid() || !GetRig(rig))
 			return;
+		if (!keepFollowing)
+			TrafficPlayer::Follow(false);
 		S().controller.Frame(rig, box, S().aspect);
 		SetRig(rig);
 	}

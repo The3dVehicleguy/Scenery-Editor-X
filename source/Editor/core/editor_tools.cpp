@@ -678,7 +678,7 @@ namespace SceneryEditorX::EditorTools
 
 			// What is under the cursor (asked again when the mouse or the scene moved; one request at a time). Not
 			// while a sign is being placed: a click would place it, not select what is highlighted.
-			const bool placing = SignPlacement::IsArmed() || EditorTerrain::IsArmed();
+			const bool placing = IsPlacing();
 			const bool idle = canvasHovered && !s.pressed && !s.toolOwnsMouse && !IsBusy() && !placing &&
 				!ImGui::IsAnyMouseDown();
 			if (idle)
@@ -724,6 +724,11 @@ namespace SceneryEditorX::EditorTools
 	{
 		const State &s = S();
 		return (s.pressed && s.marquee) || TransformTool::IsUsing() || NodeTool::IsDragging() || EditorTerrain::IsDragging();
+	}
+
+	bool IsPlacing()
+	{
+		return SignPlacement::IsArmed() || EditorTerrain::IsArmed();
 	}
 
 	void HandleShortcuts(EditorContext *context)
@@ -796,8 +801,9 @@ namespace SceneryEditorX::EditorTools
 	bool GetFrameBox(ViewFraming::Box &box)
 	{
 		box = ViewFraming::Box();
-		// An aircraft or a problem picked in the TRAFFIC panel, until something else is selected
-		if (TrafficPlayer::GetFrameBox(box) || EditorTraffic::GetFrameBox(box) || EditorTerrain::GetFrameBox(box))
+		// The outline of a terrain edit area being drawn or reshaped, whatever is picked; then an aircraft or a problem picked in
+		// the TRAFFIC panel, until something else is selected
+		if (EditorTerrain::GetFrameBox(box) || TrafficPlayer::GetFrameBox(box) || EditorTraffic::GetFrameBox(box))
 			return true;
 		// Working on nodes: the picked nodes, not the whole shape (a modeling package's vertex level)
 		std::vector<XPlane::Point2> nodes;
@@ -812,10 +818,11 @@ namespace SceneryEditorX::EditorTools
 	bool FrameSelection()
 	{
 		// Keep looking the way the camera looks (tilting down from the horizon); back off until the selection fits
-		ViewFraming::Box box;
+		ViewFraming::Box box, other;
 		if (!EditorCamera::Get() || !GetFrameBox(box))
 			return false;
-		EditorCamera::Frame(box);
+		const bool aircraft = !EditorTerrain::GetFrameBox(other) && TrafficPlayer::GetFrameBox(other);
+		EditorCamera::Frame(box, aircraft);
 		return true;
 	}
 
