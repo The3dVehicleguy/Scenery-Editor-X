@@ -231,6 +231,21 @@ TEST_CASE("Turning back the way it came takes a half circle", "[xplane][traffic]
 	CHECK(south == Approx(30.0).margin(1.0));
 }
 
+TEST_CASE("Room to get back onto the line is found whichever way the runway lies", "[xplane][traffic]")
+{
+	// A 58.5 m (192 ft) wide runway: a large aircraft's half circle, with exactly as much room behind it as the way back takes.
+	// The last bits of the lengths, which differ between directions and platforms, must not decide whether it is taken
+	std::set<size_t> counts;
+	for (int degrees = 0; degrees < 360; ++degrees)
+	{
+		const double angle = degrees * 0.017453292519943295;
+		const Point2 in{ std::sin(angle), -std::cos(angle) };
+		const Point2 end = At(1000.0, -500.0);
+		counts.insert(RoundCorners({ { { end.x - in.x * 500.0, end.z - in.z * 500.0 } }, { end, 0.0, 19.5 }, { { end.x - in.x * 78.0, end.z - in.z * 78.0 } } }).path.GetPoints().size());
+	}
+	CHECK(counts.size() == 1);
+}
+
 TEST_CASE("An aircraft turns off a taxi line onto a ramp start", "[xplane][traffic]")
 {
 	const Point2 east{ 1.0, 0.0 }, north{ 0.0, -1.0 };
