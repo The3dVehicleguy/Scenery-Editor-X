@@ -129,7 +129,7 @@ namespace SceneryEditorX::XPlane
 
 		int64_t Millimeters(const double meters)
 		{
-			return std::llround(meters * 1000.0);
+			return ToMillimeters(meters);
 		}
 
 		/** @brief How far an aircraft reaches ahead of its nose wheel and behind it, and to each side. */

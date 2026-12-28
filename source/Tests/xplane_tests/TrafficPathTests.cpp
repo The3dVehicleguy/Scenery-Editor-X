@@ -91,6 +91,36 @@ TEST_CASE("Whole square roots round down", "[xplane][traffic]")
 	CHECK(IntegerSqrt(INT64_MAX) == large);
 }
 
+TEST_CASE("A length's last bit doesn't decide its whole millimeters", "[xplane][traffic]")
+{
+	// Halves are common: the middle between two places in whole millimeters is one, and platforms differ in the last bit of it
+	int differ = 0, wrong = 0;
+	for (int64_t halves = -200'001; halves <= 200'001; ++halves)
+	{
+		const double meters = static_cast<double>(halves) / 2000.0;
+		const int64_t whole = ToMillimeters(meters);
+		if (ToMillimeters(std::nextafter(meters, -1000.0)) != whole || ToMillimeters(std::nextafter(meters, 1000.0)) != whole)
+			++differ;
+		if (std::abs(2 * whole - halves) > 1)
+			++wrong;
+	}
+	CHECK(differ == 0);
+	CHECK(wrong == 0);
+}
+
+TEST_CASE("A turn cut at half of its first line begins at the same place on every platform", "[xplane][traffic]")
+{
+	// An aircraft that stands on whole millimeters, close to a crossing that is on one but for the last bit
+	int differ = 0;
+	for (int millimeters = 10'001; millimeters < 30'000; millimeters += 2)
+	{
+		const auto begin = [&](const double x) { return RoundCorners({ { { 250.0 + millimeters / 1000.0, -180.0 } }, { { x, -180.0 }, 0.0, 22.0 }, { { 250.0, -90.0 } } }).path.GetPoints()[1]; };
+		if (begin(250.0) != begin(std::nextafter(250.0, 0.0)) || begin(250.0) != begin(std::nextafter(250.0, 1000.0)))
+			++differ;
+	}
+	CHECK(differ == 0);
+}
+
 TEST_CASE("A traffic path is measured along the ground", "[xplane][traffic]")
 {
 	const TrafficPath path({ ToMillimeters(At(0.0, 0.0)), ToMillimeters(At(30.0, 40.0)), ToMillimeters(At(30.0, 40.0)), ToMillimeters(At(130.0, 40.0), 50.0) });

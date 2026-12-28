@@ -56,6 +56,12 @@ namespace SceneryEditorX::XPlane
 		bool operator==(const TrafficPoint &) const = default;
 	};
 
+	/**
+	 * @brief The nearest whole millimeters. What is decided or placed in them is the same on every platform, although the last
+	 * bits of a length aren't: a half goes up, and so does what misses it by less than any rounding error.
+	 */
+	int64_t ToMillimeters(double meters);
+
 	/** @brief The nearest whole millimeters. */
 	TrafficPoint ToMillimeters(const Point2 &point, double height = 0.0);
 

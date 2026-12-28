@@ -29,6 +29,7 @@
  * -------------------------------------------------------
  */
 #include "xp_taxi_graph.h"
+#include "xp_traffic_path.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -48,12 +49,6 @@ namespace SceneryEditorX::XPlane
 		constexpr double AT_NODE = 0.001;		// A location this close to an edge's end is at the node (meters)
 		constexpr double ENTRY_SHARE = 0.15;		// Of a runway's length from its end: where an entry still leaves enough to take off
 		constexpr int64_t UNREACHED = std::numeric_limits<int64_t>::max();
-
-		/** @brief Meters as the whole millimeters routes are compared in. */
-		int64_t ToMillimeters(const double meters)
-		{
-			return std::llround(meters * 1000.0);
-		}
 
 		double Distance(const Point2 &a, const Point2 &b)
 		{

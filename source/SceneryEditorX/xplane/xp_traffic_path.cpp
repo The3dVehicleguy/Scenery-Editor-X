@@ -98,9 +98,15 @@ namespace SceneryEditorX::XPlane
 		return root;
 	}
 
+	int64_t ToMillimeters(const double meters)
+	{
+		constexpr double UP = 0.5001;		// Rounding errors at an airport are below a millionth of a millimeter
+		return static_cast<int64_t>(std::floor(meters * 1000.0 + UP));
+	}
+
 	TrafficPoint ToMillimeters(const Point2 &point, const double height)
 	{
-		return { std::llround(point.x * 1000.0), std::llround(point.z * 1000.0), std::llround(height * 1000.0) };
+		return { ToMillimeters(point.x), ToMillimeters(point.z), ToMillimeters(height) };
 	}
 
 	Point2 ToMeters(const TrafficPoint &point)
@@ -231,7 +237,7 @@ namespace SceneryEditorX::XPlane
 				for (size_t step = 0; step < std::size(HALF_CIRCLE_SIN); ++step)
 					points.push_back(ToMillimeters(Along(Along(corner.position, right, radius * (1.0 - HALF_CIRCLE_COS[step])), in, radius * HALF_CIRCLE_SIN[step]), corner.height));
 				// Back onto the line without a kink, where there is room (in whole millimeters, the same on every platform)
-				if (const double merge = std::min(MERGE * radius, outLength / 2.0); std::llround(merge * 1000.0) > std::llround(2.0 * radius * 1000.0))
+				if (const double merge = std::min(MERGE * radius, outLength / 2.0); ToMillimeters(merge) > ToMillimeters(2.0 * radius))
 				{
 					constexpr int PIECES = 12;
 					for (int piece = 1; piece <= PIECES; ++piece)
