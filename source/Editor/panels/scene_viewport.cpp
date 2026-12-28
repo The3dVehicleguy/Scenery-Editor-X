@@ -241,7 +241,7 @@ namespace SceneryEditorX
 				}
 				else
 				{
-					TrafficOverlay::Draw(view, canvasHovered && !EditorTools::IsBusy());	// Under the gizmo, handles and hints
+					TrafficOverlay::Draw(view, canvasHovered && !EditorTools::IsBusy() && !EditorTools::IsPlacing());	// Under the gizmo, handles and hints
 					EditorTools::EndViewport(m_Context, view, canvasHovered, renderWidth, renderHeight);
 				}
 				DrawOverlay(camera, imageMin);

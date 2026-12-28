@@ -35,6 +35,7 @@
 #include <Editor/core/editor_tools.h>
 #include <Editor/core/editor_ui.h>
 #include <Editor/core/editor_visibility.h>
+#include <Editor/core/traffic_models.h>
 #include <unordered_set>
 #include <SceneryEditorX/renderer/font/font_awesome.h>
 #include <SceneryEditorX/renderer/ui/source/imgui/imgui_internal.h>
@@ -106,6 +107,8 @@ namespace SceneryEditorX
 				const RelationshipComponent *relationship = EditorScene::TryGet<RelationshipComponent>(handle);
 				if (relationship && EditorScene::FindHandle(static_cast<uint64_t>(relationship->pParentHandle)) != entt::null)
 					continue;
+				if (TrafficModels::Contains(EditorScene::GetID(handle)))	// The simulated aircraft: not the scenery's either
+					continue;
 				m_Roots.push_back(handle);
 			}
 			m_ListVersion = version;
@@ -129,7 +132,7 @@ namespace SceneryEditorX
 				continue;
 
 			const entt::entity handle = static_cast<entt::entity>(*entity);
-			if (!EditorScene::IsViewportCamera(handle) && m_Filter.PassFilter(EditorScene::GetName(handle)))
+			if (!EditorScene::IsViewportCamera(handle) && m_Filter.PassFilter(EditorScene::GetName(handle)) && !TrafficModels::Contains(EditorScene::GetID(handle)))
 				m_Matches.push_back(handle);
 		}
 		m_MatchFilter = m_Filter.InputBuf;

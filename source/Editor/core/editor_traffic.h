@@ -92,6 +92,12 @@ namespace SceneryEditorX::EditorTraffic
 
 	Overlays &GetOverlays();
 
+	/** @brief A number that changes with the airport the rest is made from: an edit counts once its drag is over. */
+	uint64_t GetAirportRevision();
+
+	/** @brief A line through places that follows the ground. */
+	std::vector<Point3> GetGroundLine(const std::vector<XPlane::Point2> &places);
+
 	/** @brief The networks of the open airport, empty without one. */
 	const XPlane::TaxiGraph &GetGraph(XPlane::TrafficNetwork network);
 	const std::vector<GroundLine> &GetGroundLines(XPlane::TrafficNetwork network);

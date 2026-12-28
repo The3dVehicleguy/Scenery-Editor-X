@@ -9,6 +9,19 @@ versions.
 
 ### Added
 
+- **Airport traffic plays: aircraft land, taxi, park, push back and take off** (0.2.279.780, the second part of #145).
+  The TRAFFIC panel's new **Simulation** tab has Play, Pause, Step, Reset, speeds from 1x to 60x and a timeline to drag.
+  Aircraft use the runways of the flow the weather picks (or one you choose), the taxi routes for their size, one-way
+  lines, active zones and the ramp starts that take them, and the list says what each is doing and what it waits for.
+  A click in the list or the viewport picks one: its way ahead is drawn, F frames it, and the camera can follow it. They
+  are X-Plane library models, or flat shapes where there is none, and never part of the scenery. The same airport,
+  traffic, weather and seed run the same way on Windows, Linux and macOS. Edits and undo work while it plays: aircraft
+  find their way again from where they are. Aircraft that block each other for minutes are listed under **STUCK
+  AIRCRAFT**. What `apt.dat`'s documentation leaves open (runway exits, pushback directions, speeds and spacing) is
+  estimated, and the panel says so. New options `--traffic-time`, `--traffic-speed`, `--traffic-scenario`,
+  `--traffic-wind` and `--traffic-aircraft`. For developers: `xplane/xp_traffic_path.*`, `xp_traffic_sim.*` and
+  `xp_traffic_timeline.*` (std-only, tag `[traffic]`), `Editor/core/traffic_player.*` and `traffic_models.*`; perf scope
+  `Main: traffic run`; `--traffic-selftest` plays a run, clicks an aircraft and edits the airport under it.
 - **Terrain edit areas, layers and overlays** (0.2.278.779, the second part of #146). The new **TERRAIN** panel changes
   X-Plane 12's ground: draw an edit area in the viewport (or take a square around a place, or a whole tile), and the
   editor loads the terrain there, in scenery projects without an airport too. Inside it the ground can be raised,

@@ -99,11 +99,17 @@ namespace SceneryEditorX::EditorCamera
 	/* @brief The preset the camera looks along, or Free once it was turned away from it. */
 	ViewportCamera::ViewPreset GetViewPreset();
 
-	/* @brief Fits a sphere in view without turning. */
+	/**
+	 * @brief Fits a sphere in view without turning. A camera that follows an aircraft (TrafficPlayer) lets go of it, or the
+	 * view would move on with that.
+	 */
 	void Frame(const Point3 &center, double radius);
 
-	/* @brief Fits a box in view without turning (every corner shows): Frame Selection (EditorTools::GetFrameBox). */
-	void Frame(const ViewFraming::Box &box);
+	/**
+	 * @brief Fits a box in view without turning (every corner shows): Frame Selection (EditorTools::GetFrameBox).
+	 * @param keepFollowing True when the box is the aircraft's that the camera follows: it goes on following.
+	 */
+	void Frame(const ViewFraming::Box &box, bool keepFollowing = false);
 
 	/* @brief Fits everything: the open airport, else the project's scenery, else whatever the scene draws. */
 	bool FrameAll();
