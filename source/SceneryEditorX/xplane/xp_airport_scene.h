@@ -44,6 +44,7 @@
 namespace SceneryEditorX::XPlane
 {
 	struct SignKit;		// xp_sign_kit.h
+	class TerrainShift;	// xp_terrain_shift.h
 
 	/* @brief What an airport entity stands for. */
 	enum class AirportElementKind : uint8_t
@@ -169,6 +170,9 @@ namespace SceneryEditorX::XPlane
 
 		/* @brief True for the DSF overlay kinds (not apt.dat rows: nothing to edit or delete in the document). */
 		static bool IsOverlayKind(AirportElementKind kind);
+
+		/** @brief Moves the airport with the ground a height edit moved: pavement, lines, facades, markers and objects. */
+		static void FollowTerrain(const TerrainShift &shift);
 
 		/* @brief Removes the loaded airport from the scene. */
 		static void Unload();

@@ -270,6 +270,7 @@ namespace SceneryEditorX
 		water,					// the water surface (vertex, tessellation, fragment)
 		light_cull,				// the tiled lights in view (light_tile.slang LIGHT_CULL)
 		light_tile,				// each 16 x 16 tile's list of tiled lights (light_tile.slang)
+		terrain_overlay,		// contours, wireframe and colors over the terrain (Renderer::SetTerrainOverlay)
 		MaxEnum
 	};
 
@@ -367,6 +368,7 @@ namespace SceneryEditorX
 		case Renderer_Shader::water: return "water";
 		case Renderer_Shader::light_cull: return "light_cull";
 		case Renderer_Shader::light_tile: return "light_tile";
+		case Renderer_Shader::terrain_overlay: return "terrain_overlay";
 		case Renderer_Shader::MaxEnum: return "MaxEnum";
 		default: return "unknown";
 		}

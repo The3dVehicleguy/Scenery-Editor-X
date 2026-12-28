@@ -1463,6 +1463,7 @@ namespace SceneryEditorX::ProjectFile
 			std::string Run(const std::string &writer)
 			{
 				WarnSignKits();
+				WarnTerrainAreas();
 				const int root = Add("WED_Root", 0, "root", Hierarchy::NameOnly);
 				const int selection = Add("WED_Select", root, "selection", Hierarchy::NameOnly);
 				Element(selection, "selection");
@@ -1599,6 +1600,19 @@ namespace SceneryEditorX::ProjectFile
 				}
 				Warn("WED has no sign kits: " + what + (kits.size() + defaults.size() == 1 ? " isn't" : " aren't") +
 					" kept in earth.wed.xml (a .edX or .sex project keeps them)");
+			}
+
+			/** @brief One warning naming the project's terrain areas, which earth.wed.xml has no place for either. */
+			void WarnTerrainAreas()
+			{
+				if (m_Project.terrainAreas.empty())
+					return;
+				std::string names;
+				for (const TerrainEditArea &area : m_Project.terrainAreas)
+					names += (names.empty() ? "" : ", ") + (area.name.empty() ? area.id : area.name);
+				const bool one = m_Project.terrainAreas.size() == 1;
+				Warn(std::string("WED has no terrain edits: the project's terrain ") + (one ? "area (" : "areas (") + names +
+					(one ? ") isn't" : ") aren't") + " kept in earth.wed.xml (a .edX or .sex project keeps them)");
 			}
 
 			OutObject &Get(const int id) { return m_Objects[static_cast<size_t>(id - 1)]; }

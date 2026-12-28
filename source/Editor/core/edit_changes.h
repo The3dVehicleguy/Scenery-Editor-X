@@ -31,6 +31,7 @@
 #pragma once
 #include "airport_edit.h"
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 #include <SceneryEditorX/project/project_document.h>
@@ -51,6 +52,9 @@ namespace SceneryEditorX::EditChanges
 		uint64_t entity = 0;
 		TransformComponent before;
 		TransformComponent after;
+		// Of an object of the project, by Record(): the ground may be another one when the step is undone or redone
+		std::optional<double> altitudeBefore;
+		std::optional<double> altitudeAfter;
 	};
 
 	struct RowChange
@@ -90,7 +94,7 @@ namespace SceneryEditorX::EditChanges
 	/* @brief Puts the before (or after) state back, then publishes. False when something it names is gone. */
 	bool Apply(const ChangeSet &changes, bool after);
 
-	/* @brief Records the (already applied) change set as one undo step. */
+	/* @brief Records the (already applied and published) change set as one undo step. */
 	void Record(std::string label, ChangeSet changes);
 }
 

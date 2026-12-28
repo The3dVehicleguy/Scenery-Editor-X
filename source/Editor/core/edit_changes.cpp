@@ -98,6 +98,8 @@ namespace SceneryEditorX::EditChanges
 			}
 			*transform = after ? change.after : change.before;
 			GpuScene::MarkTransformDirty(handle);
+			if (const std::optional<double> &altitude = after ? change.altitudeAfter : change.altitudeBefore)
+				EditorProjects::SetObjectAltitude(change.entity, *altitude);
 		}
 
 		if (!changes.rows.empty())
@@ -140,6 +142,11 @@ namespace SceneryEditorX::EditChanges
 	{
 		if (changes.IsEmpty())
 			return;
+		for (EntityChange &change : changes.entities)
+		{
+			change.altitudeBefore = EditorProjects::GetObjectAltitude(change.entity, change.before);
+			change.altitudeAfter = EditorProjects::GetObjectAltitude(change.entity);	// Publishing brought it into the project
+		}
 		EditorHistory::Command command;
 		command.label = std::move(label);
 		for (const RowChange &row : changes.rows)

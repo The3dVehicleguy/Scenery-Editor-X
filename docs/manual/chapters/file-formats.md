@@ -12,12 +12,12 @@ All three store positions as WGS84 latitude and longitude in decimal degrees (no
 
 ## .edX: made for version control
 
-An `.edX` file is a JSON document with sections for the project's header (`Project`), its reference point (`Datum`), the libraries it uses (`Libraries`), the sign kits its airports' signs are drawn with (`SignKits`), its airports (`Airports`, field for field from `apt.dat` 12.00, plus each airport's and sign's sign kit), its placements (`Assets`, the hierarchy of groups and items), and, for libraries, the `library.txt` it authors (`Library`).
+An `.edX` file is a JSON document with sections for the project's header (`Project`), its reference point (`Datum`), the libraries it uses (`Libraries`), the sign kits its airports' signs are drawn with (`SignKits`), its airports (`Airports`, field for field from `apt.dat` 12.00, plus each airport's and sign's sign kit), its placements (`Assets`, the hierarchy of groups and items), the areas in which it edits X-Plane's terrain with their layers (`TerrainAreas`), and, for libraries, the `library.txt` it authors (`Library`).
 
 It's designed so git works well with it:
 
 - **The same project always produces the same file.** Keys come in a fixed order, numbers are written in their shortest exact form, lines end in LF. Opening and saving a project without editing it leaves the file byte for byte unchanged.
-- **One record per line.** Moving an object changes one line, so diffs are readable and independent edits on two branches rarely conflict.
+- **One record per line.** Moving an object changes one line, so diffs are readable and independent edits on two branches rarely conflict. Terrain heights are written in rows of 32, so a stroke changes only the lines of the ground it touched.
 - **Stable ids.** Every item keeps a random id for life, so two branches adding items never pick the same one. If a merge does produce a duplicate, the editor gives the second item a new id when it opens the file, and says so in the console.
 - **The edit date only moves when the content changes.** If two branches both edited the project, the `editdate` line conflicts: take either side.
 - **Relative paths.** Art is referred to by library virtual path (`lib/airport/…`) or by a path relative to the project folder.
@@ -25,11 +25,11 @@ It's designed so git works well with it:
 New projects come with a `.gitattributes` (`*.edX text eol=lf`, `*.sex binary`) and a `.gitignore` for the editor's temporary files.
 
 > [!TIP]
-> Reading is lenient, so hand edits and merges stay openable: `//` and `/* */` comments are allowed, missing keys take their defaults, and a value of the wrong type or an unknown key is a console warning, not a failure. Only broken JSON, or a file without a `Project` section, fails to open.
+> Reading is lenient, so hand edits and merges stay openable: `//` and `/* */` comments are allowed, missing keys take their defaults, and a value of the wrong type or an unknown key is a console warning, not a failure. A block of terrain heights that lost a row or a number in a merge is left out, with a warning that says where. Only broken JSON, or a file without a `Project` section, fails to open.
 
 ## .sex: compact and checked
 
-A `.sex` file is a binary encoding of exactly the same data, in chunks (the header, libraries, one per airport, the hierarchy, the library), each with its own checksum.
+A `.sex` file is a binary encoding of exactly the same data, in chunks (the header, libraries, one per airport, the hierarchy, the library, the terrain areas, one per terrain layer), each with its own checksum.
 
 - **Damage is detected, not loaded.** A truncated file, a damaged chunk, or a file mangled by a text-mode transfer or a git line-ending conversion is refused with the reason, for example *Chunk APRT 0 is damaged: checksum mismatch*.
 - **It can grow.** Newer editors can add fields and chunks; older ones skip what they don't know.
@@ -50,6 +50,7 @@ What doesn't cross, each with a console warning:
 - Curved taxi routes become straight.
 - Free-form *other properties* have no place in `earth.wed.xml`.
 - WorldEditor has no sign kits: a sign drawn with one is written as X-Plane's own sign with the same text and size, and the project's sign kits and its airports' default kits aren't written at all.
+- WorldEditor has no terrain edits: the project's terrain areas and their layers aren't written.
 
 ## Files X-Plane reads
 

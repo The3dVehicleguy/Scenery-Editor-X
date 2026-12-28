@@ -142,6 +142,7 @@ namespace SceneryEditorX::XPlane
 			std::string virtualPath;		// Shown in the UI and kept with the placement
 			std::string name;				// Entity name; the file name when empty
 			bool frameCamera = true;		// Move the camera so the object fills the view (once it has loaded)
+			uint64_t parent = 0;			// The entity it goes below, 0 for the top level of the scene
 			bool onTerrain = true;			// Placed in SceneTerrain's frame: its ATTR_draped geometry drapes over the terrain
 			// Datarefs this placement holds at its own values whatever the shared table says, as X-Plane gives each
 			// instance its own (a jetway's parked tunnel length and cabin turn); a dataref the object doesn't read is ignored
@@ -157,7 +158,8 @@ namespace SceneryEditorX::XPlane
 		 * @param file The .obj file.
 		 * @param options Placement.
 		 * @param error Receives the reason on failure (optional).
-		 * @return The root entity's UUID, or 0 when nothing could be placed (no active scene).
+		 * @return The root entity's UUID, or 0 when nothing could be placed (no active scene). When it throws (out of memory),
+		 *		   nothing of the object stays in the scene.
 		 */
 		static uint64_t Place(const std::filesystem::path &file, const PlaceOptions &options, std::string *error = nullptr);
 

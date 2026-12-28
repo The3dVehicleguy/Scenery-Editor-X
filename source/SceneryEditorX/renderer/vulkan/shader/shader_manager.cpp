@@ -89,6 +89,7 @@ namespace SceneryEditorX
 				{ Renderer_Shader::grid,    "grid",    "grid.slang",    {VS, FS},     {}, VertexType::PositionUvNormalTangent, true },
 				{ Renderer_Shader::font,    "font",    "font.slang",    {VS, FS},     {}, VertexType::PositionUv, true },
 				{ Renderer_Shader::selection_outline, "selection_outline", "selection_outline.slang", {CS}, {}, VertexType::MaxEnum, true }, // ScenePicking
+				{ Renderer_Shader::terrain_overlay, "terrain_overlay", "terrain_overlay.slang", {VS, FS}, {}, VertexType::PositionUvNormalTangent, true },
 
 				// forward passes over the composed frame (blended surfaces, light billboards)
 				{ Renderer_Shader::forward_transparent, "forward_transparent", "forward_transparent.slang", {VS, FS}, {}, VertexType::PositionUvNormalTangent, true },
