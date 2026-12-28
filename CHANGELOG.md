@@ -9,7 +9,7 @@ versions.
 
 ### Added
 
-- **Terrain edit areas, layers and overlays** (0.2.271.772, the second part of #146). The new **TERRAIN** panel changes
+- **Terrain edit areas, layers and overlays** (0.2.273.774, the second part of #146). The new **TERRAIN** panel changes
   X-Plane 12's ground: draw an edit area in the viewport (or take a square around a place, or a whole tile), and the
   editor loads the terrain there, in scenery projects without an airport too. Inside it the ground can be raised,
   lowered or leveled, with a blend along the outline. The changes are kept in the project as layers on top of the tile
@@ -26,7 +26,7 @@ versions.
   once. An older editor that saves such a project drops its terrain edits. For developers:
   `xplane/xp_terrain_edit.*`, `xp_terrain_shift.*`, `renderer/terrain_overlay.h`, `Editor/core/editor_terrain.*`,
   `terrain_overlay_view.*`, `Editor/panels/terrain_panel.*`, `--terrain-selftest`; edit areas in `.edX` and `.sex`.
-- **A tile's terrain as a custom mesh pack** (0.2.270.771, #146). The first step toward editing X-Plane 12's landscape:
+- **A tile's terrain as a custom mesh pack** (0.2.272.773, #146). The first step toward editing X-Plane 12's landscape:
   the editor can now write a base mesh, not only read one. `--export-mesh "<lat>;<lon>;<folder>"` finds the terrain
   X-Plane draws for a 1 x 1 degree tile and writes the whole tile, with its forests, beaches, roads, objects, raster
   layers and properties, as a scenery pack of its own, together with any terrain art the source pack keeps in its own
@@ -56,12 +56,12 @@ versions.
 
 ### Changed
 
-- **A damaged project file can't end the editor** (0.2.271.772): a number no type holds, or more data than there is
+- **A damaged project file can't end the editor** (0.2.273.774): a number no type holds, or more data than there is
   memory for, is reported like any other error.
-- **Running out of memory while scenery loads can't end the editor** (0.2.271.772, #198): a texture or terrain tile
+- **Running out of memory while scenery loads can't end the editor** (0.2.273.774, #198): a texture or terrain tile
   there is no memory for is left out and named in the log, and an airport whose terrain can't be shown stands on flat
   ground. Undoing the edit that was too much for it, or **Reload** in the **TERRAIN** panel, loads the terrain again.
-- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.271.772) instead of up to a second: only the
+- **Finding the terrain X-Plane draws for a tile takes milliseconds** (0.2.273.774) instead of up to a second: only the
   start of each candidate file is read. Picking the ground in the viewport is 40 to 1,500 times faster, too.
 - **macOS 13.3 is the oldest macOS the editor will run on** (0.2.261.762), instead of 13.0. Apple's standard library
   formats decimal numbers only from 13.3, and the editor's log needs that, so it couldn't be compiled for 13.0.
@@ -71,24 +71,24 @@ versions.
 
 ### Fixed
 
-- **Ground, pavement and lines no longer flash white** (0.2.271.772) for a moment after a load or an edit. Each new
+- **Ground, pavement and lines no longer flash white** (0.2.273.774) for a moment after a load or an edit. Each new
   material got its place in the renderer's table after the frame's draws had noted it, so its first frame was drawn with
   another material.
-- **A compressed terrain tile that fails its checksum is reported** (0.2.271.772) instead of being shown damaged.
-- **Scenery pack exports copy all the art their art names** (0.2.270.771). An export now follows decal libraries
+- **A compressed terrain tile that fails its checksum is reported** (0.2.273.774) instead of being shown damaged.
+- **Scenery pack exports copy all the art their art names** (0.2.272.773). An export now follows decal libraries
   (`.dcl`), decal, weather mask and runway marking rows, particle systems, `.agp` vegetation and names with spaces
   ("TEXTURE my apron.dds"), all of which it left out without a word. In 27,871 installed art files, that is 9,500
   more files found, and none lost.
-- **A damaged terrain tile no longer crashes the editor** (0.2.270.771). Opening an airport on a DSF whose point pool
+- **A damaged terrain tile no longer crashes the editor** (0.2.272.773). Opening an airport on a DSF whose point pool
   has no planes read from address zero, and a pool or road chain with a damaged count could ask for gigabytes of
   memory. The first is skipped and named as left out, the others are refused or cut to what the file holds.
-- **`--export-scenery` takes a relative folder from where the command is run** (0.2.270.771), as `--project` does, not
+- **`--export-scenery` takes a relative folder from where the command is run** (0.2.272.773), as `--project` does, not
   from the editor's own folder; and a folder with a slash at its end is recognized as being in Custom Scenery, so its
   pack is listed in `scenery_packs.ini`.
-- **An exported pack is listed as X-Plane lists it** (0.2.270.771, #196). With the X-Plane folder spelled in other
+- **An exported pack is listed as X-Plane lists it** (0.2.272.773, #196). With the X-Plane folder spelled in other
   letters than the pack's (a small drive letter, say), `scenery_packs.ini` got the pack's full path instead of
   `Custom Scenery/<name>/`.
-- **Exports copy art whose names differ only in upper and lower case** (0.2.270.771, #197). On Linux, where both can be
+- **Exports copy art whose names differ only in upper and lower case** (0.2.272.773, #197). On Linux, where both can be
   there, only the first of the two was copied.
 - **The editor's sources compile with GCC and Clang, as the Linux and macOS builds need** (0.2.261.762). Only MSVC had been
   building the editor, and it takes code the other compilers refuse; on Linux about half of the sources stopped at
