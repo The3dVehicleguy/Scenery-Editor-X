@@ -175,6 +175,8 @@ namespace SceneryEditorX::XPlane
 		std::filesystem::path path;				// Resolved against the X-Plane folder
 		bool enabled = true;
 		bool isGlobalAirports = false;			// The *GLOBAL_AIRPORTS* placeholder
+		size_t lineStart = 0;					// Where its line starts in the text ...
+		size_t lineEnd = 0;						// ... and ends, line ending included
 	};
 
 	/**
