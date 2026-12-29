@@ -610,6 +610,1115 @@ namespace SceneryEditorX::XPlane
 	}
 
 	// -------------------------------------------------------
+	// Reading
+
+	namespace
+	{
+		/** @brief The planes of one SCAL / SC32 atom: a scale and an offset each. */
+		using PoolScaling = std::vector<std::pair<float, float>>;
+
+		/** @brief The point pool atoms of one width: the nth scaling belongs to the nth pool. */
+		struct PoolAtoms
+		{
+			std::vector<Reader> pools;
+			std::vector<PoolScaling> scales;
+		};
+
+		/** @brief What the walk over the atoms finds that is decoded afterwards. */
+		struct DsfAtoms
+		{
+			PoolAtoms narrow;				// 16-bit: POOL and SCAL
+			PoolAtoms wide;					// 32-bit: PO32 and SC32
+			std::vector<Reader> dems;		// DEMS atoms, only when rasters are wanted
+			bool haveRasters = false;
+			Reader commands{ nullptr, 0 };
+			bool haveCommands = false;
+		};
+
+		/** @brief Counts an atom the editor doesn't know. */
+		void NoteUnknownAtom(LeftOut &leftOut, const uint32_t id)
+		{
+			leftOut.Add("atoms the editor doesn't know: " + GetAtomName(id));
+		}
+
+		/** @brief Counts what a container atom holds past its last whole atom. */
+		void NoteRest(LeftOut &leftOut, const Reader &container)
+		{
+			if (!container.Done())
+				leftOut.Add("data after a damaged atom");
+		}
+
+		/** @brief HEAD: the properties. */
+		void ReadHeadAtom(Reader head, DsfFile &out, LeftOut &leftOut)
+		{
+			Atom inner;
+			while (NextAtom(head, inner))
+			{
+				if (inner.id != ATOM_PROP)
+				{
+					NoteUnknownAtom(leftOut, inner.id);
+					continue;
+				}
+				std::vector<std::string> strings;
+				ReadStringTable(inner.content, strings);
+				for (size_t i = 0; i + 1 < strings.size(); i += 2)
+					out.properties.emplace_back(strings[i], strings[i + 1]);
+				leftOut.Add("a property without a value", strings.size() % 2);
+			}
+			NoteRest(leftOut, head);
+		}
+
+		/** @brief DEFN: the definition names. */
+		void ReadDefinitionsAtom(Reader definitions, DsfFile &out, LeftOut &leftOut)
+		{
+			Atom inner;
+			while (NextAtom(definitions, inner))
+			{
+				switch (inner.id)
+				{
+					case ATOM_TERT: ReadStringTable(inner.content, out.terrainDefinitions); break;
+					case ATOM_OBJT: ReadStringTable(inner.content, out.objectDefinitions); break;
+					case ATOM_POLY: ReadStringTable(inner.content, out.polygonDefinitions); break;
+					case ATOM_NETW: ReadStringTable(inner.content, out.networkDefinitions); break;
+					case ATOM_DEMN: ReadStringTable(inner.content, out.rasterDefinitions); break;
+					default: NoteUnknownAtom(leftOut, inner.id); break;
+				}
+			}
+			NoteRest(leftOut, definitions);
+		}
+
+		PoolScaling ReadScaling(Reader atom)
+		{
+			PoolScaling planes;
+			while (atom.GetRemaining() >= 8)
+			{
+				const float scale = atom.F32();
+				const float offset = atom.F32();
+				planes.emplace_back(scale, offset);
+			}
+			return planes;
+		}
+
+		/** @brief GEOD: the point pools and their scaling, kept to be decoded when a command uses them. */
+		void ReadGeodataAtom(Reader geodata, DsfAtoms &atoms, LeftOut &leftOut)
+		{
+			Atom inner;
+			while (NextAtom(geodata, inner))
+			{
+				switch (inner.id)
+				{
+					case ATOM_POOL: atoms.narrow.pools.push_back(inner.content); break;
+					case ATOM_PO32: atoms.wide.pools.push_back(inner.content); break;
+					case ATOM_SCAL: atoms.narrow.scales.push_back(ReadScaling(inner.content)); break;
+					case ATOM_SC32: atoms.wide.scales.push_back(ReadScaling(inner.content)); break;
+					default: NoteUnknownAtom(leftOut, inner.id); break;
+				}
+			}
+			NoteRest(leftOut, geodata);
+		}
+
+		/** @brief Walks the atoms between the header and the footer. */
+		DsfAtoms ReadAtoms(Reader reader, const bool wantRasters, DsfFile &out, LeftOut &leftOut)
+		{
+			DsfAtoms atoms;
+			Atom atom;
+			while (NextAtom(reader, atom))
+			{
+				switch (atom.id)
+				{
+					case ATOM_HEAD: ReadHeadAtom(atom.content, out, leftOut); break;
+					case ATOM_DEFN: ReadDefinitionsAtom(atom.content, out, leftOut); break;
+					case ATOM_GEOD: ReadGeodataAtom(atom.content, atoms, leftOut); break;
+					case ATOM_CMDS:
+						if (atoms.haveCommands)
+							leftOut.Add("commands before the last command atom");
+						atoms.commands = atom.content;
+						atoms.haveCommands = true;
+						break;
+					case ATOM_DEMS:
+						atoms.haveRasters = true;
+						if (wantRasters)
+							atoms.dems.push_back(atom.content);
+						break;
+					default:
+						NoteUnknownAtom(leftOut, atom.id);	// Anything newer
+						break;
+				}
+			}
+			NoteRest(leftOut, reader);
+			return atoms;
+		}
+
+		// ------------------------------------------------------- Raster layers
+
+		/** @brief DEMI: a raster layer without its name and values. */
+		DsfRaster ReadRasterHeader(Reader &info)
+		{
+			DsfRaster raster;
+			raster.version = info.U8();
+			raster.bytesPerPixel = info.U8();
+			raster.flags = info.U16();
+			raster.width = info.U32();
+			raster.height = info.U32();
+			raster.scale = info.F32();
+			raster.offset = info.F32();
+			return raster;
+		}
+
+		/**
+		 * @brief One stored raster cell, before the layer's scale and offset.
+		 * @param type 0 float, 1 signed, 2 unsigned.
+		 */
+		double ReadStoredCell(Reader &cells, const uint32_t type, const uint32_t bytes)
+		{
+			if (type == 0)
+				return cells.F32();
+			if (bytes == 1)
+				return type == 1 ? static_cast<double>(static_cast<int8_t>(cells.U8())) : static_cast<double>(cells.U8());
+			if (bytes == 2)
+				return type == 1 ? static_cast<double>(static_cast<int16_t>(cells.U16())) : static_cast<double>(cells.U16());
+			return type == 1 ? static_cast<double>(cells.S32()) : static_cast<double>(cells.U32());
+		}
+
+		/** @brief DEMD: fills a layer's values; false when the header and the data don't fit each other. */
+		bool ReadRasterValues(Reader &cells, DsfRaster &raster, LeftOut &leftOut)
+		{
+			const uint32_t type = raster.flags & 3u;
+			const uint32_t bytes = raster.bytesPerPixel;
+			const bool sizeOk = (type == 0 && bytes == 4) || ((type == 1 || type == 2) && (bytes == 1 || bytes == 2 || bytes == 4));
+			const uint64_t count = static_cast<uint64_t>(raster.width) * raster.height;
+			// 0 x 0 is a layer with nothing in it: Global Scenery tiles without people have such a soundscape
+			if (!sizeOk || count > (1ull << 26) || cells.GetRemaining() < count * bytes)
+				return false;
+
+			raster.values.resize(static_cast<size_t>(count));
+			double lowest = 0.0, highest = 0.0;
+			for (float &value : raster.values)
+			{
+				const double stored = ReadStoredCell(cells, type, bytes);
+				value = static_cast<float>(stored * raster.scale + raster.offset);
+				lowest = std::min(lowest, stored);
+				highest = std::max(highest, stored);
+			}
+			if (type != 0 && count != 0)
+			{
+				// Whole cells come back from the values when a float's rounding stays below half a cell step
+				const double scale = raster.scale, offset = raster.offset;
+				const double largest = std::max(std::abs(lowest * scale + offset), std::abs(highest * scale + offset));
+				if (!(largest * std::numeric_limits<float>::epsilon() < 0.5 * std::abs(scale)))
+					leftOut.Add("digits of raster layer '" + raster.name + "' a float can't hold");
+			}
+			return true;
+		}
+
+		/**
+		 * @brief The raster layers: a DEMI (header) and DEMD (data) atom per layer, in the order DEMN names them.
+		 */
+		class RasterLayers
+		{
+		public:
+			RasterLayers(const DsfReadOptions &options, DsfFile &out, LeftOut &leftOut) : m_Options(options), m_Out(out), m_LeftOut(leftOut) {}
+
+			/** @brief Reads the layers of one DEMS atom; false, with the reason, for a corrupt one. */
+			bool Read(Reader dems, std::string *error)
+			{
+				Atom inner;
+				DsfRaster raster;
+				bool haveInfo = false;
+				while (NextAtom(dems, inner))
+				{
+					if (inner.id == ATOM_DEMI)
+					{
+						if (haveInfo)
+							m_LeftOut.Add("raster headers without their data");
+						raster = ReadRasterHeader(inner.content);
+						haveInfo = !inner.content.Overrun();
+						if (!haveInfo)
+							m_LeftOut.Add("raster headers cut short");
+					}
+					else if (inner.id != ATOM_DEMD)
+						NoteUnknownAtom(m_LeftOut, inner.id);
+					else if (!haveInfo)
+						m_LeftOut.Add("raster data without its header");
+					else
+					{
+						haveInfo = false;
+						if (!AddLayer(std::move(raster), inner.content, error))
+							return false;
+					}
+				}
+				NoteRest(m_LeftOut, dems);
+				if (haveInfo)
+					m_LeftOut.Add("raster headers without their data");
+				return true;
+			}
+
+			/** @brief Once every DEMS atom is read: notes names and data that don't pair up. */
+			void Finish()
+			{
+				if (m_Options.rasters && m_Count != m_Out.rasterDefinitions.size())
+					m_LeftOut.Add("raster layers without a name or without data");
+			}
+
+		private:
+			/** @brief Names the next layer and, when the options want it, reads and keeps it. */
+			bool AddLayer(DsfRaster &&raster, Reader &data, std::string *error)
+			{
+				raster.name = m_Count < m_Out.rasterDefinitions.size() ? m_Out.rasterDefinitions[m_Count] : "raster" + std::to_string(m_Count);
+				++m_Count;
+				if (!m_Options.rasterNames.empty() && std::ranges::find(m_Options.rasterNames, raster.name) == m_Options.rasterNames.end())
+				{
+					m_LeftOut.Add("raster layer '" + raster.name + "'");
+					return true;
+				}
+				if (!ReadRasterValues(data, raster, m_LeftOut))
+					return Fail(error, "Corrupt DSF raster '" + raster.name + "'");
+				m_Out.rasters.push_back(std::move(raster));
+				return true;
+			}
+
+			const DsfReadOptions &m_Options;
+			DsfFile &m_Out;
+			LeftOut &m_LeftOut;
+			uint32_t m_Count = 0;		// Layers with a header and data so far
+		};
+
+		// ------------------------------------------------------- Point pools
+
+		/** @brief The tile's bounds (DsfFile::west ... north) from its properties. */
+		void ReadBounds(DsfFile &out)
+		{
+			for (const auto &[key, value] : out.properties)
+			{
+				if (key == "sim/west") out.west = ToNumber(value);
+				else if (key == "sim/south") out.south = ToNumber(value);
+				else if (key == "sim/east") out.east = ToNumber(value);
+				else if (key == "sim/north") out.north = ToNumber(value);
+			}
+		}
+
+		/** @brief True when a box (degrees) reaches into the area (or there is none). */
+		bool BoxInArea(const DsfReadOptions &options, const double west, const double south, const double east, const double north)
+		{
+			return !options.HasArea() || !(east < options.areaWest || west > options.areaEast || north < options.areaSouth || south > options.areaNorth);
+		}
+
+		/** @brief The box around the points added to it; west > east while there are none. */
+		struct PointBox
+		{
+			double west = 1e9;
+			double east = -1e9;
+			double south = 1e9;
+			double north = -1e9;
+
+			void Add(const double longitude, const double latitude)
+			{
+				west = std::min(west, longitude);
+				east = std::max(east, longitude);
+				south = std::min(south, latitude);
+				north = std::max(north, latitude);
+			}
+		};
+
+		/**
+		 * @brief The pools of one width, decoded when a command first uses one: a read limited to an area never decodes the
+		 * pools of the rest of the tile.
+		 * @tparam T The type of a raw value: uint16_t or uint32_t.
+		 */
+		template<typename T>
+		class PoolSet
+		{
+		public:
+			explicit PoolSet(const PoolAtoms &atoms) : m_Atoms(atoms), m_Pools(atoms.pools.size()), m_States(atoms.pools.size(), State::Unread) {}
+
+			[[nodiscard]] size_t GetCount() const { return m_Pools.size(); }
+			[[nodiscard]] const std::vector<PoolScaling> &GetScales() const { return m_Atoms.scales; }
+
+			/** @brief A pool, or nullptr when there is none or it is corrupt; the first corrupt one is named in error. */
+			const Pool *Get(const uint32_t index, std::string &error)
+			{
+				if (index >= m_Pools.size())
+					return nullptr;
+				if (m_States[index] == State::Unread)
+				{
+					const bool read = ReadPool<T>(m_Atoms.pools[index], m_Atoms.scales[index], m_Pools[index], REDUCE);
+					m_States[index] = read ? State::Read : State::Corrupt;
+					if (!read && error.empty())
+						error = "Corrupt " + std::to_string(sizeof(T) * 8) + "-bit point pool " + std::to_string(index);
+				}
+				return m_States[index] == State::Read ? &m_Pools[index] : nullptr;
+			}
+
+		private:
+			enum class State : uint8_t { Unread, Read, Corrupt };
+			static constexpr double REDUCE = sizeof(T) == 2 ? REDUCE16 : REDUCE32;
+
+			const PoolAtoms &m_Atoms;
+			std::vector<Pool> m_Pools;
+			std::vector<State> m_States;
+		};
+
+		/**
+		 * @brief The tile's point pools as the commands see them: 32-bit ones for road chains, 16-bit ones for the rest.
+		 * Also notes their scales for DsfFile::poolScales.
+		 */
+		class PointPools
+		{
+		public:
+			PointPools(const DsfAtoms &atoms, const DsfReadOptions &options, DsfFile &out)
+				: m_Options(options), m_Out(out), m_Narrow(atoms.narrow), m_Wide(atoms.wide),
+				  m_NotedNarrow(atoms.narrow.pools.size(), 0), m_NotedWide(atoms.wide.pools.size(), 0)
+			{
+			}
+
+			/** @brief True when either width has a pool of this number. */
+			[[nodiscard]] bool Has(const uint32_t index) const { return index < m_Narrow.GetCount() || index < m_Wide.GetCount(); }
+
+			/** @brief Why the first corrupt pool couldn't be read; empty while there is none. */
+			[[nodiscard]] const std::string &GetError() const { return m_Error; }
+
+			const Pool *Get(const DsfPoolScale::Content content, const uint32_t index)
+			{
+				return IsWide(content) ? m_Wide.Get(index, m_Error) : m_Narrow.Get(index, m_Error);
+			}
+
+			/** @brief True when a pool's box (from its scaling) lies wholly outside the area. */
+			[[nodiscard]] bool IsOutsideArea(const DsfPoolScale::Content content, const uint32_t index) const
+			{
+				const std::vector<PoolScaling> &scales = GetScales(content);
+				if (!m_Options.HasArea() || index >= scales.size())
+					return false;
+				const PoolScaling &scaling = scales[index];
+				if (scaling.size() < 2 || scaling[0].first == 0.0f || scaling[1].first == 0.0f)
+					return false;
+				const double west = scaling[0].second, east = west + scaling[0].first;
+				const double south = scaling[1].second, north = south + scaling[1].first;
+				return !BoxInArea(m_Options, west, south, east, north);
+			}
+
+			/** @brief Adds a pool's scales to DsfFile::poolScales: once per pool and kind of content, each different one once. */
+			void NoteScale(const DsfPoolScale::Content content, const uint32_t index, const uint8_t planes)
+			{
+				uint8_t &noted = (IsWide(content) ? m_NotedWide : m_NotedNarrow)[index];
+				const uint8_t bit = static_cast<uint8_t>(1u << static_cast<uint8_t>(content));
+				if (noted & bit)
+					return;
+				noted |= bit;
+				DsfPoolScale scale;
+				scale.content = content;
+				const PoolScaling &source = GetScales(content)[index];
+				for (size_t plane = 0; plane < planes; ++plane)
+					scale.planes.push_back(plane < source.size() ? DsfPlaneScale{ source[plane].first, source[plane].second } : DsfPlaneScale{});
+				if (planes == 0)
+					return;
+				std::string key(1, static_cast<char>(content));
+				for (const DsfPlaneScale &plane : scale.planes)
+				{
+					key.append(reinterpret_cast<const char *>(&plane.scale), sizeof(plane.scale));
+					key.append(reinterpret_cast<const char *>(&plane.offset), sizeof(plane.offset));
+				}
+				if (m_Seen.insert(std::move(key)).second)
+					m_Out.poolScales.push_back(std::move(scale));
+			}
+
+		private:
+			static bool IsWide(const DsfPoolScale::Content content) { return content == DsfPoolScale::Content::Road; }
+
+			[[nodiscard]] const std::vector<PoolScaling> &GetScales(const DsfPoolScale::Content content) const
+			{
+				return IsWide(content) ? m_Wide.GetScales() : m_Narrow.GetScales();
+			}
+
+			const DsfReadOptions &m_Options;
+			DsfFile &m_Out;
+			PoolSet<uint16_t> m_Narrow;
+			PoolSet<uint32_t> m_Wide;
+			std::vector<uint8_t> m_NotedNarrow, m_NotedWide;	// Per pool, a bit for each kind of content noted
+			std::unordered_set<std::string> m_Seen;				// Their content and the bytes of their numbers
+			std::string m_Error;
+		};
+
+		/** @brief What the commands select for the ones after them. */
+		struct CommandState
+		{
+			uint32_t pool = 0;
+			uint32_t definition = 0;
+			uint32_t junctionOffset = 0;
+			uint8_t roadSubtype = 0;
+			DsfObjectPlacement::Mode objectMode = DsfObjectPlacement::Mode::Msl;
+			int32_t filter = -1;
+		};
+
+		// ------------------------------------------------------- Objects, roads and polygons
+
+		/**
+		 * @brief The overlay commands: objects, road chains and polygons. None are kept from an overlay tile when only the
+		 * base mesh's are wanted, none from pools outside the area.
+		 */
+		class OverlayCommands
+		{
+		public:
+			OverlayCommands(const DsfReadOptions &options, const CommandState &state, PointPools &pools, DsfFile &out, LeftOut &leftOut)
+				: m_Options(options), m_State(state), m_Pools(pools), m_Out(out), m_LeftOut(leftOut),
+				  m_Wanted(options.overlays && !(options.overlaysOnlyInBaseMesh && out.IsOverlay()))
+			{
+			}
+
+			/** @brief Reads the arguments of an OBJECT, NETWORK_CHAIN or POLYGON command and keeps what it places. */
+			void Read(const uint8_t command, Reader &commands)
+			{
+				switch (command)
+				{
+					case CMD_OBJECT: ReadObject(commands); break;
+					case CMD_OBJECT_RANGE: ReadObjectRange(commands); break;
+					case CMD_NETWORK_CHAIN:
+					case CMD_NETWORK_CHAIN32: ReadChain(command, commands); break;
+					case CMD_NETWORK_CHAIN_RANGE: ReadChainRange(commands); break;
+					case CMD_POLYGON: ReadPolygon(commands); break;
+					case CMD_POLYGON_RANGE: ReadPolygonRange(commands); break;
+					case CMD_NESTED_POLYGON: ReadNestedPolygon(commands); break;
+					case CMD_NESTED_POLYGON_RANGE: ReadNestedPolygonRange(commands); break;
+					default: break;
+				}
+			}
+
+			/** @brief After the last command. */
+			void Finish()
+			{
+				if (!m_Wanted)
+					m_Out.polygons.clear();	// Commands walked for their length only
+				m_LeftOut.Add("objects, polygons and roads", m_Passed);
+			}
+
+		private:
+			/** @brief The selected pool, or nullptr when what a command places from it isn't kept. */
+			const Pool *UsePool(const DsfPoolScale::Content content)
+			{
+				if (!m_Wanted)
+				{
+					++m_Passed;
+					return nullptr;
+				}
+				if (m_Pools.IsOutsideArea(content, m_State.pool))
+					return nullptr;
+				const Pool *used = m_Pools.Get(content, m_State.pool);
+				if (used)
+					m_Pools.NoteScale(content, m_State.pool, used->planes);
+				else
+					m_LeftOut.Add("objects, polygons and roads whose pool the file doesn't have");
+				return used;
+			}
+
+			void AddObject(const Pool &pool, const uint32_t index)
+			{
+				if (index >= pool.count)
+				{
+					m_LeftOut.Add("objects whose point the file doesn't have");
+					return;
+				}
+				if (pool.planes > 4)
+					m_LeftOut.Add("object planes past the 4th");
+				const DsfPoint point = PointOf(pool, index);
+				if (!BoxInArea(m_Options, point.v[0], point.v[1], point.v[0], point.v[1]))
+					return;
+				DsfObjectPlacement placement;
+				placement.definition = m_State.definition;
+				placement.longitude = point.v[0];
+				placement.latitude = point.v[1];
+				placement.heading = pool.planes > 2 ? point.v[2] : 0.0;
+				if (pool.planes >= 4)
+				{
+					placement.elevation = point.v[3];
+					placement.mode = m_State.objectMode;
+				}
+				else
+					placement.mode = DsfObjectPlacement::Mode::Draped;
+				placement.filter = m_State.filter;
+				m_Out.objects.push_back(placement);
+			}
+
+			void ReadObject(Reader &commands)
+			{
+				const uint32_t index = commands.U16();
+				if (const Pool *pool = UsePool(DsfPoolScale::Content::Overlay))
+					AddObject(*pool, index);
+			}
+
+			void ReadObjectRange(Reader &commands)
+			{
+				const uint32_t first = commands.U16();
+				const uint32_t last = commands.U16();
+				if (const Pool *pool = UsePool(DsfPoolScale::Content::Overlay))
+				{
+					for (uint32_t index = first; index < last; ++index)
+						AddObject(*pool, index);
+				}
+			}
+
+			/** @brief NETWORK_CHAIN (16-bit indices from the junction offset) and NETWORK_CHAIN32. */
+			void ReadChain(const uint8_t command, Reader &commands)
+			{
+				const uint32_t count = commands.U8();
+				std::vector<uint32_t> indices;
+				indices.reserve(count);
+				for (uint32_t i = 0; i < count; ++i)
+					indices.push_back(command == CMD_NETWORK_CHAIN ? m_State.junctionOffset + commands.U16() : commands.U32());
+				if (const Pool *pool = UsePool(DsfPoolScale::Content::Road))
+					AddChain(*pool, indices);
+			}
+
+			void ReadChainRange(Reader &commands)
+			{
+				// 64 bits: a damaged junction offset may carry the range past 2^32
+				const uint64_t first = static_cast<uint64_t>(m_State.junctionOffset) + commands.U16();
+				const uint64_t last = static_cast<uint64_t>(m_State.junctionOffset) + commands.U16();
+				const Pool *pool = UsePool(DsfPoolScale::Content::Road);
+				if (!pool)
+					return;
+				const uint64_t end = std::min<uint64_t>(last, pool->count);
+				std::vector<uint32_t> indices;
+				for (uint64_t index = first; index < end; ++index)
+					indices.push_back(static_cast<uint32_t>(index));
+				if (last > std::max(first, end))
+					m_LeftOut.Add("road points the file doesn't have", last - std::max(first, end));
+				AddChain(*pool, indices);
+			}
+
+			/**
+			 * @brief A network chain: junctions (id plane non-zero) split it into segments; shape points between them are
+			 * vertices, or bezier control points (4 planes: the level plane 1; 7 planes: the point's own control lon / lat).
+			 */
+			void AddChain(const Pool &pool, const std::vector<uint32_t> &indices)
+			{
+				std::optional<DsfRoadSegment> segment;
+				if (pool.planes != 4 && !indices.empty())
+					m_LeftOut.Add("road chains with other than 4 planes a point, as the file has them");
+				for (size_t i = 0; i < indices.size(); ++i)
+				{
+					if (indices[i] >= pool.count)
+					{
+						m_LeftOut.Add("road points the file doesn't have");
+						continue;
+					}
+					const DsfPoint point = PointOf(pool, indices[i]);
+					const uint32_t junction = point.planes >= 4 ? static_cast<uint32_t>(std::max(0.0, std::round(point.v[3]))) : 0u;
+					const int level = point.planes >= 3 ? static_cast<int>(std::lround(point.v[2])) : 0;
+					if (point.planes >= 3 && (junction != 0 ? point.v[2] != static_cast<double>(level) || level < 0 : point.v[2] != 0.0 && point.v[2] != 1.0))
+						m_LeftOut.Add("road levels that aren't whole numbers from 0");
+					if (junction != 0)
+						AddJunction(segment, point, junction, level, i + 1 < indices.size());
+					else if (segment)
+						AddShapePoint(*segment, point);
+					else
+						m_LeftOut.Add("road points outside two junctions");	// Shape points before the first one: not part of a segment
+				}
+				if (segment)
+					m_LeftOut.Add("road points outside two junctions", segment->points.size());	// The chain ends without a junction
+			}
+
+			/** @brief A junction ends the open segment and, unless it is the chain's last point, starts the next one. */
+			void AddJunction(std::optional<DsfRoadSegment> &segment, const DsfPoint &point, const uint32_t junction, const int level, const bool more)
+			{
+				const DsfRoadPoint vertex{ point.v[0], point.v[1], false };
+				if (segment)
+				{
+					segment->points.push_back(vertex);
+					segment->endJunction = junction;
+					segment->endLevel = level;
+					AddSegment(std::move(*segment));
+					segment.reset();
+				}
+				if (!more)
+					return;
+				segment.emplace();
+				segment->definition = m_State.definition;
+				segment->subtype = m_State.roadSubtype;
+				segment->startJunction = junction;
+				segment->startLevel = level;
+				segment->filter = m_State.filter;
+				segment->points.push_back(vertex);
+			}
+
+			static void AddShapePoint(DsfRoadSegment &segment, const DsfPoint &point)
+			{
+				if (point.planes >= 7)
+				{
+					segment.points.push_back({ point.v[0], point.v[1], false });
+					if (point.v[4] != point.v[0] || point.v[5] != point.v[1])
+						segment.points.push_back({ point.v[4], point.v[5], true });
+				}
+				else
+					segment.points.push_back({ point.v[0], point.v[1], point.planes >= 3 && point.v[2] >= 0.5 });
+			}
+
+			void AddSegment(DsfRoadSegment &&segment)
+			{
+				if (m_Options.HasArea())
+				{
+					PointBox box;
+					for (const DsfRoadPoint &point : segment.points)
+						box.Add(point.longitude, point.latitude);
+					if (!BoxInArea(m_Options, box.west, box.south, box.east, box.north))
+						return;
+				}
+				m_Out.roads.push_back(std::move(segment));
+			}
+
+			void BeginPolygon(const uint16_t parameter, const Pool *pool)
+			{
+				const uint8_t planes = pool ? pool->planes : 2;
+				if (planes > DsfPoint().v.size())
+					m_LeftOut.Add("polygon planes past the 8th");
+				DsfPolygonPlacement polygon;
+				polygon.definition = m_State.definition;
+				polygon.parameter = parameter;
+				polygon.planes = static_cast<uint8_t>(std::min<size_t>(planes, DsfPoint().v.size()));	// As PointOf keeps them
+				polygon.filter = m_State.filter;
+				m_Out.polygons.push_back(std::move(polygon));
+			}
+
+			/** @brief With an area: the polygon just read goes unless its box reaches into it (it is kept whole when it does). */
+			void EndPolygon()
+			{
+				if (!m_Wanted || !m_Options.HasArea() || m_Out.polygons.empty())
+					return;
+				PointBox box;
+				for (const std::vector<DsfPoint> &winding : m_Out.polygons.back().windings)
+				{
+					for (const DsfPoint &point : winding)
+						box.Add(point.v[0], point.v[1]);
+				}
+				if (box.west > box.east || !BoxInArea(m_Options, box.west, box.south, box.east, box.north))
+					m_Out.polygons.pop_back();
+			}
+
+			void AddCorner(std::vector<DsfPoint> &winding, const Pool &pool, const uint32_t index)
+			{
+				if (index >= pool.count)
+					m_LeftOut.Add("polygon points the file doesn't have");
+				winding.push_back(PointOf(pool, index));
+			}
+
+			/** @brief Adds the winding of the next count point indices to the polygon (empty without a pool). */
+			void ReadWinding(Reader &commands, const Pool *pool, const uint32_t count)
+			{
+				std::vector<DsfPoint> winding;
+				for (uint32_t i = 0; i < count; ++i)
+				{
+					const uint32_t index = commands.U16();
+					if (pool)
+						AddCorner(winding, *pool, index);
+				}
+				m_Out.polygons.back().windings.push_back(std::move(winding));
+			}
+
+			/** @brief Adds the winding of the points first up to last to the polygon (empty without a pool). */
+			void AddRangeWinding(const Pool *pool, const uint32_t first, const uint32_t last)
+			{
+				std::vector<DsfPoint> winding;
+				if (pool)
+				{
+					for (uint32_t index = first; index < last; ++index)
+						AddCorner(winding, *pool, index);
+				}
+				m_Out.polygons.back().windings.push_back(std::move(winding));
+			}
+
+			void ReadPolygon(Reader &commands)
+			{
+				const uint16_t parameter = commands.U16();
+				const uint32_t count = commands.U8();
+				const Pool *pool = UsePool(DsfPoolScale::Content::Overlay);
+				BeginPolygon(parameter, pool);
+				ReadWinding(commands, pool, count);
+				EndPolygon();
+			}
+
+			void ReadPolygonRange(Reader &commands)
+			{
+				const uint16_t parameter = commands.U16();
+				const uint32_t first = commands.U16();
+				const uint32_t last = commands.U16();
+				const Pool *pool = UsePool(DsfPoolScale::Content::Overlay);
+				BeginPolygon(parameter, pool);
+				AddRangeWinding(pool, first, last);
+				EndPolygon();
+			}
+
+			void ReadNestedPolygon(Reader &commands)
+			{
+				const uint16_t parameter = commands.U16();
+				const uint32_t windings = commands.U8();
+				const Pool *pool = UsePool(DsfPoolScale::Content::Overlay);
+				BeginPolygon(parameter, pool);
+				for (uint32_t w = 0; w < windings; ++w)
+				{
+					const uint32_t count = commands.U8();
+					ReadWinding(commands, pool, count);
+				}
+				EndPolygon();
+			}
+
+			void ReadNestedPolygonRange(Reader &commands)
+			{
+				const uint16_t parameter = commands.U16();
+				const uint32_t windings = commands.U8();
+				uint32_t first = commands.U16();
+				const Pool *pool = UsePool(DsfPoolScale::Content::Overlay);
+				BeginPolygon(parameter, pool);
+				for (uint32_t w = 0; w < windings; ++w)
+				{
+					const uint32_t last = commands.U16();
+					AddRangeWinding(pool, first, last);
+					first = last;
+				}
+				EndPolygon();
+			}
+
+			const DsfReadOptions &m_Options;
+			const CommandState &m_State;
+			PointPools &m_Pools;
+			DsfFile &m_Out;
+			LeftOut &m_LeftOut;
+			const bool m_Wanted;
+			uint64_t m_Passed = 0;		// Commands passed over because overlays aren't wanted
+		};
+
+		// ------------------------------------------------------- Terrain
+
+		/**
+		 * @brief The terrain commands. A patch takes the current definition (and flags / LOD, which carry over to the next
+		 * patch); its triangles follow.
+		 */
+		class TerrainCommands
+		{
+		public:
+			TerrainCommands(const DsfReadOptions &options, const CommandState &state, PointPools &pools, DsfFile &out, LeftOut &leftOut)
+				: m_Options(options), m_State(state), m_Pools(pools), m_Out(out), m_LeftOut(leftOut)
+			{
+			}
+
+			/** @brief Reads the arguments of a TERRAIN_PATCH command and starts the patch. */
+			void ReadPatch(const uint8_t command, Reader &commands)
+			{
+				if (command != CMD_TERRAIN_PATCH)
+					m_Flags = commands.U8();
+				if (command == CMD_TERRAIN_PATCH_FLAGS_LOD)
+				{
+					m_LodStart = commands.F32();
+					m_LodEnd = commands.F32();
+				}
+				BeginPatch();
+			}
+
+			/** @brief Reads the point references of a triangle, strip or fan command and adds its triangles. */
+			void ReadTriangles(const uint8_t command, Reader &commands)
+			{
+				// Ids in threes: a list, a strip and a fan, each as indices, as pool and index pairs, and as a range
+				const int mode = command < CMD_TRIANGLE_STRIP ? 0 : (command < CMD_TRIANGLE_FAN ? 1 : 2);
+				const int form = (command - CMD_TRIANGLE) % 3;
+				m_Refs.clear();
+				if (form == 2)
+				{
+					const uint32_t first = commands.U16();
+					const uint32_t last = commands.U16();
+					for (uint32_t index = first; index < last; ++index)
+						m_Refs.emplace_back(m_State.pool, index);
+				}
+				else
+				{
+					const uint32_t count = commands.U8();
+					for (uint32_t i = 0; i < count; ++i)
+					{
+						const uint32_t pool = form == 1 ? commands.U16() : m_State.pool;
+						m_Refs.emplace_back(pool, commands.U16());
+					}
+				}
+				AddTriangles(mode);
+			}
+
+			/** @brief Removes the last patch when nothing of it was kept. */
+			void DropEmptyPatch()
+			{
+				if (!m_Out.terrainPatches.empty() && m_Out.terrainPatches.back().indices.empty())
+					m_Out.terrainPatches.pop_back();
+			}
+
+		private:
+			using PointRef = std::pair<uint32_t, uint32_t>;		// Pool, index
+			using Corners = std::array<PointRef, 3>;
+			using CornerPools = std::array<const Pool *, 3>;
+
+			void BeginPatch()
+			{
+				++m_Out.terrainPatchCount;
+				m_Open = true;
+				if (!m_Options.terrain)
+					return;
+				DropEmptyPatch();	// Nothing of the last one in the area
+				m_PatchPoints.clear();
+				DsfTerrainPatch &patch = m_Out.terrainPatches.emplace_back();
+				patch.definition = m_State.definition;
+				patch.flags = m_Flags;
+				patch.lodStart = m_LodStart;
+				patch.lodEnd = m_LodEnd;
+			}
+
+			/** @brief Adds triangles to the open patch: the references as a list (0), a strip (1) or a fan (2). */
+			void AddTriangles(const int mode)
+			{
+				const size_t count = m_Refs.size();
+				const size_t triangles = mode == 0 ? count / 3 : (count >= 3 ? count - 2 : 0);
+				m_Out.terrainTriangleCount += static_cast<uint32_t>(triangles);
+				if (!m_Options.terrain)
+					return;
+				if (mode == 0 ? count % 3 != 0 : count == 1 || count == 2)
+					m_LeftOut.Add("terrain corners without a triangle");
+				if (triangles != 0 && !m_Open)
+					m_LeftOut.Add("terrain triangles before the first patch", triangles);
+				if (!m_Open || m_Out.terrainPatches.empty() || triangles == 0)
+					return;
+				DsfTerrainPatch &patch = m_Out.terrainPatches.back();
+				for (size_t t = 0; t < triangles; ++t)
+					AddTriangle(patch, GetCorners(mode, t));
+			}
+
+			[[nodiscard]] Corners GetCorners(const int mode, const size_t t) const
+			{
+				if (mode == 0)
+					return { m_Refs[t * 3], m_Refs[t * 3 + 1], m_Refs[t * 3 + 2] };
+				if (mode == 1)
+					return { m_Refs[(t & 1) ? t + 1 : t], m_Refs[(t & 1) ? t : t + 1], m_Refs[t + 2] };
+				return { m_Refs[0], m_Refs[t + 1], m_Refs[t + 2] };
+			}
+
+			/** @brief Points first: a triangle needs all three, and its box must reach into the area. */
+			void AddTriangle(DsfTerrainPatch &patch, const Corners &corners)
+			{
+				CornerPools pools{};
+				if (!FindPools(corners, pools))
+				{
+					if (!m_Options.HasArea())
+						m_LeftOut.Add("terrain triangles with a corner the file doesn't have");
+					return;
+				}
+				if (m_Options.HasArea() && !IsInArea(corners, pools))
+					return;
+				for (size_t c = 0; c < corners.size(); ++c)
+					AddPoint(patch, corners[c], *pools[c]);
+			}
+
+			/** @brief The pool of each corner; false when one has no point to use. */
+			bool FindPools(const Corners &corners, CornerPools &pools)
+			{
+				const auto outside = [this](const PointRef &ref) { return m_Pools.IsOutsideArea(DsfPoolScale::Content::Terrain, ref.first); };
+				for (size_t c = 0; c < corners.size(); ++c)
+				{
+					const auto [poolIndex, pointIndex] = corners[c];
+					// A point in a pool outside the area: the triangle can still reach into it only when another of its
+					// points doesn't (cross-pool triangles along pool edges); keep it simple and test its box
+					if (outside(corners[c]) && std::ranges::all_of(corners, outside))
+						return false;
+					pools[c] = m_Pools.Get(DsfPoolScale::Content::Terrain, poolIndex);
+					if (!pools[c] || pointIndex >= pools[c]->count || pools[c]->planes < 2)		// (a place, at least)
+						return false;
+				}
+				return true;
+			}
+
+			[[nodiscard]] bool IsInArea(const Corners &corners, const CornerPools &pools) const
+			{
+				PointBox box;
+				for (size_t c = 0; c < corners.size(); ++c)
+				{
+					const double *point = pools[c]->values.data() + static_cast<size_t>(corners[c].second) * pools[c]->planes;
+					box.Add(point[0], point[1]);
+				}
+				return BoxInArea(m_Options, box.west, box.south, box.east, box.north);
+			}
+
+			/** @brief Adds a corner to the patch, taking its point over the first time it is used. */
+			void AddPoint(DsfTerrainPatch &patch, const PointRef &ref, const Pool &source)
+			{
+				const auto [poolIndex, pointIndex] = ref;
+				const uint64_t key = (static_cast<uint64_t>(poolIndex) << 32) | pointIndex;
+				const auto [it, added] = m_PatchPoints.try_emplace(key, 0u);
+				if (added)
+				{
+					m_Pools.NoteScale(DsfPoolScale::Content::Terrain, poolIndex, source.planes);
+					if (patch.planes == 0)
+						patch.planes = source.planes;
+					else if (patch.planes != source.planes)
+						m_LeftOut.Add("terrain corners with other planes than the rest of their patch");
+					it->second = patch.GetPointCount();
+					const double *point = source.values.data() + static_cast<size_t>(pointIndex) * source.planes;
+					for (uint8_t plane = 0; plane < patch.planes; ++plane)
+						patch.points.push_back(plane < source.planes ? point[plane] : 0.0);
+				}
+				patch.indices.push_back(it->second);
+			}
+
+			const DsfReadOptions &m_Options;
+			const CommandState &m_State;
+			PointPools &m_Pools;
+			DsfFile &m_Out;
+			LeftOut &m_LeftOut;
+			uint8_t m_Flags = DsfTerrainPatch::Physical;
+			float m_LodStart = 0.0f, m_LodEnd = -1.0f;
+			bool m_Open = false;
+			std::unordered_map<uint64_t, uint32_t> m_PatchPoints;	// Where each pool point the open patch uses landed in it
+			std::vector<PointRef> m_Refs;							// Of the triangle command being read
+		};
+
+		// ------------------------------------------------------- Command stream
+
+		/** @brief Runs the CMDS atom. */
+		class CommandStream
+		{
+		public:
+			CommandStream(const DsfAtoms &atoms, const DsfReadOptions &options, DsfFile &out, LeftOut &leftOut)
+				: m_Options(options), m_Out(out), m_LeftOut(leftOut), m_Commands(atoms.commands), m_Pools(atoms, options, out),
+				  m_Overlays(options, m_State, m_Pools, out, leftOut), m_Terrain(options, m_State, m_Pools, out, leftOut)
+			{
+			}
+
+			/** @brief Reads every command; false, with the reason, when the stream or a pool it uses is damaged. */
+			bool Run(std::string *error)
+			{
+				while (!m_Commands.Done() && !m_Commands.Overrun())
+				{
+					if (!ReadCommand(m_Commands.U8(), error))
+						return false;
+					if (!m_Pools.GetError().empty())
+						return Fail(error, m_Pools.GetError());
+				}
+				if (m_Commands.Overrun())
+					return Fail(error, "The DSF command stream ends in the middle of a command");
+				Finish();
+				return true;
+			}
+
+		private:
+			/** @brief One command. The ids come in blocks by what they are about. */
+			bool ReadCommand(const uint8_t command, std::string *error)
+			{
+				if (command == CMD_RESERVED)
+					return Fail(error, "Reserved DSF command at byte " + std::to_string(m_Commands.GetPosition()));
+				if (command == CMD_POOL_SELECT)
+					return SelectPool(error);
+
+				if (command <= CMD_SET_ROAD_SUBTYPE8)
+					ReadSelection(command);
+				else if (command <= CMD_NESTED_POLYGON_RANGE)
+					m_Overlays.Read(command, m_Commands);
+				else if (command <= CMD_TERRAIN_PATCH_FLAGS_LOD)
+					m_Terrain.ReadPatch(command, m_Commands);
+				else if (command >= CMD_TRIANGLE && command <= CMD_TRIANGLE_FAN_RANGE)
+					m_Terrain.ReadTriangles(command, m_Commands);
+				else if (command >= CMD_COMMENT8 && command <= CMD_COMMENT32)
+					ReadComment(command);
+				else
+					return Fail(error, "Unknown DSF command " + std::to_string(command) + " at byte " + std::to_string(m_Commands.GetPosition()));
+				return true;
+			}
+
+			bool SelectPool(std::string *error)
+			{
+				m_State.pool = m_Commands.U16();
+				if (!m_Pools.Has(m_State.pool))
+					return Fail(error, "DSF pool " + std::to_string(m_State.pool) + " out of range");
+				return true;
+			}
+
+			/** @brief The commands that only set what later ones use. */
+			void ReadSelection(const uint8_t command)
+			{
+				switch (command)
+				{
+					case CMD_JUNCTION_OFFSET_SELECT: m_State.junctionOffset = m_Commands.U32(); break;
+					case CMD_SET_DEFINITION8: m_State.definition = m_Commands.U8(); break;
+					case CMD_SET_DEFINITION16: m_State.definition = m_Commands.U16(); break;
+					case CMD_SET_DEFINITION32: m_State.definition = m_Commands.U32(); break;
+					case CMD_SET_ROAD_SUBTYPE8: m_State.roadSubtype = m_Commands.U8(); break;
+					default: break;
+				}
+			}
+
+			/** @brief A comment: the airport filter and the AGL switch are kept, anything else is counted. */
+			void ReadComment(const uint8_t command)
+			{
+				uint32_t remaining = command == CMD_COMMENT8 ? m_Commands.U8() : (command == CMD_COMMENT16 ? m_Commands.U16() : m_Commands.U32());
+				bool known = false;
+				if (remaining >= 2)
+				{
+					const uint16_t type = m_Commands.U16();
+					remaining -= 2;
+					if ((type == COMMENT_FILTER || type == COMMENT_AGL) && remaining == 4)
+					{
+						const int32_t value = m_Commands.S32();
+						remaining -= 4;
+						known = true;
+						if (type == COMMENT_AGL)
+							m_State.objectMode = value ? DsfObjectPlacement::Mode::Agl : DsfObjectPlacement::Mode::Msl;
+						else
+							m_State.filter = value;
+					}
+				}
+				m_Commands.Skip(remaining);
+				if (!known)
+					m_LeftOut.Add("comments the editor doesn't know");
+			}
+
+			/** @brief After the last command: tidies up and notes what the options left out. */
+			void Finish()
+			{
+				m_Terrain.DropEmptyPatch();
+				m_Overlays.Finish();
+				if (!m_Options.terrain)
+					m_LeftOut.Add("terrain patches", m_Out.terrainPatchCount);
+				if (m_Options.HasArea())
+					m_LeftOut.Add("everything outside the area read");
+			}
+
+			const DsfReadOptions &m_Options;
+			DsfFile &m_Out;
+			LeftOut &m_LeftOut;
+			Reader m_Commands;
+			CommandState m_State;
+			PointPools m_Pools;
+			OverlayCommands m_Overlays;
+			TerrainCommands m_Terrain;
+		};
+
+		/** @brief Decodes the atoms of an unpacked DSF, between its header and its footer. */
+		bool DecodeDsf(const Reader reader, DsfFile &out, const DsfReadOptions &options, std::string *error)
+		{
+			LeftOut leftOut;
+			const DsfAtoms atoms = ReadAtoms(reader, options.rasters, out, leftOut);
+			if (atoms.haveRasters && !options.rasters)
+				leftOut.Add("raster layers", std::max<size_t>(out.rasterDefinitions.size(), 1));
+
+			RasterLayers rasters(options, out, leftOut);
+			for (const Reader &dems : atoms.dems)
+			{
+				if (!rasters.Read(dems, error))
+					return false;
+			}
+			rasters.Finish();
+			ReadBounds(out);
+
+			if (!atoms.haveCommands)
+				return Fail(error, "The DSF has no command atom");
+			if (atoms.narrow.scales.size() < atoms.narrow.pools.size() || atoms.wide.scales.size() < atoms.wide.pools.size())
+				return Fail(error, "The DSF has pools without scaling atoms");
+
+			CommandStream commands(atoms, options, out, leftOut);
+			if (!commands.Run(error))
+				return false;
+			out.leftOut = leftOut.List();
+			return true;
+		}
+	}
 
 	bool ReadDsf(const uint8_t *data, const size_t size, DsfFile &out, std::string *error)
 	{
@@ -637,844 +1746,7 @@ namespace SceneryEditorX::XPlane
 		const uint32_t version = reader.U32();
 		if (version != 1)
 			return Fail(error, "Unsupported DSF version " + std::to_string(version));
-
-		std::vector<std::vector<std::pair<float, float>>> scales16, scales32;
-		std::vector<Reader> pools16, pools32;
-		std::vector<Reader> demsAtoms;
-		bool haveRasters = false;
-		Reader commands(nullptr, 0);
-		bool haveCommands = false;
-		LeftOut leftOut;
-		const auto noteUnknownAtom = [&leftOut](const uint32_t id) { leftOut.Add("atoms the editor doesn't know: " + GetAtomName(id)); };
-		const auto noteRest = [&leftOut](const Reader &container)
-		{
-			if (!container.Done())
-				leftOut.Add("data after a damaged atom");
-		};
-
-		Atom atom;
-		while (NextAtom(reader, atom))
-		{
-			switch (atom.id)
-			{
-				case ATOM_HEAD:
-				{
-					Atom inner;
-					while (NextAtom(atom.content, inner))
-					{
-						if (inner.id == ATOM_PROP)
-						{
-							std::vector<std::string> strings;
-							ReadStringTable(inner.content, strings);
-							for (size_t i = 0; i + 1 < strings.size(); i += 2)
-								out.properties.emplace_back(strings[i], strings[i + 1]);
-							leftOut.Add("a property without a value", strings.size() % 2);
-						}
-						else
-							noteUnknownAtom(inner.id);
-					}
-					noteRest(atom.content);
-					break;
-				}
-				case ATOM_DEFN:
-				{
-					Atom inner;
-					while (NextAtom(atom.content, inner))
-					{
-						switch (inner.id)
-						{
-							case ATOM_TERT: ReadStringTable(inner.content, out.terrainDefinitions); break;
-							case ATOM_OBJT: ReadStringTable(inner.content, out.objectDefinitions); break;
-							case ATOM_POLY: ReadStringTable(inner.content, out.polygonDefinitions); break;
-							case ATOM_NETW: ReadStringTable(inner.content, out.networkDefinitions); break;
-							case ATOM_DEMN: ReadStringTable(inner.content, out.rasterDefinitions); break;
-							default: noteUnknownAtom(inner.id); break;
-						}
-					}
-					noteRest(atom.content);
-					break;
-				}
-				case ATOM_GEOD:
-				{
-					Atom inner;
-					while (NextAtom(atom.content, inner))
-					{
-						switch (inner.id)
-						{
-							case ATOM_POOL: pools16.push_back(inner.content); break;
-							case ATOM_PO32: pools32.push_back(inner.content); break;
-							case ATOM_SCAL:
-							case ATOM_SC32:
-							{
-								std::vector<std::pair<float, float>> planes;
-								Reader scal = inner.content;
-								while (scal.GetRemaining() >= 8)
-								{
-									const float scale = scal.F32();
-									const float offset = scal.F32();
-									planes.emplace_back(scale, offset);
-								}
-								(inner.id == ATOM_SCAL ? scales16 : scales32).push_back(std::move(planes));
-								break;
-							}
-							default: noteUnknownAtom(inner.id); break;
-						}
-					}
-					noteRest(atom.content);
-					break;
-				}
-				case ATOM_CMDS:
-					if (haveCommands)
-						leftOut.Add("commands before the last command atom");
-					commands = atom.content;
-					haveCommands = true;
-					break;
-				case ATOM_DEMS:
-					haveRasters = true;
-					if (options.rasters)
-						demsAtoms.push_back(atom.content);
-					break;
-				default:
-					noteUnknownAtom(atom.id);	// Anything newer
-					break;
-			}
-		}
-		noteRest(reader);
-		if (haveRasters && !options.rasters)
-			leftOut.Add("raster layers", std::max<size_t>(out.rasterDefinitions.size(), 1));
-
-		// Raster layers: a DEMI (header) and DEMD (data) atom per layer, in the order DEMN names them
-		uint32_t rasterIndex = 0;
-		for (Reader &dems : demsAtoms)
-		{
-			Atom inner;
-			DsfRaster raster;
-			bool haveInfo = false;
-			while (NextAtom(dems, inner))
-			{
-				if (inner.id == ATOM_DEMI)
-				{
-					if (haveInfo)
-						leftOut.Add("raster headers without their data");
-					raster = DsfRaster();
-					raster.version = inner.content.U8();
-					raster.bytesPerPixel = inner.content.U8();
-					raster.flags = inner.content.U16();
-					raster.width = inner.content.U32();
-					raster.height = inner.content.U32();
-					raster.scale = inner.content.F32();
-					raster.offset = inner.content.F32();
-					haveInfo = !inner.content.Overrun();
-					if (!haveInfo)
-						leftOut.Add("raster headers cut short");
-				}
-				else if (inner.id != ATOM_DEMD)
-					noteUnknownAtom(inner.id);
-				else if (!haveInfo)
-					leftOut.Add("raster data without its header");
-				else
-				{
-					haveInfo = false;
-					raster.name = rasterIndex < out.rasterDefinitions.size() ? out.rasterDefinitions[rasterIndex] : "raster" + std::to_string(rasterIndex);
-					++rasterIndex;
-					if (!options.rasterNames.empty() && std::ranges::find(options.rasterNames, raster.name) == options.rasterNames.end())
-					{
-						leftOut.Add("raster layer '" + raster.name + "'");
-						continue;
-					}
-
-					const uint32_t type = raster.flags & 3u;
-					const uint32_t bytes = raster.bytesPerPixel;
-					const bool sizeOk = (type == 0 && bytes == 4) || ((type == 1 || type == 2) && (bytes == 1 || bytes == 2 || bytes == 4));
-					const uint64_t count = static_cast<uint64_t>(raster.width) * raster.height;
-					// 0 x 0 is a layer with nothing in it: Global Scenery tiles without people have such a soundscape
-					if (!sizeOk || count > (1ull << 26) || inner.content.GetRemaining() < count * bytes)
-						return Fail(error, "Corrupt DSF raster '" + raster.name + "'");
-
-					raster.values.resize(static_cast<size_t>(count));
-					Reader &cells = inner.content;
-					double lowest = 0.0, highest = 0.0;
-					for (float &value : raster.values)
-					{
-						double stored;
-						if (type == 0)
-							stored = cells.F32();
-						else if (bytes == 1)
-							stored = type == 1 ? static_cast<double>(static_cast<int8_t>(cells.U8())) : static_cast<double>(cells.U8());
-						else if (bytes == 2)
-							stored = type == 1 ? static_cast<double>(static_cast<int16_t>(cells.U16())) : static_cast<double>(cells.U16());
-						else
-							stored = type == 1 ? static_cast<double>(cells.S32()) : static_cast<double>(cells.U32());
-						value = static_cast<float>(stored * raster.scale + raster.offset);
-						lowest = std::min(lowest, stored);
-						highest = std::max(highest, stored);
-					}
-					if (type != 0 && count != 0)
-					{
-						// Whole cells come back from the values when a float's rounding stays below half a cell step
-						const double scale = raster.scale, offset = raster.offset;
-						const double largest = std::max(std::abs(lowest * scale + offset), std::abs(highest * scale + offset));
-						if (!(largest * std::numeric_limits<float>::epsilon() < 0.5 * std::abs(scale)))
-							leftOut.Add("digits of raster layer '" + raster.name + "' a float can't hold");
-					}
-					out.rasters.push_back(std::move(raster));
-				}
-			}
-			noteRest(dems);
-			if (haveInfo)
-				leftOut.Add("raster headers without their data");
-		}
-		if (options.rasters && rasterIndex != out.rasterDefinitions.size())
-			leftOut.Add("raster layers without a name or without data");
-
-		for (const auto &[key, value] : out.properties)
-		{
-			if (key == "sim/west") out.west = ToNumber(value);
-			else if (key == "sim/south") out.south = ToNumber(value);
-			else if (key == "sim/east") out.east = ToNumber(value);
-			else if (key == "sim/north") out.north = ToNumber(value);
-		}
-
-		if (!haveCommands)
-			return Fail(error, "The DSF has no command atom");
-		if (scales16.size() < pools16.size() || scales32.size() < pools32.size())
-			return Fail(error, "The DSF has pools without scaling atoms");
-
-		// The pools (the nth SCAL belongs to the nth POOL), decoded when a command first uses one: a terrain read limited
-		// to an area never decodes the pools of the rest of the tile
-		std::vector<Pool> pool16(pools16.size()), pool32(pools32.size());
-		std::vector<uint8_t> state16(pools16.size(), 0), state32(pools32.size(), 0);	// 0 not decoded, 1 decoded, 2 corrupt
-		std::string poolError;
-
-		// Command stream
-		uint32_t currentPool = 0;
-		uint32_t currentDefinition = 0;
-		uint32_t junctionOffset = 0;
-		uint8_t roadSubtype = 0;
-		DsfObjectPlacement::Mode objectMode = DsfObjectPlacement::Mode::Msl;
-		int32_t currentFilter = -1;
-
-		// The scales of the pools read, for DsfFile::poolScales: noted once per pool and kind of content
-		std::vector<uint8_t> noted16(pools16.size(), 0), noted32(pools32.size(), 0);
-		std::unordered_set<std::string> scalesNoted;	// Their content and the bytes of their numbers
-		const auto noteScale = [&](const DsfPoolScale::Content content, const uint32_t index, const uint8_t planes)
-		{
-			const bool wide = content == DsfPoolScale::Content::Road;
-			uint8_t &noted = (wide ? noted32 : noted16)[index];
-			const uint8_t bit = static_cast<uint8_t>(1u << static_cast<uint8_t>(content));
-			if (noted & bit)
-				return;
-			noted |= bit;
-			DsfPoolScale scale;
-			scale.content = content;
-			const auto &source = (wide ? scales32 : scales16)[index];
-			for (size_t plane = 0; plane < planes; ++plane)
-				scale.planes.push_back(plane < source.size() ? DsfPlaneScale{ source[plane].first, source[plane].second } : DsfPlaneScale{});
-			if (planes == 0)
-				return;
-			std::string key(1, static_cast<char>(content));
-			for (const DsfPlaneScale &plane : scale.planes)
-			{
-				key.append(reinterpret_cast<const char *>(&plane.scale), sizeof(plane.scale));
-				key.append(reinterpret_cast<const char *>(&plane.offset), sizeof(plane.offset));
-			}
-			if (scalesNoted.insert(std::move(key)).second)
-				out.poolScales.push_back(std::move(scale));
-		};
-
-		const auto pool = [&](const uint32_t index) -> const Pool *
-		{
-			if (index >= pool16.size())
-				return nullptr;
-			if (state16[index] == 0)
-			{
-				state16[index] = ReadPool<uint16_t>(pools16[index], scales16[index], pool16[index], REDUCE16) ? 1 : 2;
-				if (state16[index] == 2 && poolError.empty())
-					poolError = "Corrupt 16-bit point pool " + std::to_string(index);
-			}
-			return state16[index] == 1 ? &pool16[index] : nullptr;
-		};
-		const auto pool32At = [&](const uint32_t index) -> const Pool *
-		{
-			if (index >= pool32.size())
-				return nullptr;
-			if (state32[index] == 0)
-			{
-				state32[index] = ReadPool<uint32_t>(pools32[index], scales32[index], pool32[index], REDUCE32) ? 1 : 2;
-				if (state32[index] == 2 && poolError.empty())
-					poolError = "Corrupt 32-bit point pool " + std::to_string(index);
-			}
-			return state32[index] == 1 ? &pool32[index] : nullptr;
-		};
-		// Terrain: the open patch, and where each pool point it uses landed in it
-		uint8_t patchFlags = DsfTerrainPatch::Physical;
-		float patchLodStart = 0.0f, patchLodEnd = -1.0f;
-		bool patchOpen = false;
-		std::unordered_map<uint64_t, uint32_t> patchPoints;
-
-		/* @brief True when a pool's box (from its scaling) lies wholly outside the area. */
-		const auto scalingOutsideArea = [&](const std::vector<std::vector<std::pair<float, float>>> &scales, const uint32_t index) -> bool
-		{
-			if (!options.HasArea() || index >= scales.size())
-				return false;
-			const auto &scaling = scales[index];
-			if (scaling.size() < 2 || scaling[0].first == 0.0f || scaling[1].first == 0.0f)
-				return false;
-			const double west = scaling[0].second, east = west + scaling[0].first;
-			const double south = scaling[1].second, north = south + scaling[1].first;
-			return east < options.areaWest || west > options.areaEast || north < options.areaSouth || south > options.areaNorth;
-		};
-		const auto poolOutsideArea = [&](const uint32_t index) { return scalingOutsideArea(scales16, index); };
-
-		// Overlays: none from an overlay tile when only the base mesh's are wanted; none from pools outside the area
-		const bool readOverlays = options.overlays && !(options.overlaysOnlyInBaseMesh && out.IsOverlay());
-		uint64_t overlaysPassed = 0;
-		const auto usePool = [&](const DsfPoolScale::Content content, const uint32_t index) -> const Pool *
-		{
-			const bool wide = content == DsfPoolScale::Content::Road;
-			if (!readOverlays)
-			{
-				++overlaysPassed;
-				return nullptr;
-			}
-			if (scalingOutsideArea(wide ? scales32 : scales16, index))
-				return nullptr;
-			const Pool *used = wide ? pool32At(index) : pool(index);
-			if (used)
-				noteScale(content, index, used->planes);
-			else
-				leftOut.Add("objects, polygons and roads whose pool the file doesn't have");
-			return used;
-		};
-		const auto overlayPool = [&](const uint32_t index) { return usePool(DsfPoolScale::Content::Overlay, index); };
-		const auto overlayPool32 = [&](const uint32_t index) { return usePool(DsfPoolScale::Content::Road, index); };
-
-		/* @brief True when a box (degrees) reaches into the area (or there is none). */
-		const auto boxInArea = [&](const double west, const double south, const double east, const double north)
-		{
-			return !options.HasArea() || !(east < options.areaWest || west > options.areaEast || north < options.areaSouth || south > options.areaNorth);
-		};
-
-		const auto beginPatch = [&]()
-		{
-			++out.terrainPatchCount;
-			patchOpen = true;
-			if (!options.terrain)
-				return;
-			if (!out.terrainPatches.empty() && out.terrainPatches.back().indices.empty())
-				out.terrainPatches.pop_back();	// Nothing of the last one in the area
-			patchPoints.clear();
-			DsfTerrainPatch &patch = out.terrainPatches.emplace_back();
-			patch.definition = currentDefinition;
-			patch.flags = patchFlags;
-			patch.lodStart = patchLodStart;
-			patch.lodEnd = patchLodEnd;
-		};
-
-		/* @brief Adds triangles to the open patch: refs are (pool, index) pairs as a list, a strip (1) or a fan (2). */
-		std::vector<std::pair<uint32_t, uint32_t>> refs;
-		const auto addTriangles = [&](const int mode)
-		{
-			const size_t count = refs.size();
-			const size_t triangles = mode == 0 ? count / 3 : (count >= 3 ? count - 2 : 0);
-			out.terrainTriangleCount += static_cast<uint32_t>(triangles);
-			if (!options.terrain)
-				return;
-			if (mode == 0 ? count % 3 != 0 : count == 1 || count == 2)
-				leftOut.Add("terrain corners without a triangle");
-			if (triangles != 0 && !patchOpen)
-				leftOut.Add("terrain triangles before the first patch", triangles);
-			if (!patchOpen || out.terrainPatches.empty() || triangles == 0)
-				return;
-			DsfTerrainPatch &patch = out.terrainPatches.back();
-
-			// Points first: a triangle needs all three, and its box must reach into the area
-			for (size_t t = 0; t < triangles; ++t)
-			{
-				size_t corner[3];
-				if (mode == 0)
-					corner[0] = t * 3, corner[1] = t * 3 + 1, corner[2] = t * 3 + 2;
-				else if (mode == 1)
-				{
-					corner[0] = (t & 1) ? t + 1 : t;
-					corner[1] = (t & 1) ? t : t + 1;
-					corner[2] = t + 2;
-				}
-				else
-					corner[0] = 0, corner[1] = t + 1, corner[2] = t + 2;
-
-				const Pool *pools[3] = {};
-				bool usable = true;
-				for (int c = 0; c < 3 && usable; ++c)
-				{
-					const auto [poolIndex, pointIndex] = refs[corner[c]];
-					if (poolOutsideArea(poolIndex))
-					{
-						// A point in a pool outside the area: the triangle can still reach into it only when another of
-						// its points doesn't (cross-pool triangles along pool edges); keep it simple and test its box
-						bool anyInside = false;
-						for (int o = 0; o < 3; ++o)
-							anyInside |= !poolOutsideArea(refs[corner[o]].first);
-						if (!anyInside)
-						{
-							usable = false;
-							break;
-						}
-					}
-					pools[c] = pool(poolIndex);
-					usable = pools[c] && pointIndex < pools[c]->count && pools[c]->planes >= 2;		// (a place, at least)
-				}
-				if (!usable)
-				{
-					if (!options.HasArea())
-						leftOut.Add("terrain triangles with a corner the file doesn't have");
-					continue;
-				}
-
-				if (options.HasArea())
-				{
-					double west = 1e9, east = -1e9, south = 1e9, north = -1e9;
-					for (int c = 0; c < 3; ++c)
-					{
-						const double *point = pools[c]->values.data() + static_cast<size_t>(refs[corner[c]].second) * pools[c]->planes;
-						west = std::min(west, point[0]);
-						east = std::max(east, point[0]);
-						south = std::min(south, point[1]);
-						north = std::max(north, point[1]);
-					}
-					if (east < options.areaWest || west > options.areaEast || north < options.areaSouth || south > options.areaNorth)
-						continue;
-				}
-
-				for (int c = 0; c < 3; ++c)
-				{
-					const auto [poolIndex, pointIndex] = refs[corner[c]];
-					const uint64_t key = (static_cast<uint64_t>(poolIndex) << 32) | pointIndex;
-					auto [it, added] = patchPoints.try_emplace(key, 0u);
-					if (added)
-					{
-						const Pool &source = *pools[c];
-						noteScale(DsfPoolScale::Content::Terrain, poolIndex, source.planes);
-						if (patch.planes == 0)
-							patch.planes = source.planes;
-						else if (patch.planes != source.planes)
-							leftOut.Add("terrain corners with other planes than the rest of their patch");
-						it->second = patch.GetPointCount();
-						const double *point = source.values.data() + static_cast<size_t>(pointIndex) * source.planes;
-						for (uint8_t plane = 0; plane < patch.planes; ++plane)
-							patch.points.push_back(plane < source.planes ? point[plane] : 0.0);
-					}
-					patch.indices.push_back(it->second);
-				}
-			}
-		};
-
-		const auto addObject = [&](const Pool &p, const uint32_t index)
-		{
-			if (index >= p.count)
-			{
-				leftOut.Add("objects whose point the file doesn't have");
-				return;
-			}
-			if (p.planes > 4)
-				leftOut.Add("object planes past the 4th");
-			const DsfPoint point = PointOf(p, index);
-			if (!boxInArea(point.v[0], point.v[1], point.v[0], point.v[1]))
-				return;
-			DsfObjectPlacement placement;
-			placement.definition = currentDefinition;
-			placement.longitude = point.v[0];
-			placement.latitude = point.v[1];
-			placement.heading = p.planes > 2 ? point.v[2] : 0.0;
-			if (p.planes >= 4)
-			{
-				placement.elevation = point.v[3];
-				placement.mode = objectMode;
-			}
-			else
-				placement.mode = DsfObjectPlacement::Mode::Draped;
-			placement.filter = currentFilter;
-			out.objects.push_back(placement);
-		};
-
-		// A network chain: junctions (id plane non-zero) split it into segments; shape points between them are vertices,
-		// or bezier control points (4 planes: the level plane 1; 7 planes: the point's own control lon / lat)
-		const auto addSegment = [&](DsfRoadSegment &&segment)
-		{
-			if (options.HasArea())
-			{
-				double west = 1e9, east = -1e9, south = 1e9, north = -1e9;
-				for (const DsfRoadPoint &point : segment.points)
-				{
-					west = std::min(west, point.longitude);
-					east = std::max(east, point.longitude);
-					south = std::min(south, point.latitude);
-					north = std::max(north, point.latitude);
-				}
-				if (!boxInArea(west, south, east, north))
-					return;
-			}
-			out.roads.push_back(std::move(segment));
-		};
-		const auto addChain = [&](const Pool &p, const std::vector<uint32_t> &indices)
-		{
-			std::optional<DsfRoadSegment> segment;
-			if (p.planes != 4 && !indices.empty())
-				leftOut.Add("road chains with other than 4 planes a point, as the file has them");
-			for (size_t i = 0; i < indices.size(); ++i)
-			{
-				if (indices[i] >= p.count)
-				{
-					leftOut.Add("road points the file doesn't have");
-					continue;
-				}
-				const DsfPoint point = PointOf(p, indices[i]);
-				const uint32_t junction = point.planes >= 4 ? static_cast<uint32_t>(std::max(0.0, std::round(point.v[3]))) : 0u;
-				const int level = point.planes >= 3 ? static_cast<int>(std::lround(point.v[2])) : 0;
-				const DsfRoadPoint vertex{ point.v[0], point.v[1], false };
-				if (point.planes >= 3 && (junction != 0 ? point.v[2] != static_cast<double>(level) || level < 0 : point.v[2] != 0.0 && point.v[2] != 1.0))
-					leftOut.Add("road levels that aren't whole numbers from 0");
-				if (junction != 0)
-				{
-					if (segment)
-					{
-						segment->points.push_back(vertex);
-						segment->endJunction = junction;
-						segment->endLevel = level;
-						addSegment(std::move(*segment));
-						segment.reset();
-					}
-					if (i + 1 < indices.size())
-					{
-						segment.emplace();
-						segment->definition = currentDefinition;
-						segment->subtype = roadSubtype;
-						segment->startJunction = junction;
-						segment->startLevel = level;
-						segment->filter = currentFilter;
-						segment->points.push_back(vertex);
-					}
-					continue;
-				}
-				if (!segment)
-				{
-					leftOut.Add("road points outside two junctions");	// Shape points before the first one: not part of a segment
-					continue;
-				}
-				if (point.planes >= 7)
-				{
-					segment->points.push_back(vertex);
-					if (point.v[4] != point.v[0] || point.v[5] != point.v[1])
-						segment->points.push_back({ point.v[4], point.v[5], true });
-				}
-				else
-					segment->points.push_back({ point.v[0], point.v[1], point.planes >= 3 && point.v[2] >= 0.5 });
-			}
-			if (segment)
-				leftOut.Add("road points outside two junctions", segment->points.size());	// The chain ends without a junction
-		};
-
-		const auto addCorner = [&](std::vector<DsfPoint> &winding, const Pool &p, const uint32_t index)
-		{
-			if (index >= p.count)
-				leftOut.Add("polygon points the file doesn't have");
-			winding.push_back(PointOf(p, index));
-		};
-		const auto beginPolygon = [&](const uint16_t parameter, const uint8_t planes)
-		{
-			if (planes > DsfPoint().v.size())
-				leftOut.Add("polygon planes past the 8th");
-			DsfPolygonPlacement polygon;
-			polygon.definition = currentDefinition;
-			polygon.parameter = parameter;
-			polygon.planes = static_cast<uint8_t>(std::min<size_t>(planes, DsfPoint().v.size()));	// As PointOf keeps them
-			polygon.filter = currentFilter;
-			out.polygons.push_back(std::move(polygon));
-		};
-
-		/* @brief With an area: the polygon just read goes unless its box reaches into it (it is kept whole when it does). */
-		const auto endPolygon = [&]()
-		{
-			if (!readOverlays || !options.HasArea() || out.polygons.empty())
-				return;
-			double west = 1e9, east = -1e9, south = 1e9, north = -1e9;
-			for (const std::vector<DsfPoint> &winding : out.polygons.back().windings)
-			{
-				for (const DsfPoint &point : winding)
-				{
-					west = std::min(west, point.v[0]);
-					east = std::max(east, point.v[0]);
-					south = std::min(south, point.v[1]);
-					north = std::max(north, point.v[1]);
-				}
-			}
-			if (west > east || !boxInArea(west, south, east, north))
-				out.polygons.pop_back();
-		};
-
-		const auto readComment = [&](const uint32_t length)
-		{
-			uint32_t remaining = length;
-			bool known = false;
-			if (remaining >= 2)
-			{
-				const uint16_t type = commands.U16();
-				remaining -= 2;
-				if ((type == COMMENT_FILTER || type == COMMENT_AGL) && remaining == 4)
-				{
-					const int32_t value = commands.S32();
-					remaining -= 4;
-					known = true;
-					if (type == COMMENT_AGL)
-						objectMode = value ? DsfObjectPlacement::Mode::Agl : DsfObjectPlacement::Mode::Msl;
-					else
-						currentFilter = value;
-				}
-			}
-			commands.Skip(remaining);
-			if (!known)
-				leftOut.Add("comments the editor doesn't know");
-		};
-
-		while (!commands.Done() && !commands.Overrun())
-		{
-			const uint8_t command = commands.U8();
-			switch (command)
-			{
-				case CMD_RESERVED:
-					return Fail(error, "Reserved DSF command at byte " + std::to_string(commands.GetPosition()));
-				case CMD_POOL_SELECT:
-					currentPool = commands.U16();
-					if (currentPool >= pool16.size() && currentPool >= pool32.size())
-						return Fail(error, "DSF pool " + std::to_string(currentPool) + " out of range");
-					break;
-				case CMD_JUNCTION_OFFSET_SELECT:
-					junctionOffset = commands.U32();
-					break;
-				case CMD_SET_DEFINITION8:
-					currentDefinition = commands.U8();
-					break;
-				case CMD_SET_DEFINITION16:
-					currentDefinition = commands.U16();
-					break;
-				case CMD_SET_DEFINITION32:
-					currentDefinition = commands.U32();
-					break;
-				case CMD_SET_ROAD_SUBTYPE8:
-					roadSubtype = commands.U8();
-					break;
-
-				case CMD_OBJECT:
-				{
-					const uint32_t index = commands.U16();
-					if (const Pool *p = overlayPool(currentPool))
-						addObject(*p, index);
-					break;
-				}
-				case CMD_OBJECT_RANGE:
-				{
-					const uint32_t first = commands.U16();
-					const uint32_t last = commands.U16();
-					if (const Pool *p = overlayPool(currentPool))
-					{
-						for (uint32_t index = first; index < last; ++index)
-							addObject(*p, index);
-					}
-					break;
-				}
-
-				case CMD_NETWORK_CHAIN:
-				case CMD_NETWORK_CHAIN32:
-				{
-					const uint32_t count = commands.U8();
-					std::vector<uint32_t> indices;
-					indices.reserve(count);
-					for (uint32_t i = 0; i < count; ++i)
-						indices.push_back(command == CMD_NETWORK_CHAIN ? junctionOffset + commands.U16() : commands.U32());
-					if (const Pool *p = overlayPool32(currentPool))
-						addChain(*p, indices);
-					break;
-				}
-				case CMD_NETWORK_CHAIN_RANGE:
-				{
-					// 64 bits: a damaged junction offset may carry the range past 2^32
-					const uint64_t first = static_cast<uint64_t>(junctionOffset) + commands.U16();
-					const uint64_t last = static_cast<uint64_t>(junctionOffset) + commands.U16();
-					if (const Pool *p = overlayPool32(currentPool))
-					{
-						const uint64_t end = std::min<uint64_t>(last, p->count);
-						std::vector<uint32_t> indices;
-						for (uint64_t index = first; index < end; ++index)
-							indices.push_back(static_cast<uint32_t>(index));
-						if (last > std::max(first, end))
-							leftOut.Add("road points the file doesn't have", last - std::max(first, end));
-						addChain(*p, indices);
-					}
-					break;
-				}
-
-				case CMD_POLYGON:
-				{
-					const uint16_t parameter = commands.U16();
-					const uint32_t count = commands.U8();
-					const Pool *p = overlayPool(currentPool);
-					beginPolygon(parameter, p ? p->planes : 2);
-					std::vector<DsfPoint> winding;
-					for (uint32_t i = 0; i < count; ++i)
-					{
-						const uint32_t index = commands.U16();
-						if (p)
-							addCorner(winding, *p, index);
-					}
-					out.polygons.back().windings.push_back(std::move(winding));
-					endPolygon();
-					break;
-				}
-				case CMD_POLYGON_RANGE:
-				{
-					const uint16_t parameter = commands.U16();
-					const uint32_t first = commands.U16();
-					const uint32_t last = commands.U16();
-					const Pool *p = overlayPool(currentPool);
-					beginPolygon(parameter, p ? p->planes : 2);
-					std::vector<DsfPoint> winding;
-					if (p)
-					{
-						for (uint32_t index = first; index < last; ++index)
-							addCorner(winding, *p, index);
-					}
-					out.polygons.back().windings.push_back(std::move(winding));
-					endPolygon();
-					break;
-				}
-				case CMD_NESTED_POLYGON:
-				{
-					const uint16_t parameter = commands.U16();
-					const uint32_t windings = commands.U8();
-					const Pool *p = overlayPool(currentPool);
-					beginPolygon(parameter, p ? p->planes : 2);
-					for (uint32_t w = 0; w < windings; ++w)
-					{
-						const uint32_t count = commands.U8();
-						std::vector<DsfPoint> winding;
-						for (uint32_t i = 0; i < count; ++i)
-						{
-							const uint32_t index = commands.U16();
-							if (p)
-								addCorner(winding, *p, index);
-						}
-						out.polygons.back().windings.push_back(std::move(winding));
-					}
-					endPolygon();
-					break;
-				}
-				case CMD_NESTED_POLYGON_RANGE:
-				{
-					const uint16_t parameter = commands.U16();
-					const uint32_t windings = commands.U8();
-					uint32_t first = commands.U16();
-					const Pool *p = overlayPool(currentPool);
-					beginPolygon(parameter, p ? p->planes : 2);
-					for (uint32_t w = 0; w < windings; ++w)
-					{
-						const uint32_t last = commands.U16();
-						std::vector<DsfPoint> winding;
-						if (p)
-						{
-							for (uint32_t index = first; index < last; ++index)
-								addCorner(winding, *p, index);
-						}
-						out.polygons.back().windings.push_back(std::move(winding));
-						first = last;
-					}
-					endPolygon();
-					break;
-				}
-
-				// Terrain: a patch takes the current definition (and flags / LOD, which carry over to the next patch);
-				// its triangles follow
-				case CMD_TERRAIN_PATCH:
-					beginPatch();
-					break;
-				case CMD_TERRAIN_PATCH_FLAGS:
-					patchFlags = commands.U8();
-					beginPatch();
-					break;
-				case CMD_TERRAIN_PATCH_FLAGS_LOD:
-					patchFlags = commands.U8();
-					patchLodStart = commands.F32();
-					patchLodEnd = commands.F32();
-					beginPatch();
-					break;
-				case CMD_TRIANGLE:
-				case CMD_TRIANGLE_STRIP:
-				case CMD_TRIANGLE_FAN:
-				{
-					const uint32_t count = commands.U8();
-					refs.clear();
-					for (uint32_t i = 0; i < count; ++i)
-						refs.emplace_back(currentPool, commands.U16());
-					addTriangles(command == CMD_TRIANGLE ? 0 : (command == CMD_TRIANGLE_STRIP ? 1 : 2));
-					break;
-				}
-				case CMD_TRIANGLE_CROSS_POOL:
-				case CMD_TRIANGLE_STRIP_CROSS_POOL:
-				case CMD_TRIANGLE_FAN_CROSS_POOL:
-				{
-					const uint32_t count = commands.U8();
-					refs.clear();
-					for (uint32_t i = 0; i < count; ++i)
-					{
-						const uint32_t poolIndex = commands.U16();
-						refs.emplace_back(poolIndex, commands.U16());
-					}
-					addTriangles(command == CMD_TRIANGLE_CROSS_POOL ? 0 : (command == CMD_TRIANGLE_STRIP_CROSS_POOL ? 1 : 2));
-					break;
-				}
-				case CMD_TRIANGLE_RANGE:
-				case CMD_TRIANGLE_STRIP_RANGE:
-				case CMD_TRIANGLE_FAN_RANGE:
-				{
-					const uint32_t first = commands.U16();
-					const uint32_t last = commands.U16();
-					refs.clear();
-					for (uint32_t index = first; index < last; ++index)
-						refs.emplace_back(currentPool, index);
-					addTriangles(command == CMD_TRIANGLE_RANGE ? 0 : (command == CMD_TRIANGLE_STRIP_RANGE ? 1 : 2));
-					break;
-				}
-
-				case CMD_COMMENT8:
-					readComment(commands.U8());
-					break;
-				case CMD_COMMENT16:
-					readComment(commands.U16());
-					break;
-				case CMD_COMMENT32:
-					readComment(commands.U32());
-					break;
-
-				default:
-					return Fail(error, "Unknown DSF command " + std::to_string(command) + " at byte " + std::to_string(commands.GetPosition()));
-			}
-			if (!poolError.empty())
-				return Fail(error, poolError);
-		}
-
-		if (commands.Overrun())
-			return Fail(error, "The DSF command stream ends in the middle of a command");
-		if (!out.terrainPatches.empty() && out.terrainPatches.back().indices.empty())
-			out.terrainPatches.pop_back();
-		if (!readOverlays)
-			out.polygons.clear();	// Commands walked for their length only
-
-		leftOut.Add("objects, polygons and roads", overlaysPassed);
-		if (!options.terrain)
-			leftOut.Add("terrain patches", out.terrainPatchCount);
-		if (options.HasArea())
-			leftOut.Add("everything outside the area read");
-		out.leftOut = leftOut.List();
-		return true;
+		return DecodeDsf(reader, out, options, error);
 	}
 
 	bool LoadDsf(const std::filesystem::path &path, DsfFile &out, std::string *error)
